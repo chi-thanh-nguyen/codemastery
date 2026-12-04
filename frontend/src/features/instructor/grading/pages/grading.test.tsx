@@ -278,6 +278,10 @@ it('IR01: a pending replacement download cannot settle into a new session', asyn
 it('IR03: one external submit action retains native form association, validation and confirmation', async () => {
     await mount(); const save=button('Save grade'); expect(save.form).toBe(document.querySelector('form'));
     expect(document.querySelectorAll('button[type="submit"]')).toHaveLength(1);
+    const bar = document.querySelector<HTMLElement>('[role="region"][aria-label="Save grade"]')!;
+    expect(bar.contains(save)).toBe(true); expect(getComputedStyle(bar).position).toBe('sticky');
+    expect(document.querySelector('h1')!.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(field('Feedback').compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await click('Save grade'); expect(document.activeElement).toBe(field('Grade'));
     await draft(); await click('Save grade'); expect(document.querySelector('[role="dialog"]')).not.toBeNull(); expect(api.gradeSubmission).not.toHaveBeenCalled();
 });

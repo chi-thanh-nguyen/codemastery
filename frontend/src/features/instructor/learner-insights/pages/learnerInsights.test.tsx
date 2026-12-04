@@ -137,3 +137,18 @@ it.each(['Learner', 'Administrator'] as const)('guards every FE19 route before p
     for (const path of [`/teach/courses/${c}/learners`, `/teach/courses/${c}/learners/${l}`]) await go(path);
     expect(text()).toContain("You don't have access"); expect(paths().filter(p => p.includes('/instructor/') || p.endsWith('/mastery-map') || p.endsWith('/result'))).toEqual([]);
 });
+
+it('course Learners section retains the course while primary Learners intentionally opens the global selector', async () => {
+    await render(`/teach/courses/${c}`);
+    const sections = document.querySelector('[aria-label="Course editor sections"]')!;
+    await click('Learners', sections);
+    expect(location.pathname).toBe(`/teach/courses/${c}/learners`);
+    expect(document.querySelector('main h1')?.textContent).toBe(owned.title);
+    expect(button('Learners', sections).getAttribute('aria-pressed')).toBe('true');
+    expect(text()).not.toContain('Choose one of your courses');
+    expect(paths().filter(p => p.includes('/learners'))).toEqual([`/api/instructor/courses/${c}/learners`]);
+    const global = document.querySelector<HTMLAnchorElement>('header a[href="/teach/learners"]')!;
+    await act(async () => global.click()); await settle();
+    expect(location.pathname).toBe('/teach/learners');
+    expect(text()).toContain('Choose one of your courses');
+});

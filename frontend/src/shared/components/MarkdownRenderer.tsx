@@ -86,5 +86,5 @@ export function MarkdownRenderer({ markdown }: { markdown: string }) {
             default: return null;
         }
     };
-    return <Box sx={{ overflowWrap: 'anywhere', minWidth: 0, color: 'text.primary', '& p': { lineHeight: 1.7 }, '& blockquote': { ml: 2, pl: 2, borderLeft: `1px solid ${roles.line.strong}` } }}>{render(tree)}</Box>;
+    return <Box sx={{ overflowWrap: 'anywhere', minWidth: 0, color: 'text.primary', fontSize: '1.0625rem', lineHeight: 1.7, '& p, & ul, & ol, & blockquote': { maxWidth: '70ch' }, '& p': { lineHeight: 1.7 }, '& blockquote': { ml: 2, pl: 2, borderLeft: `1px solid ${roles.line.strong}` } }}>{render(tree)}</Box>;
 }

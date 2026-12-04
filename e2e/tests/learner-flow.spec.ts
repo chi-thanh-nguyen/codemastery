@@ -160,19 +160,17 @@ test.describe('public landing and Learner start', () => {
         const api = watchAuthorization(page);
         await page.goto('/');
         await expect(page.getByRole('heading', { level: 1, name: 'Learn programming at the pace of what you actually know.' })).toBeVisible();
-        const nav = page.getByRole('navigation', { name: 'Main navigation' });
-        // DESIGN r12 S25/D9-7: below 600 px the header keeps the lockup, "Sign in" and the Theme button;
-        // "Catalogue" and "Create account" leave the header and the hero's actions lead to both pages.
-        const compact = (page.viewportSize()?.width ?? 1280) < 600;
-        if (compact) {
-            await expect(nav.getByRole('link', { name: 'Catalogue' })).toHaveCount(0);
-            await expect(nav.getByRole('link', { name: 'Create account' })).toHaveCount(0);
-        } else {
-            await expect(nav.getByRole('link', { name: 'Catalogue' })).toHaveAttribute('href', '/courses');
-            await expect(nav.getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
-        }
-        await expect(nav.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
-        await expect(nav.getByRole('button', { name: /^Theme: / })).toBeVisible();
+        const header = page.getByRole('banner');
+        const nav = header.getByRole('navigation', { name: 'Main navigation' });
+        // D15-1 keeps authentication and Theme together outside primary navigation.
+        // Catalogue collapses below 900 px; Create account leaves the header below 600 px.
+        const width = page.viewportSize()?.width ?? 1280;
+        if (width < 900) await expect(nav).toHaveCount(0);
+        else await expect(nav.getByRole('link', { name: 'Catalogue' })).toHaveAttribute('href', '/courses');
+        if (width < 600) await expect(header.getByRole('link', { name: 'Create account' })).toHaveCount(0);
+        else await expect(header.getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
+        await expect(header.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+        await expect(header.getByRole('button', { name: /^Theme: / })).toBeVisible();
         await expect(page.getByRole('main').getByRole('link', { name: 'Browse courses' })).toHaveAttribute('href', '/courses');
         await expect(page.getByRole('main').getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
         await expect(page.getByText('Illustration · not learner data')).toBeVisible();
@@ -208,7 +206,7 @@ test.describe('public landing and Learner start', () => {
         // CT22 null resume hides Continue only after settlement; CT33 successful empty keeps Up next.
         await expect(page.getByRole('heading', { name: 'Continue learning', exact: true })).toHaveCount(0);
         await expect(page.getByRole('heading', { name: 'Up next', exact: true })).toBeVisible();
-        await expect(page.getByText('Nothing needs your attention right now.', { exact: true })).toBeVisible();
+        await expect(page.getByText('No current recommendations.', { exact: true })).toBeVisible();
         await page.getByRole('link', { name: 'Browse the catalogue' }).click();
         await page.getByRole('link', { name: fixture.primaryTitle }).click();
         await page.getByRole('button', { name: 'Enroll in course' }).click();
@@ -220,14 +218,14 @@ test.describe('public landing and Learner start', () => {
         expect(progressResponse.status()).toBe(200);
         expect(await progressResponse.json()).toMatchObject({ content: [expect.objectContaining({
             courseId: fixture.primary, totalLessons: 2, completedLessons: 0, progressPercentage: 0,
-            nextLessonId: fixture.primaryFirstLesson,
+            nextLessonId: fixture.primaryFirstLesson, nextLessonTitle: 'What a Program Is',
         })] });
         const list = page.getByRole('list', { name: 'Your active courses' });
         await expect(list.getByRole('link', { name: fixture.primaryTitle, exact: true })).toHaveAttribute('href', `/courses/${fixture.primary}`);
         // FE33 replaces the loading-time instructor detail with authoritative progress and a canonical action.
         await expect(list.getByRole('progressbar', { name: `${fixture.primaryTitle} progress`, exact: true })).toHaveAttribute('aria-valuenow', '0');
         await expect(list.getByText('0 of 2 lessons · 0%', { exact: true })).toBeVisible();
-        await expect(list.getByRole('link', { name: `Next lesson in ${fixture.primaryTitle}`, exact: true }))
+        await expect(list.getByRole('link', { name: `Next lesson in ${fixture.primaryTitle}: What a Program Is`, exact: true }))
             .toHaveAttribute('href', `/courses/${fixture.primary}/lessons/${fixture.primaryFirstLesson}`);
         await expectNoPageOverflow(page);
         await list.getByRole('link', { name: fixture.primaryTitle, exact: true }).click();
@@ -629,7 +627,8 @@ test.describe('membership', () => {
         await page.getByRole('menuitem', { name: 'View course details' }).click();
         await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}$`));
         await expect(page.getByText('Membership: Active')).toBeVisible();
-        await page.getByRole('button', { name: 'Leave course' }).click();
+        await page.getByRole('button', { name: 'Course actions', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Leave course', exact: true }).click();
         await page.getByRole('dialog', { name: 'Leave course?' }).getByRole('button', { name: 'Leave course' }).click();
         await expect(page.getByText('Membership: Left')).toBeVisible();
         await page.getByRole('button', { name: 'Re-enroll' }).click();

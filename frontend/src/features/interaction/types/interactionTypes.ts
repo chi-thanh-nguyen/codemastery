@@ -6,7 +6,7 @@
  */
 export type NotificationKind = 'content' | 'deadline' | 'result' | 'reply' | 'recommendation';
 export interface NotificationView { id: string; kind: NotificationKind; message: string; createdAtLabel: string; dayGroup: string; read: boolean; targetLabel: string }
-export interface DiscussionReplyView { id: string; author: string; role: 'Learner' | 'Instructor'; createdAtLabel: string; body: string; hidden?: boolean; mine?: boolean }
+export interface DiscussionReplyView { id: string; authorId?: string; author: string; role: 'Learner' | 'Instructor'; createdAtLabel: string; body: string; hidden?: boolean; mine?: boolean }
 export interface DiscussionPostView extends DiscussionReplyView { replies: DiscussionReplyView[] }
 
 

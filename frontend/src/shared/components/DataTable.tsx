@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { Box, ButtonBase, Pagination, Skeleton, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { radius, roles } from '../../app/theme/theme';
+import { interactionTransition, radius, roles } from '../../app/theme/theme';
 
 export interface Column<T> {
     key: string;
@@ -49,7 +49,8 @@ export function DataTable<T>({ label, columns, rows, getRowId, loading = false, 
             ? <Box component="ul" aria-label={label} aria-busy={loading || undefined} sx={{ listStyle: 'none', m: 0, p: 0 }}>
                 {loading ? Array.from({ length: loadingRows }, (_, i) => <Box component="li" key={i} aria-hidden sx={{ p: 2, borderBottom: `1px solid ${roles.line.hairline}` }}><Skeleton height={22} width="70%" /><Skeleton height={16} sx={{ mt: 1 }} /></Box>)
                     : rows.map((row) => <Box component="li" key={getRowId(row)} aria-current={selectedId === getRowId(row) ? 'true' : undefined}
-                        sx={{ p: 2, borderBottom: `1px solid ${roles.line.hairline}`, '&:last-child': { borderBottom: 0 }, bgcolor: selectedId === getRowId(row) ? roles.bg.selected : undefined }}>
+                        sx={{ p: 2, borderBottom: `1px solid ${roles.line.hairline}`, '&:last-child': { borderBottom: 0 }, bgcolor: selectedId === getRowId(row) ? roles.bg.selected : roles.bg.surface, transition: interactionTransition,
+                            '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: selectedId === getRowId(row) ? roles.bg.selected : roles.bg.rowHover } } }}>
                         <Box sx={{ fontWeight: 600, fontSize: '1rem', mb: 1, overflowWrap: 'anywhere' }}>{primary.render(row)}</Box>
                         <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'minmax(96px, auto) minmax(0, 1fr)', columnGap: 2, rowGap: .75 }}>
                             {columns.filter((column) => column !== primary).map((column) => <Box key={column.key} sx={{ display: 'contents' }}>
@@ -72,7 +73,7 @@ export function DataTable<T>({ label, columns, rows, getRowId, loading = false, 
                     </TableRow></TableHead>
                     <TableBody>
                         {loading ? Array.from({ length: loadingRows }, (_, i) => <TableRow key={i} aria-hidden>{columns.map((column) => <TableCell key={column.key}><Skeleton height={20} /></TableCell>)}{actions && <TableCell />}</TableRow>)
-                            : rows.map((row) => <TableRow key={getRowId(row)} hover selected={selectedId === getRowId(row)} sx={{ bgcolor: roles.bg.surface, '&:hover': { bgcolor: `${roles.bg.rowHover} !important` }, '&.Mui-selected': { bgcolor: `${roles.bg.selected} !important` } }}>
+                            : rows.map((row) => <TableRow key={getRowId(row)} hover selected={selectedId === getRowId(row)} sx={{ bgcolor: roles.bg.surface }}>
                                 {columns.map((column, index) => <TableCell key={column.key} align={column.align} sx={{ minHeight: 60, overflowWrap: 'anywhere', ...(index === 0 ? stickyFirst : {}) }}
                                     component={index === 0 ? 'th' : 'td'} scope={index === 0 ? 'row' : undefined}>{column.render(row)}</TableCell>)}
                                 {actions && <TableCell align="right" sx={{ whiteSpace: 'nowrap', py: 1 }}><Box sx={{ display: 'inline-flex', gap: .5 }}>{actions(row)}</Box></TableCell>}

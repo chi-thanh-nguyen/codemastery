@@ -1375,7 +1375,7 @@ SQL
 # CT17-P6-PRIVILEGES-2026-11-29-r19 AD08 settings writes and
 # CT17-P6-PRIVILEGES-2026-12-02-r20 IN11 user administration
 # (all within the ADR012 §19.2 ceiling):
-# the complete runtime privilege matrix for the reviewed V001-V009 schema. Every relation in schema
+# the complete runtime privilege matrix for the reviewed V001-V013 schema. Every relation in schema
 # public must be listed, and its reviewed columns are pinned, so a later migration
 # cannot silently widen a table-level grant. Nothing is granted to future objects.
 # Change a row only together with that record and an implemented, approved consumer.
@@ -1402,7 +1402,7 @@ submissions              SELECT,INSERT  UPDATE(object_key,original_filename,subm
 learner_skill_masteries  INSERT         SELECT(user_id,skill_id,state)+UPDATE(state) id,user_id,skill_id,state
 path_recommendations     SELECT,INSERT  -                                        id,enrollment_id,lesson_id,recommendation_type,reason,recommended_at
 discussion_posts         SELECT,INSERT  UPDATE(is_hidden)                                        id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden
-notifications            SELECT,INSERT  UPDATE(is_read)                          id,user_id,message,is_read,created_at
+notifications            SELECT,INSERT  UPDATE(is_read)                          id,user_id,message,is_read,created_at,destination_kind,destination_course_id,destination_resource_id,destination_quiz_id,notification_type
 content_reports          SELECT,INSERT  UPDATE(status,resolved_at)                                        id,reporter_id,discussion_post_id,lesson_id,reason,status,created_at,resolved_at
 audit_logs               SELECT,INSERT  -                                        id,actor_id,action,target_type,target_reference,occurred_at
 password_reset_tokens    SELECT,INSERT,DELETE -                                  id,user_id,token_digest,issued_at,expires_at
@@ -1412,7 +1412,8 @@ flyway_schema_history    -              -                                       
 '
 
 # Reviewed columns that a NEW migration adds to an already reviewed table (CT17-P6 r4:
-# V009 adds enrollments.last_visited_at). The matrix above stays the single exact policy.
+# V009 adds enrollments.last_visited_at; V010/V011 add notification destinations; V013 adds
+# notification_type). The matrix above stays the single exact policy.
 # Only pre-migration provisioning may defer such a column, and only while the database
 # is a predecessor of that migration: the column is absent and the Flyway history holds
 # exactly the successful versioned migrations 1..k, each once, for some k < version
@@ -1423,6 +1424,11 @@ flyway_schema_history    -              -                                       
 # provisioning fails closed. Fields: relation, column, version of the adding migration.
 RUNTIME_MIGRATION_ADDED_COLUMNS='
 enrollments              last_visited_at  9
+notifications            destination_kind  10
+notifications            destination_course_id  10
+notifications            destination_resource_id  10
+notifications            destination_quiz_id  11
+notifications            notification_type  13
 '
 
 runtime_matrix_values() {  # the matrix as SQL VALUES rows; non-zero on any malformed row

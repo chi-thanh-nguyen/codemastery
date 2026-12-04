@@ -12,6 +12,8 @@
 // Usage (from frontend/):
 //   npm run test:browser -- --fe32 --fixture-url <isolated-fixture-url> --url <owned-production-url> --engine firefox
 //   npm run test:browser -- --fe28-remediation [--reproduce] [--case <substring>]
+//   npm run test:browser -- --exploratory            # all production routes; populated controlled REST visual ledger
+//   npm run test:browser -- --refinement             # DESIGN r15 production/shared regressions
 //   npm run test:browser -- --layout [--case <substring>]   # width policy and spatial-balance geometry
 //   npm run test:browser -- --fe20                 # production user management, controlled REST
 //   npm run test:browser -- --fe23                 # production metrics/audit, controlled REST
@@ -105,6 +107,17 @@ function createApi() {
         state.requests.push(`${request.method()} ${url.pathname}${url.search}`);
         if (state.hold && state.hold.test(p)) { const release = await new Promise((resolve) => { state.release = resolve; }); if (release === 'abort') return route.abort(); }
         if (state.fail.has(p)) return route.fulfill(problem(state.fail.get(p), 'The request could not be completed.', url.pathname));
+        if (/^\/me\/up-next\/(deadlines|results|replies)$/.test(p) && request.method() === 'GET') {
+            return route.fulfill(ok({ content: [], page: +(url.searchParams.get('page') || 0), size: +(url.searchParams.get('size') || 3), totalElements: 0, totalPages: 0 }));
+        }
+        if (p === '/me/notifications/activity' && request.method() === 'GET') {
+            const page = +(url.searchParams.get('page') || 0), size = +(url.searchParams.get('size') || 20), courseId = url.searchParams.get('courseId');
+            const rows = state.notifications.filter(row => !row.read && ['CONTENT','DEADLINE','RESULT','REPLY','GRADING'].includes(row.type) && (!courseId || row.destination?.courseId === courseId));
+            return route.fulfill(ok({ content: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) }));
+        }
+        if (/^\/me\/teaching\/(grading|questions|readiness)$/.test(p) && request.method() === 'GET') {
+            return route.fulfill(ok({ content: [], page: +(url.searchParams.get('page') || 0), size: +(url.searchParams.get('size') || 5), totalElements: 0, totalPages: 0 }));
+        }
         if (p === '/me/notifications/unread-count') return route.fulfill(ok({ unreadCount: state.notifications.filter((item) => !item.read).length }));
         if (p === '/me/notifications' && request.method() === 'GET') {
             const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('size'));
@@ -164,7 +177,7 @@ function createApi() {
             const rows = p === '/me/recommendations'
                 ? visible.map(c => ({ courseId: c.id, courseTitle: c.title, recommendation: null, targetLessonTitle: null }))
                 : visible.filter(c => !url.searchParams.has('courseId') || url.searchParams.getAll('courseId').includes(c.id))
-                    .map(c => ({ courseId: c.id, title: c.title, membershipStatus: 'active', completedLessons: 0, totalLessons: 3, progressPercentage: 0, isComplete: false, nextLessonId: '00000000-0000-4000-8003-000000000001' }));
+                    .map(c => ({ courseId: c.id, title: c.title, membershipStatus: 'active', completedLessons: 0, totalLessons: 3, progressPercentage: 0, isComplete: false, nextLessonId: '00000000-0000-4000-8003-000000000001', nextLessonTitle: 'NextLessonTitle'.repeat(12) }));
             const page = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 20);
             return route.fulfill(ok({ content: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) }));
         }
@@ -290,7 +303,7 @@ async function main() {
         for (const engine of engines) {
             const fixtureUrl = flag('fixture-url');
             if (args.includes('--fe32') && !fixtureUrl) throw new Error('--fe32 requires --fixture-url serving createFE32Fixture output; never activate production routes.');
-            const result = args.includes('--layout') ? await runLayoutEngine(playwright, engine, baseUrl) : args.includes('--fe20') ? await require('../../features/admin/user-management/pages/UserManagementPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe23') ? await require('../../features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs')({ playwright, engine, baseUrl, out }) : args.includes('--fe33') ? await require('../../features/learning/pages/LearnerHomePage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            const result = args.includes('--completion') ? await runCompletionEngine(playwright, engine, baseUrl) : args.includes('--exploratory') ? await runExploratoryEngine(playwright, engine, baseUrl) : args.includes('--refinement') ? await runRefinementEngine(playwright, engine, baseUrl) : args.includes('--layout') ? await runLayoutEngine(playwright, engine, baseUrl) : args.includes('--fe20') ? await require('../../features/admin/user-management/pages/UserManagementPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe23') ? await require('../../features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs')({ playwright, engine, baseUrl, out }) : args.includes('--fe33') ? await require('../../features/learning/pages/LearnerHomePage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
             if (!result.launchError && result.passed.length + result.failed.length === 0) {
                 result.failed.push({ name: 'case selection', error: flag('case') ? `No scenarios matched --case ${JSON.stringify(flag('case'))}.` : 'No browser scenarios were executed.' });
             }
@@ -594,14 +607,14 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
                 await context.close();
             }
         });
-        await check('header order: landing Catalogue → Theme → Sign in → Create account; workspace utilities → Theme → account menu (D13-2, D13-3)', async () => {
+        await check('header order: landing Catalogue → Theme → Sign in → Create account; workspace Theme → utilities → account menu (D15-1)', async () => {
             const { context, page } = await newPage();
             await page.goto(url('/')); await ready(page);
-            const landing = await page.locator('header nav :is(a, button):visible').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : node.textContent.trim()));
+            const landing = await page.locator('header :is(a, button):visible').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : node.textContent.trim()));
             assert.deepEqual(landing, ['Catalogue', 'Theme', 'Sign in', 'Create account']);
             await page.goto(url('/preview?screen=learner-home')); await ready(page);
             const right = await page.locator('header :is(button, a[aria-label]):visible').evaluateAll((nodes) => nodes.map((node) => (node.getAttribute('aria-label') ?? node.textContent).replace(/^(Theme|Account menu|Notifications).*/, '$1')));
-            assert.deepEqual(right.slice(-3), ['Notifications', 'Theme', 'Account menu']);
+            assert.deepEqual(right.slice(-3), ['Theme', 'Notifications', 'Account menu']);
             await context.close();
         });
         for (const reducedMotion of ['no-preference', 'reduce']) await check(`the Theme tooltip closes with the menu and never stays behind after dismissal, by pointer and keyboard (${reducedMotion} motion) (D13-5)`, async () => {
@@ -999,7 +1012,9 @@ async function runEngine(playwright, engine, baseUrl) {
                 assert(!scripts.some((s) => /PreviewApp/.test(s)));
                 assert.deepEqual(landingApi.state.requests, ['POST /api/auth/refresh']);
                 const links = await landing.getByRole('navigation', { name: 'Main navigation' }).getByRole('link').evaluateAll((list) => list.map((a) => [a.textContent, a.getAttribute('href')]));
-                assert.deepEqual(links, [['Catalogue', '/courses'], ['Sign in', '/login'], ['Create account', '/register']]);
+                assert.deepEqual(links, [['Catalogue', '/courses']]);
+                assert.equal(await landing.locator('header a[href="/login"]').textContent(), 'Sign in');
+                assert.equal(await landing.locator('header a[href="/register"]').textContent(), 'Create account');
                 await landing.screenshot({ path: path.join(dir, 'landing-1280.png'), fullPage: true });
                 await landingContext.close();
             });
@@ -1154,10 +1169,10 @@ async function runEngine(playwright, engine, baseUrl) {
             await check('the landing header keeps the lockup, Sign in and the Theme button at 390 px; Browse courses reaches the catalogue (D9-7)', async () => {
                 try {
                     await page.goto(url('/')); await ready(page);
-                    const nav = page.getByRole('navigation', { name: 'Main navigation' });
-                    assert(await nav.getByRole('link', { name: 'Sign in' }).isVisible());
-                    assert(await nav.getByRole('button', { name: /^Theme: / }).isVisible());
-                    assert(!(await nav.getByRole('link', { name: 'Catalogue' }).isVisible()), 'Catalogue is hidden below 600 px');
+                    const header = page.locator('header').first();
+                    assert(await header.getByRole('link', { name: 'Sign in' }).isVisible());
+                    assert(await header.getByRole('button', { name: /^Theme: / }).isVisible());
+                    assert(!(await header.locator('nav').getByRole('link', { name: 'Catalogue' }).isVisible()), 'Catalogue is hidden below 900 px (D15-1)');
                     assert(await page.getByRole('main').getByRole('link', { name: 'Browse courses' }).isVisible());
                     assert(await page.getByRole('main').getByRole('link', { name: 'Create account' }).isVisible());
                 } finally { await page.goto(url('/courses')); await ready(page); }
@@ -1300,10 +1315,10 @@ async function runEngine(playwright, engine, baseUrl) {
                 const list = page.getByRole('list', { name: 'Your active courses' }); await list.waitFor();
                 assert.equal(await list.getByRole('listitem').count(), 1);
                 assert(api.state.requests.some((r) => r.startsWith('GET /api/me/courses') && r.includes('status=active')));
-                await page.getByText('Nothing needs your attention right now.', { exact: true }).waitFor();
+                await page.getByText('No current recommendations.', { exact: true }).waitFor();
                 await page.locator('[aria-labelledby="home-continue"]').waitFor({ state: 'detached' });
                 assert.equal(await page.getByRole('heading', { name: 'Up next', exact: true }).count(), 1);
-                await page.getByRole('link', { name: 'Next lesson in Introduction to Programming', exact: true }).waitFor();
+                await page.getByRole('link', { name: `Next lesson in Introduction to Programming: ${'NextLessonTitle'.repeat(12)}`, exact: true }).waitFor();
                 const size = await overflow(page); assert(size.scroll <= size.client);
                 await page.screenshot({ path: path.join(dir, `home-${width}.png`), fullPage: true });
             });
@@ -1483,10 +1498,10 @@ async function runEngine(playwright, engine, baseUrl) {
                 await page.goto(url('/preview?screen=my-courses')); await ready(page);
                 await page.screenshot({ path: path.join(dir, 'preview-top-1280.png'), clip: { x: 0, y: 0, width: 1280, height: 260 } });
             });
-            await check('the signed-in account avatar is solid Deep Logo Blue with a white initial (no gradient)', async () => {
+            await check('the signed-in account avatar uses the shared deterministic pastel identity (D15-2)', async () => {
                 await page.goto(url('/preview?screen=learner-home')); await ready(page);
                 const avatar = await page.locator('header [data-monogram]').evaluate((el) => { const st = getComputedStyle(el); return { tone: el.dataset.monogram, bg: st.backgroundColor, image: st.backgroundImage, color: st.color, text: el.textContent }; });
-                assert.equal(avatar.tone, 'brand'); assert.equal(avatar.bg, 'rgb(6, 82, 196)'); assert.equal(avatar.image, 'none'); assert.equal(avatar.color, 'rgb(255, 255, 255)'); assert.equal(avatar.text, 'L');
+                assert(['blue', 'aqua', 'green', 'sand', 'violet', 'coral'].includes(avatar.tone)); assert.equal(avatar.image, 'none'); assert.equal(avatar.color, 'rgb(21, 23, 28)'); assert(contrast(avatar.color.match(/[\d.]+/g).slice(0, 3).map(Number), avatar.bg.match(/[\d.]+/g).slice(0, 3).map(Number)) >= 4.5); assert.equal(avatar.text, 'L');
             });
             await check('course marks: one neutral container; official full-colour logos optically sized, otherwise a Deep Logo Blue code glyph; never letters, ink or gradients', async () => {
                 const marks = () => page.evaluate(() => [...document.querySelectorAll('[data-course-mark]')].map((el) => {
@@ -1553,7 +1568,7 @@ async function runEngine(playwright, engine, baseUrl) {
                 await page.locator('main').getByText('Primary action').scrollIntoViewIfNeeded();
                 await page.locator('main').getByText('Primary action').locator('xpath=ancestor::*[contains(@class,"MuiPaper-root") or self::div][1]').screenshot({ path: path.join(dir, 'buttons-1280.png') }).catch(() => undefined);
             });
-            await check('consistency fixes: flat map nodes, 4/6 dashes, one instructor mention, current bell, 280 px outline', async () => {
+            await check('consistency fixes: flat map nodes, 4/6 dashes, one instructor mention, current bell, 240 px outline', async () => {
                 await page.setViewportSize({ width: 1280, height: 900 });
                 await page.goto(url('/preview?screen=mastery')); await ready(page); await page.locator('.react-flow__node').first().waitFor();
                 const graph = await page.evaluate(() => ({
@@ -1570,9 +1585,9 @@ async function runEngine(playwright, engine, baseUrl) {
                 await page.goto(url('/preview?screen=notifications')); await ready(page);
                 assert.equal(await page.locator('header [aria-label^="Notifications"]').getAttribute('aria-current'), 'page');
                 await page.setViewportSize({ width: 1536, height: 900 }); await page.goto(url('/preview?screen=lesson')); await ready(page);
-                // The reading grid's first column is the outline: presentationTokens.outlineWidth (280 px).
+                // The reading grid's first column is the outline: presentationTokens.outlineWidth (240 px).
                 const grid = await page.evaluate(() => [...document.querySelectorAll('main div')].map((el) => getComputedStyle(el)).filter((st) => st.display === 'grid').map((st) => st.gridTemplateColumns).find((cols) => /^\d+px \d/.test(cols) && parseFloat(cols) < 500) ?? null);
-                assert.match(String(grid), /^280px /, `lesson outline column ${grid}`);
+                assert.match(String(grid), /^240px /, `lesson outline column ${grid}`);
                 await page.setViewportSize({ width: 1280, height: 900 });
             });
             await context.close();
@@ -1918,7 +1933,7 @@ async function runFE28Engine(playwright, engine, baseUrl) {
                     const colors = await page.evaluate(sampleText); const low = colors.filter((item) => contrast(item.color, item.bg) < (item.large ? 3 : 4.5)); assert.equal(low.length, 0, JSON.stringify(low));
                     if (width >= 1024) {
                         const order = await page.locator('header :is(a,button)[aria-label]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')).filter((value) => /^(Notifications|Theme|Account menu)/.test(value)));
-                        assert(/^Notifications/.test(order[0]) && /^Theme/.test(order[1]) && /^Account menu/.test(order[2]), JSON.stringify(order));
+                        assert(/^Theme/.test(order[0]) && /^Notifications/.test(order[1]) && /^Account menu/.test(order[2]), JSON.stringify(order));
                     }
                     await page.screenshot({ path: path.join(dir, `notifications-${preference}-${width}.png`), fullPage: true });
                     result.measurements.push({ preference, width, overflow, focus });
@@ -2100,8 +2115,9 @@ async function runFE28RemediationEngine(playwright, engine, baseUrl) {
                             });
                             const receipt = { role, preference, count, width, ...measurement }; result.measurements.push(receipt);
                             assert(measurement.target.width >= 44 && measurement.target.height >= 44, '44px bell target');
-                            assert(/^Notifications/.test(measurement.order[0]) && /^Account menu/.test(measurement.order.at(-1)), 'utility order');
-                            if (width >= 900) assert(/^Theme/.test(measurement.order[1]), 'Theme stays between bell and account');
+                            assert(/^Account menu/.test(measurement.order.at(-1)), 'account remains last');
+                            if (width >= 900) assert(/^Theme/.test(measurement.order[0]) && /^Notifications/.test(measurement.order[1]), 'Theme precedes bell and account');
+                            else assert(/^Notifications/.test(measurement.order[0]), 'mobile keeps Theme in the drawer');
                             assert.equal(measurement.scheme, preference === 'system' ? 'dark' : preference);
                             assert.equal(measurement.badgeText ?? null, count ? String(count) : null, 'exact visible count; zero/unknown hidden');
                             if (measurement.badge) {
@@ -2262,7 +2278,7 @@ async function runFE28RemediationEngine(playwright, engine, baseUrl) {
 }
 
 // Lifecycle helpers are exported for presentation.browser.test.ts; the harness runs only when executed directly.
-module.exports = { focusPaint, buildMarker, markBuild, waitForUrl, createFE32Fixture, workspaceGeometry, assertWorkspaceGeometry, runFE32Engine };
+module.exports = { assertExploratoryScenarios, publicRoutePaths, createExploratoryApi, routeRegistryData, exploratoryRoutes, focusPaint, buildMarker, markBuild, waitForUrl, createFE32Fixture, workspaceGeometry, assertWorkspaceGeometry, runFE32Engine, waitForAcknowledgement };
 if (require.main === module) main().catch((error) => { console.error(error); process.exitCode = 1; });
 
 
@@ -2541,6 +2557,22 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
         await page.getByText('No questions yet', { exact: true }).waitFor();
         return state;
     };
+    for (const width of [390, 1280]) await run(`production discussion identity projection ${width}px`, { width, height: 900 }, width === 390 ? 'dark' : 'light', async (page, api) => {
+        await openLesson(page, api);
+        const lessonId = '00000000-0000-4000-8003-000000000001';
+        const post = { id: '00000000-0000-4000-8010-000000000001', authorId: instructorId, authorDisplayName: 'Harness Learner', authorRole: 'Learner', mine: true,
+            content: 'Identity mapping from production discussion', createdAt: '2026-12-03T00:00:00Z',
+            replies: [{ id: '00000000-0000-4000-8010-000000000002', parentPostId: '00000000-0000-4000-8010-000000000001', authorId: instructorId, authorDisplayName: null, authorRole: 'Learner', mine: true, content: 'Name unavailable', createdAt: '2026-12-03T00:01:00Z' }] };
+        await page.route(`**/api/lessons/${lessonId}/discussion*`, route => route.fulfill(ok({ content: [post], page: 0, size: 20, totalElements: 1, totalPages: 1 })));
+        await page.reload(); await page.getByText(post.content, { exact: true }).waitFor();
+        const avatars = await page.locator('[data-monogram]').evaluateAll(nodes => nodes.map(el => ({ slot: el.dataset.monogram, background: getComputedStyle(el).backgroundColor, text: el.textContent })));
+        assert.equal(avatars.length, 3, 'session, post and reply share the real production adapter');
+        assert.notEqual(avatars[0].slot, 'fallback', 'a trusted fixture UUID must resolve to a seeded identity slot');
+        assert.equal(new Set(avatars.map(a => a.slot)).size, 1); assert.equal(new Set(avatars.map(a => a.background)).size, 1);
+        assert.deepEqual(avatars.map(a => a.text), ['H', 'H', '?']);
+        assert(!(await page.locator('main').innerHTML()).includes(instructorId), 'author identity is not exposed in markup');
+        return { avatars };
+    });
     const reachable = locator => locator.evaluate(el => {
         const r = el.getBoundingClientRect(), header = document.querySelector('header').getBoundingClientRect();
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom,
@@ -2626,7 +2658,7 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
     }
     /** Reader, its track (the grid column it sits in), the aside, the action bar and the aside's controls. */
     const reader = (page) => page.evaluate(() => {
-        const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top + scrollY, bottom: r.bottom + scrollY, height: r.height }; };
+        const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top + scrollY, bottom: r.bottom + scrollY, height: r.height, width: r.width }; };
         const article = document.querySelector('main article'), grid = article.parentElement, aside = document.querySelector('main aside');
         const style = getComputedStyle(grid), columns = style.gridTemplateColumns.split(' ').map(Number.parseFloat), g = grid.getBoundingClientRect();
         const trackLeft = columns.length > 1 ? g.left + columns[0] + Number.parseFloat(style.columnGap) : g.left;
@@ -2637,7 +2669,7 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
         await run(`reader column and aside ${width}px ${scheme}`, { width, height: 800 }, scheme, async (page) => {
             await open(page, '/preview?screen=lesson');
             const m = await reader(page);
-            assert(m.article.right - m.article.left <= 720.5, `reader width ${m.article.right - m.article.left}`);
+            near(m.article.width, Math.min(800, m.track.right - m.track.left), 'reader fills its available track up to 800px');
             near(m.article.left - m.track.left, m.track.right - m.article.right, 'reader centred in its track');
             if (width < 1200) { near(m.aside.left, m.article.left, 'stacked aside left edge'); near(m.aside.right, m.article.right, 'stacked aside right edge'); assert(m.aside.top > m.article.bottom, 'aside stacks after the reader'); }
             else assert(m.aside.left >= m.article.right, 'aside is a right column');
@@ -2840,7 +2872,7 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
         await field.evaluate(el => { el.blur(); const r = el.closest('.MuiInputBase-root').getBoundingClientRect(); scrollTo(0, scrollY + r.top + 400); });
         await settle();
         const measure = () => field.evaluate(el => ({ scroll: scrollY, start: el.selectionStart, end: el.selectionEnd, internal: el.scrollTop,
-            top: el.getBoundingClientRect().top, lineHeight: Number.parseFloat(getComputedStyle(el).lineHeight),
+            top: el.getBoundingClientRect().top, caretTopAtZero: el.getBoundingClientRect().top + el.clientTop + Number.parseFloat(getComputedStyle(el).paddingTop) - el.scrollTop, lineHeight: Number.parseFloat(getComputedStyle(el).lineHeight),
             line: el.value.slice(0, el.selectionEnd).split('\n').length - 1,
             header: document.querySelector('[data-sticky-header]').getBoundingClientRect().bottom,
             bar: document.querySelector('[aria-label="Save assignment"]').getBoundingClientRect().top, focused: el === document.activeElement }));
@@ -2857,7 +2889,30 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
         await settle(); await page.setViewportSize({ width: 844, height: 370 }); await settle();
         const retained = await measure(); near(retained.scroll, selected.scroll, 'retained accessible caret survives bar growth and resize');
         assert.equal(retained.end, selected.end, 'selection is preserved'); assert(retained.focused, 'focus is preserved');
-        return { content, before, selected, retained };
+        // A collapsed selection at zero is still a caret, not an instruction to align the entire tall field.
+        await field.evaluate(el => { el.setSelectionRange(0, 0); el.dispatchEvent(new Event('select', { bubbles: true })); });
+        await settle();
+        await field.evaluate(el => {
+            const top = document.querySelector('[data-sticky-header]').getBoundingClientRect().bottom;
+            scrollTo(0, scrollY + el.getBoundingClientRect().top - top - 80);
+        });
+        await settle(); const zeroBefore = await measure();
+        assert(zeroBefore.top > zeroBefore.header + 60 && zeroBefore.top + zeroBefore.lineHeight < zeroBefore.bar - 8, 'beginning caret is already clear');
+        await page.keyboard.press('Shift'); await settle(); const zeroAfter = await measure();
+        near(zeroAfter.scroll, zeroBefore.scroll, 'an already visible zero-position caret never jumps');
+        assert.equal(zeroAfter.start, 0); assert.equal(zeroAfter.end, 0);
+        await page.evaluate(() => window.dispatchEvent(new Event('resize'))); await settle();
+        near((await measure()).scroll, zeroAfter.scroll, 'layout changes retain the visible zero-position editing caret');
+        await field.evaluate(el => {
+            const header = document.querySelector('[data-sticky-header]').getBoundingClientRect().bottom;
+            scrollTo(0, scrollY + el.getBoundingClientRect().top - header + 20);
+        });
+        await settle(); const zeroObscured = await measure();
+        assert(zeroObscured.caretTopAtZero < zeroObscured.header, `zero-position caret starts behind the header clearance: ${JSON.stringify(zeroObscured)}`);
+        await page.keyboard.press('Shift'); await settle(); const zeroRevealed = await measure();
+        assert(zeroRevealed.caretTopAtZero >= zeroRevealed.header && zeroRevealed.caretTopAtZero + zeroRevealed.lineHeight <= zeroRevealed.bar, `the next clearance check reveals the zero-position caret: ${JSON.stringify(zeroRevealed)}`);
+        assert.equal(zeroRevealed.start, 0); assert.equal(zeroRevealed.end, 0); assert(zeroRevealed.focused);
+        return { content, before, selected, retained, zeroBefore, zeroAfter, zeroObscured, zeroRevealed };
     });
     // CR-03: real production textarea boxes, native focus and deferred resize handling.
     for (const viewport of [{ width: 320, height: 600 }, { width: 390, height: 844 }, { width: 599, height: 600 },
@@ -3080,6 +3135,31 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                     return { slot: r(slot), brand: r(brand), word: r(word), ink: ink.toJSON(), compact: style.clip !== 'auto' || style.clipPath !== 'none',
                         docWidth: document.documentElement.scrollWidth, viewport: innerWidth, nav: header.querySelectorAll('[data-nav-item]').length };
                 });
+                if (width >= 900) {
+                    await page.locator('[data-brand-slot]').evaluate(slot => {
+                        const actions = slot.parentElement.lastElementChild;
+                        actions.dataset.wordmarkRecovery = ''; actions.style.width = '1200px'; actions.style.flexShrink = '0';
+                    });
+                    await page.waitForFunction(() => document.querySelector('header [data-wordmark]').getBoundingClientRect().width <= 1);
+                    await page.locator('[data-wordmark-recovery]').evaluate(actions => { actions.style.removeProperty('width'); actions.style.removeProperty('flex-shrink'); });
+                    await page.waitForFunction(() => document.querySelector('header [data-wordmark]').getBoundingClientRect().width > 100);
+                    // Keep viewport and action dimensions fixed; only the intrinsic text size may wake recovery.
+                    await page.locator('[data-brand-slot]').evaluate(slot => {
+                        const host = slot.parentElement, actions = host.lastElementChild, style = getComputedStyle(host);
+                        const word = host.querySelector('[data-wordmark]'), home = host.querySelector('[aria-label="CodeMastery home"]');
+                        const available = home.getBoundingClientRect().width + word.getBoundingClientRect().width / 2;
+                        actions.style.width = `${host.getBoundingClientRect().width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight) - Number.parseFloat(style.columnGap) * (host.children.length - 1) - available}px`;
+                        actions.style.height = `${actions.getBoundingClientRect().height}px`; actions.style.overflow = 'hidden'; actions.dataset.textRecovery = '';
+                    });
+                    await page.waitForFunction(() => document.querySelector('header [data-wordmark]').getBoundingClientRect().width > 100);
+                    const actionWidth = await page.locator('[data-text-recovery]').evaluate(el => el.getBoundingClientRect().width);
+                    await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+                    await page.waitForFunction(() => document.querySelector('header [data-wordmark]').getBoundingClientRect().width <= 1);
+                    await page.evaluate(() => { document.documentElement.style.fontSize = '16px'; });
+                    await page.waitForFunction(() => document.querySelector('header [data-wordmark]').getBoundingClientRect().width > 100);
+                    assert.equal(await page.locator('[data-text-recovery]').evaluate(el => el.getBoundingClientRect().width), actionWidth);
+                    await page.locator('[data-text-recovery]').evaluate(el => { el.style.removeProperty('width'); el.style.removeProperty('height'); el.style.removeProperty('overflow'); });
+                }
                 assert.equal(data.nav, 0); assert.equal(data.compact, scale === 2, 'wordmark compacts only when it genuinely cannot fit');
                 if (width === 390 && scale === 1) assert(data.slot.width >= data.brand.width - 1 && data.brand.width > data.slot.width / 2, 'brand fits all remaining space but cannot fit half of it');
                 assert(data.docWidth <= data.viewport + 1, 'no-navigation header remains contained');
@@ -3427,4 +3507,1187 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
         }
     } finally { await browser.close(); }
     return result;
+}
+
+// R15 regressions reuse the owned build and closed synthetic transport above.
+async function runRefinementEngine(playwright, engine, baseUrl) {
+    const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Real backend persistence/authorization', 'Screen readers', 'Physical devices'] };
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    const run = async (name, viewport, preference, body, { role = 'Learner', restore = true, reducedMotion = 'reduce', touch = false } = {}) => {
+        if (!exploratoryCaseMatches(name)) return;
+        const context = await browser.newContext({ viewport, colorScheme: 'dark', reducedMotion, hasTouch: touch });
+        const api = createApi(); api.state.restore = restore; api.state.role = role;
+        await context.addInitScript(value => localStorage.setItem('codemastery.theme', value), preference);
+        await context.route(u => new URL(u).pathname.startsWith('/api/'), api.handle);
+        const page = await context.newPage(); page.setDefaultTimeout(7000);
+        page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+        try {
+            const measured = await body(page, api);
+            await page.evaluate(() => scrollTo(0, 0));
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            await page.screenshot({ path: path.join(dir, `refinement-${name.replace(/[^a-z0-9]+/gi, '-')}.png`) });
+            result.measurements.push({ name, measured }); result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+        } catch (error) {
+            result.failed.push({ name, error: String(error.stack || error).slice(0, 2000) }); console.log(`FAIL [${engine}] ${name}: ${String(error.message || error).split('\n')[0]}`);
+            await page.screenshot({ path: path.join(dir, `FAILED-${name.replace(/[^a-z0-9]+/gi, '-')}.png`) }).catch(() => {});
+        } finally { await context.close(); }
+    };
+    const goto = async (page, route) => { await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor(); await page.evaluate(() => document.fonts.ready); };
+    const noOverflow = async page => {
+        // ResizeObserver and React commit measured budgets after text or viewport changes.
+        // Poll the actual invariants and read document/header geometry in the same frame.
+        const until = Date.now() + 7000; let measured;
+        do {
+            const header = await headerInteractionGeometry(page);
+            measured = { width: header.width, scroll: header.scroll, overflow: header.overflow, header };
+            if (measured.scroll <= measured.width + 1 && header.overlaps.length + header.unreachable.length === 0) return measured;
+        } while (Date.now() < until);
+        assert(measured.scroll <= measured.width + 1, JSON.stringify(measured));
+        assert.equal(measured.header.overlaps.length + measured.header.unreachable.length, 0, JSON.stringify(measured.header));
+        return measured;
+    };
+    try {
+        for (const preference of ['light', 'dark']) {
+            await run(`CR landing tab sequence ${preference}`, { width: 1440, height: 1000 }, preference, async page => {
+                await goto(page, '/'); await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor();
+                await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex'); });
+                const key = engine === 'webkit' ? 'Alt+Tab' : 'Tab', names = [];
+                for (let i = 0; i < 5; i++) {
+                    await page.keyboard.press(key);
+                    names.push(await page.evaluate(() => { const n = document.activeElement; return n.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : n.getAttribute('aria-label') || n.textContent.trim(); }));
+                }
+                assert.deepEqual(names, ['Skip to main content', 'Catalogue', 'Theme', 'Sign in', 'Create account']);
+                return { names };
+            }, { restore: false });
+            for (const width of [390, 1280]) for (const reducedMotion of ['no-preference', 'reduce']) {
+                await run(`CR membership keyboard cancellation ${width}px ${preference} ${reducedMotion}`, { width, height: 900 }, preference, async (page, api) => {
+                    await goto(page, `/courses/${primaryId}`);
+                    const trigger = page.getByRole('button', { name: 'Course actions', exact: true }); await trigger.waitFor();
+                    const open = async () => {
+                        await trigger.focus(); await page.keyboard.press('Enter');
+                        await page.getByRole('menuitem', { name: 'Assessments', exact: true }).waitFor();
+                        await page.keyboard.press('End');
+                        assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Leave course');
+                        await page.keyboard.press('Enter');
+                        const dialog = page.getByRole('dialog', { name: 'Leave course?', exact: true }); await dialog.waitFor();
+                        await page.waitForFunction(() => document.activeElement?.textContent === 'Cancel');
+                        return dialog;
+                    };
+                    for (const dismissal of ['Cancel', 'Escape']) {
+                        const dialog = await open(), node = await dialog.elementHandle();
+                        await page.keyboard.press(dismissal === 'Cancel' ? 'Enter' : 'Escape');
+                        await page.waitForFunction(el => !el.isConnected, node);
+                        await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Course actions');
+                    }
+                    if (reducedMotion === 'no-preference') {
+                        const dialog = await open(), node = await dialog.elementHandle();
+                        await page.keyboard.press('Escape');
+                        const other = page.getByRole('link', { name: 'My courses', exact: true }).last(); await other.focus();
+                        await page.waitForFunction(el => !el.isConnected, node);
+                        assert(await other.evaluate(el => el === document.activeElement), 'dialog exit preserves later deliberate focus');
+                    }
+                    assert.equal(api.state.requests.filter(r => r.startsWith('DELETE ')).length, 0);
+                    return { restored: true, deletes: 0 };
+                }, { reducedMotion });
+            }
+        }
+
+        for (const preference of ['light', 'dark', 'system']) {
+            for (const width of [320, 600, 900, 1440]) await run(`landing grouping ${width}px ${preference}`, { width, height: 900 }, preference, async page => {
+                await goto(page, '/');
+                await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor();
+                assert.deepEqual(await page.locator('header nav').locator('a').allTextContents(), ['Catalogue']);
+                const controls = page.locator('header :is(a,button):visible');
+                const names = await controls.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : n.textContent.trim()));
+                assert.deepEqual(names, width >= 900 ? ['Catalogue', 'Theme', 'Sign in', 'Create account'] : width >= 600 ? ['Theme', 'Sign in', 'Create account'] : ['Theme', 'Sign in']);
+                if (width >= 900) {
+                    const group = await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox(), brand = await page.locator('header [data-wordmark]').boundingBox();
+                    assert(group.x - brand.x - brand.width <= 40, 'Catalogue directly follows the wordmark');
+                }
+                await page.locator('header button[aria-label^="Theme:"]').focus(); await page.keyboard.press('Enter');
+                const system = page.getByRole('menuitemradio', { name: 'System', exact: true }); await system.waitFor();
+                assert.equal(await system.textContent(), 'System');
+                const description = await system.getAttribute('aria-describedby');
+                assert.equal(await page.locator(`[id="${description}"]`).textContent(), 'Follows your device. Currently Dark.');
+                assert(!(await page.locator('body').innerText()).includes('Matches your device'));
+                await page.keyboard.press('Escape');
+                assert(await page.locator('header button[aria-label^="Theme:"]').evaluate(el => el === document.activeElement), 'Theme restores focus');
+                if (width === 900 || width === 320) { await page.addStyleTag({ content: 'html{font-size:200%}' }); await noOverflow(page); }
+                return { names, ...await noOverflow(page) };
+            }, { restore: false });
+            for (const width of [390, 1280]) await run(`membership hierarchy recovery ${width}px ${preference}`, { width, height: 900 }, preference, async (page, api) => {
+                await goto(page, `/courses/${primaryId}`);
+                await page.getByRole('link', { name: 'Open course', exact: true }).waitFor();
+                assert.equal(await page.locator('main header .MuiButton-contained').count(), 1, 'one primary');
+                assert.equal(await page.getByRole('link', { name: 'My courses', exact: true }).last().getAttribute('href'), '/my-courses');
+                const trigger = page.getByRole('button', { name: 'Course actions', exact: true });
+                await trigger.focus(); await page.keyboard.press('Enter');
+                assert.equal(await page.getByRole('menuitem', { name: 'Assessments', exact: true }).getAttribute('href'), `/courses/${primaryId}/assessments`);
+                await page.keyboard.press('Escape'); assert(await trigger.evaluate(el => el === document.activeElement));
+                await trigger.click(); await page.getByRole('menuitem', { name: 'Leave course', exact: true }).click();
+                const dialog = page.getByRole('dialog', { name: 'Leave course?', exact: true }); await dialog.waitFor();
+                await page.waitForFunction(() => document.activeElement?.textContent === 'Cancel');
+                assert.equal(api.state.requests.filter(r => r.startsWith('DELETE ')).length, 0);
+                await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+                await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Course actions');
+                await page.keyboard.press('Enter'); await page.getByRole('menuitem', { name: 'Leave course', exact: true }).click();
+                await dialog.getByRole('button', { name: 'Leave course', exact: true }).click();
+                await page.getByRole('button', { name: 'Re-enroll', exact: true }).waitFor();
+                await page.waitForFunction(() => document.activeElement?.textContent === 'Re-enroll');
+                assert.equal(api.state.requests.filter(r => r.startsWith('DELETE ')).length, 1);
+                await page.getByRole('button', { name: 'Re-enroll', exact: true }).click();
+                await page.getByRole('link', { name: 'Open course', exact: true }).waitFor();
+                assert.equal(api.state.requests.filter(r => r.startsWith('PUT ')).length, 1);
+                api.state.memberships.set(primaryId, 'completed'); await page.reload();
+                await page.getByRole('status').filter({ hasText: 'Membership: Completed' }).waitFor();
+                assert.equal(await page.locator('main header .MuiButton-contained').count(), 1);
+                if (width === 390) { await page.addStyleTag({ content: 'html{font-size:200%}' }); await noOverflow(page); }
+                return await noOverflow(page);
+            });
+            await run(`identity across profile reload ${preference}`, { width: 1280, height: 900 }, preference, async (page, api) => {
+                await goto(page, '/profile');
+                const colors = () => page.locator('[data-monogram]').evaluateAll(nodes => nodes.map(el => ({ slot: el.dataset.monogram, background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color, text: el.textContent })));
+                const first = await colors(); assert.equal(first.length, 2); assert.equal(first[0].slot, first[1].slot); assert.equal(first[0].background, first[1].background);
+                assert(contrast(first[0].color.match(/[\d.]+/g).slice(0, 3).map(Number), first[0].background.match(/[\d.]+/g).slice(0, 3).map(Number)) >= 4.5);
+                api.state.displayName = 'Đặng'; await page.reload(); await page.getByRole('heading', { name: 'Profile', exact: true }).waitFor();
+                const next = await colors(); assert.equal(next[0].text, 'Đ'); assert.equal(next[0].slot, first[0].slot);
+                assert(!(await page.locator('header').first().innerHTML()).includes(instructorId), 'the identity seed is absent from header markup');
+                if (preference === 'system') { await page.emulateMedia({ colorScheme: 'light' }); assert.deepEqual((await colors()).map(c => c.background), next.map(c => c.background)); }
+                return { first, next };
+            });
+        }
+        await run('membership mutation failure preserves focus and read-only recovery', { width: 390, height: 844 }, 'dark', async (page, api) => {
+            await goto(page, `/courses/${primaryId}`); await page.getByRole('link', { name: 'Open course', exact: true }).waitFor();
+            await page.getByRole('button', { name: 'Course actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Leave course', exact: true }).click();
+            api.state.fail.set(`/courses/${primaryId}/membership`, 500);
+            await page.getByRole('dialog', { name: 'Leave course?', exact: true }).getByRole('button', { name: 'Leave course', exact: true }).click();
+            const retry = page.getByRole('button', { name: 'Try again', exact: true }); await retry.waitFor();
+            // A refused leave keeps the existing menu trigger mounted: restore there, as Cancel does.
+            try { await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Course actions'); }
+            catch (error) { throw new Error(`${error.message}; focus=${JSON.stringify(await page.evaluate(() => ({ tag: document.activeElement?.tagName, label: document.activeElement?.getAttribute('aria-label'), text: document.activeElement?.textContent?.slice(0, 80) })))}`); }
+            assert.equal(api.state.requests.filter(r => r.startsWith('DELETE ')).length, 1);
+            api.state.fail.clear(); await retry.click(); await retry.waitFor({ state: 'hidden' });
+            await page.waitForFunction(() => document.activeElement?.textContent === 'Open course');
+            assert.equal(api.state.requests.filter(r => r.startsWith('DELETE ')).length, 1, 'recovery reads status without replaying the failed mutation');
+            assert.equal(await page.getByRole('status').filter({ hasText: 'Membership: Active' }).count(), 1);
+            return await noOverflow(page);
+        });
+        for (const role of ['Instructor', 'Administrator']) await run(`role shell ${role}`, { width: 1280, height: 900 }, 'dark', async (page, api) => {
+            await goto(page, `/courses/${primaryId}`);
+            await page.getByRole('button', { name: new RegExp(`^Account menu.*${role}`) }).waitFor();
+            const expected = role === 'Instructor' ? ['Theme', 'Notifications', 'Account menu'] : ['Theme', 'Account menu'];
+            const order = await page.locator('header :is(a,button)[aria-label]').evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label')).filter(n => /^(Theme|Notifications|Account menu)/.test(n)).map(n => n.replace(/^(Theme|Notifications|Account menu).*/, '$1')));
+            assert.deepEqual(order, expected);
+            assert.equal(await page.getByRole('button', { name: 'Course actions' }).count(), 0);
+            assert(!(await page.locator('main').innerText()).includes('Course membership is available'));
+            assert(!api.state.requests.some(r => r.includes('/membership')));
+            const reflow = [];
+            for (const width of [899, 900, 901, 1200, 1440]) for (const scale of [2, 1]) {
+                await page.setViewportSize({ width, height: 900 });
+                await page.evaluate(value => { document.documentElement.style.fontSize = `${16 * value}px`; }, scale);
+                await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
+                const geometry = await noOverflow(page);
+                assert(geometry.header.controls.every(control => control.right - control.left >= 44 - .5), 'header preserves its interactive target widths');
+                reflow.push({ width, scale, ...geometry });
+                if (width === 900 && scale === 2) await page.screenshot({ path: path.join(dir, `refinement-role-shell-${role}-900-text-200.png`) });
+            }
+            // Geometry can already be valid while the measured wordmark restoration is committing.
+            await page.waitForFunction(() => getComputedStyle(document.querySelector('header [data-wordmark]')).clip === 'auto');
+            const compact = await page.locator('header [data-wordmark]').evaluate(n => getComputedStyle(n).clipPath !== 'none' || getComputedStyle(n).clip !== 'auto');
+            assert(!compact, 'the full wordmark returns when its measured budget fits');
+            await goto(page, '/profile');
+            await page.setViewportSize({ width: 1200, height: 900 });
+            await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+            await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
+            await noOverflow(page);
+            await page.evaluate(() => { document.documentElement.style.fontSize = '16px'; });
+            await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
+            await noOverflow(page);
+            await page.waitForFunction(() => !document.querySelector('header [data-nav-icon-only="true"]'));
+            assert.equal(await page.locator('header [data-nav-icon-only="true"]').count(), 0, 'full navigation labels return after text shrinks even without an active top-nav item');
+            await page.setViewportSize({ width: 900, height: 900 });
+            await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+            await noOverflow(page);
+            await page.waitForFunction(() => getComputedStyle(document.querySelector('header [data-wordmark]')).clip !== 'auto');
+            await page.evaluate(() => { document.documentElement.style.fontSize = '16px'; });
+            await noOverflow(page);
+            await page.waitForFunction(() => getComputedStyle(document.querySelector('header [data-wordmark]')).clip === 'auto');
+            return { order, reflow, profileTextRestored: true, compactBrandTextRestored: true, ...await noOverflow(page) };
+        }, { role });
+        await run('navigation focus survives measured compaction', { width: 1440, height: 900 }, 'light', async page => {
+            await goto(page, '/admin');
+            const link = page.locator('header nav').getByRole('link', { name: 'Catalogue', exact: true });
+            await link.focus();
+            for (const scale of [2, 1, 2, 1]) {
+                await page.evaluate(value => { document.documentElement.style.fontSize = `${16 * value}px`; }, scale);
+                await page.waitForFunction(compact => !!document.querySelector('header [data-nav-icon-only="true"]') === compact, scale === 2);
+                await noOverflow(page);
+                assert(await link.evaluate(node => document.activeElement === node), 'measurement retains the focused navigation link');
+            }
+            return { focusRetained: true };
+        }, { role: 'Administrator' });
+        await run('drawer System description and identity forced colours', { width: 320, height: 844 }, 'system', async page => {
+            await goto(page, '/profile'); await page.getByRole('button', { name: 'Toggle navigation' }).click();
+            const group = page.getByRole('radiogroup', { name: 'Theme' }); await group.waitFor();
+            const system = group.getByRole('radio', { name: 'System', exact: true });
+            const id = await system.getAttribute('aria-describedby'); assert((await page.locator(`[id="${id}"]`).textContent()).includes('Currently Dark'));
+            await system.focus(); await page.keyboard.press('ArrowRight'); assert.equal(await group.getByRole('radio', { name: 'Light', exact: true }).getAttribute('aria-checked'), 'true');
+            await page.keyboard.press('Escape');
+            if (engine === 'chromium') {
+                await page.emulateMedia({ forcedColors: 'active' });
+                const border = await page.locator('main [data-monogram]').evaluate(el => getComputedStyle(el).borderTopStyle); assert.notEqual(border, 'none');
+            } else result.notExercised.push('Forced colours emulation unavailable in WebKit');
+            return await noOverflow(page);
+        });
+        // PR340 follow-up: hover paint owns the same rounded region as the native action.
+        const hoverPaint = async locator => locator.evaluate(el => {
+            const css = getComputedStyle(el), rect = el.getBoundingClientRect();
+            let parent = el.parentElement;
+            while (parent && getComputedStyle(parent).backgroundColor === 'rgba(0, 0, 0, 0)') parent = parent.parentElement;
+            return { background: css.backgroundColor, parentBackground: parent && getComputedStyle(parent).backgroundColor,
+                colour: css.color, decoration: css.textDecorationLine, radius: css.borderRadius, transform: css.transform,
+                width: rect.width, height: rect.height, x: rect.x, y: rect.y, transition: css.transitionDuration,
+                href: el.getAttribute('href'), focus: css.outlineStyle, focusWidth: css.outlineWidth };
+        });
+        const checkHoverTiming = (paint, reducedMotion) => {
+            const durations = paint.transition.split(',').map(value => Number.parseFloat(value));
+            assert(durations.every(value => reducedMotion === 'reduce' ? value <= .001 : Math.abs(value - .12) <= Number.EPSILON), 'shared hover timing follows Fast and reduced motion');
+        };
+        const hoverSettled = async locator => {
+            await locator.hover();
+            await locator.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished.catch(() => {}))));
+        };
+        for (const preference of ['light', 'dark']) for (const width of [390, 1536]) for (const reducedMotion of ['no-preference', 'reduce']) {
+            await run(`hover refinement home ${preference} ${width}px ${reducedMotion}`, { width, height: 1000 }, preference, async (page, api) => {
+                api.state.memberships.set(courses[1].id, 'active');
+                await goto(page, '/home');
+                const list = page.getByRole('list', { name: 'Your active courses' }), rows = list.locator(':scope > li');
+                await rows.nth(1).waitFor();
+                const results = [];
+                for (const row of [rows.first(), rows.last()]) {
+                    // Below lg the stacked Up next groups can push a row below the fold; hovering would scroll it.
+                    await row.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
+                    const before = await hoverPaint(row); await hoverSettled(row);
+                    const hover = await hoverPaint(row); checkHoverTiming(hover, reducedMotion);
+                    await page.screenshot({ path: path.join(dir, `home-hover-${preference}-${width}-${reducedMotion}-${results.length}.png`) });
+                    const tokens = await row.evaluate(el => {
+                        const css = getComputedStyle(el), root = getComputedStyle(document.documentElement);
+                        return { hover: root.getPropertyValue('--mui-palette-roles-bg-hover').trim(), canvas: root.getPropertyValue('--mui-palette-roles-bg-canvas').trim(),
+                            firstRadius: css.borderTopLeftRadius, lastRadius: css.borderBottomLeftRadius, clip: getComputedStyle(el.parentElement).overflow };
+                    });
+                    assert.notEqual(hover.background, before.background, 'course row has visible feedback');
+                    const canvas = await page.evaluate(() => { const probe = document.createElement('div'); probe.style.backgroundColor = 'var(--mui-palette-roles-bg-canvas)'; document.body.append(probe); const value = getComputedStyle(probe).backgroundColor; probe.remove(); return value; });
+                    assert.notEqual(hover.background.replace(/\s/g, ''), canvas.replace(/\s/g, ''), 'hover must not erase the surface against the canvas');
+                    assert.equal(tokens.clip, 'hidden');
+                    assert.equal(results.length ? tokens.lastRadius : tokens.firstRadius, '24px', 'first/last row keeps its containing endcap');
+                    assert.deepEqual([hover.x, hover.y, hover.width, hover.height], [before.x, before.y, before.width, before.height]);
+                    assert.equal(hover.transform, 'none');
+                    const link = row.locator('[data-tile-link]');
+                    await page.keyboard.press('Tab'); await link.focus();
+                    assert.equal(await row.evaluate(el => getComputedStyle(el).outlineStyle), 'solid', 'row owns a visible inset keyboard ring');
+                    results.push({ before, hover, tokens });
+                }
+                // The secondary action remains an independent link, never swallowed by the stretched title.
+                assert.equal(await list.getByRole('link', { name: /^Next lesson in/ }).count(), 2);
+                assert.equal(api.state.requests.filter(r => /^(POST|PUT|DELETE) /.test(r) && !r.includes('/api/auth/refresh')).length, 0, 'hover performs no domain writes');
+                return { results, ...await noOverflow(page) };
+            }, { reducedMotion });
+            await run(`hover refinement notifications ${preference} ${width}px ${reducedMotion}`, { width, height: 1000 }, preference, async (page, api) => {
+                const message = 'Your practice quiz result in "Python Fundamentals" is ready (attempt 2).';
+                const longMessage = 'New review recommendation: '.repeat(12) + 'Variables and assignment.';
+                api.state.notifications = [message, longMessage, 'Legacy notification remains readable.'].map((message, i) => ({
+                    id: `00000000-0000-4000-8077-${String(i + 1).padStart(12, '0')}`, message, read: i === 1, createdAt: new Date().toISOString(),
+                    ...(i < 2 ? { destination: { kind: 'LESSON', courseId: primaryId, resourceId: '00000000-0000-4000-8003-000000000001' } } : {}),
+                }));
+                await goto(page, '/notifications');
+                const link = page.getByRole('link', { name: message, exact: true }); await link.waitFor();
+                const results = [];
+                for (const name of [message, longMessage]) {
+                    const target = page.getByRole('link', { name, exact: true }); await target.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
+                    const before = await hoverPaint(target); await hoverSettled(target); const hover = await hoverPaint(target); checkHoverTiming(hover, reducedMotion);
+                    await page.screenshot({ path: path.join(dir, `notification-hover-${preference}-${width}-${reducedMotion}-${results.length}.png`) });
+                    assert.equal(before.decoration, 'none', 'long messages are not a blue underlined paragraph');
+                    assert.equal(hover.decoration, 'none'); assert.notEqual(hover.background, before.background);
+                    assert.equal(hover.radius, '12px'); assert.equal(hover.transform, 'none');
+                    assert.deepEqual([hover.x, hover.y, hover.width, hover.height], [before.x, before.y, before.width, before.height]);
+                    assert(hover.height >= 44); assert.equal(hover.href, before.href);
+                    assert.equal(await target.locator('time').count(), 1, 'timestamp belongs to the same primary hit region');
+                    const read = page.getByRole('button', { name: 'Mark as read', exact: true }).first();
+                    const overlap = await target.evaluate((el, other) => { const a = el.getBoundingClientRect(), b = other.getBoundingClientRect(); return Math.min(a.right,b.right) > Math.max(a.left,b.left) && Math.min(a.bottom,b.bottom) > Math.max(a.top,b.top); }, await read.elementHandle());
+                    assert.equal(overlap, false, 'read control has no overlap with the destination link');
+                    await page.keyboard.press('Tab'); await target.focus(); const focus = await hoverPaint(target);
+                    assert.equal(focus.focus, 'solid'); assert.equal(focus.focusWidth, '2px');
+                    results.push({ before, hover, focus });
+                }
+                const writesBefore = api.state.requests.filter(r => r.startsWith('PUT ')).length;
+                const [newTab] = await Promise.all([page.context().waitForEvent('page'), link.click({ modifiers: ['ControlOrMeta'] })]);
+                await newTab.waitForURL(`**/courses/${primaryId}/lessons/00000000-0000-4000-8003-000000000001`);
+                await newTab.close();
+                assert.equal(new URL(page.url()).pathname, '/notifications', 'modified activation opens the canonical destination in a separate tab');
+                await page.getByRole('button', { name: 'Mark as read', exact: true }).first().click();
+                await page.getByText('Marked notification as read.', { exact: true }).waitFor();
+                assert.equal(new URL(page.url()).pathname, '/notifications');
+                assert.equal(api.state.requests.filter(r => r.startsWith('PUT ')).length, writesBefore + 1);
+                assert.equal(await page.getByRole('link', { name: 'Legacy notification remains readable.', exact: true }).count(), 0);
+                const samples = (await page.evaluate(sampleText)).filter(s => /practice quiz result|review recommendation|Dec/.test(s.text));
+                samples.forEach(s => { s.ratio = contrast(s.color, s.bg); s.required = s.large ? 3 : 4.5; });
+                assert(samples.length >= 2); assert(samples.every(s => s.ratio >= s.required), JSON.stringify(samples));
+                return { results, contrast: samples, ...await noOverflow(page) };
+            }, { reducedMotion });
+        }
+
+        for (const preference of ['light', 'dark']) for (const width of [390, 1536]) for (const reducedMotion of ['no-preference', 'reduce']) {
+            await run(`hover refinement controls ${preference} ${width}px ${reducedMotion}`, { width, height: 1000 }, preference, async page => {
+                await goto(page, '/preview?screen=overview');
+                const actions = page.getByRole('region', { name: 'Actions and inputs', exact: true }), samples = [];
+                for (const name of ['Primary action', 'Secondary', 'Text link action', 'Open', 'Edit', 'More actions']) {
+                    const button = actions.getByRole('button', { name, exact: true }); await button.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
+                    const before = await hoverPaint(button); await hoverSettled(button); const hover = await hoverPaint(button); checkHoverTiming(hover, reducedMotion);
+                    assert(before.background !== hover.background || before.colour !== hover.colour || before.decoration !== hover.decoration, `${name} has visible feedback`);
+                    assert.deepEqual([hover.x, hover.y, hover.width, hover.height], [before.x, before.y, before.width, before.height]);
+                    assert.equal(hover.transform, 'none');
+                    const active = await button.boundingBox(); await page.mouse.move(active.x + active.width / 2, active.y + active.height / 2); await page.mouse.down();
+                    const pressed = await hoverPaint(button); await page.mouse.up();
+                    if (reducedMotion === 'reduce') assert.equal(pressed.transform, 'none', 'reduced motion suppresses button press scaling');
+                    samples.push({ name, before, hover, pressed });
+                }
+                const disabled = actions.getByRole('button', { name: 'Disabled', exact: true });
+                await disabled.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1); const disabledBefore = await hoverPaint(disabled);
+                const disabledBox = await disabled.boundingBox(); await page.mouse.move(disabledBox.x + disabledBox.width / 2, disabledBox.y + disabledBox.height / 2);
+                const disabledHover = await hoverPaint(disabled);
+                assert.equal(disabledHover.background, disabledBefore.background); assert.equal(disabledHover.colour, disabledBefore.colour); assert.equal(disabledHover.transform, 'none');
+                const segments = actions.getByRole('group', { name: 'Segmented control' }), selected = segments.locator('[aria-pressed="true"]'), other = segments.getByRole('button', { name: 'All', exact: true });
+                await selected.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
+                const pseudo = locator => locator.evaluate(el => ({ bg: getComputedStyle(el, '::before').backgroundColor, pressed: el.getAttribute('aria-pressed') }));
+                const selectedBefore = await pseudo(selected), otherBefore = await pseudo(other); await hoverSettled(other);
+                assert.notEqual((await pseudo(other)).bg, otherBefore.bg); assert.deepEqual(await pseudo(selected), selectedBefore);
+                await page.keyboard.press('Tab'); await other.focus();
+                assert.equal(await other.evaluate(el => getComputedStyle(el, '::before').outlineStyle), 'solid');
+                const select = actions.getByRole('combobox', { name: 'Select', exact: true }); await select.click();
+                const selectedOption = page.getByRole('option', { name: 'Option B', exact: true }), option = page.getByRole('option', { name: 'Option A', exact: true });
+                const selectedOptionBefore = await hoverPaint(selectedOption); await page.mouse.move(1, 1); const optionBefore = await hoverPaint(option); await hoverSettled(option);
+                assert.notEqual((await hoverPaint(option)).background, optionBefore.background);
+                assert.equal(await selectedOption.getAttribute('aria-selected'), 'true'); assert.equal((await hoverPaint(selectedOption)).background, selectedOptionBefore.background);
+                await page.keyboard.press('Escape');
+                const tableRow = width < 600 ? page.getByRole('list', { name: 'Sample table' }).locator(':scope > li').first() : page.getByRole('table', { name: 'Sample table' }).locator('tbody tr').first();
+                await tableRow.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1); const rowBefore = await hoverPaint(tableRow); await hoverSettled(tableRow); const rowHover = await hoverPaint(tableRow);
+                assert.notEqual(rowHover.background, rowBefore.background); assert.equal(rowHover.transform, 'none');
+                if (width >= 600) {
+                    // WebKit propagates the animated inherited value to sticky cells on its next style frame.
+                    await page.waitForFunction(el => getComputedStyle(el.querySelector('th')).backgroundColor === getComputedStyle(el).backgroundColor, await tableRow.elementHandle());
+                    assert.equal(await tableRow.locator('th').evaluate(el => getComputedStyle(el).backgroundColor), rowHover.background, 'sticky first cell has continuous settled row paint');
+                }
+                await goto(page, '/preview?screen=mastery');
+                await page.getByRole('button', { name: 'List view', exact: true }).click();
+                const selectedRow = page.locator(width < 600 ? 'main li[aria-current="true"]' : 'main tbody tr.Mui-selected');
+                await selectedRow.waitFor(); await selectedRow.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1); const selectedRowBefore = await hoverPaint(selectedRow); await hoverSettled(selectedRow);
+                assert.equal((await hoverPaint(selectedRow)).background, selectedRowBefore.background, 'hover never replaces the selected row wash');
+                await goto(page, '/home');
+                if (width < 900) await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
+                const nav = page.getByRole('navigation', { name: 'Main navigation', exact: true }), catalogue = nav.getByRole('link', { name: 'Catalogue', exact: true });
+                await page.mouse.move(1, 1); const navBefore = await hoverPaint(catalogue); await hoverSettled(catalogue); const navHover = await hoverPaint(catalogue);
+                assert(navBefore.background !== navHover.background || navBefore.colour !== navHover.colour); assert.equal(navHover.transform, 'none');
+                assert.equal(await nav.getByRole('link', { name: 'Home', exact: true }).getAttribute('aria-current'), 'page');
+                if (width < 900) await page.keyboard.press('Escape');
+                return { samples, disabledBefore, disabledHover, rowBefore, rowHover, navBefore, navHover, ...await noOverflow(page) };
+            }, { reducedMotion });
+        }
+        for (const preference of ['light', 'dark']) for (const width of [390, 800]) await run(`hover refinement touch ${preference} ${width}px`, { width, height: 844 }, preference, async (page, api) => {
+            await goto(page, '/home');
+            assert.equal(await page.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches), false);
+            const row = page.getByRole('list', { name: 'Your active courses' }).locator(':scope > li').first();
+            const before = await hoverPaint(row); await row.hover(); const hover = await hoverPaint(row);
+            assert.equal(hover.background, before.background); assert.equal(hover.transform, 'none');
+            api.state.notifications = [{ id: instructorId, message: 'A touch-accessible lesson update.', read: true, createdAt: new Date().toISOString(), destination: { kind: 'LESSON', courseId: primaryId, resourceId: '00000000-0000-4000-8003-000000000001' } }];
+            await goto(page, '/notifications');
+            const link = page.getByRole('link', { name: 'A touch-accessible lesson update.', exact: true }); await link.waitFor();
+            const linkBefore = await hoverPaint(link); await link.hover(); const linkHover = await hoverPaint(link);
+            assert.equal(linkHover.background, linkBefore.background); assert.equal(linkHover.transform, 'none');
+            // Shared rows must not retain a mouse-only wash on a coarse-pointer device.
+            const notificationUrl = page.url();
+            await goto(page, '/preview?screen=overview');
+            const tableRow = width < 600 ? page.getByRole('list', { name: 'Sample table' }).locator(':scope > li').first() : page.getByRole('table', { name: 'Sample table' }).locator('tbody tr').first();
+            await tableRow.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1); const tableBefore = await hoverPaint(tableRow); await tableRow.hover();
+            assert.equal((await hoverPaint(tableRow)).background, tableBefore.background);
+            await page.goto(notificationUrl); await link.waitFor();
+            await link.tap(); await page.waitForURL(`**/courses/${primaryId}/lessons/00000000-0000-4000-8003-000000000001`);
+            return { before, hover, linkBefore, linkHover };
+        }, { touch: true });
+
+        for (const preference of ['light', 'dark']) for (const reducedMotion of ['no-preference', 'reduce']) {
+            await run(`hover refinement graph and quiz ${preference} ${reducedMotion}`, { width: 1536, height: 1000 }, preference, async page => {
+                const graphs = [];
+                for (const route of ['/preview?screen=mastery', '/preview?screen=course-editor&tab=skills']) {
+                    await goto(page, route);
+                    const node = page.locator('main .react-flow__node button').first(); await node.waitFor(); await node.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
+                    const before = await hoverPaint(node), shadow = await node.evaluate(el => getComputedStyle(el).boxShadow);
+                    await hoverSettled(node); const hover = await hoverPaint(node);
+                    if (route.includes('course-editor')) checkHoverTiming(hover, reducedMotion);
+                    assert(before.background !== hover.background || await node.evaluate(el => getComputedStyle(el).boxShadow) !== shadow);
+                    assert.deepEqual([hover.x, hover.y, hover.width, hover.height], [before.x, before.y, before.width, before.height]); assert.equal(hover.transform, 'none');
+                    await node.click(); assert.equal(await node.getAttribute('aria-pressed'), 'true'); await page.mouse.move(1, 1);
+                    await node.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))));
+                    const selectedShadow = await node.evaluate(el => getComputedStyle(el).boxShadow); await hoverSettled(node);
+                    assert.equal(await node.evaluate(el => getComputedStyle(el).boxShadow), selectedShadow, 'selection ring/elevation survives node hover');
+                    graphs.push({ route, before, hover, selectedShadow });
+                }
+                const api = createExploratoryApi('Learner', { attempt: true }); await page.route(u => u.pathname.startsWith('/api/'), api.handle);
+                const quizzes = [];
+                for (const route of ['/preview?screen=quiz-attempt', `/courses/${api.ids.course}/quizzes/${api.ids.quiz}/attempt?attemptId=${api.ids.attempt}`]) {
+                    await goto(page, route);
+                    const question = page.locator('aside[aria-label="Question navigator"] button[aria-label^="Question "]').first();
+                    await question.waitFor(); await question.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
+                    const before = await hoverPaint(question), current = await question.getAttribute('aria-current'), ring = await question.evaluate(el => getComputedStyle(el).boxShadow);
+                    await hoverSettled(question); const hover = await hoverPaint(question); checkHoverTiming(hover, reducedMotion);
+                    assert.notEqual(hover.background, before.background); assert.equal(hover.transform, 'none');
+                    assert.deepEqual([hover.x, hover.y, hover.width, hover.height], [before.x, before.y, before.width, before.height]);
+                    assert.equal(await question.getAttribute('aria-current'), current); assert.equal(await question.evaluate(el => getComputedStyle(el).boxShadow), ring);
+                    quizzes.push({ route, before, hover });
+                }
+                assert.equal(api.unexpected.length, 0, JSON.stringify(api.unexpected));
+                return { graphs, quizzes };
+            }, { reducedMotion });
+        }
+
+        for (const preference of ['light', 'dark']) for (const reducedMotion of ['no-preference', 'reduce']) {
+            await run(`PR340 guidance action hover ${preference} ${reducedMotion}`, { width: 1536, height: 1000 }, preference, async page => {
+                const api = createExploratoryApi('Learner', { recommendedPractice: true });
+                await page.route(u => u.pathname.startsWith('/api/'), api.handle);
+                await goto(page, `/courses/${api.ids.course}/learn`);
+                const link = page.getByRole('link', { name: 'Open lesson', exact: true }); await link.waitFor();
+                const measure = () => link.evaluate(el => {
+                    const css = getComputedStyle(el), arrow = getComputedStyle(el.querySelector('svg'));
+                    const matrix = transform => transform === 'none' ? { x: 0, y: 0 } : { x: new DOMMatrixReadOnly(transform).m41, y: new DOMMatrixReadOnly(transform).m42 };
+                    const box = el.getBoundingClientRect(), card = el.closest('[data-guidance-tone]');
+                    return { background: css.backgroundColor, card: getComputedStyle(card).backgroundColor,
+                        body: getComputedStyle(card.querySelector('[data-guidance-body]')).backgroundColor,
+                        button: matrix(css.transform), arrow: matrix(arrow.transform), transition: css.transitionDuration,
+                        colour: css.color, cssHeight: css.height, cssWidth: css.width, height: box.height, width: box.width, href: el.getAttribute('href') };
+                });
+                const before = await measure(); await link.hover();
+                await page.waitForFunction(({ reducedMotion }) => {
+                    const link = [...document.querySelectorAll('[data-guidance-action]')].find(el => el.textContent.includes('Open lesson'));
+                    const css = getComputedStyle(link), arrow = getComputedStyle(link.querySelector('svg'));
+                    if (reducedMotion === 'reduce') return css.transform === 'none' && css.transitionProperty === 'none' && arrow.transitionProperty === 'none';
+                    return css.transform !== 'none' && new DOMMatrixReadOnly(css.transform).m42 === -1
+                        && arrow.transform !== 'none' && new DOMMatrixReadOnly(arrow.transform).m41 === 2;
+                }, { reducedMotion });
+                const hover = await measure();
+                assert.notEqual(hover.background, before.background, 'hover has visible neutral fill feedback');
+                assert.notEqual(hover.background, hover.card, 'hover never blends into its outer card');
+                assert.notEqual(hover.background, hover.body, 'hover stays distinct from the inner layer');
+                assert.equal(hover.cssHeight, before.cssHeight); assert.equal(hover.cssWidth, before.cssWidth);
+                assert(Math.abs(hover.height - before.height) < .01 && Math.abs(hover.width - before.width) < .01, 'transformed rectangles differ only by sub-centipixel engine rounding');
+                assert(Math.round(hover.height * 100) / 100 >= 44); assert.equal(hover.href, before.href, 'hover changes no destination');
+                assert.equal(hover.button.y, reducedMotion === 'reduce' ? 0 : -1);
+                assert.equal(hover.arrow.x, reducedMotion === 'reduce' ? 0 : 2);
+                return { before, hover };
+            }, { reducedMotion });
+        }
+        for (const preference of ['light', 'dark']) for (const reducedMotion of ['no-preference', 'reduce']) {
+            await run(`PR340 shared card hover ${preference} ${reducedMotion}`, { width: 1536, height: 1000 }, preference, async page => {
+                const api = createExploratoryApi('Learner', { recommendedPractice: true });
+                await page.route(u => u.pathname.startsWith('/api/'), api.handle);
+                await goto(page, `/courses/${api.ids.course}/learn`);
+                await page.getByText('Recommended practice', { exact: true }).waitFor();
+                const samples = [];
+                for (const kind of ['guidance-action', 'stat', 'interactive', 'static']) {
+                    if (kind === 'static') await goto(page, '/preview?screen=course-editor&tab=settings');
+                    const card = page.locator(`[data-card="${kind}"]`).first(); await card.waitFor();
+                    await card.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
+                    const measure = () => card.evaluate(el => {
+                        const css = getComputedStyle(el), rect = el.getBoundingClientRect();
+                        return { shadow: css.boxShadow, y: css.transform === 'none' ? 0 : new DOMMatrixReadOnly(css.transform).m42,
+                            background: css.backgroundColor, cursor: css.cursor, cssHeight: css.height, cssWidth: css.width, width: rect.width, height: rect.height,
+                            links: [...el.querySelectorAll('a')].map(a => a.getAttribute('href')), buttons: el.querySelectorAll('button').length };
+                    });
+                    const before = await measure(), element = await card.elementHandle(); await card.hover();
+                    const lift = ['guidance-action', 'interactive'].includes(kind) && reducedMotion !== 'reduce';
+                    await page.waitForFunction(({ el, lift, oldShadow }) => {
+                        const css = getComputedStyle(el), y = css.transform === 'none' ? 0 : new DOMMatrixReadOnly(css.transform).m42;
+                        return y === (lift ? -2 : 0) && css.boxShadow !== 'none' && css.boxShadow !== oldShadow
+                            && !el.getAnimations().some(animation => animation.playState === 'running');
+                    }, { el: element, lift, oldShadow: before.shadow });
+                    const hover = await measure();
+                    assert.equal(hover.y, lift ? -2 : 0); assert.equal(hover.background, before.background);
+                    assert.equal(hover.cursor, before.cursor, 'visual feedback does not invent a pointer cursor');
+                    assert.equal(hover.cssHeight, before.cssHeight); assert.equal(hover.cssWidth, before.cssWidth);
+                assert(Math.abs(hover.height - before.height) < .01 && Math.abs(hover.width - before.width) < .01, 'transformed rectangles differ only by sub-centipixel engine rounding');
+                    assert.deepEqual(hover.links, before.links); assert.equal(hover.buttons, before.buttons);
+                    samples.push({ kind, before, hover });
+                }
+                return samples;
+            }, { reducedMotion });
+        }
+        for (const preference of ['light', 'dark']) for (const width of [390, 1536]) await run(`PR340 adjacent recommendation and practice ${preference} ${width}px`, { width, height: 1000 }, preference, async page => {
+            const api = createExploratoryApi('Learner', { recommendedPractice: true });
+            await page.route(u => u.pathname.startsWith('/api/'), api.handle);
+            await goto(page, `/courses/${api.ids.course}/learn`);
+            await page.getByText('Recommended practice', { exact: true }).waitFor();
+            const cards = page.locator('main [data-guidance-tone="lilac"]');
+            assert.equal(await cards.count(), 2);
+            const surfaces = await cards.evaluateAll(nodes => nodes.map(n => ({ family: n.dataset.guidanceSurface, intensity: n.dataset.guidanceIntensity, background: getComputedStyle(n).backgroundColor, body: getComputedStyle(n.querySelector('[data-guidance-body]')).backgroundColor })));
+            assert.deepEqual(surfaces.map(n => n.family), ['lilac', 'lilac']);
+            assert.deepEqual(surfaces.map(n => n.intensity), ['tint', 'tint']);
+            assert.equal(surfaces[0].background, surfaces[1].background, 'the Leader explicitly selected matching Lilac recommendation cards');
+            assert.equal(surfaces[0].body, surfaces[1].body);
+            for (const surface of surfaces) assert.notEqual(surface.background, surface.body);
+            assert.equal(api.unexpected.length, 0, JSON.stringify(api.unexpected));
+            const contrast = await cards.evaluateAll(cards => {
+                const rgb = color => (color.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+                const luminance = value => rgb(value).map(x => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }).reduce((sum, x, index) => sum + x * [.2126, .7152, .0722][index], 0);
+                const ratio = (a, b) => { const [lo, hi] = [luminance(a), luminance(b)].sort((a, b) => a - b); return (hi + .05) / (lo + .05); };
+                const samples = [];
+                for (const card of cards) {
+                    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+                    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                        if (!node.textContent.trim() || !node.parentElement.checkVisibility() || node.parentElement.closest('svg')) continue;
+                        let parent = node.parentElement, background;
+                        while (parent) { const color = getComputedStyle(parent).backgroundColor; if (color.startsWith('rgb(') || /, 1\)$/.test(color)) { background = color; break; } parent = parent.parentElement; }
+                        if (background) samples.push({ text: node.textContent.slice(0, 40), ratio: ratio(getComputedStyle(node.parentElement).color, background), required: 4.5 });
+                    }
+                    const glyph = card.querySelector('svg');
+                    samples.push({ text: 'Semantic glyph', ratio: ratio(getComputedStyle(glyph).color, getComputedStyle(card).backgroundColor), required: 3 });
+                }
+                return samples;
+            });
+            assert(contrast.length > 4); assert(contrast.every(sample => sample.ratio + .01 >= sample.required), JSON.stringify(contrast));
+            return { surfaces, contrast, ...await noOverflow(page) };
+        });
+        for (const preference of ['light', 'dark']) for (const screen of ['course', 'lesson', 'learner-home', 'mastery']) {
+            await run(`PR340 guidance layering ${screen} ${preference}`, { width: 1536, height: 1000 }, preference, async page => {
+                await goto(page, `/preview?screen=${screen}`);
+                const cards = page.locator('[data-guidance-tone]');
+                assert(await cards.count() > 0, 'the affected screen renders guidance');
+                const samples = await cards.evaluateAll(nodes => nodes.map(node => {
+                    const body = node.querySelector('[data-guidance-body]');
+                    const outer = getComputedStyle(node), inner = getComputedStyle(body);
+                    const family = node.dataset.guidanceSurface, intensity = node.dataset.guidanceIntensity;
+                    const tokens = getComputedStyle(document.documentElement);
+                    const token = tokens.getPropertyValue(`--cm-tone-${family}-${intensity}`).trim();
+                    return { family, intensity, outer: outer.backgroundColor, inner: inner.backgroundColor, token,
+                        glyph: getComputedStyle(node.querySelector('svg')).color, text: getComputedStyle(body).color };
+                }));
+                for (const sample of samples) assert.notEqual(sample.outer, sample.inner, 'original layered treatment remains visible');
+                for (let i = 1; i < samples.length; i++) if (samples[i].family === samples[i - 1].family) {
+                    assert.equal(samples[i].outer, samples[i - 1].outer, 'adjacent same-family cards retain main intensity');
+                }
+                assert(!(await page.locator('main').innerText()).includes('Nothing else needs your attention'));
+                return { samples, ...await noOverflow(page) };
+            }, { restore: false });
+        }
+        await run('shared Q&A identity and restrained guidance', { width: 1536, height: 900 }, 'light', async page => {
+            await goto(page, '/preview?screen=lesson');
+            const own = page.locator('[data-monogram]').filter({ hasText: /^L$/ });
+            const slots = await own.evaluateAll(nodes => nodes.map(el => el.dataset.monogram)); assert(slots.length >= 2); assert.equal(new Set(slots).size, 1);
+            assert(!(await page.locator('main aside').innerText()).includes('Nothing else needs your attention'));
+            return { slots, ...await noOverflow(page) };
+        }, { restore: false });
+        for (const width of [320, 900]) for (const route of ['/', '/home']) for (const preference of ['light', 'dark']) {
+            await run(`skip link enlarged text ${route === '/' ? 'landing' : 'workspace'} ${width}px ${preference}`, { width, height: 900 }, preference, async page => {
+                await goto(page, route);
+                if (route === '/') await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor();
+                await page.addStyleTag({ content: 'html{font-size:200%}' });
+                await noOverflow(page);
+                const skip = page.getByRole('link', { name: 'Skip to main content', exact: true });
+                const rest = await skip.evaluate(n => { const r = n.getBoundingClientRect(), style = getComputedStyle(n); return { width: r.width, height: r.height, clip: style.clip, hit: n.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
+                assert(rest.width <= 1 && rest.height <= 1 && !rest.hit, `resting skip link cannot paint over header: ${JSON.stringify(rest)}`);
+                await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex'); });
+                await page.keyboard.press(engine === 'webkit' ? 'Alt+Tab' : 'Tab');
+                await page.waitForFunction(() => document.activeElement?.classList.contains('cm-skip-link'));
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                assert(await skip.evaluate(n => n === document.activeElement), 'Keyboard reaches the skip link first');
+                await page.waitForFunction(() => { const n = document.querySelector('.cm-skip-link:focus'); return !!n && n.getBoundingClientRect().top >= 0; });
+                const focused = await skip.evaluate(n => { const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, hit: n.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
+                assert(focused.left >= 0 && focused.right <= width + 1 && focused.top >= 0 && focused.height >= 44 && focused.hit, `focused skip link is visibly reachable: ${JSON.stringify(focused)}`);
+                await page.screenshot({ path: path.join(dir, `refinement-skip-focused-${route === '/' ? 'landing' : 'workspace'}-${width}-${preference}.png`) });
+                await page.keyboard.press('Enter');
+                await page.waitForFunction(() => document.activeElement?.id === 'main-content');
+                return { rest, focused, mainFocused: true };
+            }, { restore: route !== '/' });
+        }
+    } finally { await browser.close(); }
+    return result;
+}
+
+// Inspect actual visible header controls after layout observers settle; scroll width alone misses collisions.
+async function headerInteractionGeometry(page) {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    return page.evaluate(() => {
+        const header = document.querySelector('header');
+        if (!header) return { controls: [], overlaps: [], unreachable: [] };
+        const nodes = [...header.querySelectorAll('a,button')].filter(node => {
+            const r = node.getBoundingClientRect(), style = getComputedStyle(node);
+            return r.width > 0 && r.height > 0 && style.visibility !== 'hidden' && style.display !== 'none' && !node.closest('[aria-hidden="true"], [inert]');
+        });
+        const controls = nodes.map(node => {
+            const r = node.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+            return { label: node.getAttribute('aria-label') || node.textContent.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+                hit: node.contains(document.elementFromPoint(x, y)), disabled: node.matches(':disabled') };
+        });
+        const overlaps = [];
+        for (let a = 0; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) {
+            if (nodes[a].contains(nodes[b]) || nodes[b].contains(nodes[a])) continue;
+            const x = controls[a], y = controls[b];
+            if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1) overlaps.push([x.label, y.label]);
+        }
+        const slot = header.querySelector('[data-brand-slot]'), bar = slot?.parentElement, nav = bar?.querySelector('nav');
+        const budgets = bar ? { bar: bar.getBoundingClientRect().width, padding: [getComputedStyle(bar).paddingLeft, getComputedStyle(bar).paddingRight], gap: getComputedStyle(bar).columnGap,
+            slotMin: slot && getComputedStyle(slot).minWidth, nav: nav?.getBoundingClientRect().width, list: nav?.querySelector('ul')?.getBoundingClientRect().width,
+            siblings: [...bar.children].map(n => ({ tag: n.tagName, width: n.getBoundingClientRect().width })),
+            labels: [...bar.querySelectorAll('[data-nav-item]')].map(n => { const label = n.querySelector('[data-nav-label]'), range = document.createRange(); if (label) range.selectNodeContents(label); const style = getComputedStyle(n); return { label: label?.textContent, text: label ? range.getBoundingClientRect().width : null, padding: [style.paddingLeft, style.paddingRight], gap: style.columnGap, icon: n.querySelector('svg')?.getBoundingClientRect().width, compact: n.getAttribute('data-nav-icon-only') }; }) } : null;
+        return { width: innerWidth, scroll: document.documentElement.scrollWidth, overflow: [...document.querySelectorAll('body *')].filter(n => { const r = n.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1; }).slice(0, 8).map(n => ({ tag: n.tagName, text: n.textContent.slice(0, 70), right: n.getBoundingClientRect().right })), controls, budgets, overlaps, unreachable: controls.filter(c => !c.disabled && (!c.hit || c.left < -1 || c.right > innerWidth + 1)) };
+    });
+}
+
+// Whole-product discovery uses production routes and contract-shaped REST doubles only.
+// Every captured route has a populated-content assertion; preview remains a separate supplement.
+function exploratoryCaseMatches(name) { const selection = flag('case'); return !selection || selection.split(',').map(part => part.trim()).filter(Boolean).some(part => name.includes(part)); }
+
+/** Read only literal route data; imports, calls, getters and other executable expressions are rejected. */
+function routeRegistryData(source) {
+    const parsed = require('vite').parseSync('routePaths.ts', source, { lang: 'ts' });
+    assert.equal(parsed.errors.length, 0, 'The route registry must parse');
+    const declarations = parsed.program.body.flatMap(node => node.type === 'ExportNamedDeclaration'
+        && node.declaration?.type === 'VariableDeclaration' ? node.declaration.declarations : []);
+    const initializer = name => {
+        const declaration = declarations.find(node => node.id.type === 'Identifier' && node.id.name === name);
+        assert(declaration?.init, `Missing route registry ${name}`);
+        return declaration.init;
+    };
+    const read = (node, paths) => {
+        if (node.type === 'TSAsExpression') return read(node.expression, paths);
+        if (node.type === 'Literal' && (typeof node.value === 'string' || typeof node.value === 'boolean')) return node.value;
+        if (node.type === 'ArrayExpression') return node.elements.map(item => read(item, paths));
+        if (node.type === 'ObjectExpression') return Object.fromEntries(node.properties.map(property => {
+            assert(property.type === 'Property' && property.kind === 'init' && !property.method && !property.computed && !property.shorthand,
+                'Only literal route properties are supported');
+            assert(property.key.type === 'Identifier' || property.key.type === 'Literal' && typeof property.key.value === 'string', 'Literal route key required');
+            return [property.key.name ?? property.key.value, read(property.value, paths)];
+        }));
+        if (node.type === 'MemberExpression' && !node.computed && node.object.type === 'Identifier' && node.object.name === 'ROUTE_PATHS'
+            && node.property.type === 'Identifier' && paths && Object.hasOwn(paths, node.property.name)) return paths[node.property.name];
+        throw new Error(`Unsupported executable route expression: ${node?.type}`);
+    };
+    const paths = read(initializer('ROUTE_PATHS'));
+    return read(initializer('WORKSPACE_ROUTES'), paths);
+}
+function publicRoutePaths(source) {
+    const parsed = require('vite').parseSync('index.tsx', source, { lang: 'tsx' });
+    assert.equal(parsed.errors.length, 0, 'The public router must parse');
+    const roots = [];
+    const visit = node => {
+        if (!node || typeof node !== 'object') return;
+        if (node.type === 'JSXElement' && node.openingElement.name.type === 'JSXIdentifier' && node.openingElement.name.name === 'Routes') { roots.push(node); return; }
+        for (const value of Object.values(node)) if (Array.isArray(value)) value.forEach(visit); else visit(value);
+    };
+    visit(parsed.program); assert.equal(roots.length, 1, 'One explicit public Routes root is required');
+    return roots[0].children.filter(node => {
+        if (node.type === 'JSXText' && node.value.trim() === '') return false;
+        if (node.type === 'JSXExpressionContainer' && node.expression.type === 'JSXEmptyExpression') return false;
+        assert.equal(node.type, 'JSXElement', 'Unsupported public route child');
+        return true;
+    }).flatMap(node => {
+        const opening = node.openingElement;
+        assert.equal(opening.name.name, 'Route', 'Only explicit Route declarations are supported');
+        assert(opening.attributes.every(attribute => attribute.type === 'JSXAttribute'), 'Spread route declarations are unsupported');
+        const path = opening.attributes.find(attribute => attribute.name.name === 'path');
+        const element = opening.attributes.find(attribute => attribute.name.name === 'element')?.value?.expression;
+        if (!path && element?.type === 'JSXElement' && element.openingElement.name.name === 'Workspace') return [];
+        const value = path?.value;
+        if (value?.type === 'JSXExpressionContainer' && value.expression?.type === 'Identifier' && value.expression.name === 'PREVIEW_PATH') return [];
+        const literal = value?.type === 'JSXExpressionContainer' ? value.expression : value;
+        assert(literal?.type === 'Literal' && typeof literal.value === 'string', 'Unsupported executable public route path');
+        return ['*', '/preview'].includes(literal.value) ? [] : [literal.value];
+    });
+}
+function exploratoryRoutes() {
+    const source = fs.readFileSync(path.join(frontendRoot, 'src/routes/routePaths.ts'), 'utf8');
+    const workspaceRoutes = routeRegistryData(source);
+    const leaves = [];
+    function visit(nodes, parent) { for (const node of nodes) { const route = node.path ?? parent; if (node.children) visit(node.children, route); else leaves.push({ id: node.id, path: route }); } }
+    visit(workspaceRoutes);
+    const router = fs.readFileSync(path.join(frontendRoot, 'src/routes/index.tsx'), 'utf8');
+    const publicPaths = publicRoutePaths(router);
+    assert.deepEqual(publicPaths.sort((a, b) => a.localeCompare(b)), ['/', '/forgot-password', '/login', '/register', '/reset-password'].sort((a, b) => a.localeCompare(b)), 'public route additions need an explicit exploratory scenario');
+    return [...publicPaths.map(route => ({ id: `public:${route}`, path: route })), ...leaves];
+}
+/** IDs and concrete pathnames must agree; query/fragment setup never substitutes for a route. */
+function assertExploratoryScenarios(routes, scenarios) {
+    const { matchRoutes } = require('react-router');
+    assert.deepEqual(scenarios.map(s => s[0]).sort((a, b) => a.localeCompare(b)), routes.map(r => r.id).sort((a, b) => a.localeCompare(b)), 'Every production leaf and public route needs a scenario');
+    for (const [id, url] of scenarios) {
+        const matches = matchRoutes(routes, new URL(url, 'http://localhost').pathname);
+        assert.equal(matches?.at(-1)?.route.id, id, `Scenario ${id} must resolve to its discovered route pattern: ${url}`);
+    }
+}
+function createExploratoryApi(role, options = {}) {
+    const base = createApi(); Object.assign(base.state, { restore: !!role, role: role || 'Learner', displayName: `Synthetic ${role || 'visitor'}` });
+    const id = n => `00000000-0000-4000-8011-${String(n).padStart(12, '0')}`;
+    const ids = { course: primaryId, chapter: '00000000-0000-4000-8002-000000000001', lesson: '00000000-0000-4000-8003-000000000001', learner: id(9), skill: id(5), question: id(6), quiz: id(7), assignment: id(8), attempt: id(10), submission: id(11) };
+    const title = 'Introduction to Programming';
+    const lesson = { id: ids.lesson, chapterId: ids.chapter, title: 'What a Program Is', contentMarkdown: '# Reading a program\n\nTrace each step before predicting the output.\n\n```js\nconst ready = true;\n```', position: 1, publicationStatus: 'published', materials: [{ id: id(21), title: 'Worked examples', publicationStatus: 'published', materialType: 'text', textContent: '## Worked example\n\nTrace the program step by step.' }] };
+    const course = { id: ids.course, title, description: 'Build confidence writing small programs through examples, practice and feedback.', publicationStatus: 'hidden', prerequisiteDescription: 'Comfortable with basic arithmetic.', chapters: [{ id: ids.chapter, title: 'Getting Started', position: 1, lessons: [lesson] }] };
+    const skill = { id: ids.skill, name: 'Reasoning about variables and decisions', description: 'Trace the current state of a program.' };
+    if (options.longMapping) { lesson.title = 'Bài học Unicode ' + 'LongLesson'.repeat(16); skill.name = 'Kỹ năng Unicode ' + 'LongSkill'.repeat(18); }
+    const extraSkill = { ...skill, id: id(55), name: 'Available skill ' + (options.longMapping ? 'LongAvailableSkill'.repeat(15) : 'Branch conditions') };
+    const question = { id: ids.question, skillId: ids.skill, prompt: 'Which value is printed after the condition evaluates?', kind: 'single_choice', difficulty: 'easy', options: ['The initial value', 'The updated value'], correctOptions: [false, true] };
+    const quiz = { id: ids.quiz, courseId: ids.course, title: 'Checkpoint: variables and decisions', kind: 'practice', timeLimitSeconds: 300, published: false, questionCount: 1, questions: [{ position: 1, question }] };
+    const assignment = { id: ids.assignment, courseId: ids.course, lessonId: ids.lesson, title: 'Build a small decision program', instructions: '# Your task\n\nWrite a program that makes a decision.\n\n1. Explain the input.\n2. Add a condition.\n3. Test your solution.', deadlineAt: '2027-01-15T11:00:00.123456Z', publicationStatus: 'hidden', submissionCount: 1, gradedCount: 0 };
+    const learner = { learnerId: ids.learner, displayName: 'Synthetic learner with a realistic full name', membershipStatus: 'active', completedLessons: 0, totalLessons: 1, progressPercentage: 0, masteryCounts: { unknown: 0, learning: 1, mastered: 0, weak: 0 }, currentRecommendation: { type: 'continue', recommendedAt: '2026-12-03T08:00:00Z' } };
+    const submission = { id: ids.submission, assignmentId: ids.assignment, learnerId: ids.learner, learnerDisplayName: learner.displayName, originalFilename: 'decision-program-submission.zip', submittedAt: '2026-12-03T07:15:02.123456Z', graded: false, gradePercentage: null, feedback: null, gradedAt: null };
+    const metric = { courseId: ids.course, title, publicationStatus: 'hidden', activeEnrollments: 3, completedEnrollments: 1, leftEnrollments: 1, joinedLearners: 4, completedLearners: 1, completionRatePercent: 25, scoredLearnerQuizPairs: 4, averageQuizScore: 81.25 };
+    const report = { reportId: id(30), status: 'open', reason: 'This explanation contains a misleading instruction. Please review the complete context.', createdAt: '2026-12-02T09:00:00Z', resolvedAt: null, reporterId: ids.learner, reporterDisplayName: learner.displayName, targetType: 'discussion_post', postId: id(31), postContent: 'The shared discussion text is preserved as plain text. <script>not markup</script>\nPlease check the example carefully.', postAuthorId: id(32), postAuthorDisplayName: 'Synthetic participant', postHidden: false, lessonId: ids.lesson, lessonTitle: lesson.title, lessonPublicationStatus: 'published', courseId: ids.course, courseTitle: title };
+    const now = Date.now(), startedAt = new Date(now - 60000).toISOString(), expiresAt = new Date(now + 240000).toISOString(), submittedAt = new Date(now - 30000).toISOString();
+    const attemptQuestion = { questionId: ids.question, position: 1, prompt: question.prompt, kind: question.kind, options: question.options, selectedOptions: [false, false] };
+    const attempt = { courseId: ids.course, quizId: ids.quiz, attemptId: ids.attempt, attemptNumber: 1, startedAt, expiresAt, status: 'active', questions: [attemptQuestion] };
+    const result = { courseId: ids.course, quizId: ids.quiz, attemptId: ids.attempt, attemptNumber: 1, startedAt, expiresAt, status: 'submitted', submittedAt, scorePercentage: 100, answers: [{ ...attemptQuestion, selectedOptions: [false, true], correct: true }] };
+    const progress = { courseId: ids.course, title, membershipStatus: 'active', completedLessons: 1, totalLessons: 3, progressPercentage: 33, isComplete: false, nextLessonId: '00000000-0000-4000-8003-000000000002', lessons: [1, 2, 3].map(n => ({ lessonId: `00000000-0000-4000-8003-${String(n).padStart(12, '0')}`, completed: n === 1, masterySkipped: false })) };
+    const masterySkills = [{ ...skill, state: options.placement ? 'unknown' : 'learning', prerequisiteSkillIds: [], relatedLessonIds: [ids.lesson], latestScore: options.placement ? null : 50, latestAssessedAt: options.placement ? null : '2026-12-03T08:00:00Z' }];
+    const guidance = { courseId: ids.course, adaptiveEnabled: true, placementOffered: !!options.placement, placementQuizId: options.placement ? ids.quiz : null, currentRecommendation: options.placement ? null : { type: 'remedial', targetLessonId: ids.lesson, reason: 'Review the example and trace its condition before continuing.', recommendedAt: '2026-12-03T08:05:00Z', targetCompleted: true }, lessons: progress.lessons.map(({ lessonId }) => ({ lessonId, unmasteredPrerequisiteSkillIds: [] })) };
+    const state = { ids, role, requests: [], unexpected: [], base, course, lesson, skill, quiz, assignment, learner, submission };
+    state.handle = async route => {
+        const request = route.request(), url = new URL(request.url()), p = url.pathname, method = request.method();
+        state.requests.push({ method, path: p, query: Object.fromEntries(url.searchParams) });
+        const c = `/api/courses/${ids.course}`, o = `/api/instructor/courses/${ids.course}`, l = `${o}/learners/${ids.learner}`;
+        const paged = rows => { const page = +(url.searchParams.get('page') || 0), size = +(url.searchParams.get('size') || 20); return { content: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) }; };
+        let value;
+        if (method === 'POST' && p === '/api/auth/password-reset-requests') return route.fulfill({ ...ok({ message: 'If an account matches, a password reset link will be sent.' }), status: 202 });
+        if (method === 'POST' && p === '/api/auth/password-resets') return route.fulfill(ok({ message: 'Password reset. Sign in with your new password.' }));
+        const unsupported = () => { state.unexpected.push({ method, path: p }); return route.fulfill(problem(405, 'Unsupported exploratory method/path pair.', p)); };
+        if (['/api/auth/login', '/api/auth/refresh'].includes(p)) return method === 'POST' ? base.handle(route) : unsupported();
+        if (p === `${c}/membership`) return ['GET', 'PUT', 'DELETE'].includes(method) ? base.handle(route) : unsupported();
+        if (p === `${c}/resume` && method === 'PUT') return route.fulfill(ok({ courseId: ids.course, resumeLessonId: ids.lesson, nextLessonId: progress.nextLessonId }));
+        if (method !== 'GET') return unsupported();
+        if (p === '/api/instructor/courses') value = paged([(({ chapters, prerequisiteDescription, ...rest }) => rest)(course)]);
+        else if (p === o) value = course;
+        else if (p === `${c}/skill-graph`) value = { courseId: ids.course, skills: options.emptySkills ? [] : options.longMapping ? [skill, extraSkill] : [skill], prerequisites: [], mappings: options.emptySkills ? [] : [{ lessonId: ids.lesson, skillId: ids.skill }] };
+        else if (p === `${c}/adaptive-settings`) return route.fulfill({ ...ok({ courseId: ids.course, adaptiveEnabled: false, policy: { weak: { numerator: 1, denominator: 2 }, mastered: { numerator: 4, denominator: 5 }, minimumQuestionsPerSkill: 3 } }), headers: { etag: '"exploratory-v1"' } });
+        else if (p === `${c}/questions`) value = paged([question]);
+        else if (p === `${c}/questions/${ids.question}`) value = question;
+        else if (p === `${c}/owned-quizzes`) value = paged([quiz]);
+        else if (p === `${c}/quizzes/${ids.quiz}`) value = quiz;
+        else if (p === `${c}/owned-assignments`) value = paged([assignment]);
+        else if (p === `${c}/owned-assignments/${ids.assignment}`) value = assignment;
+        else if (p === `${o}/learners`) value = paged([learner]);
+        else if (p === l) value = learner;
+        else if (p === `${l}/mastery-map`) value = { courseId: ids.course, learnerId: ids.learner, adaptiveEnabled: false, skills: masterySkills };
+        else if (p === `${l}/attempts`) value = paged([{ attemptId: ids.attempt, quizId: ids.quiz, quizTitle: quiz.title, quizKind: 'practice', attemptNumber: 1, submittedAt, scorePercentage: 100 }]);
+        else if (p === `${l}/recommendations`) value = paged([{ id: id(35), type: 'continue', targetLessonId: ids.lesson, reason: 'Continue with the next published lesson after reviewing the previous examples.', recommendedAt: '2026-12-03T08:05:00Z' }]);
+        else if (p === `${c}/quizzes/${ids.quiz}/owned-attempts/${ids.attempt}/result`) value = result;
+        else if (p === `${c}/owned-assignments/${ids.assignment}/submissions`) value = paged([submission]);
+        else if (p.endsWith(`/submissions/${ids.submission}/file`)) return route.fulfill({ status: 200, contentType: 'application/zip', headers: { 'content-disposition': 'attachment; filename="decision-program-submission.zip"' }, body: Buffer.from([80, 75, 3, 4]) });
+        else if (p === '/api/admin/users') value = paged([{ userId: ids.learner, displayName: learner.displayName, email: 'synthetic.learner@example.test', role: 'Learner', accountStatus: 'active' }, { userId: instructorId, displayName: 'Synthetic Administrator', email: 'admin@example.test', role: 'Administrator', accountStatus: 'active' }]);
+        else if (p === '/api/admin/courses') value = paged([{ courseId: ids.course, title, instructorId, instructorDisplayName: 'Synthetic instructor', publicationStatus: 'published' }]);
+        else if (p === '/api/admin/content-reports') value = paged([report]);
+        else if (p === '/api/admin/metrics/courses') value = paged([metric]);
+        else if (p === `/api/admin/metrics/courses/${ids.course}`) value = { ...metric, masteryDistribution: [{ skillId: ids.skill, skillName: skill.name, unknown: 1, learning: 1, mastered: 1, weak: 1 }] };
+        else if (p === '/api/admin/audit-logs') value = paged([{ id: id(44), actorId: instructorId, actorDisplayName: 'Synthetic Administrator', action: 'course_hidden', targetType: 'course', targetReference: ids.course, occurredAt: '2026-12-03T08:00:00.123456Z' }]);
+        else if (p === `${c}/progress`) value = progress;
+        else if (p === `${c}/resume`) value = { courseId: ids.course, resumeLessonId: ids.lesson, nextLessonId: progress.nextLessonId };
+        else if (p === `${c}/mastery-map`) value = { courseId: ids.course, learnerId: instructorId, adaptiveEnabled: true, skills: masterySkills };
+        else if (p === `${c}/adaptive-guidance`) value = guidance;
+        else if (p === `${c}/lessons/${ids.lesson}`) value = { id: ids.lesson, courseId: ids.course, chapterId: ids.chapter, title: lesson.title, contentMarkdown: lesson.contentMarkdown, materials: lesson.materials };
+        else if (/\/lessons\/[^/]+\/practice-recommendation$/.test(p)) value = { courseId: ids.course, lessonId: p.split('/').at(-2), adaptiveEnabled: true, recommendation: options.recommendedPractice ? { quizId: ids.quiz, quizTitle: quiz.title, difficulty: 'medium', targetDifficulty: 'medium', fallback: false, skillId: ids.skill, skillName: skill.name, skillState: 'learning', reason: 'Practice this skill with a medium quiz.' } : null };
+        else if (p === `/api/lessons/${ids.lesson}/discussion`) value = paged([{ id: id(40), authorId: ids.learner, authorDisplayName: learner.displayName, authorRole: 'Learner', mine: false, content: 'Why does the value change after this condition?', createdAt: '2026-12-03T08:00:00Z', replies: [{ id: id(41), parentPostId: id(40), authorId: instructorId, authorDisplayName: 'Synthetic Instructor', authorRole: 'Instructor', mine: role === 'Instructor', content: 'Trace the condition one step at a time.', createdAt: '2026-12-03T08:01:00Z' }] }]);
+        else if (p === `${c}/quizzes`) value = paged([{ id: ids.quiz, courseId: ids.course, title: quiz.title, published: true, timeLimitSeconds: 300, questionCount: 1, kind: options.placement ? 'diagnostic' : 'practice' }]);
+        else if (p === `${c}/quizzes/${ids.quiz}/attempts`) value = paged(options.placement ? [] : [{ courseId: ids.course, quizId: ids.quiz, attemptId: ids.attempt, attemptNumber: 1, startedAt, expiresAt, status: options.attempt ? 'active' : 'submitted', submittedAt: options.attempt ? null : submittedAt, scorePercentage: options.attempt ? null : 100 }]);
+        else if (p === `${c}/quizzes/${ids.quiz}/attempts/${ids.attempt}`) value = attempt;
+        else if (p === `${c}/quizzes/${ids.quiz}/attempts/${ids.attempt}/result`) value = result;
+        else if (p === `${c}/assignments/${ids.assignment}`) value = { id: ids.assignment, courseId: ids.course, lessonId: ids.lesson, title: assignment.title, instructions: assignment.instructions, deadlineAt: assignment.deadlineAt, open: true, submission: null };
+        else if (p === `${c}/assignments`) value = paged([{ id: ids.assignment, courseId: ids.course, lessonId: ids.lesson, title: assignment.title, deadlineAt: assignment.deadlineAt, open: true, submissionStatus: 'none' }]);
+        else if (['/api/me/up-next/deadlines', '/api/me/up-next/results', '/api/me/up-next/replies', '/api/me/notifications/activity', '/api/me/teaching/grading', '/api/me/teaching/questions', '/api/me/teaching/readiness', '/api/me/notifications/unread-count', '/api/me/notifications', '/api/me/resume', '/api/me/course-progress', '/api/me/recommendations', '/api/me/courses', '/api/courses'].includes(p) || p === c) return base.handle(route);
+        else { state.unexpected.push({ method, path: p }); return route.fulfill(problem(404, 'Unhandled exploratory fixture request.', p)); }
+        return route.fulfill(ok(value));
+    };
+    base.state.notifications = [{ id: id(80), message: 'Your assignment feedback is ready to review.', createdAt: '2026-12-03T08:00:00Z', read: false }];
+    return state;
+}
+async function runExploratoryEngine(playwright, engine, baseUrl) {
+    const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Real backend (see lifecycle-managed e2e/)', 'Screen readers', 'Physical devices', 'Native browser zoom'] };
+    const routes = exploratoryRoutes(); result.inventory = routes;
+    const probe = createExploratoryApi('Learner'), i = probe.ids, c = `/courses/${i.course}`, t = `/teach/courses/${i.course}`;
+    const scenarios = [
+        ['public:/', '/', null, 'Learn programming at the pace of what you actually know.'], ['public:/login', '/login', null, 'Sign in'], ['public:/register', '/register', null, 'Create account'],
+        ['public:/forgot-password', '/forgot-password', null, 'Forgot password'], ['public:/reset-password', `/reset-password#token=${'A'.repeat(43)}`, null, 'Reset password'],
+        ['catalogue-index', '/courses', null, 'Introduction to Programming'], ['course-detail', c, null, 'Getting Started'],
+        ['learner-home', '/home', 'Learner', 'Introduction to Programming'], ['my-courses', '/my-courses', 'Learner', 'Introduction to Programming'],
+        ['learner-course', `${c}/learn`, 'Learner', 'What a Program Is'], ['learner-lesson', `${c}/lessons/${i.lesson}`, 'Learner', 'Worked example'],
+        ['learner-diagnostic', `${c}/diagnostic`, 'Learner', 'Answer a short quiz so CodeMastery can mark', { placement: true }],
+        ['learner-mastery', `${c}/mastery`, 'Learner', 'Reasoning about variables and decisions'], ['learner-assessments', `${c}/assessments`, 'Learner', 'Build a small decision program'],
+        ['learner-quiz', `${c}/quizzes/${i.quiz}`, 'Learner', 'Checkpoint: variables and decisions'], ['learner-quiz-attempt', `${c}/quizzes/${i.quiz}/attempt?attemptId=${i.attempt}`, 'Learner', 'Which value is printed after the condition evaluates?', { attempt: true }],
+        ['learner-quiz-history', `${c}/quizzes/${i.quiz}/history`, 'Learner', '100%'], ['learner-quiz-result', `${c}/attempts/${i.attempt}?quizId=${i.quiz}`, 'Learner', 'Question review'],
+        ['learner-assignment', `${c}/assignments/${i.assignment}`, 'Learner', 'Build a small decision program'],
+        ['notifications', '/notifications', 'Learner', 'Your assignment feedback is ready to review.'], ['profile', '/profile', 'Learner', 'Synthetic Learner'],
+        ['teaching', '/teach', 'Instructor', 'Introduction to Programming'], ['grading', `/teach/grading?courseId=${i.course}&assignmentId=${i.assignment}`, 'Instructor', 'decision-program-submission.zip'],
+        ['insight-entry', '/teach/learners', 'Instructor', 'Choose a course'], ['grade-submission', `/teach/grading/${i.submission}?courseId=${i.course}&assignmentId=${i.assignment}`, 'Instructor', 'decision-program-submission.zip'],
+        ['create-course', '/teach/courses/new', 'Instructor', 'Course title'], ['course-content-index', t, 'Instructor', 'Getting Started'], ['course-content', `${t}/content`, 'Instructor', 'Getting Started'],
+        ['course-skills', `${t}/skills`, 'Instructor', 'Reasoning about variables and decisions'], ['course-qa', `${t}/qa`, 'Instructor', 'Why does the value change after this condition?'],
+        ['course-learners', `${t}/learners`, 'Instructor', 'Synthetic learner with a realistic full name'], ['course-assessments', `${t}/assessments`, 'Instructor', 'Which value is printed after the condition evaluates?'],
+        ['course-settings', `${t}/settings`, 'Instructor', 'Course title'], ['course-learner', `${t}/learners/${i.learner}`, 'Instructor', 'Synthetic learner with a realistic full name'],
+        ['course-lesson', `${t}/lessons/${i.lesson}`, 'Instructor', 'Lesson title'], ['course-quiz', `${t}/quizzes/${i.quiz}`, 'Instructor', 'Quiz title'], ['course-assignment', `${t}/assignments/${i.assignment}`, 'Instructor', 'Assignment title'],
+        ['admin-overview', '/admin', 'Administrator', '81.25%'], ['admin-users', '/admin/users', 'Administrator', 'Synthetic learner with a realistic full name'],
+        ['admin-courses', '/admin/courses', 'Administrator', 'Introduction to Programming'], ['admin-reports', '/admin/reports', 'Administrator', 'The shared discussion text'], ['admin-audit', '/admin/audit', 'Administrator', 'Course hidden'],
+    ];
+    assertExploratoryScenarios(routes, scenarios);
+    scenarios.push(['course-detail-learner', c, 'Learner', 'Getting Started'], ['course-lesson-create', t, 'Instructor', 'Getting Started', { createLesson: true }], ['course-quiz-new', `${t}/quizzes/new`, 'Instructor', 'Quiz title'], ['course-assignment-new', `${t}/assignments/new`, 'Instructor', 'Assignment title'],
+        ['mapping-adversarial', `${t}/skills`, 'Instructor', 'Kỹ năng Unicode', { longMapping: true }],
+        ['wrong-role', '/admin', 'Learner', "You don't have access to this page"], ['not-found', '/unavailable-exploratory-route', null, 'Page not found']);
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version(); const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    try {
+        for (const width of [1440, 390]) for (const scheme of ['light', 'dark']) for (const [id, route, role, expected, options = {}] of scenarios) {
+            const name = `${id} ${width}px ${scheme}`; if (!exploratoryCaseMatches(name)) continue;
+            const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 960 }, colorScheme: scheme, reducedMotion: 'reduce', hasTouch: width === 390, ...(engine !== 'firefox' ? { isMobile: width === 390 } : {}) });
+            const api = createExploratoryApi(role, options), page = await context.newPage(), consoleErrors = [], requestsFailed = [], pageErrors = [];
+            page.setDefaultTimeout(8000); page.on('pageerror', error => { pageErrors.push(String(error)); result.pageErrors.push({ name, error: String(error) }); }); page.on('console', entry => { if (entry.type() === 'error') consoleErrors.push({ text: entry.text(), url: entry.location().url }); }); page.on('requestfailed', request => requestsFailed.push({ url: request.url(), error: request.failure()?.errorText }));
+            await context.addInitScript(value => localStorage.setItem('codemastery.theme', value), scheme);
+            await context.route(url => url.pathname.startsWith('/api/'), api.handle);
+            const stem = `exploratory-${name.replace(/[^a-z0-9]+/gi, '-')}`;
+            const measurement = { name, id, route, role, scheme, width, controlledRest: true, requests: api.requests, unhandled: api.unexpected, consoleErrors, requestsFailed, pageErrors };
+            try {
+                await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor();
+                await page.locator('main').getByText(expected, { exact: false }).first().waitFor();
+                if (id === 'public:/') {
+                    await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor();
+                    if (width < 600) { assert.equal(await page.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem').count(), 6); }
+                    else await page.waitForFunction(() => document.querySelector('main [aria-label="Example skill map (illustration, not learner data)"]')?.getAttribute('data-ready') === 'true' && document.querySelectorAll('main .react-flow__node').length === 6 && [...document.querySelectorAll('main .react-flow__node')].every(n => getComputedStyle(n).visibility === 'visible' && Number(getComputedStyle(n).opacity) === 1));
+                }
+                if (id === 'public:/reset-password') {
+                    await page.locator('input[name="password"]').fill('Synthetic-password-340!');
+                    await page.locator('input[name="confirmPassword"]').fill('Synthetic-password-340!');
+                    await page.getByRole('button', { name: 'Reset password', exact: true }).click();
+                    await page.getByText('Password reset. Sign in with your new password.', { exact: true }).waitFor();
+                    assert.equal(api.requests.filter(request => request.method === 'POST' && request.path === '/api/auth/password-resets').length, 1);
+                }
+                if (id === 'learner-lesson') await page.getByText('Why does the value change after this condition?', { exact: true }).waitFor();
+                // Independent reads may commit after the page title or first data row. Capture their settled state.
+                await page.waitForFunction(() => ![...document.querySelectorAll('main .MuiSkeleton-root, main [aria-busy="true"]')].some(n => n.getBoundingClientRect().width > 0)
+                    && ![...document.querySelectorAll('main [role="status"]')].some(n => n.getBoundingClientRect().width > 0 && /^(?:Loading|Restoring|Refreshing)\b/.test(n.textContent.trim())));
+                if (await page.locator('main .react-flow').count()) await page.waitForFunction(() => [...document.querySelectorAll('main [data-ready]')].every(n => n.getAttribute('data-ready') === 'true')
+                    && [...document.querySelectorAll('main .react-flow__node')].every(n => getComputedStyle(n).visibility === 'visible' && Number(getComputedStyle(n).opacity) === 1));
+                if (id === 'admin-audit') {
+                    const timestamp = page.locator('time').first();
+                    assert.equal(await timestamp.textContent(), '2026-12-03T08:00:00.123456Z');
+                    assert.equal(await timestamp.getAttribute('datetime'), '2026-12-03T08:00:00.123456Z');
+                    measurement.auditTime = await timestamp.evaluate(el => [...el.children].map(part => ({ text: part.textContent,
+                        whiteSpace: getComputedStyle(part).whiteSpace, clientWidth: part.clientWidth, scrollWidth: part.scrollWidth })));
+                    assert.deepEqual(measurement.auditTime.map(part => part.text), ['2026-12-03', 'T08:00:00.123456Z']);
+                    assert(measurement.auditTime.every(part => part.whiteSpace === 'nowrap' && part.scrollWidth <= part.clientWidth + 1), 'date and exact time are readable logical units');
+                    await page.getByText('Showing 1 of 1 entry', { exact: true }).waitFor();
+                    assert(!(await page.locator('main').innerText()).includes('1 entries'));
+                }
+                if (id === 'grade-submission') {
+                    const save = page.getByRole('button', { name: 'Save grade', exact: true });
+                    await page.evaluate(() => scrollTo(0, 0));
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    measurement.gradeBar = await save.evaluate(button => { const r = button.getBoundingClientRect();
+                        return { top: r.top, bottom: r.bottom, viewport: innerHeight, hit: button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+                            nativeForm: button.form === document.querySelector('main form'), count: document.querySelectorAll('main button[type="submit"]').length }; });
+                    assert(measurement.gradeBar.top >= 0 && measurement.gradeBar.bottom <= measurement.gradeBar.viewport && measurement.gradeBar.hit, 'single grade action is usable on the first viewport');
+                    assert(measurement.gradeBar.nativeForm && measurement.gradeBar.count === 1, 'one native submit owns the grading form');
+                    const feedback = page.getByRole('textbox', { name: 'Feedback', exact: true });
+                    await page.getByRole('textbox', { name: 'Grade (0–100)', exact: true }).fill('85.25');
+                    await feedback.fill('Review the boundary and explain the next step.\n'.repeat(35));
+                    await feedback.focus(); await page.keyboard.press('Control+End'); await page.keyboard.type('Final feedback.');
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    measurement.gradeCaret = await page.evaluate(() => {
+                        const field = document.querySelector('main textarea'), css = getComputedStyle(field), mirror = document.createElement('div'), marker = document.createElement('span');
+                        Object.assign(mirror.style, { position: 'fixed', top: '0', left: '0', visibility: 'hidden', boxSizing: 'border-box', width: `${field.clientWidth}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word' });
+                        for (const property of ['font', 'letterSpacing', 'wordSpacing', 'textIndent', 'textAlign', 'textTransform', 'direction', 'tabSize', 'wordBreak', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']) mirror.style[property] = css[property];
+                        mirror.textContent = field.value.slice(0, field.selectionEnd); marker.textContent = '.'; mirror.append(marker); document.body.append(mirror);
+                        const line = marker.getClientRects()[0], top = field.getBoundingClientRect().top + field.clientTop + line.top - mirror.getBoundingClientRect().top - field.scrollTop;
+                        mirror.remove(); const bar = document.querySelector('[role="region"][aria-label="Save grade"]').getBoundingClientRect(), header = document.querySelector('header').getBoundingClientRect();
+                        return { top, bottom: top + Math.max(line.height, Number.parseFloat(css.lineHeight) || 0), barTop: bar.top, headerBottom: header.bottom };
+                    });
+                    assert(measurement.gradeCaret.top >= measurement.gradeCaret.headerBottom + 6 && measurement.gradeCaret.bottom <= measurement.gradeCaret.barTop - 6, `editing caret stays above the save bar: ${JSON.stringify(measurement.gradeCaret)}`);
+                    await save.click(); const confirmation = page.getByRole('dialog', { name: 'Save grade?', exact: true }); await confirmation.waitFor();
+                    assert(!api.requests.some(req => req.method === 'POST' && req.path.includes('/submissions/')), 'opening confirmation never grades');
+                    await confirmation.getByRole('button', { name: 'Keep editing', exact: true }).click();
+                    assert((await feedback.inputValue()).includes('Final feedback.'));
+                    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+                    const atEnd = await save.boundingBox(); assert(atEnd.y >= 0 && atEnd.y + atEnd.height <= (width === 390 ? 844 : 960), 'grade action remains visible at the end');
+                }
+                if (id === 'course-detail-learner') await page.getByRole('button', { name: 'Course actions', exact: true }).waitFor();
+                if (options.createLesson) { await page.getByRole('button', { name: 'Add lesson', exact: true }).first().click(); await page.getByRole('dialog', { name: 'Add lesson', exact: true }).waitFor(); await page.getByRole('textbox', { name: 'Lesson title', exact: true }).fill('New lesson draft with Unicode Δ'); }
+                if (options.longMapping) {
+                    await page.getByRole('button', { name: 'Lesson mapping', exact: true }).click();
+                    await page.getByText(api.lesson.title, { exact: true }).waitFor();
+                    const add = page.getByRole('button', { name: 'Add skill', exact: true });
+                    measurement.mappingContent = await page.getByText(api.lesson.title, { exact: true }).evaluate(n => { const row = n.closest('li').getBoundingClientRect(), r = n.getBoundingClientRect(); return { titleRight: r.right, rowRight: row.right, titleWidth: r.width, scrollWidth: n.scrollWidth, clientWidth: n.clientWidth }; });
+                    measurement.mappingTrigger = await add.evaluate(n => ({ label: n.getAttribute('aria-label'), expanded: n.getAttribute('aria-expanded'), hasPopup: n.getAttribute('aria-haspopup'), controls: n.getAttribute('aria-controls'), description: (n.getAttribute('aria-describedby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ') }));
+                    await page.screenshot({ path: path.join(dir, `${stem}-mapping.png`), fullPage: true });
+                    await add.click(); await page.getByRole('menu').waitFor();
+                    measurement.mappingTrigger.expanded = await page.locator('[data-mapping-add]').getAttribute('aria-expanded');
+                    measurement.mappingTrigger.controls = await page.locator('[data-mapping-add]').getAttribute('aria-controls');
+                    measurement.mappingMenu = await page.getByRole('menu').evaluate(n => ({ id: n.id, label: n.getAttribute('aria-label'), labelledBy: n.getAttribute('aria-labelledby'), labelExists: !!document.getElementById(n.getAttribute('aria-labelledby') || ''), scrollWidth: n.scrollWidth, clientWidth: n.clientWidth }));
+                }
+                await page.evaluate(() => document.fonts.ready); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                measurement.geometry = await page.evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth, scheme: document.documentElement.dataset.colorScheme, headings: [...document.querySelectorAll('main h1,main h2,main h3')].map(n => n.textContent), alerts: [...document.querySelectorAll('[role="alert"]')].map(n => n.textContent), pending: [...document.querySelectorAll('[aria-busy="true"]')].map(n => n.getAttribute('aria-label')) }));
+                measurement.geometry.header = await headerInteractionGeometry(page);
+                measurement.content = (await page.locator('main').innerText()).slice(0, 12000);
+                assert(!/could not be verified|Something went wrong/.test(measurement.content), 'populated response passed runtime admission');
+                assert.equal(api.unexpected.length, 0, `Unhandled API ${JSON.stringify(api.unexpected)}`);
+                await page.screenshot({ path: path.join(dir, `${stem}.png`), fullPage: true, animations: 'disabled' });
+                await page.screenshot({ path: path.join(dir, `${stem}-viewport.png`), animations: 'disabled' });
+                fs.writeFileSync(path.join(dir, `${stem}.aria.yml`), await page.locator('body').ariaSnapshot());
+                measurement.screenshot = `${stem}.png`; measurement.viewportScreenshot = `${stem}-viewport.png`;
+                measurement.expectedConsoleErrors = consoleErrors.filter(entry => !role && /401/.test(entry.text) && /\/api\/auth\/refresh(?:$|\?)/.test(entry.url));
+                measurement.unexpectedConsoleErrors = consoleErrors.filter(entry => !measurement.expectedConsoleErrors.includes(entry));
+                assert.equal(pageErrors.length, 0, JSON.stringify(pageErrors));
+                assert.equal(measurement.unexpectedConsoleErrors.length, 0, JSON.stringify(measurement.unexpectedConsoleErrors));
+                if (options.longMapping) { assert(measurement.mappingContent.scrollWidth <= measurement.mappingContent.clientWidth + 1 && measurement.mappingContent.titleRight <= measurement.mappingContent.rowRight + 1, 'Long lesson title wraps inside its mapping row'); assert(measurement.mappingMenu.scrollWidth <= measurement.mappingMenu.clientWidth + 1, 'Available skill labels wrap inside their menu'); assert.equal(measurement.mappingTrigger.hasPopup, 'menu'); assert.equal(measurement.mappingTrigger.expanded, 'true'); assert.equal(measurement.mappingTrigger.controls, measurement.mappingMenu.id, 'the trigger controls the displayed menu'); assert(measurement.mappingMenu.labelExists, 'menu aria-labelledby resolves to its trigger'); assert(measurement.mappingTrigger.description.includes(api.lesson.title), 'Mapping trigger describes its exact lesson'); await page.keyboard.press('Escape'); await page.waitForFunction(() => document.activeElement?.hasAttribute('data-mapping-add')); measurement.mappingFocusReturned = true; }
+                assert.equal(measurement.geometry.header.overlaps.length + measurement.geometry.header.unreachable.length, 0, JSON.stringify(measurement.geometry.header));
+                assert(measurement.geometry.scrollWidth <= width + 1, `Page overflow ${measurement.geometry.scrollWidth} > ${width}`);
+                result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { measurement.error = String(error.stack || error); result.failed.push({ name, error: String(error.message || error).slice(0, 1600) }); console.log(`FAIL [${engine}] ${name}: ${String(error.message || error).split('\n')[0]}`); await page.screenshot({ path: path.join(dir, `FAILED-${stem}.png`), fullPage: true }).catch(() => {}); }
+            finally { result.measurements.push(measurement); await context.close(); fs.writeFileSync(path.join(dir, 'exploratory-ledger.json'), JSON.stringify(result, null, 2)); }
+        }
+        for (const width of [390, 1280]) for (const scheme of ['light', 'dark']) for (const kind of ['clipboard recovery', 'dirty question departure']) {
+            const name = `interaction ${kind} ${width}px ${scheme}`;
+            if (!exploratoryCaseMatches(name)) continue;
+            const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, reducedMotion: 'reduce' });
+            const api = createExploratoryApi(kind === 'clipboard recovery' ? 'Learner' : 'Instructor', { emptySkills: kind === 'dirty question departure' });
+            const page = await context.newPage(); page.setDefaultTimeout(8000);
+            page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+            await context.addInitScript(value => localStorage.setItem('codemastery.theme', value), scheme);
+            await context.route(url => url.pathname.startsWith('/api/'), api.handle);
+            const stem = `exploratory-${name.replace(/[^a-z0-9]+/gi, '-')}`;
+            try {
+                if (kind === 'clipboard recovery') {
+                    await context.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('Permission denied')) } }));
+                    await page.goto(new URL(`${c}/lessons/${i.lesson}`, baseUrl).href);
+                    const copy = page.getByRole('button', { name: 'Copy code', exact: true }).first(); await copy.click();
+                    await page.getByRole('status').filter({ hasText: "Couldn't copy the code. Select it and copy it manually, or try again." }).waitFor();
+                    await page.screenshot({ path: path.join(dir, `${stem}-refused.png`), fullPage: true });
+                    const sample = page.locator('figure pre').first(), select = page.getByRole('button', { name: 'Select code', exact: true });
+                    await select.focus(); await page.keyboard.press('Enter');
+                    assert(await sample.evaluate(node => document.activeElement === node), 'manual recovery focuses the selectable code');
+                    assert.equal(await page.evaluate(() => getSelection()?.toString()), await sample.textContent(), 'native Copy receives only this sample');
+                    await page.screenshot({ path: path.join(dir, `${stem}-selected.png`), fullPage: true });
+                    await page.evaluate(() => { window.exploratoryCopyCalls = 0; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => { window.exploratoryCopyCalls++; return new Promise(resolve => { window.completeExploratoryCopy = resolve; }); } } }); });
+                    await copy.click(); await copy.click(); assert.equal(await page.evaluate(() => window.exploratoryCopyCalls), 1, 'repeated activation does not start another pending copy');
+                    await page.getByRole('button', { name: 'Reply', exact: true }).first().focus();
+                    await page.evaluate(() => window.completeExploratoryCopy());
+                    await page.getByRole('status').filter({ hasText: 'Code copied to clipboard.' }).waitFor();
+                    assert.equal(await page.getByRole('button', { name: 'Code copied', exact: true }).count(), 0, 'late clipboard success after blur does not restore the temporary copied indicator');
+                } else {
+                    await page.goto(new URL(`${t}/assessments`, baseUrl).href);
+                    await page.getByRole('button', { name: 'New question', exact: true }).click();
+                    const questionInput = page.getByRole('textbox', { name: 'Question', exact: true });
+                    await questionInput.fill('Keep this carefully authored draft');
+                    const unload = await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; });
+                    assert(unload, 'dirty question registers reload/close protection');
+                    const warning = page.getByRole('alert').filter({ hasText: 'Add a skill' });
+                    const warningWidth = await warning.locator('.MuiAlert-message').evaluate(n => n.getBoundingClientRect().width);
+                    assert(warningWidth >= 150, `empty-skill guidance keeps readable width: ${warningWidth}`);
+                    await page.screenshot({ path: path.join(dir, `${stem}-draft.png`), fullPage: true });
+                    await page.getByRole('link', { name: 'Go to Skills', exact: true }).click();
+                    const confirmation = page.getByRole('dialog', { name: 'Discard your changes?', exact: true }); await confirmation.waitFor();
+                    await confirmation.getByRole('button', { name: 'Keep editing', exact: true }).click();
+                    assert.equal(await questionInput.inputValue(), 'Keep this carefully authored draft', 'cancelling departure preserves the draft');
+                    await page.getByRole('link', { name: 'Go to Skills', exact: true }).click();
+                    await confirmation.getByRole('button', { name: 'Discard', exact: true }).click(); await page.waitForURL('**/skills');
+                    await page.getByText('No skills yet', { exact: true }).waitFor();
+                }
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                await page.screenshot({ path: path.join(dir, `${stem}.png`), fullPage: true });
+                assert.equal(api.unexpected.length, 0, JSON.stringify(api.unexpected));
+                result.passed.push(name); result.measurements.push({ name, requests: api.requests, unhandled: api.unexpected }); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error.stack || error).slice(0, 1600) }); console.log(`FAIL [${engine}] ${name}: ${String(error.message || error).split('\n')[0]}`); await page.screenshot({ path: path.join(dir, `FAILED-${stem}.png`), fullPage: true }).catch(() => {}); }
+            finally { await context.close(); fs.writeFileSync(path.join(dir, 'exploratory-ledger.json'), JSON.stringify(result, null, 2)); }
+        }
+    } finally { await browser.close(); }
+    return result;
+}
+
+/** A missing request must fail the scenario and reach browser/resource cleanup. */
+async function waitForAcknowledgement(acknowledged, ms = 7000) {
+    let timer;
+    try {
+        await Promise.race([acknowledged, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Pagination request was not acknowledged')), ms);
+        })]);
+    } finally { clearTimeout(timer); }
+}
+
+/** PR340 completion: actual production composition, controlled owner APIs; backend evidence is separate. */
+async function runCompletionEngine(playwright, engine, baseUrl) {
+    if (flag('case')) throw new Error('--completion requires the complete matrix; --case is unsupported.');
+    const assert = require('node:assert/strict');
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); }
+    catch (error) { return { engine, passed: [], failed: [], measurements: [], pageErrors: [], launchError: String(error) }; }
+    const dir = path.join(out, engine, 'completion'); fs.mkdirSync(dir, { recursive: true });
+    const results = [], failures = [], allPageErrors = [];
+    try {
+        for (const scheme of ['light', 'dark']) for (const width of [1440, 390]) for (const role of ['Learner', 'Instructor']) {
+            const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: scheme, reducedMotion: 'reduce' });
+            await context.addInitScript(scheme => localStorage.setItem('codemastery.theme', scheme), scheme);
+            const api = createExploratoryApi(role, { recommendedPractice: true }), page = await context.newPage();
+            api.base.state.notifications = [];
+            const requests = [], errors = []; page.on('pageerror', error => errors.push(error.message));
+            const { course, lesson, assignment, quiz, attempt } = api.ids;
+            const rows = [
+                { type: 'DEADLINE', destination: { kind: 'ASSIGNMENT', courseId: course, resourceId: assignment }, message: 'Deadline reminder: review the assignment instructions before submitting.' },
+                { type: 'RESULT', destination: { kind: 'QUIZ_RESULT', courseId: course, resourceId: attempt, quizId: quiz }, message: 'Your quiz result is available. This historical notice does not start another attempt.' },
+                { type: 'REPLY', destination: { kind: 'DISCUSSION', courseId: course, resourceId: lesson }, message: 'A new reply answers your question. Long learner text '.repeat(3) },
+                { type: 'CONTENT', destination: { kind: 'QUIZ', courseId: course, resourceId: quiz }, message: 'New quiz published.' },
+                { type: 'CONTENT', destination: { kind: 'ASSIGNMENT', courseId: course, resourceId: assignment }, message: 'New assignment published.' },
+                { type: 'REPLY', destination: { kind: 'DISCUSSION', courseId: course, resourceId: lesson }, message: 'Second page reply.' },
+            ].map((row, index) => ({ id: `10000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, ...row, createdAt: '2026-12-03T08:00:00.123456Z', read: false }));
+            const resourceRow = { id: assignment, courseId: course, courseTitle: api.course.title, resourceId: assignment, quizId: null, kind: 'DEADLINE', title: 'Existing deadline', occurredAt: '2027-01-15T11:00:00Z', scorePercentage: null, body: null };
+            const resourceRows = {
+                deadlines: [resourceRow],
+                results: [{ ...resourceRow, id: attempt, resourceId: attempt, quizId: quiz, kind: 'QUIZ_RESULT', title: 'Existing result', scorePercentage: 80 }],
+                replies: Array.from({ length: 6 }, (_, n) => ({ ...resourceRow, id: `30000000-0000-4000-8000-${String(n+1).padStart(12,'0')}`, resourceId: lesson, kind: 'REPLY', title: 'Existing discussion', body: `Reply number ${n+1}` })),
+            };
+            let holdPage, releasePage, failActivity = false, failReplyPage = false;
+            await context.route('**/api/**', async route => {
+                const request = route.request(), url = new URL(request.url()), p = url.pathname;
+                requests.push({ method: request.method(), path: p, query: Object.fromEntries(url.searchParams) });
+                if (/^\/api\/me\/up-next\/(deadlines|results|replies)$/.test(p)) {
+                    assert.equal(request.method(),'GET');
+                    const group=p.split('/').at(-1), pageIndex = Number(url.searchParams.get('page') ?? 0), size = Number(url.searchParams.get('size') ?? 3);
+                    if (holdPage && group==='replies' && pageIndex===1) { holdPage(); await new Promise(resolve=>{releasePage=resolve;}); }
+                    if (failReplyPage && group==='replies' && pageIndex===1) return route.fulfill(problem(500,'Synthetic reply page failure',p));
+                    if (failActivity && group==='results') return route.fulfill(problem(500,'Synthetic result failure',p));
+                    const data=resourceRows[group];
+                    return route.fulfill(ok({content:data.slice(pageIndex*size,(pageIndex+1)*size),page:pageIndex,size,totalElements:data.length,totalPages:Math.ceil(data.length/size)}));
+                }
+                if (p === '/api/me/notifications/activity') {
+                    assert.equal(request.method(), 'GET');
+                    if (holdPage && url.searchParams.get('page') === '1') { holdPage(); await new Promise(resolve => { releasePage = resolve; }); }
+                    if (failActivity) return route.fulfill(problem(500, 'Synthetic activity failure', p));
+                    const pageIndex = Number(url.searchParams.get('page') ?? 0), size = Number(url.searchParams.get('size') ?? 5);
+                    const content = role === 'Learner' ? rows : [{ ...rows[0], type: 'GRADING', destination: { kind: 'GRADING', courseId: course, resourceId: assignment }, message: 'A submission was received.' }];
+                    return route.fulfill(ok({ content: content.slice(pageIndex * size, (pageIndex + 1) * size), page: pageIndex, size, totalElements: content.length, totalPages: Math.ceil(content.length / size) }));
+                }
+                if (/^\/api\/me\/teaching\/(grading|questions|readiness)$/.test(p)) {
+                    assert.equal(request.method(), 'GET');
+                    const readiness = p.endsWith('/readiness');
+                    return route.fulfill(ok({ content: [{ courseId: course, courseTitle: api.course.title, ...(readiness ? { problems: ['One published lesson has no skill mapping.'] } : { count: 3 }) }], page: 0, size: 5, totalElements: 1, totalPages: 1 }));
+                }
+                return api.handle(route);
+            });
+            const goto = async target => { await page.goto(new URL(target, baseUrl).href); await page.locator('h1').first().waitFor(); };
+            try {
+                if (role === 'Learner') {
+                    for (const target of ['/home', `/courses/${course}/learn`, `/courses/${course}/lessons/${lesson}`]) {
+                        await goto(target);
+                        const resultsRegion=page.getByRole('region',{name:'Results',exact:true}), repliesRegion=page.getByRole('region',{name:'Replies',exact:true});
+                        await resultsRegion.locator('[data-guidance-tone="mint"]').waitFor();
+                        await page.getByRole('region',{name:'Deadlines',exact:true}).locator('[data-guidance-tone="butter"]').waitFor();
+                        await repliesRegion.locator('[data-guidance-tone="sky"]').first().waitFor();
+                        assert.equal(await page.getByRole('region',{name:'Recent activity',exact:true}).count(),0,'Learner resources are inside Up next, not a notification feed');
+                        assert.equal(await resultsRegion.getByRole('link',{name:'View result',exact:true}).getAttribute('href'),`/courses/${course}/attempts/${attempt}?quizId=${quiz}`);
+                        const colours=await repliesRegion.locator('[data-guidance-tone]').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundColor));
+                        assert.equal(new Set(colours).size,1,'Adjacent replies match main intensity');
+                        const next=repliesRegion.getByRole('navigation',{name:'Replies pages'}).getByRole('button',{name:'Next',exact:true});
+                        let requested;const started=new Promise(resolve=>{requested=resolve;});holdPage=requested;
+                        await next.focus();await next.click();await waitForAcknowledgement(started);
+                        assert(await next.evaluate(node=>document.activeElement===node));assert.equal(await next.getAttribute('aria-disabled'),'true');
+                        releasePage();holdPage=undefined;
+                        await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
+                        assert(await next.evaluate(node=>document.activeElement===node));
+                        await repliesRegion.getByRole('button',{name:'Previous',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
+                        failReplyPage=true;await next.focus();await next.click();
+                        await repliesRegion.getByRole('alert').waitFor();
+                        assert(await next.evaluate(node=>document.activeElement===node),'Pager focus survives page failure');
+                        assert.equal(await next.getAttribute('aria-disabled'),'true');
+                        failReplyPage=false;
+                        const retry = repliesRegion.getByRole('button',{name:'Try again',exact:true});
+                        await retry.focus(); await retry.press('Enter');
+                        await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
+                        assert(await repliesRegion.getByRole('heading',{name:'Replies',exact:true}).evaluate(node=>document.activeElement===node),'retry keeps keyboard focus in the group after its control disappears');
+                        await repliesRegion.getByRole('button',{name:'Previous',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
+                        if(target!=='/home') assert(requests.filter(row=>row.path==='/api/me/up-next/results').at(-1).query.courseId===course);
+                        const last=repliesRegion.getByRole('link',{name:'Open discussion',exact:true}).last();await last.scrollIntoViewIfNeeded();
+                        await page.waitForFunction(()=>{const nodes=document.querySelectorAll('section[aria-label="Replies"] [data-guidance-action]'),node=nodes[nodes.length-1];if(!node)return false;const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !!hit&&(hit===node||node.contains(hit));});
+                        await page.evaluate(()=>scrollTo(0,0));await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1); assert(!overflow, 'No viewport overflow');
+                        await page.screenshot({ path: path.join(dir, `${scheme}-${width}-${target === '/home' ? 'home' : target.endsWith('/learn') ? 'course' : 'lesson'}.png`), fullPage: true });
+                        const originalReplies = resourceRows.replies;
+                        resourceRows.replies = originalReplies.slice(0, width === 390 ? 0 : 1);
+                        await next.focus(); await next.click();
+                        await repliesRegion.getByRole('navigation').waitFor({ state: 'detached' });
+                        assert(await repliesRegion.getByRole('heading', { name: 'Replies', exact: true }).evaluate(node => document.activeElement === node), 'a disappearing pager returns its focus to the group heading');
+                        resourceRows.replies = originalReplies;
+                        await goto(target);
+                        const nextAgain = repliesRegion.getByRole('button', { name: 'Next', exact: true });
+                        let acknowledge;
+                        const observed = new Promise(resolve => { acknowledge = resolve; });
+                        holdPage = acknowledge;
+                        try {
+                            await nextAgain.focus(); await nextAgain.click(); await waitForAcknowledgement(observed);
+                            await resultsRegion.getByText('Existing result', { exact: true }).click();
+                            resourceRows.replies = originalReplies.slice(0, 1);
+                            releasePage?.(); holdPage = null;
+                            await repliesRegion.getByRole('navigation').waitFor({ state: 'detached' });
+                            assert(!await repliesRegion.getByRole('heading', { name: 'Replies', exact: true }).evaluate(node => document.activeElement === node),
+                                'pointer intent on unrelated non-focusable content cancels focus recovery');
+                        } finally {
+                            releasePage?.(); holdPage = null; resourceRows.replies = originalReplies;
+                        }
+                        for (const intent of ['explicit blur', 'Tab']) {
+                            await goto(target);
+                            const pendingNext = repliesRegion.getByRole('button', { name: 'Next', exact: true });
+                            let acknowledgeIntent, departedFocus;
+                            const observedIntent = new Promise(resolve => { acknowledgeIntent = resolve; });
+                            holdPage = acknowledgeIntent;
+                            try {
+                                await pendingNext.focus(); await pendingNext.click(); await waitForAcknowledgement(observedIntent);
+                                assert(await pendingNext.evaluate(node => node.isConnected && document.activeElement === node), 'the pending pager still owns focus before departure');
+                                if (intent === 'explicit blur') await pendingNext.evaluate(node => node.blur());
+                                else await pendingNext.press('Tab');
+                                departedFocus = await page.evaluateHandle(() => document.activeElement);
+                                const documentFocused = await page.evaluate(() => document.hasFocus());
+                                if (intent === 'explicit blur') assert(await departedFocus.evaluate(node => node === document.body), 'explicit blur leaves focus at the document body');
+                                if (intent === 'Tab' && engine === 'chromium' && target === '/home' && width === 1440) {
+                                    assert(!documentFocused && await departedFocus.evaluate(node => node === document.body), 'desktop Home exercises Tab out of the document, not merely another control');
+                                }
+                                resourceRows.replies = originalReplies.slice(0, 1);
+                                releasePage?.(); holdPage = null;
+                                await repliesRegion.getByRole('navigation').waitFor({ state: 'detached' });
+                                assert(await departedFocus.evaluate(node => document.activeElement === node), `${intent} relinquishes recovery without moving the departed focus`);
+                                if (!documentFocused) assert(!await page.evaluate(() => document.hasFocus()), 'committed removal never pulls focus back into the document');
+                            } finally {
+                                await departedFocus?.dispose();
+                                releasePage?.(); holdPage = null; resourceRows.replies = originalReplies;
+                            }
+                        }
+                        results.push({ scheme, width, role, target, passed: true });
+                    }
+                    failActivity = true; await goto('/home');
+                    await page.getByRole('alert').filter({ hasText: "Couldn't load results." }).waitFor();
+                    await page.getByRole('heading', { name: 'Your courses', exact: true }).waitFor();
+                    failActivity = false; await page.getByRole('alert').filter({ hasText: "Couldn't load results." }).getByRole('button', { name: 'Try again' }).click();
+                    await page.getByRole('region', { name: 'Results', exact: true }).locator('[data-guidance-tone="mint"]').waitFor();
+                } else {
+                    await goto('/teach');
+                    await page.getByRole('region', { name: 'Ungraded submissions', exact: true }).getByText('3 waiting', { exact: true }).waitFor();
+                    await page.getByRole('region', { name: 'Unanswered questions', exact: true }).getByText('3 awaiting your reply', { exact: true }).waitFor();
+                    await page.getByRole('region', { name: 'Adaptive readiness', exact: true }).getByText('One published lesson has no skill mapping.', { exact: true }).waitFor();
+                    await page.getByRole('region', { name: 'Task updates', exact: true }).getByRole('link', { name: 'Open grading', exact: true }).waitFor();
+                    assert(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1));
+                    await page.screenshot({ path: path.join(dir, `${scheme}-${width}-teaching.png`), fullPage: true });
+                    results.push({ scheme, width, role, target: '/teach', passed: true });
+                }
+                assert(!requests.some(row => row.method !== 'GET' && row.path !== '/api/auth/refresh' && !(row.method === 'PUT' && row.path === `/api/courses/${course}/resume`)), 'Opening surfaces never writes read state or domain data');
+                assert.deepEqual(api.unexpected, []); assert.deepEqual(errors, []);
+            } catch (error) {
+                failures.push({ name: `${role} ${scheme} ${width}`, error: error.stack || String(error) });
+            } finally {
+                allPageErrors.push(...errors.map(error => `${role} ${scheme} ${width}: ${error}`));
+                releasePage?.(); await context.close();
+            }
+        }
+    } finally { await browser.close(); }
+    // Report every collected failure; main's existing failed/pageErrors gates remain authoritative.
+    return { engine, passed: results.map(row => `${row.role} ${row.target} ${row.scheme} ${row.width}`),
+        failed: failures, measurements: results, pageErrors: allPageErrors };
 }

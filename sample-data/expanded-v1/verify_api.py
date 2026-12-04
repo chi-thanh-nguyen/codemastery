@@ -354,8 +354,8 @@ def content_publication(probe,course,lessons):
  def restored(before_ids):
   p.read('restored-read','/api/courses/'+cid+'/lessons/'+lid,LEARNER)
   after=p.read('notifications-after','/api/me/notifications?page=0&size=100',LEARNER)
-  # NotificationResponse exposes message, not an entity target. Match the exact
-  # CT26 producer message for these admitted, distinct Course/Lesson titles.
+  # Match the stable CT26 producer message for these admitted, distinct titles;
+  # newer additive destination/type fields do not weaken the retained baseline.
   message='New lesson in "'+course['title']+'": "'+lesson['title']+'".'
   created=[row for row in after['content'] if row['id'] not in before_ids and row.get('message')==message]
   p.check('genuine-recipient',bool(created),{'restored_lesson':lesson['key'],'new_notification_ids':[row['id'] for row in created]},['interaction.notification-producers','course.structure'])

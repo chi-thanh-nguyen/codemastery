@@ -2941,6 +2941,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         final List<Long> consumerTransactions = new ArrayList<>();
         final List<Long> adaptiveTransactions = new ArrayList<>();
         Long producerTransaction;
+        TransactionTemplate originalDelivery;
         String consumerRole;
         org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter importedContentProbeAdapter;
         boolean failAfterInsert;
@@ -2975,13 +2976,6 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 throw (RuntimeException) publicationFailure;
             }
             runtimeSubscription(event);
-        }
-
-        // Spring swallows every callback Throwable, including a failed SQL/reflection witness before
-        // delivery is recorded. Preserve the original causes and check them even when cleanup fails.
-        private Object observed(org.mockito.invocation.InvocationOnMock call, Runnable checks) throws Throwable {
-            try { checks.run(); return call.callRealMethod(); }
-            catch (Throwable failure) { callbackFailures.add(failure); throw failure; }
         }
 
         private void assertCallbackWitnesses() {
@@ -3089,9 +3083,11 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertNotNull(annotation); assertFalse(annotation.fallbackExecution());
             var attribute = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
                     .getTransactionAttribute(method, NotificationEventListener.class);
-            assertNotNull(attribute);
-            assertEquals(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW, attribute.getPropagationBehavior());
-            assertFalse(attribute.isReadOnly());
+            assertEquals(null, attribute, "admission must precede transaction acquisition");
+            var delivery = (TransactionTemplate) org.springframework.test.util.ReflectionTestUtils.getField(target(listener), "deliveryTx");
+            assertNotNull(delivery);
+            assertEquals(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW, delivery.getPropagationBehavior());
+            assertFalse(delivery.isReadOnly());
             return adapter;
         }
 
@@ -3125,20 +3121,36 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             bearer = "Bearer " + tokens.createToken(learner, session);
             doAnswer(call -> { adaptiveTransactions.add(txid()); return call.callRealMethod(); })
                     .when(target(adaptiveListener)).onQuizSubmitted(any());
-            doAnswer(call -> observed(call, () -> { witness(call.getArgument(0)); beforeContent.run(); }))
-                    .when(target(listener)).onContentPublished(any());
-            doAnswer(call -> observed(call, () -> {
-                witness(call.getArgument(0));
-                assertEquals(1, count("SELECT count(*) FROM submissions WHERE id=? AND graded_at IS NOT NULL", submission));
-                beforeGrade.run();
-            })).when(target(listener)).onAssignmentGraded(any());
-            doAnswer(call -> observed(call, () -> {
-                QuizSubmittedEvent event = call.getArgument(0); witness(event);
-                assertEquals(1, count("SELECT count(*) FROM attempts WHERE id=? AND submitted_at IS NOT NULL", event.attemptId()));
-                assertTrue(count("SELECT count(*) FROM learner_skill_masteries WHERE user_id=?", learner) > 0);
-            })).when(target(listener)).onQuizSubmitted(any());
-            doAnswer(call -> observed(call, () -> { witness(call.getArgument(0)); beforeRecommendation.run(); }))
-                    .when(target(listener)).onRecommendationCreated(any());
+            // Observe the real programmatic transaction, after non-waiting pool admission.
+            var deliveryEvent = new ThreadLocal<Object>();
+            var delivery = (TransactionTemplate) org.springframework.test.util.ReflectionTestUtils.getField(target(listener), "deliveryTx");
+            originalDelivery = delivery;
+            var observedDelivery = org.mockito.Mockito.spy(delivery);
+            org.springframework.test.util.ReflectionTestUtils.setField(target(listener), "deliveryTx", observedDelivery);
+            doAnswer(call -> delivery.execute(status -> {
+                try {
+                    Object event = deliveryEvent.get(); witness(event);
+                    if (event instanceof ContentPublishedEvent) {
+                        beforeContent.run();
+                    } else if (event instanceof AssignmentGradedEvent) {
+                        assertEquals(1, count("SELECT count(*) FROM submissions WHERE id=? AND graded_at IS NOT NULL", submission));
+                        beforeGrade.run();
+                    } else if (event instanceof QuizSubmittedEvent quizEvent) {
+                        assertEquals(1, count("SELECT count(*) FROM attempts WHERE id=? AND submitted_at IS NOT NULL", quizEvent.attemptId()));
+                        assertTrue(count("SELECT count(*) FROM learner_skill_masteries WHERE user_id=?", learner) > 0);
+                    } else if (event instanceof RecommendationCreatedEvent) beforeRecommendation.run();
+                } catch (RuntimeException | Error failure) { callbackFailures.add(failure); throw failure; }
+                org.springframework.transaction.support.TransactionCallback<?> work = call.getArgument(0);
+                return work.doInTransaction(status);
+            })).when(observedDelivery).execute(any());
+            org.mockito.stubbing.Answer<Object> rememberPayload = call -> {
+                deliveryEvent.set(call.getArgument(0));
+                try { return call.callRealMethod(); } finally { deliveryEvent.remove(); }
+            };
+            doAnswer(rememberPayload).when(target(listener)).onContentPublished(any());
+            doAnswer(rememberPayload).when(target(listener)).onAssignmentGraded(any());
+            doAnswer(rememberPayload).when(target(listener)).onQuizSubmitted(any());
+            doAnswer(rememberPayload).when(target(listener)).onRecommendationCreated(any());
             doAnswer(call -> {
                 if (failAfterInsert) {
                     List<com.codemastery.modules.interaction.domain.model.Notification> rows = call.getArgument(0);
@@ -3173,6 +3185,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         }
 
         @AfterEach void notificationCleanup() {
+            if (originalDelivery != null) org.springframework.test.util.ReflectionTestUtils.setField(target(listener), "deliveryTx", originalDelivery);
             SecurityContextHolder.clearContext();
             verifyCleanupAndWitnesses(() -> cleanupSharedPostgresql(() -> {
                 jdbc.update("DELETE FROM attempt_answers WHERE attempt_id IN (SELECT a.id FROM attempts a JOIN quizzes q ON q.id=a.quiz_id WHERE q.course_id=?)", course);
@@ -3473,7 +3486,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             }
         }
 
-        @Test void b7o13OneConnectionLosesNotificationAfterBoundedAcquisitionTimeoutAndTwoConnectionsDeliver() throws Exception {
+        @Test void b7o13OneConnectionSkipsWithoutAcquisitionAndTwoConnectionsDeliver() throws Exception {
             var pool = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class);
             int max = pool.getMaximumPoolSize(), min = pool.getMinimumIdle(); long timeout = pool.getConnectionTimeout();
             var springLog = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
@@ -3490,10 +3503,10 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
                 assertTrue(System.nanoTime()-begin < TimeUnit.SECONDS.toNanos(5));
                 assertEquals(List.of("published"), independentRead("SELECT publication_status FROM lessons WHERE id=?", hiddenLesson));
-                assertTrue(delivered.isEmpty(), "REQUIRES_NEW acquisition failed before the handler body");
+                assertTrue(delivered.isEmpty(), "admission must skip before opening a delivery transaction");
                 assertEquals(0, notificationCount());
-                assertEquals(1, logs.list.stream().filter(this::productionContentAcquisitionFailure).count(),
-                        "Spring must log the production subscriber's connection acquisition failure");
+                assertEquals(0, logs.list.stream().filter(this::productionContentAcquisitionFailure).count(),
+                        "a one-connection pool must never attempt the second acquisition");
                 pool.setMaximumPoolSize(2); pool.getHikariPoolMXBean().softEvictConnections();
                 contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.HIDDEN);
                 contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);

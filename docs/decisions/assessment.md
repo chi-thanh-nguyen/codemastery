@@ -735,3 +735,20 @@ public record PracticeQuizProfile(UUID quizId, String title, Set<DifficultyLevel
 ## Related references
 
 [Decision index](README.md) · [Architecture](../architecture.md) · [Implementation and verification](../testing.md)
+
+### Teaching attention and publication/task events — CT23-ATTENTION-2026-12-03-r1
+
+The Leader's expanded PR #340 completion instruction authorizes these bounded contract additions and implementation; independent review, protected integration and release remain separate. Existing CT23/CT10 mutation guards, publication idempotence, file compensation, frozen quiz definitions and grading semantics are unchanged.
+
+`AssessmentActivityEvent` is emitted inside the owning successful write transaction for Quiz/Assignment publication transitions and Submission creation/replacement. Interaction alone consumes it after commit under CT11-ACTIVITY-2026-12-03-r1. Existing event types remain unchanged. QuizService's actorless notification read is metadata-only and allowlisted only to that listener.
+
+`GET /api/me/teaching/grading?page=&size=` is Instructor-only. Assessment counts its ungraded Submissions grouped by Course, using only the scalar Course ownership/title join authorized for this read. Hidden owned assignments remain actionable. Positive-count Courses are filtered before count/paging; Course title COLLATE C then UUID order, CT18 bounds/default page 0/default size 5, read-only REPEATABLE READ and no-store. It neither grades nor downloads a submission.
+
+### Existing-resource Up next — CT16-UP-NEXT-RESOURCES-2026-12-03-r1
+
+The Leader's explicit follow-up authorizes Assessment's slice of the [existing-resource Up next contract](frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1), including its two Learner-only reads and scalar Course/Enrollment visibility joins. Independent review, protected integration and release remain separate.
+
+- `GET /api/me/up-next/deadlines`: future published Assignments with no own Submission; any bound Lesson must remain published in the same Course. PostgreSQL transaction `CURRENT_TIMESTAMP` defines future; no reminder window is added. Order due time, kind and UUID ascending.
+- `GET /api/me/up-next/results`: latest submitted Attempt by attemptNumber per published Quiz, plus own graded Submissions to visible published Assignments. A newer active Attempt does not hide the latest submitted result. Order result time descending, kind ascending, UUID descending. No finalization, answer-key read or domain write occurs.
+
+The shared protocol defines membership, course filters, paging, DTOs and canonical native destinations. Notification existence, type and read state do not affect either population. Existing target APIs independently reauthorize access.

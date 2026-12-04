@@ -76,6 +76,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -633,10 +634,20 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             assertNotNull(annotation); assertFalse(annotation.fallbackExecution());
             var attribute = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
                     .getTransactionAttribute(expected, type);
-            assertNotNull(attribute);
-            assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, attribute.getPropagationBehavior());
-            assertFalse(attribute.isReadOnly());
-            assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(application.getBean(beanName)));
+            assertNull(attribute, "admission must run before independent transaction acquisition");
+            Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(application.getBean(beanName));
+            var delivery = (TransactionTemplate) org.springframework.test.util.ReflectionTestUtils.getField(target, "deliveryTx");
+            assertNotNull(delivery);
+            assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, delivery.getPropagationBehavior());
+            assertFalse(delivery.isReadOnly());
+            var manager = application.getBean(PlatformTransactionManager.class);
+            assertSame(manager, delivery.getTransactionManager());
+            var source = ((org.springframework.orm.jpa.JpaTransactionManager) manager).getDataSource();
+            assertNotNull(source);
+            try {
+                assertSame(source.unwrap(com.zaxxer.hikari.HikariDataSource.class),
+                        org.springframework.test.util.ReflectionTestUtils.getField(target, "pool"));
+            } catch (java.sql.SQLException failure) { throw new AssertionError(failure); }
         } else {
             assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
                     org.springframework.transaction.event.TransactionalEventListener.class));

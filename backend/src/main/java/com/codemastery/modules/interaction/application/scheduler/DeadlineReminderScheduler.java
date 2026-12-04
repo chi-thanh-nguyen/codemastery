@@ -9,6 +9,8 @@ import com.codemastery.modules.course.application.service.CourseCatalogueService
 import com.codemastery.modules.course.application.service.EnrollmentService;
 import com.codemastery.modules.interaction.application.service.NotificationService;
 import com.codemastery.modules.interaction.application.service.NotificationService.NewNotification;
+import com.codemastery.modules.interaction.domain.model.NotificationDestination;
+import com.codemastery.modules.interaction.domain.model.NotificationType;
 import com.codemastery.common.config.AppConfig.DeadlineReminderSettings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -175,7 +177,9 @@ public class DeadlineReminderScheduler {
                 .map(learner -> new NewNotification(
                         NotificationService.derivedId("deadline-reminder", state.assignmentId().toString(),
                                 learner.toString(), deadline.toString()),
-                        learner, message))
+                        learner, message, new NotificationDestination(
+                                NotificationDestination.Kind.ASSIGNMENT, state.courseId(), state.assignmentId()),
+                        NotificationType.DEADLINE))
                 .toList();
         return notifications.create(rows);
     }

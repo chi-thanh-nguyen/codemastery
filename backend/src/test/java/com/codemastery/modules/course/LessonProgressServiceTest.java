@@ -311,8 +311,8 @@ class LessonProgressServiceTest {
     @Test void myCourseProgressMapsActiveSummariesWithTheSameFormula() throws Exception {
         learner();
         when(repository.activeProgress(actor, PageRequest.of(1, 2))).thenReturn(new PageImpl<>(List.of(
-                new ProgressSummary(course, "Alpha", 3, 2, c), new ProgressSummary(b, "Empty", 0, 0, null),
-                new ProgressSummary(a, "Done", 4, 4, null)), PageRequest.of(1, 2), 7));
+                new ProgressSummary(course, "Alpha", 3, 2, c, null), new ProgressSummary(b, "Empty", 0, 0, null, null),
+                new ProgressSummary(a, "Done", 4, 4, null, null)), PageRequest.of(1, 2), 7));
         var page = service.myCourseProgress(1, 2);
         assertEquals(7, page.totalElements()); assertEquals(4, page.totalPages()); assertEquals(1, page.page()); assertEquals(2, page.size());
         assertEquals(66, page.content().get(0).progressPercentage()); assertEquals(c, page.content().get(0).nextLessonId());

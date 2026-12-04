@@ -1,5 +1,6 @@
 import { request } from '../../../../shared/api/httpClient';
-import { isRecord, protocolError } from '../../../../shared/types/apiTypes';
+import { decodeTeachingAttention, fixedPageQuery, isRecord, protocolError, TEACHING_PAGE_SIZE } from '../../../../shared/types/apiTypes';
+import type { PagedReadOptions } from '../../../../shared/types/apiTypes';
 
 /*
  * CT05 owner skill-graph client (ADR005; OpenAPI `getOwnedSkillGraph`, `createCourseSkill`,
@@ -155,4 +156,10 @@ export function replaceCourseAdaptiveSettings(courseId: string, payload: Adaptiv
     if (!isStrongSettingsETag(etag)) return Promise.reject(protocolError());
     return request(`${courseBase(courseId)}/adaptive-settings`, { ...options, method: 'PUT', auth: 'authenticated', expectedStatus: 200,
         headers: { 'If-Match': etag }, body: payload, decode: value => { const decoded = decodeSettings(courseId)(value); if (decoded.policy === null) throw protocolError(); return decoded; } });
+}
+
+/** CT16-TEACHING-ATTENTION: adaptive readiness problems per owned Course. */
+export async function readTeachingReadiness(page: number, options: PagedReadOptions = {}) {
+    return request('/me/teaching/readiness', { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200,
+        query: fixedPageQuery(page, TEACHING_PAGE_SIZE), decode: value => decodeTeachingAttention(value, page, true) });
 }

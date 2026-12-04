@@ -1941,3 +1941,16 @@ The 3 November post-merge correction is authoritative for its evidence limit: th
 ## Related records
 
 [Current guides](../deployment.md) · [Decision index](README.md)
+
+### Notification schema inventory (V010–V013) — 3 December 2026
+
+Under the Leader's PR #340 authorization,
+[CT11 destinations r1](interaction-and-administration.md#ct11-destinations--3-december-2026)
+and [CT11-ACTIVITY](interaction-and-administration.md#typed-activity-and-complete-assessment-producers--ct11-activity-2026-12-03-r1)
+add the V010 destination columns, the V011 Quiz context and the V013 nullable
+`notification_type` to the exact deployment schema inventory, each deferred before
+its adding migration (versions 10, 11 and 13). The table-level SELECT/INSERT and
+column-only UPDATE(is_read) grants are unchanged, so destination and type are
+immutable to the runtime role after insert. The Teaching count reads use already
+granted scalar Course ownership and title columns. V001–V012 remain immutable.
+This is implementation authorization, not deployment or recovery acceptance.

@@ -15,6 +15,24 @@ export -f count_permission_errors
   | count_permission_errors)" == 2 ]]
 
 script=infrastructure/vm/deploy.sh
+# The image and source inventory must agree; retain the explicit V008 predecessor below.
+# Reject malformed, duplicate or gapped source versions before allocating test resources.
+RUNTIME_TEST_MIGRATION_COUNT="$(python3 - <<'PY'
+from pathlib import Path
+import re
+files = list(Path('backend/src/main/resources/db/migration').glob('V*__*.sql'))
+versions = []
+for file in files:
+    match = re.fullmatch(r'V([0-9]+)__.+\.sql', file.name)
+    if not match:
+        raise SystemExit('Malformed versioned migration: ' + file.name)
+    versions.append(int(match[1]))
+if not versions or sorted(versions) != list(range(1, len(versions) + 1)):
+    raise SystemExit('Runtime test requires a contiguous V001-to-current source inventory')
+print(len(versions))
+PY
+)"
+export RUNTIME_TEST_MIGRATION_COUNT
 work="$(mktemp -d)"
 suffix="${GITHUB_RUN_ID:-local}-$$"
 network="codemastery-runtime-test-${suffix}"
@@ -110,7 +128,7 @@ start_backend() {  # env-file
   [[ "$started" == yes ]] || backend_started || backend_failed "no 'Started CodeMasteryApplication' within 180 s"
 }
 start_backend "$work/backend.env"
-check "backend started (Flyway + Hibernate validate) before any runtime grant" "$(psql_admin <<<"SELECT count(*) FILTER (WHERE success) || '/' || count(*) || ' ' || string_agg(DISTINCT installed_by, ',') FROM public.flyway_schema_history WHERE version IS NOT NULL;")" "9/9 $(env_get SPRING_FLYWAY_USER)"
+check "backend started (Flyway + Hibernate validate) before any runtime grant" "$(psql_admin <<<"SELECT count(*) FILTER (WHERE success) || '/' || count(*) || ' ' || string_agg(DISTINCT installed_by, ',') FROM public.flyway_schema_history WHERE version IS NOT NULL;")" "$RUNTIME_TEST_MIGRATION_COUNT/$RUNTIME_TEST_MIGRATION_COUNT $(env_get SPRING_FLYWAY_USER)"
 harden_after_migration
 verify_role_separation >/dev/null
 echo "  verify_role_separation: PASS (exact matrix on the real Flyway schema)"
@@ -831,7 +849,7 @@ PGTEST_CONTAINER="$container" PGTEST_NETWORK="$network" \
 
 # CT17-P6 r4 upgrade with the real backend and real Flyway on a fresh cluster: Flyway
 # stops at V008 (spring.flyway.target), the previous release's r3 grants are applied,
-# then the deploy path's pre-migration provisioning, Flyway V009 and r4 hardening run.
+# then pre-migration provisioning, Flyway through the current inventory and exact hardening run.
 cat > "$work/exercise-upgrade.sh" <<'BASH'
 set -Eeuo pipefail
 source "$1"
@@ -866,7 +884,7 @@ umask 077
   printf 'JWT_SECRET=%s\nCORS_ALLOWED_ORIGINS=https://codemastery.example.test\nSTORAGE_ACCESS_KEY=unused-in-this-test\nSTORAGE_SECRET_KEY=unused-in-this-test\nSPRING_PROFILES_ACTIVE=prod\nAPP_QUIZ_AUTO_SUBMIT_ENABLED=false\nAPP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000\nAPP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2\nAPP_DEADLINE_REMINDER_ENABLED=false\nAPP_DEADLINE_REMINDER_DELAY_MS=1000\nAPP_DEADLINE_REMINDER_LEAD_MINUTES=90\nAPP_DEADLINE_REMINDER_BATCH_SIZE=2\n' "$(openssl rand -hex 32)"
 } > "$work/upgrade.env"
 { cat "$work/upgrade.env"; printf 'SPRING_FLYWAY_TARGET=8\n'; } > "$work/upgrade-v008.env"
-# This build's entities expect V009, so schema validation stops it once Flyway has
+# This build's entities require the current schema, so validation stops it once Flyway has
 # committed V001-V008; only the migrated schema is used.
 docker run -d --name "$backend" --network "$PGTEST_NETWORK" --env-file "$work/upgrade-v008.env" "$BACKEND_IMAGE" >/dev/null
 for _ in $(seq 1 180); do
@@ -890,6 +908,32 @@ echo "== a column-present schema is provisioned as current, then real Flyway ref
 # Provisioning checks objects and privileges; migration state stays Flyway's and the deploy
 # gate's responsibility (flyway_schema_history must be all successful before hardening).
 mig_sql() { psql_as "$(env_get SPRING_FLYWAY_USER)" "$(env_get SPRING_FLYWAY_PASSWORD)" >/dev/null; }
+acl_snapshot() {
+  # pg_dump may restore a default owner ACL as NULL; compare canonical grants, not its serialization.
+  psql_admin <<'SQL'
+SELECT coalesce(string_agg(entry, E'\n' ORDER BY entry), '') FROM (
+  SELECT format('table:%s:%s:%s:%s:%s', c.relname, x.grantor, x.grantee, x.privilege_type, x.is_grantable) AS entry
+  FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
+  WHERE c.relnamespace='public'::regnamespace AND c.relkind='r'
+  UNION ALL
+  SELECT format('column:%s:%s:%s:%s:%s:%s', c.relname, a.attname, x.grantor, x.grantee, x.privilege_type, x.is_grantable)
+  FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid
+  CROSS JOIN LATERAL aclexplode(a.attacl) x
+  WHERE c.relnamespace='public'::regnamespace AND c.relkind='r' AND a.attnum>0 AND NOT a.attisdropped
+) AS canonical;
+SQL
+}
+expect_provision_refuses() {  # invalid history cannot defer absent notification columns
+  local label="$1" before output
+  before="$(acl_snapshot)"
+  if output="$(provision_db_roles 2>&1)"; then
+    echo "CHECK FAILED: $label: provisioning accepted invalid migration history" >&2
+    exit 1
+  fi
+  check "$label: pre-migration provisioning refused" \
+    "$([[ "$output" == *'Runtime database privileges or objects differ'* ]] && echo refused)" refused
+  check "$label: refused provisioning preserves ACLs" "$([[ "$(acl_snapshot)" == "$before" ]] && echo unchanged)" unchanged
+}
 expect_backend_refuses() {  # label: the real backend must stop before 'Started', leaving history unchanged
   local label="$1" before after logs started=no
   before="$(psql_admin <<<"SELECT coalesce(string_agg(version || ':' || success, ',' ORDER BY installed_rank), 'none') FROM public.flyway_schema_history;" 2>/dev/null || echo no-history)"
@@ -913,12 +957,12 @@ expect_backend_refuses "manually added column on V008"
 # renamed or moved table would itself be rejected by provisioning or the role policy).
 history_dump="$(docker exec "$PGTEST_CONTAINER" pg_dump -U "$(env_get POSTGRES_USER)" -d "$(env_get POSTGRES_DB)" --table=public.flyway_schema_history)"
 psql_admin >/dev/null <<<"DROP TABLE public.flyway_schema_history;"
-provision_db_roles >/dev/null
+expect_provision_refuses "column present without Flyway history"
 expect_backend_refuses "column present without Flyway history"
 printf '%s\n' "$history_dump" | psql_admin >/dev/null
 check "Flyway history restored" "$(history)" "8/8"
 psql_admin >/dev/null <<<"INSERT INTO public.flyway_schema_history VALUES (9,'009','add enrollment last visited at','SQL','V009__add_enrollment_last_visited_at.sql',0,'$(env_get SPRING_FLYWAY_USER)',now(),1,false);"
-provision_db_roles >/dev/null
+expect_provision_refuses "column present with a failed V009 history row"
 expect_backend_refuses "column present with a failed V009 history row"
 psql_admin >/dev/null <<<"DELETE FROM public.flyway_schema_history WHERE installed_rank=9;"
 mig_sql <<<"ALTER TABLE public.enrollments DROP COLUMN last_visited_at;"
@@ -929,7 +973,7 @@ REVOKE ALL ON public.lesson_progress FROM "$(env_get DB_USER)";
 SQL
 check "exact V008 predecessor with r3 grants restored" "$(history)/$(has_column)" "8/8/0"
 
-echo "== deploy path: pre-migration provisioning, real Flyway V009, r4 hardening"
+echo "== deploy path: pre-migration provisioning, real Flyway through current, exact hardening"
 provision_db_roles >/dev/null
 check "pre-migration verification on the V008 predecessor" "$(verify_runtime_privileges present >/dev/null && echo exact)" exact
 docker run -d --name "$backend" --network "$PGTEST_NETWORK" -p "127.0.0.1:${port}:8080" --env-file "$work/upgrade.env" "$BACKEND_IMAGE" >/dev/null
@@ -939,10 +983,10 @@ for _ in $(seq 1 180); do
   [[ "$(docker inspect -f '{{.State.Running}}' "$backend")" == true ]] || break
   sleep 1
 done
-check "backend applied V009 and started" "$started/$(history)/$(has_column)" "yes/9/9/1"
+check "backend applied all source migrations and started" "$started/$(history)/$(has_column)" "yes/$RUNTIME_TEST_MIGRATION_COUNT/$RUNTIME_TEST_MIGRATION_COUNT/1"
 harden_after_migration
 verify_role_separation >/dev/null
-check "complete r4 verification after the upgrade" "$(verify_runtime_privileges complete >/dev/null && echo exact)" exact
+check "complete current matrix verification after the upgrade" "$(verify_runtime_privileges complete >/dev/null && echo exact)" exact
 
 echo "== CO08 visit on the upgraded database under the runtime role"
 psql_admin >/dev/null <<'SQL'
@@ -966,7 +1010,7 @@ call PUT "/api/courses/$course/lessons/$lesson/completion" "$token" '{"completed
 check "completion on the upgraded database" "$STATUS/$(field membershipStatus)" "200/completed"
 denials="$(docker logs "$backend" 2>&1 | count_permission_errors)"
 check "backend log entries reporting permission denied / SQLSTATE 42501" "$denials" 0
-echo "RUNTIME_UPGRADE_TESTS_PASS: real Flyway V008 with r3 grants -> pre-migration provisioning -> V009 -> exact r4 and CO08 writes"
+echo "RUNTIME_UPGRADE_TESTS_PASS: real Flyway V008 with r3 grants -> pre-migration provisioning -> current source migrations -> exact matrix and CO08 writes"
 BASH
 docker rm -f "${container}-backend" >/dev/null 2>&1 || true
 start_postgres

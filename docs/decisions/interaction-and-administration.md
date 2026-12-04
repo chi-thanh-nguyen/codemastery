@@ -208,6 +208,53 @@ runtime configuration or `.env.example`.
 
 Original record: [ADR012 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#L246-L325).
 
+### CT11 destinations — 3 December 2026
+
+**`CT11-DESTINATIONS-2026-12-03-r1` — Leader-authorized amendment.** The Leader's
+explicit [PR #340](https://github.com/chi-thanh-nguyen/codemastery/pull/340)
+instruction authorizes structured notification destinations, the persistence and
+API changes they need and reconciliation of the restrictions below. Independent
+review, protected integration and runtime acceptance remain separate.
+
+It supersedes only CT11-READ-FIELDS-2026-11-08-r1's no-source/no-link field set,
+ADR012 §4.1's three-field `NewNotification`, §4.2's four-field response and the
+matching CT16/FE28 and DESIGN S15/F10 presentation restrictions. Messages remain
+plain text and are never parsed for destinations.
+
+Interaction owns an optional `destination` descriptor: `kind`, `courseId`,
+`resourceId`, plus `quizId` only for `QUIZ_RESULT`. Kinds are `COURSE`, `LESSON`,
+`ASSIGNMENT`, `QUIZ_RESULT` and `DISCUSSION`, plus `QUIZ` and `GRADING` from
+[CT11-ACTIVITY](#typed-activity-and-complete-assessment-producers--ct11-activity-2026-12-03-r1).
+Identifiers are canonical UUIDs; only `COURSE` has a null resource. Trusted
+producers supply the values from the same event or locked state as the message;
+there is no REST creation or caller-supplied URL. V010 adds three nullable columns,
+V011 the nullable Quiz context with a closed-shape check, and V012 corrects its
+null-kind branch. Validation is atomic, with no target foreign key or backfill;
+legacy rows keep no destination. Mark-read never changes metadata.
+
+| Producer | Recipient | Descriptor and canonical destination |
+| --- | --- | --- |
+| CT26 Lesson publication | Learner | `LESSON` → `/courses/:courseId/lessons/:lessonId` |
+| CT27 grade/regrade | Learner | `ASSIGNMENT` → `/courses/:courseId/assignments/:assignmentId` |
+| CT28 quiz submission | Learner | `QUIZ_RESULT` → `/courses/:courseId/attempts/:attemptId?quizId=:quizId` |
+| CT29 remedial or single Test-out | Learner | `LESSON` → the target Lesson (historical advice, not the current recommendation) |
+| CT29 aggregate Test-out | Learner | `COURSE` → `/courses/:courseId/learn` |
+| CT11 deadline reminder | Learner | `ASSIGNMENT` → that Assignment |
+| CT30 reply | Learner or owning Instructor | `DISCUSSION` → Lesson `#discussion`, or `/teach/courses/:courseId/qa?lessonId=:lessonId` |
+
+Navigation never starts an Attempt, performs a domain write, searches for a
+target or redirects externally. Routes come from CT16's registry; a role mismatch
+suppresses the link. Every target independently re-admits the current actor, and
+removed, hidden or foreign resources use that screen's refusal state.
+
+The API omits `destination` for legacy rows and returns the exact three-key object
+(four for `QUIZ_RESULT`) otherwise. Malformed metadata is a protocol failure, never
+a link. Older four-key clients reject extended rows, so the backend and frontend
+are deployed together after V010–V013 and open tabs reload. The current client
+accepts both shapes. Read state, recipients, IDs, deduplication, after-commit
+delivery and pagination are unchanged; native links support modified activation
+and opening one never marks it read.
+
 <a id="adr012-41-ct11create"></a>
 
 ### CT11.create
@@ -218,7 +265,10 @@ Interaction-internal creation operation in existing
 ```java
 public int create(Collection<NewNotification> notifications);
 public static UUID derivedId(String purpose, String... parts);
-public record NewNotification(UUID id, UUID recipientId, String message) {}
+public record NewNotification(UUID id, UUID recipientId, String message,
+        NotificationDestination destination, NotificationType type) {
+    public NewNotification(UUID id, UUID recipientId, String message) { /* legacy, untyped */ }
+}
 ```
 
 - **Audience.** Only Interaction components call it: `NotificationEventListener`
@@ -237,7 +287,7 @@ namespace UUID) of the UTF-8 string
   `id` order (r2), so two transactions creating overlapping ID sets (for example two
   application instances reminding the same Assignment) wait on the first common key
   instead of deadlocking on unique-index checks; the later one then inserts nothing
-  for those keys. No schema change: the V006 primary key is the
+  for those keys. The identity schema is unchanged: the V006 primary key is the
   de-duplication key. Predictable IDs disclose nothing because every read and
   mark-read is owner-scoped (§4.2).
 - **Row values.** `user_id` = recipient, `message` = the caller's fixed English
@@ -248,7 +298,8 @@ namespace UUID) of the UTF-8 string
   plain text, name the Course, Lesson or Assignment by title in double quotes where
   useful, and contain no URL, ID, email, score, feedback or post content. Titles are
   inserted verbatim as stored. The frontend renders them as plain text
-  (CT11-READ-FIELDS r1); no type, link or migration is added.
+  (CT11-READ-FIELDS r1). CT11 destinations r1 adds structured metadata through V010/V011, with V012 enforcing the same closed shape;
+  it supersedes the predecessor no-source/no-migration restriction only.
 - **Recipients.** A missing recipient violates the foreign key and fails the call. A
   locked recipient still receives the row and sees it after unlocking.
 - **Visibility precondition and admission point** (r2). Every creator reads §3.1's
@@ -266,14 +317,16 @@ namespace UUID) of the UTF-8 string
   authoring and progress wait on notification jobs (ADR005 §13.3). This is the
   contract's defined visibility guarantee, not an accepted risk; it adds no exposure
   class beyond the existing rule that rows created earlier stay when content is
-  hidden later (§11.2), and the frontend never links a notification to content.
+  hidden later (§11.2). Under CT11 destinations r1 a link never grants access;
+  the target independently rechecks current visibility, membership and ownership.
 
 <a id="adr012-42-ct11read"></a>
 
 ### CT11.read
 
-The CT11-READ-FIELDS r1 field set (identifier, message, read state, creation time)
-is retained unchanged. Operations, all for any authenticated active account and
+The original four fields (identifier, message, read state, creation time) are
+retained. CT11 destinations r1 adds the optional strict destination object specified
+above; legacy responses omit it. Operations, all for any authenticated active account and
 only on the caller's own rows (`NotificationController` → `NotificationService`):
 
 | Operation | Behavior |
@@ -503,7 +556,7 @@ behave differently by design:
 | Subscriber | Phase and transaction | Failure effect |
 | --- | --- | --- |
 | Adaptive `QuizSubmittedEventListener` (ADR011) | Plain `@EventListener`: same thread, **inside** the producer's transaction, invoked synchronously by `publishEvent` | Mandatory: any exception in ADR011 §4 steps 1–7 propagates out of `publishEvent` and rolls back the whole unit (quiz result, mastery, progress, recommendations), ADR011 §5 |
-| Interaction `NotificationEventListener` (this record) | `@TransactionalEventListener(AFTER_COMMIT)` + `REQUIRES_NEW`: runs only after that unit **committed**, in its own transaction | Best effort: its failure never rolls back or fails the committed unit |
+| Interaction `NotificationEventListener` (this record) | `@TransactionalEventListener(AFTER_COMMIT)` + admitted `REQUIRES_NEW`: runs only after that unit **committed**, in its own transaction | Best effort: its failure never rolls back or fails the committed unit |
 
 Spring's default multicaster (no executor is configured or approved) invokes
 listeners synchronously. For a plain listener, an exception propagates to the
@@ -517,10 +570,12 @@ AFTER_COMMIT phase from `afterCompletion` on `STATUS_COMMITTED`, and
 `TransactionSynchronizationUtils.invokeAfterCompletion` logs, not rethrows, its
 exceptions.)
 
-**Approved mechanism: after-commit subscription.** Every Batch 7 notification
-subscription is a method of Interaction's existing `NotificationEventListener`
-annotated `@TransactionalEventListener(phase = AFTER_COMMIT)` (default
-`fallbackExecution = false`) and `@Transactional(propagation = REQUIRES_NEW)`:
+**Approved mechanism: after-commit subscription.** `CT11-DELIVERY-ADMISSION-2026-12-04-r1`,
+under the Leader's [PR #340](https://github.com/chi-thanh-nguyen/codemastery/pull/340)
+review/remediation delegation, refines only connection admission. Each subscription
+keeps `@TransactionalEventListener(phase = AFTER_COMMIT)` with
+`fallbackExecution = false`; after non-waiting admission, a `TransactionTemplate`
+opens the independent `REQUIRES_NEW` transaction:
 
 - It runs only after the producer's transaction **committed**, so a rolled-back
   publication, grade, submission or recommendation never notifies.
@@ -533,21 +588,23 @@ annotated `@TransactionalEventListener(phase = AFTER_COMMIT)` (default
 - Producers publish only inside an active transaction, with
   `ApplicationEventPublisher.publishEvent`, after their rows are flushed. Registering
   the Interaction subscription adds no failure path to publishing and cannot change
-  the producer's outcome. For `ContentPublishedEvent`, `AssignmentGradedEvent` and
+  the producer's outcome. For `ContentPublishedEvent`, `AssignmentGradedEvent`, `AssessmentActivityEvent` and
   `RecommendationCreatedEvent`, Interaction's after-commit method is the **only**
   subscriber, so publishing them cannot throw because of a subscriber. For
   `QuizSubmittedEvent`, `publishEvent` still runs Adaptive's in-transaction listener
   and propagates its exceptions exactly as ADR011 §5 requires; this record neither
   catches nor weakens that. **No additional plain `@EventListener`** may subscribe to
-  any of the four events: it would join the producer transaction and could fail it.
-- The listener needs a second pooled connection while the producer's is still held.
-  If every pooled connection is held by a producer waiting in its listener, each
-  listener waits for the pool's acquisition timeout, the producer's response is
-  delayed by that timeout and the notification is lost (logged). Producers still
-  succeed, so ADR011 §4 holds, but latency depends on the subscriber. Qualification
-  item: the maximum pool size must exceed the maximum number of concurrent producer
-  threads (request and scheduler threads), recorded with the runtime inputs; no value
-  is selected here.
+  any of these events: it would join the producer transaction and could fail it.
+- Delivery still needs a second pooled connection while the producer's is held.
+  Across all notification subscriptions, at most `Hikari maximumPoolSize - 1`
+  deliveries may acquire or use it concurrently. Excess callbacks skip immediately;
+  a one-connection pool skips all delivery. This breaks the pool-only producer wait
+  cycle without selecting a larger pool, executor or queue. Admission is released
+  after success, acquisition failure or rollback; acquisition and commit failures
+  share the identifier-only failure handler. Skipped notifications are not retried.
+  Runtime qualification must still record pool capacity and request/scheduler load:
+  slow delivery, other database work and database faults can delay producers, and
+  overload can lose notifications. This is no latency or delivery guarantee.
 
 <a id="adr012-notification-events-and-subscriptions"></a>
 
@@ -1074,7 +1131,9 @@ module, service, dependency, file, migration or architecture change is introduce
 
 Original record: [ADR012 §16 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#L964-L980).
 
-No effective approval is amended or superseded (re-checked for the §21 corrections: ADR001's `instructorDisplayNames` scope is now respected rather than widened, ADR010 §10's writer lock order is joined by a compatible shared reader, ADR006 CT22.resume is enabled by the ceiling, and ADR011 §§4–5 are restated, not changed). CT11-READ-FIELDS r1 is completed
+At ADR012’s original approval, no effective approval was amended or superseded
+(the bounded CT11 destinations r1 amendment above now supersedes its field restriction).
+The original compatibility check for the §21 corrections stated: ADR001's `instructorDisplayNames` scope is now respected rather than widened, ADR010 §10's writer lock order is joined by a compatible shared reader, ADR006 CT22.resume is enabled by the ceiling, and ADR011 §§4–5 are restated, not changed. CT11-READ-FIELDS r1 is completed
 without change; CT03 U04 is consumed as approved; CT21 publication semantics, CT22
 reconciliation and ADR005's lock order are reused; ADR010 grading and
 ADR011's unit, single in-transaction subscriber and recommendation rules are unchanged
@@ -1341,7 +1400,9 @@ runtime grants and implementation remain gates.
 
 Delegated technical approval by Claude Code under the Project Leader's explicit authorization for this task, “CodeMastery — Design Alignment Standardization, Contract Reconciliation & Issue Publication” (8 November 2026). It is not personal Leader review, CODEOWNER approval, implementation authorization, protected integration or runtime verification; those gates stay independent. No owner was consulted during this run; the owners named below review the record afterwards.
 
-**Decision.** The notification representation keeps the approved V006 baseline: message, read state and creation time (with the identifier that CT11.read selects). No `type` and no `link`/source field are added, and no migration is required. Messages are plain text written by the creating module through CT11.create and name the course or lesson in words where useful. The frontend renders them as plain text and never infers a type or link from the text.
+**Predecessor decision (8 November 2026).** CT11 destinations r1 supersedes only
+this record’s no-source/no-link field restriction; its historical partial approval
+and alternatives remain attributable. The original decision kept the V006 baseline: message, read state and creation time (with the identifier that CT11.read selects). No `type` and no `link`/source field are added, and no migration is required. Messages are plain text written by the creating module through CT11.create and name the course or lesson in words where useful. The frontend renders them as plain text and never infers a type or link from the text.
 
 **Effect on DESIGN r6 S15.** Final notification rows are message-only with one neutral glyph and the unread indicator; the per-type tint circles and source links stay Preview.
 
@@ -1380,3 +1441,56 @@ ADR012 §3 approves only the smallest prerequisite slice each checkpoint needs. 
 ## Related records
 
 [Current guides](../deployment.md) · [Decision index](README.md)
+
+### Typed activity and complete assessment producers — CT11-ACTIVITY-2026-12-03-r1
+
+Authorized by the Leader's PR #340 completion instruction of 3 December 2026,
+including the necessary contract additions; independent review and protected
+integration remain pending. It extends CT11 destinations r1 with Quiz/Assignment
+publication and Instructor grading-task notifications. Existing CT11 creation,
+mark-read, isolation, idempotence, visibility, failure-isolation and privacy rules
+remain effective.
+
+- **Type.** Optional `type`: `CONTENT`, `DEADLINE`, `RESULT`, `REPLY`,
+  `RECOMMENDATION` or `GRADING`, supplied explicitly by producers. Legacy rows keep
+  no type and are never parsed or backfilled. V013 adds nullable
+  `notification_type` and checks type/destination pairs. `QUIZ` and `GRADING`
+  destinations use the Quiz and Assignment as `resourceId` and open the learner
+  quiz introduction and `/teach/grading?courseId=&assignmentId=` respectively.
+- **Activity read.** `GET /api/me/notifications/activity?page=&size=` returns the
+  CT18 page of the caller's own **unread** `CONTENT`, `DEADLINE`, `RESULT`, `REPLY`
+  and `GRADING` rows, newest `createdAt` then `id` first, in one read-only
+  REPEATABLE READ snapshot. `RECOMMENDATION` and untyped rows are omitted. Unknown
+  or duplicate query keys are invalid. No read mutation, cache, polling or target
+  lookup.
+- **Producers.** Assessment publishes `AssessmentActivityEvent` (event UUID, kind,
+  Course and resource UUIDs) inside the successful write transaction for actual
+  hidden→published Quiz/Assignment transitions and for Submission creation or
+  replacement; idempotent publication or rollback creates nothing. Interaction
+  consumes it AFTER_COMMIT in REQUIRES_NEW, logs only identifiers and the exception
+  class on failure and never fails the producer. IDs derive from event and
+  recipient, so redelivery is harmless. Publication notices go to current joined
+  Learners of the still-published Course with a visible resource and bound Lesson;
+  submission notices go only to the current owning Instructor. They are historical
+  task updates; current pending counts are separate.
+- **Allowlists.** Only `NotificationEventListener` may call
+  `QuizService.readPublishedQuizTitle` (title of a published same-Course Quiz) and
+  `CourseCatalogueService.readNotificationInstructor` (scalar current owner).
+  Assignment admission keeps `lockNotificationState` as the first row lock. No
+  Course-root lock, event store, retry queue or delivery guarantee is added.
+- **Teaching questions.** `GET /api/me/teaching/questions` counts visible root
+  questions by someone other than the current Instructor with no visible reply from
+  that Instructor, using a scalar Course/Chapter/Lesson ownership join approved only
+  for this read. Hidden posts and replies do not count.
+
+The subscriptions keep READ COMMITTED statement-snapshot admission, not a
+linearizable permission fence; target APIs reauthorize independently.
+
+### Existing-resource Up next — CT16-UP-NEXT-RESOURCES-2026-12-03-r1
+
+Interaction's slice of the [existing-resource Up next contract](frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1):
+the Learner-only `GET /api/me/up-next/replies` returns visible replies by someone
+else to the current Learner's own visible root question in a published Lesson and
+Course, with current active or completed membership, newest first. The body is
+plain text and the action opens the Lesson discussion. Notification state does not
+affect admission and no write occurs.

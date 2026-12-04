@@ -1,5 +1,5 @@
 import type { ElementType, MouseEvent, ReactNode } from 'react';
-import { Box, IconButton, LinearProgress, Tooltip, Typography } from '@mui/material';
+import { Box, IconButton, LinearProgress, Tooltip, Typography, useTheme } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import { CourseMark } from './CourseMark';
@@ -19,14 +19,32 @@ export interface TileProps {
     'aria-labelledby'?: string;
 }
 
+/** Shared visual hover feedback; only action-bearing cards lift. It never adds an action or pointer cursor. */
+export function cardHoverSx(lift: boolean, motionPolicy?: Theme['motion']['reducedMotion']) {
+    return {
+        transition: motionPolicy === 'always' ? 'none' : `transform ${motion.standard}ms ${motion.easeIn}, box-shadow ${motion.standard}ms ${motion.easeIn}`,
+        '@media (hover: hover) and (pointer: fine)': { '&:hover': {
+            boxShadow: shadow.hover,
+            ...(lift && motionPolicy !== 'always' ? { transform: 'translateY(-2px)' } : {}),
+        } },
+        ...(motionPolicy === 'never' ? {} : { '@media (prefers-reduced-motion: reduce)': {
+            transition: 'none', '&:hover': { transform: 'none' },
+        } }),
+    };
+}
+
 /** Borderless white tile at 24 px radius (DESIGN.md › Tiles). Never nest tiles. */
 export function Tile({ children, component = 'div', interactive = false, padding = 3, sx, ...rest }: TileProps) {
-    return <Box component={component} {...rest} sx={[{
+    const motionPolicy = useTheme().motion?.reducedMotion;
+    return <Box component={component} data-card={interactive ? 'interactive' : 'static'} {...rest} sx={[{
+        ...cardHoverSx(interactive, motionPolicy),
         position: 'relative', bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px`, p: padding, minWidth: 0, boxSizing: 'border-box',
         ...(interactive ? {
-            transition: `transform ${motion.standard}ms ${motion.easeIn}, box-shadow ${motion.standard}ms ${motion.easeIn}`,
             // The whole tile is the link: hovering it also fills a secondary arrow circle, like a hovered secondary button.
-            '@media (hover: hover) and (pointer: fine)': { '&:hover': { transform: 'translateY(-2px)', boxShadow: shadow.hover, '& [data-affordance="secondary"]': { bgcolor: roles.bg.fill } } },
+            '@media (hover: hover) and (pointer: fine)': { '&:hover': {
+                ...cardHoverSx(true, motionPolicy)['@media (hover: hover) and (pointer: fine)']['&:hover'],
+                '& [data-affordance="secondary"]': { bgcolor: roles.bg.fill },
+            } },
             '&:focus-within:has(a[data-tile-link]:focus-visible)': { boxShadow: `0 0 0 2px ${roles.focus.ring}` },
         } : {}),
     }, ...(Array.isArray(sx) ? sx : [sx])]}>{children}</Box>;
@@ -109,8 +127,9 @@ export function CircleAffordance({ icon = 'arrow-right', emphasis = 'secondary' 
 export interface StatTileProps { value: ReactNode; label: string; tone?: 'sky' | 'mint' | 'butter' | 'lilac' | 'neutral' | 'dashed' | 'white' }
 /** Real counts only. Dashed means "not yet" (Remaining, Unknown). */
 export function StatTile({ value, label, tone = 'white' }: StatTileProps) {
+    const motionPolicy = useTheme().motion?.reducedMotion;
     const bg = tone === 'dashed' || tone === 'white' ? roles.bg.surface : tone === 'neutral' ? roles.bg.fill : tones[tone].tint;
-    return <Box component="li" data-tone={tone} sx={{ flex: '1 1 0', minWidth: 112, bgcolor: bg, borderRadius: `${radius.lg}px`, p: { xs: 2, sm: 2.5 }, textAlign: 'center',
+    return <Box component="li" data-card="stat" data-tone={tone} sx={{ ...cardHoverSx(false, motionPolicy), flex: '1 1 0', minWidth: 112, bgcolor: bg, borderRadius: `${radius.lg}px`, p: { xs: 2, sm: 2.5 }, textAlign: 'center',
         border: tone === 'dashed' ? `1.5px dashed ${roles.line.strong}` : 0, boxSizing: 'border-box', listStyle: 'none' }}>
         <Typography component="span" variant="stat" sx={{ display: 'block' }}>{value}</Typography>
         <Typography component="span" sx={{ display: 'block', mt: 1, color: 'text.secondary', fontWeight: 500 }}>{label}</Typography>

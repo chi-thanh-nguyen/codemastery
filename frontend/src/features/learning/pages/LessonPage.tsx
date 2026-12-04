@@ -50,6 +50,7 @@ export interface LessonPageProps {
     remedialReason?: string;
     recommendation?: GuidanceEntryData;
     guidance?: GuidanceEntryData[];
+    activity?: ReactNode;
     remedialCompleted?: boolean;
     onDownload?: (materialId: string) => void;
     /** Lesson Q&A (Interaction-owned), composed by the caller. */
@@ -59,7 +60,7 @@ export interface LessonPageProps {
 }
 
 /** S8 Lesson reader: outline, reading column, lesson aside and a sticky completion bar. */
-export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, remedialCompleted, recommendation, guidance, onDownload, discussion, reportAction, back, liveContent, skillFeedback, lessonHref, prerequisiteSkills, completionError, onRefreshProgress, refreshFocus }: LessonPageProps) {
+export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, remedialCompleted, recommendation, guidance, onDownload, discussion, reportAction, back, liveContent, skillFeedback, lessonHref, prerequisiteSkills, completionError, onRefreshProgress, refreshFocus, activity }: LessonPageProps) {
     const theme = useTheme();
     const wide = useMediaQuery(theme.breakpoints.up('xl'));
     const [outlineOpen, setOutlineOpen] = useState(false);
@@ -88,10 +89,9 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                     <Typography sx={{ fontWeight: 600 }}>{skill.href?<Box component={Link} to={skill.href} sx={{display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</Box>:skill.name}</Typography><MasteryTag state={skill.state} />
                 </Box>)}
             </Box>
-            <Typography variant="caption" sx={{ display: 'block', mt: 1.5, color: 'text.secondary' }}>Completing a lesson doesn't change skill mastery. Quizzes do.</Typography>
-            <Typography variant="caption" sx={{display:'block',mt:1,color:'text.secondary'}}>Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>
+            <Typography variant="caption" sx={{ display: 'block', mt: 1.5, color: 'text.secondary' }}>Completing a lesson doesn't change skill mastery. Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>
         </Box>}
-        {guidance && guidance.length>0 && <GuidanceStack title="Up next" entries={guidance} />}
+        {guidance && guidance.length>0 ? <GuidanceStack title="Up next" entries={guidance} /> : activity ? <Typography component="h2" variant="h2">Up next</Typography> : null}{activity}
         {recommendation && <Box><Typography component="h2" variant="h4" sx={{ mb: 1.5 }}>Recommended next</Typography><GuidanceEntry component="div" entry={recommendation} /></Box>}
         {!liveContent && <Box component="section" aria-labelledby="lesson-materials">
             <Typography id="lesson-materials" component="h2" variant="h4" sx={{ mb: 1.5 }}>Materials</Typography>
@@ -101,7 +101,7 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
     </Box>;
     // The reader is centred in its track; the stacked aside (< 1200 px) shares the reader's edges.
     return <Page aside={aside} asideLabel="Lesson details" stickyAside stackedAsideMaxWidth={presentationTokens.readingWidth}>
-        <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: `${presentationTokens.outlineWidth}px minmax(0, 1fr)` }, alignItems: 'start' }}>
+        <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: `${presentationTokens.outlineWidth}px minmax(0, 1fr)` }, alignItems: 'start' }}>
             {wide && <Box sx={{ position: 'sticky', top: 104, maxHeight: 'calc(100dvh - 140px)', overflowY: 'auto', pr: 1 }}>{outline}</Box>}
             <Box ref={reader} component="article" aria-labelledby="lesson-title" sx={{ minWidth: 0, width: '100%', maxWidth: presentationTokens.readingWidth, mx: 'auto', overflowWrap:'anywhere' }}>
                 <PageHeader title={lesson.title} titleId="lesson-title" back={back}
@@ -135,7 +135,7 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                         {lesson.video.title} · <Box component="a" href={lesson.video.url} target="_blank" rel="noreferrer noopener" sx={{ color: roles.accent.link }}>Open video in a new tab</Box>
                     </Typography>
                 </Box>}
-                {discussion && <Box sx={{ mt: 6 }}>{discussion}</Box>}
+                {discussion && <Box id="discussion" tabIndex={-1} sx={{ mt: 6, scrollMarginTop: 12 }}>{discussion}</Box>}
                 {/* Sticky inside the reader: it floats over the reading while the reader scrolls and settles at the
                     reader's end, so it never covers the stacked aside and needs no reserved clearance. A keyboard-focused
                     control in the reader (Q&A fields and actions) is scrolled clear of it. */}
@@ -175,7 +175,7 @@ function RenderedVisit({record,lessonId,attempted}:{record:(id:string)=>Promise<
     useEffect(()=>{ if(!attempted.current){attempted.current=true;void record(lessonId);} },[record,lessonId]);
     return null;
 }
-export function LiveLessonPage({courseId,lessonId,readers,discussion,reportAction}:{courseId:string;lessonId:string;readers:LearningReaders;discussion?:ReactNode|((lesson:LearnerLesson)=>ReactNode);reportAction?:ReactNode}) {
+export function LiveLessonPage({courseId,lessonId,readers,discussion,reportAction,activity}:{activity?:ReactNode;courseId:string;lessonId:string;readers:LearningReaders;discussion?:ReactNode|((lesson:LearnerLesson)=>ReactNode);reportAction?:ReactNode}) {
     const auth=useAuth(),generation=auth.generation,navigate=useNavigate();
     const learning=useCourseLearning(courseId,readers,lessonId);
     const identity=`${courseId.toLowerCase()}:${lessonId.toLowerCase()}:${generation}`;
@@ -237,6 +237,7 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
         liveContent={<LiveLessonContent isCurrent={learning.isCurrent} markdown={lesson.contentMarkdown} materials={lesson.materials} download={(id,signal)=>b5DownloadMaterialFile(courseId,lessonId,id,{signal,isCurrent:learning.isCurrent})}/>}
         skillFeedback={<LearningAdviceFeedback loading={learning.projectionLoading} error={learning.projectionError} retry={learning.refreshProjection}
             practiceLoading={learning.practiceLoading} practiceError={learning.practiceError} retryPractice={learning.refreshPractice}/>}
+        activity={activity}
         guidance={createLearningGuidance(courseId,course,projection,learning.practice,path=>void navigate(path))}
         remedialReason={projection?.recommendation?.kind==='remedial' && projection.recommendation.lessonId.toLowerCase()===lesson.id.toLowerCase()?projection.recommendation.reason:undefined}
         remedialCompleted={projection?.recommendation?.targetCompleted}

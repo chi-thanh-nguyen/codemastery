@@ -459,7 +459,7 @@ class CourseRepositoryImplTest {
         var member = new com.codemastery.modules.course.domain.repository.EnrollmentRepository.MembershipCourse(
                 COURSE_ID, "T", "D", INSTRUCTOR_ID, EnrollmentStatus.ACTIVE);
         var progress = new com.codemastery.modules.course.domain.repository.EnrollmentRepository.ProgressSummary(
-                COURSE_ID, "T", 2, 1, null);
+                COURSE_ID, "T", 2, 1, null, null);
         var metrics = new com.codemastery.modules.course.domain.repository.EnrollmentRepository.EnrollmentMetricsRow(
                 COURSE_ID, "T", "published", 1, 0, 0, 0);
         var courseRow = new CourseMapper().toDomain(course(COURSE_ID, "T"));

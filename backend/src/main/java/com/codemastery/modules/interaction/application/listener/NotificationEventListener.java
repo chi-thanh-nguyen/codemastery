@@ -2,10 +2,12 @@ package com.codemastery.modules.interaction.application.listener;
 
 import com.codemastery.modules.adaptive.application.event.RecommendationCreatedEvent;
 import com.codemastery.modules.adaptive.application.event.RecommendationCreatedEvent.CreatedRecommendation;
+import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent;
 import com.codemastery.modules.assessment.application.event.AssignmentGradedEvent;
 import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent;
 import com.codemastery.modules.assessment.application.service.AssignmentService;
 import com.codemastery.modules.assessment.application.service.AssignmentService.ReminderCandidate;
+import com.codemastery.modules.assessment.application.service.QuizService;
 import com.codemastery.modules.course.application.event.ContentPublishedEvent;
 import com.codemastery.modules.course.application.service.CourseCatalogueService;
 import com.codemastery.modules.course.application.service.CourseCatalogueService.CourseContext;
@@ -13,16 +15,20 @@ import com.codemastery.modules.course.application.service.CourseCatalogueService
 import com.codemastery.modules.course.application.service.EnrollmentService;
 import com.codemastery.modules.interaction.application.service.NotificationService;
 import com.codemastery.modules.interaction.application.service.NotificationService.NewNotification;
+import com.codemastery.modules.interaction.domain.model.NotificationDestination;
+import com.codemastery.modules.interaction.domain.model.NotificationType;
+import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.NoTransactionException;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
-import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
+import java.sql.SQLException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -32,19 +38,30 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.sql.DataSource;
+
+import static com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.ASSIGNMENT;
+import static com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.COURSE;
+import static com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.GRADING;
+import static com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.LESSON;
+import static com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.QUIZ;
+import static com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.QUIZ_RESULT;
 
 /**
  * Interaction's notification subscriptions (IN15; ADR012 sections 8 and 9).
  *
  * <p>Every subscription runs {@code AFTER_COMMIT} of the producer's transaction and writes in its own
- * {@code REQUIRES_NEW} transaction, so a rolled-back publication, submission or recommendation never
- * notifies and a notification failure never rolls back or fails the producer. Failures are logged with the
+ * {@code REQUIRES_NEW} transaction after bounded, non-waiting admission, so a rolled-back publication,
+ * submission or recommendation never notifies and a notification failure never rolls back or fails the producer. Failures are logged with the
  * event type and IDs only and the listener's own transaction is rolled back. Delivery is at most once; the
- * derived notification IDs make an accidental second delivery harmless. This class must never use a plain
+ * derived notification IDs make an accidental second delivery harmless. Delivery beyond the pool budget
+ * is skipped without waiting. This class must never use a plain
  * {@code @EventListener}: it would join the producer's transaction (ADR012 section 8).
  *
  * <p>Subscribed: CT26 {@link ContentPublishedEvent}, CT27 {@link AssignmentGradedEvent}, CT28
- * {@link QuizSubmittedEvent} and CT29 {@link RecommendationCreatedEvent}.
+ * {@link QuizSubmittedEvent}, CT29 {@link RecommendationCreatedEvent} and CT11
+ * {@link AssessmentActivityEvent}.
  */
 @Component
 public class NotificationEventListener {
@@ -55,19 +72,76 @@ public class NotificationEventListener {
     private final NotificationService notifications;
     private final CourseCatalogueService catalogue;
     private final AssignmentService assignments;
+    private final QuizService quizzes;
     private final EnrollmentService enrollments;
+    private final TransactionTemplate deliveryTx;
+    private final HikariDataSource pool;
+    private final AtomicInteger deliveries = new AtomicInteger();
 
     public NotificationEventListener(NotificationService notifications, CourseCatalogueService catalogue,
-                                     AssignmentService assignments, EnrollmentService enrollments) {
+                                     AssignmentService assignments, QuizService quizzes,
+                                     EnrollmentService enrollments) {
+        this(notifications, catalogue, assignments, quizzes, enrollments, null, null);
+    }
+
+    @Autowired
+    public NotificationEventListener(NotificationService notifications, CourseCatalogueService catalogue,
+                                     AssignmentService assignments, QuizService quizzes, EnrollmentService enrollments,
+                                     PlatformTransactionManager transactions, DataSource dataSource) {
         this.notifications = Objects.requireNonNull(notifications);
         this.catalogue = Objects.requireNonNull(catalogue);
         this.assignments = Objects.requireNonNull(assignments);
+        this.quizzes = Objects.requireNonNull(quizzes);
         this.enrollments = Objects.requireNonNull(enrollments);
+        if ((transactions == null) != (dataSource == null)) throw new IllegalArgumentException("Incomplete delivery transaction configuration");
+        // The five-argument constructor is an unproxied unit-test seam only.
+        deliveryTx = transactions == null ? null : new TransactionTemplate(transactions);
+        if (deliveryTx != null) deliveryTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        try {
+            pool = dataSource == null ? null : Objects.requireNonNull(dataSource.unwrap(HikariDataSource.class), "application Hikari pool");
+        } catch (SQLException unsupported) {
+            throw new IllegalStateException("Notification admission requires the application Hikari pool", unsupported);
+        }
+    }
+
+    /** CT11 destinations: publication notices for joined Learners and submission task notices for the owner. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onAssessmentActivity(AssessmentActivityEvent event) {
+        deliver("AssessmentActivityEvent", "course=" + event.courseId() + " resource=" + event.resourceId(), () -> {
+            boolean quiz = event.kind() == AssessmentActivityEvent.Kind.QUIZ_PUBLISHED;
+            boolean grading = event.kind() == AssessmentActivityEvent.Kind.SUBMISSION_RECEIVED;
+            UUID lessonId = null;
+            String title;
+            if (quiz) {
+                Optional<String> published = quizzes.readPublishedQuizTitle(event.courseId(), event.resourceId());
+                if (published.isEmpty()) return;
+                title = published.get();
+            } else {
+                Optional<ReminderCandidate> state = assignments.lockNotificationState(event.resourceId());
+                if (state.isEmpty() || !state.get().courseId().equals(event.courseId())) return;
+                title = state.get().assignmentTitle();
+                lessonId = state.get().lessonId();
+            }
+            Optional<CourseContext> context = publishedCourse(event.courseId(), lessonId == null ? Set.of() : Set.of(lessonId));
+            if (context.isEmpty() || lessonId != null && publishedLesson(context.get(), lessonId) == null) return;
+            String course = context.get().courseTitle();
+            List<UUID> recipients = grading
+                    ? catalogue.readNotificationInstructor(event.courseId()).stream().toList()
+                    : List.copyOf(enrollments.joinedLearnerIds(event.courseId()));
+            String message = grading
+                    ? "A submission is ready to grade for \"" + title + "\" in \"" + course + "\"."
+                    : "New " + (quiz ? "quiz" : "assignment") + " in \"" + course + "\": \"" + title + "\".";
+            var destination = new NotificationDestination(grading ? GRADING : quiz ? QUIZ : ASSIGNMENT,
+                    event.courseId(), event.resourceId());
+            NotificationType type = grading ? NotificationType.GRADING : NotificationType.CONTENT;
+            notifications.create(recipients.stream().map(recipient -> new NewNotification(
+                    NotificationService.derivedId("assessment-activity", event.eventId().toString(), recipient.toString()),
+                    recipient, message, destination, type)).toList());
+        });
     }
 
     /** CT26: one notification per recipient when a Lesson of a published Course was published. */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onContentPublished(ContentPublishedEvent event) {
         deliver("ContentPublishedEvent", "course=" + event.courseId() + " lesson=" + event.lessonId(), () -> {
             Optional<CourseContext> context = publishedCourse(event.courseId(), Set.of(event.lessonId()));
@@ -84,7 +158,7 @@ public class NotificationEventListener {
                     .map(recipient -> new NewNotification(
                             NotificationService.derivedId("content-published", event.lessonId().toString(),
                                     publishedAt, recipient.toString()),
-                            recipient, message))
+                            recipient, message, new NotificationDestination(LESSON, event.courseId(), event.lessonId()), NotificationType.CONTENT))
                     .toList();
             notifications.create(rows);
         });
@@ -100,7 +174,6 @@ public class NotificationEventListener {
      * both are published; (4) skip unless the learner is still joined to the Course; (5) create the notification.
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onAssignmentGraded(AssignmentGradedEvent event) {
         deliver("AssignmentGradedEvent", "assignment=" + event.assignmentId() + " submission="
                 + event.submissionId(), () -> {
@@ -130,13 +203,12 @@ public class NotificationEventListener {
             notifications.create(List.of(new NewNotification(
                     NotificationService.derivedId("assignment-graded", event.submissionId().toString(),
                             event.gradedAt().truncatedTo(ChronoUnit.MICROS).toString()),
-                    event.learnerId(), message)));
+                    event.learnerId(), message, new NotificationDestination(ASSIGNMENT, state.courseId(), state.assignmentId()), NotificationType.RESULT)));
         });
     }
 
     /** CT28: one result notification for the learner of every submitted quiz of a published Course. */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onQuizSubmitted(QuizSubmittedEvent event) {
         deliver("QuizSubmittedEvent", "course=" + event.courseId() + " attempt=" + event.attemptId(), () -> {
             Optional<CourseContext> context = publishedCourse(event.courseId(), Set.of());
@@ -153,7 +225,7 @@ public class NotificationEventListener {
                     + "\" is ready (attempt " + event.attemptNumber() + ").";
             notifications.create(List.of(new NewNotification(
                     NotificationService.derivedId("quiz-result", event.attemptId().toString()),
-                    event.learnerId(), message)));
+                    event.learnerId(), message, new NotificationDestination(QUIZ_RESULT, event.courseId(), event.attemptId(), event.quizId()), NotificationType.RESULT)));
         });
     }
 
@@ -162,7 +234,6 @@ public class NotificationEventListener {
      * and one test-out notification for the inserted {@code skip} rows. {@code continue} rows never notify.
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onRecommendationCreated(RecommendationCreatedEvent event) {
         deliver("RecommendationCreatedEvent", "course=" + event.courseId() + " learner=" + event.learnerId(), () -> {
             List<CreatedRecommendation> remedial = event.recommendations().stream()
@@ -190,7 +261,7 @@ public class NotificationEventListener {
                             NotificationService.derivedId("recommendation", row.recommendationId().toString()),
                             event.learnerId(),
                             "New review recommendation in \"" + course + "\": \"" + lesson.title() + "\". "
-                                    + row.reason()));
+                                    + row.reason(), new NotificationDestination(LESSON, event.courseId(), row.targetLessonId()), NotificationType.RECOMMENDATION));
                 }
             }
             if (!skips.isEmpty()) {
@@ -208,7 +279,9 @@ public class NotificationEventListener {
                 }
                 if (message != null) {
                     rows.add(new NewNotification(NotificationService.derivedId("test-out", lowest.toString()),
-                            event.learnerId(), message));
+                            event.learnerId(), message, skips.size() == 1
+                                    ? new NotificationDestination(LESSON, event.courseId(), skips.getFirst().targetLessonId())
+                                    : new NotificationDestination(COURSE, event.courseId(), null), NotificationType.RECOMMENDATION));
                 }
             }
             if (!rows.isEmpty()) {
@@ -241,17 +314,32 @@ public class NotificationEventListener {
      * Failure isolation (ADR012 section 8): nothing escapes to the transaction callback and only the event
      * type, IDs and the exception class are logged (no messages, which can carry SQL or content).
      */
-    private static void deliver(String eventType, String ids, Runnable work) {
+    private void deliver(String eventType, String ids, Runnable work) {
+        // At most pool-size - 1 producer callbacks may wait for an independent connection.
+        // Another producer must be able to skip delivery and return its connection instead of
+        // completing a pool-only wait cycle. A one-connection pool skips every notification.
+        if (pool != null && !admitDelivery()) {
+            LOG.warn("Notification subscription skipped: event={} {} cause=pool-admission", eventType, ids);
+            return;
+        }
         try {
-            work.run();
+            if (deliveryTx == null) work.run();
+            else deliveryTx.executeWithoutResult(status -> work.run());
         } catch (RuntimeException failure) {
+            // Includes transaction acquisition and commit, not just the handler body.
             LOG.warn("Notification subscription failed: event={} {} cause={}", eventType, ids,
                     failure.getClass().getName());
-            try {
-                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-            } catch (NoTransactionException none) {
-                // Called without the transactional proxy (a plain unit test): nothing to roll back.
-            }
+        } finally {
+            if (pool != null) deliveries.decrementAndGet();
         }
+    }
+
+    private boolean admitDelivery() {
+        int active = deliveries.get();
+        while (active < pool.getMaximumPoolSize() - 1) {
+            if (deliveries.compareAndSet(active, active + 1)) return true;
+            active = deliveries.get();
+        }
+        return false;
     }
 }

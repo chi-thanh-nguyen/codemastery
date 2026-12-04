@@ -194,7 +194,7 @@ function LessonScreen({ state, setState, lessonId, go, ...rest }: { state: Learn
             lesson={{ id: entry.id, title: entry.title, position: entry.position, progress: entry.progress, markers: entry.markers, blocks, materials: fx.lessonMaterials[lessonId] ?? [], skills: entry.skills ?? [],
                 video: lessonId === 'l7' ? { title: 'Loops walkthrough (external link)', url: 'https://example.com/video/loops' } : undefined }}
             discussion={<DiscussionPanel lessonTitle={entry.title} posts={lessonId === 'l7' ? state.posts : []} canReply={false}
-                onAsk={(text) => { setState((current) => ({ ...current, posts: [...current.posts, { id: `p${Date.now()}`, author: fx.sampleLearner.name, role: 'Learner', createdAtLabel: nowLabel, body: text, replies: [] }] })); notify('Question posted (sample).'); }}
+                onAsk={(text) => { setState((current) => ({ ...current, posts: [...current.posts, { id: `p${Date.now()}`, authorId: fx.sampleLearner.id, author: fx.sampleLearner.name, role: 'Learner', createdAtLabel: nowLabel, body: text, replies: [] }] })); notify('Question posted (sample).'); }}
                 onReport={setReport} />}
             {...rest} />
         <ReportContentDialog open={!!report} targetLabel="this post" onCancel={() => setReport(null)} onSubmit={() => { setReport(null); notify('Thanks. An administrator will review this post.'); }} />

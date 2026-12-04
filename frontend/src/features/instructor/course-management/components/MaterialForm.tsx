@@ -65,6 +65,7 @@ export interface MaterialEditorFormProps {
     onCancel: () => void;
     onCancelUpload: () => void;
     onDirty: (dirty: boolean) => void;
+    onFileChange?: () => void;
 }
 
 /** Canonical CT37.embed address, checked with the URL parser and exact serialization. */
@@ -109,11 +110,12 @@ export function MaterialEditorForm(props: MaterialEditorFormProps) {
             {!replaceFile && <TextField label="Title" value={title} onChange={(e) => update(() => setTitle(e.target.value))} required disabled={locked} error={!!field('title')} helperText={field('title')} sx={{ mt: 1 }} />}
             {kind === 'text' && <TextField label="Text (Markdown)" multiline minRows={6} value={text} onChange={(e) => update(() => setText(e.target.value))} required disabled={locked} error={!!field('textContent')} helperText={field('textContent')} />}
             {kind === 'external_video' && <TextField label="Video link" value={url} onChange={(e) => update(() => setUrl(e.target.value))} required disabled={locked} error={!!field('externalVideoUrl')} helperText={field('externalVideoUrl') ?? 'Use the embed address that starts with https://www.youtube-nocookie.com/embed/'} />}
-            {kind === 'file' && (!initial || replaceFile) && <Box><FileUploadField label="PDF file" requirements="PDF file. The server checks the file type and contents." accept=".pdf" disabled={locked} error={field('file')}
+            {kind === 'file' && (!initial || replaceFile) && <Box><FileUploadField label="PDF file" requirements="PDF file" accept=".pdf" disabled={locked} error={field('file')}
                 state={uploading ? { kind: 'uploading', fileName: file?.name ?? '' } : file ? { kind: 'accepted', fileName: file.name, detail: 'Selected; not yet uploaded.' } : { kind: 'idle' }}
                 onReject={(error) => { setFile(null); setErrors({ file: error }); }}
                 onSelect={(selected) => {
-                    if (!/\.pdf$/i.test(selected.name) || selected.size === 0) { setFile(null); setErrors({ file: 'Choose a non-empty PDF file. The server validates its contents.' }); return; }
+                    if (!/\.pdf$/i.test(selected.name) || selected.size === 0) { setFile(null); setErrors({ file: 'Choose a non-empty PDF file.' }); return; }
+                    props.onFileChange?.();
                     update(() => setFile(selected));
                 }} /></Box>}
         </DialogContent>

@@ -1,5 +1,6 @@
 package com.codemastery.modules.adaptive.application.mastery;
 
+import com.codemastery.common.api.PageResponse;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.modules.adaptive.application.mastery.MasteryStateClassifier.RationalThreshold;
 import com.codemastery.modules.adaptive.application.skillgraph.SkillGraphService;
@@ -18,6 +19,8 @@ import com.codemastery.modules.course.application.service.CourseStructureService
 import com.codemastery.modules.course.application.service.CourseStructureService.StructureSnapshot;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +44,7 @@ import java.util.UUID;
  */
 @Service
 public class AdaptiveSettingsService {
-
+    private static final int MAX_READINESS_PAGE_SIZE = 5;
     private static final Set<String> POLICY_KEYS = Set.of("weak", "mastered", "minimumQuestionsPerSkill");
     private static final Set<String> RATIONAL_KEYS = Set.of("numerator", "denominator");
 
@@ -152,6 +155,12 @@ public class AdaptiveSettingsService {
     }
 
     private void requireEnablementReadiness(UUID courseId, int minimumQuestionsPerSkill) {
+        var unmet = readinessProblems(courseId, minimumQuestionsPerSkill);
+        if (!unmet.isEmpty()) throw BusinessRuleException.withPublicDetail(HttpStatus.CONFLICT, "Adaptive readiness is insufficient",
+                "Adaptive mode cannot be enabled: " + String.join("; ", unmet) + ".");
+    }
+
+    private List<String> readinessProblems(UUID courseId, int minimumQuestionsPerSkill) {
         StructureSnapshot structure = courseStructure.readStructure(courseId);
         if (structure == null || !courseId.equals(structure.courseId()) || structure.lessons() == null) {
             throw new IllegalStateException("Invalid Course structure snapshot");
@@ -225,10 +234,7 @@ public class AdaptiveSettingsService {
             }
         }
 
-        if (!unmet.isEmpty()) {
-            throw BusinessRuleException.withPublicDetail(HttpStatus.CONFLICT, "Adaptive readiness is insufficient",
-                    "Adaptive mode cannot be enabled: " + String.join("; ", unmet) + ".");
-        }
+        return List.copyOf(unmet);
     }
 
     private static StoredState validateStoredConfiguration(UUID courseId, AdaptiveConfiguration stored) {
@@ -388,6 +394,23 @@ public class AdaptiveSettingsService {
                     mastered.denominator(),
                     minimumQuestionsPerSkill);
         }
+    }
+
+    /** One owned Course's enablement problems; empty when adaptive mode could be enabled. */
+    public record Readiness(UUID courseId, String courseTitle, List<String> problems) {}
+
+    /** CT16-TEACHING-ATTENTION: readiness problems for at most five owned Courses per page; never enables. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResponse<Readiness> teachingReadiness(int page, int size) {
+        if (size > MAX_READINESS_PAGE_SIZE) throw new BusinessRuleException("At most five Courses per readiness page");
+        var courses = courseConfiguration.listOwnedCourses(page, size);
+        var rows = courses.content().stream().map(course -> {
+            var config = read(course.id());
+            var problems = config.policy() == null ? List.of("Configure an adaptive policy first.")
+                    : readinessProblems(course.id(), config.policy().minimumQuestionsPerSkill());
+            return new Readiness(course.id(), course.title(), problems);
+        }).toList();
+        return new PageResponse<>(rows, page, size, courses.totalElements());
     }
 
     public record Configuration(UUID courseId, boolean adaptiveEnabled, Policy policy, String etag) {

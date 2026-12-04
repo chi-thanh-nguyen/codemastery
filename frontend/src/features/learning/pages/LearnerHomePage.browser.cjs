@@ -25,6 +25,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, caseFilter }) => {
             if(p==='/api/auth/refresh')return ok(login());if(p==='/api/auth/logout')return route.fulfill({status:204});
             if(state.fail.has(p))return route.fulfill({status:503,contentType:'application/problem+json',body:'{}'});
             if(p==='/api/me/notifications/unread-count')return ok({unreadCount:0});
+            // CT16 Up next resource groups are independent owner reads; this suite keeps them empty.
+            if(/^\/api\/me\/up-next\/(deadlines|results|replies)$/.test(p))return ok({content:[],page:Number(url.searchParams.get('page')??0),size:3,totalElements:0,totalPages:0});
             if(p==='/api/me/courses')return ok(pageBody(members));
             if(p==='/api/me/course-progress')return ok(pageBody(members.map(m=>({courseId:m.id,title:m.title,membershipStatus:'active',completedLessons:1,totalLessons:2,progressPercentage:50,isComplete:false,nextLessonId:id(m.id===id(1)?11:12)})),100));
             if(p==='/api/me/resume'){if(state.holdResume)await state.holdResume;return ok({position:state.nullResume?null:{courseId:id(1),lessonId:id(11),lastVisitedAt:at}});}
@@ -76,7 +78,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, caseFilter }) => {
                 await page.getByText("Couldn't load recommendations",{exact:true}).waitFor();await page.getByRole('link',{name:'Pick up where you left off',exact:true}).waitFor();assert(await page.getByRole('link',{name:'Next lesson in Course 1',exact:true}).isVisible());
                 const count=state.requests.filter(p=>p==='GET /api/me/resume').length;state.fail.clear();await page.locator('section[aria-label="Up next"]').getByRole('button',{name:'Try again'}).click();await page.getByRole('link',{name:'Open lesson',exact:true}).nth(1).waitFor();await page.locator('[aria-labelledby="home-continue"]').getByRole('button',{name:'Try again'}).click();await page.getByRole('link',{name:'Actual resumed lesson',exact:true}).waitFor();assert.equal(state.requests.filter(p=>p==='GET /api/me/resume').length,count);
                 state.nullResume=true;state.nullRecommendations=true;let release;state.holdResume=new Promise(resolve=>{release=resolve;});
-                await page.reload();await page.getByText('Nothing needs your attention right now.',{exact:true}).waitFor();
+                await page.reload();await page.getByText('No current recommendations.',{exact:true}).waitFor();
                 assert.equal(await page.locator('[aria-labelledby="home-continue"]').count(),1,'Resume remains independently loading');
                 release();await page.locator('[aria-labelledby="home-continue"]').waitFor({state:'detached'});
                 assert.equal(await page.locator('[aria-labelledby="home-continue"]').count(),0);assert.equal(await page.getByRole('link',{name:'Open lesson',exact:true}).count(),0);
@@ -111,7 +113,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, caseFilter }) => {
                 assert(await next.evaluate(n=>n===document.activeElement));assert.equal(await previous.getAttribute('aria-disabled'),'false');
                 state.fail.clear();await previous.click();await pager.getByText('Page 1 of 2',{exact:true}).waitFor();
                 state.shrink=true;await next.focus();await page.keyboard.press('Enter');await pager.getByText('Page 1 of 1',{exact:true}).waitFor();
-                assert(await next.evaluate(n=>n===document.activeElement));await page.getByText('Nothing needs your attention right now.',{exact:true}).waitFor();
+                assert(await next.evaluate(n=>n===document.activeElement));await page.getByText('No current recommendations.',{exact:true}).waitFor();
                 assert.equal(await page.getByRole('link',{name:'Open lesson',exact:true}).count(),0);
                 await page.screenshot({path:path.join(dir,`fe33-paging-${width}.png`),fullPage:true});
             }finally{await context.close();}

@@ -51,10 +51,15 @@ python3 - "$script" docs/deployment.md <<'PY'
 import re, sys
 script, record = (open(path, encoding="utf-8").read() for path in sys.argv[1:3])
 block = re.search(r"^RUNTIME_PRIVILEGE_MATRIX='\n(.*?)^'$", script, re.M | re.S).group(1)
-# CT17-P6 r4: only V009's enrollments.last_visited_at may be deferred, and only if reviewed.
+# Only reviewed columns may be deferred on an exact predecessor of their adding migration.
 added = re.search(r"^RUNTIME_MIGRATION_ADDED_COLUMNS='\n(.*?)^'$", script, re.M | re.S).group(1)
 added_rows = [tuple(line.split()) for line in added.splitlines() if line.strip()]
-assert added_rows == [("enrollments", "last_visited_at", "9")], f"unexpected migration-added columns: {added_rows}"
+assert added_rows == [("enrollments", "last_visited_at", "9"),
+                      ("notifications", "destination_kind", "10"),
+                      ("notifications", "destination_course_id", "10"),
+                      ("notifications", "destination_resource_id", "10"),
+                      ("notifications", "destination_quiz_id", "11"),
+                      ("notifications", "notification_type", "13")], f"unexpected migration-added columns: {added_rows}"
 reviewed = {line.split()[0]: line.split()[3].split(",") for line in block.splitlines() if line.strip()}
 assert all(col in reviewed[rel] for rel, col, _ in added_rows), "a migration-added column must be a reviewed matrix column"
 def normalize(table_privs, column_privs):

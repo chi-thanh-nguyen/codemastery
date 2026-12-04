@@ -27,6 +27,14 @@ An image-only rollback requires compatibility with current schema/data. It canno
 undo Flyway migrations. A forward fix or coordinated restore after an attempted
 update requires a Leader decision, verified point and acknowledged loss boundary.
 
+V010 is the first notification migration that a release built before it cannot
+run against, and V013 is the same boundary for a release built before V013. Before
+such an update, qualify the pre-update recovery point and its matching release.
+Once the migration has committed, including interrupted V010/V011 states, restore
+service with a compatible forward release or an explicitly authorized coordinated
+restore of that point. Do not remove columns, change migration history or relax the
+schema/privilege gate to make an image rollback pass.
+
 ## Operational workflow
 
 ### Recovery custody and qualification

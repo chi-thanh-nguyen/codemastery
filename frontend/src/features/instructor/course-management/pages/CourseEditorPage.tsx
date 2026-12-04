@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Skeleton, TextField, Typography } from '@mui/material';
-import { Outlet, useLocation, useNavigate, useParams } from 'react-router';
+import { generatePath, Outlet, useLocation, useNavigate, useParams } from 'react-router';
+import { ROUTE_PATHS } from '../../../../routes/routePaths';
 import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import type { Crumb } from '../../../../shared/components/PageHeader';
@@ -127,8 +128,10 @@ function activeTabFrom(pathname: string): DeliveredCourseTab {
 }
 
 function tabPath(courseId: string, tab: DeliveredCourseTab) {
-    const base = `/teach/courses/${encodeURIComponent(courseId)}`;
-    return tab === 'content' ? base : `${base}/${tab}`;
+    const paths = { content: ROUTE_PATHS.TEACH_COURSE, skills: ROUTE_PATHS.TEACH_COURSE_SKILLS,
+        assessments: ROUTE_PATHS.TEACH_COURSE_ASSESSMENTS, learners: ROUTE_PATHS.TEACH_COURSE_LEARNERS,
+        qa: ROUTE_PATHS.TEACH_QA, settings: ROUTE_PATHS.TEACH_COURSE_SETTINGS };
+    return generatePath(paths[tab], { courseId: encodeURIComponent(courseId) });
 }
 
 export function CourseEditorShell() {

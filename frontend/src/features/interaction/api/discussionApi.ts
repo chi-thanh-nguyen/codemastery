@@ -1,5 +1,6 @@
 import { request } from '../../../shared/api/httpClient';
-import { ApiError, isRecord, protocolError } from '../../../shared/types/apiTypes';
+import { ApiError, decodeResourceActivity, decodeTeachingAttention, fixedPageQuery, isRecord, protocolError, TEACHING_PAGE_SIZE, UP_NEXT_PAGE_SIZE } from '../../../shared/types/apiTypes';
+import type { PagedReadOptions } from '../../../shared/types/apiTypes';
 import type {
     ContentReportReceipt,
     ContentReportWrite,
@@ -345,4 +346,16 @@ export function reportDiscussionPost(
             body: { reason: payload.reason },
         }
     );
+}
+
+/** CT16-TEACHING-ATTENTION: unanswered visible questions per owned Course. */
+export async function readTeachingQuestions(page: number, options: PagedReadOptions = {}) {
+    return request('/me/teaching/questions', { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200,
+        query: fixedPageQuery(page, TEACHING_PAGE_SIZE), decode: value => decodeTeachingAttention(value, page) });
+}
+
+/** CT16-UP-NEXT-RESOURCES: replies to the Learner's own questions. */
+export async function readMyReplies(courseId: string | undefined, page: number, options: PagedReadOptions = {}) {
+    return request('/me/up-next/replies', { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200,
+        query: fixedPageQuery(page, UP_NEXT_PAGE_SIZE, courseId), decode: value => decodeResourceActivity(value, page, courseId, 'replies') });
 }
