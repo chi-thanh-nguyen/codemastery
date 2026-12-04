@@ -4,6 +4,27 @@ This reference owns the binding decisions, rationale and approval provenance for
 
 A technical approval, its effectiveness on main, implementation authorization, independent review, acceptance and operational release are separate. Original disposition labels are retained exactly; later decisions supersede only their expressly named slices.
 
+## Repository-wide CODEOWNER — 5 December 2026
+
+`CODEOWNERS-SOLE-2026-12-05-r1`, **LEADER_APPROVED** by the Project Leader's
+explicit “Targeted Finding Remediation & CODEOWNERS Consolidation” instruction.
+The Leader authorizes normal implementation/commit/push directly in PR #347.
+
+Assign every repository path, including new/previously uncovered paths and
+`.github/CODEOWNERS` itself, solely to `@chi-thanh-nguyen` through one catch-all
+rule. This supersedes only earlier CODEOWNERS path assignments and instructions
+to retain/extend those assignments, including SD05's module-based review routing.
+Dated ownership observations elsewhere remain historical; module/domain
+responsibilities, contributor attribution, licenses and Issue assignees do not
+change. The selected account's current repository permission is Administrator.
+
+This is a review-ownership decision, not content/QA acceptance, contributor
+re-attribution or a protection exception. Required checks, conversation resolution,
+CODEOWNER-review eligibility and self-approval restrictions remain. GitHub uses
+the base branch's CODEOWNERS for PR review requests; the new map takes effect on
+`main` only after separately authorized human integration. No PR merge, auto-merge,
+branch-protection change or fabricated approval is authorized by this execution.
+
 ## Decision and revision map
 
 | Source | Revision and disposition | Effective scope |

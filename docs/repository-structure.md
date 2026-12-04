@@ -22,8 +22,12 @@ approved placement reference, not an exhaustive generated listing of current
 implementation. Some later additions appear in the bounded tables below; a dated
 “not yet created” or “pending integration” statement retains its observation date.
 Use `git ls-files` and current source for actual existence, and effective authority
-for approval. Existing CODEOWNERS applies by its current last-matching rule;
-dated ownership observations below are not the live coverage map.
+for approval. The [5 December 2026 ownership decision](decisions/governance.md#repository-wide-codeowner--5-december-2026)
+assigns every path solely to `@chi-thanh-nguyen` through the repository-wide
+CODEOWNERS rule. Dated path-owner names and coverage gaps below are historical
+observations, superseded only for review assignment; responsibilities and
+contributor attribution remain unchanged. Base-branch review rules still govern
+this consolidation before human integration.
 
 ```text
 codemastery/

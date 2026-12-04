@@ -284,9 +284,14 @@ must not claim rights its author does not hold.
 
 ## Review and merge
 
-[CODEOWNERS](.github/CODEOWNERS) identifies reviewers by path. GitHub uses the last
-matching rule; not every path has an owner. Root policy files are owned by
-`@chi-thanh-nguyen`. A PR author cannot approve their own PR; where that prevents
+[CODEOWNERS](.github/CODEOWNERS) assigns every current and future repository path
+to the sole CODEOWNER `@chi-thanh-nguyen`, including policy and ownership files.
+The [5 December 2026 Leader decision](docs/decisions/governance.md#repository-wide-codeowner--5-december-2026)
+supersedes earlier path-specific review assignments only; contributor attribution,
+module responsibilities and Issue assignees are unchanged. GitHub evaluates PR
+review ownership from the base branch, so this proposed consolidation does not
+retroactively replace the rules on `main` before integration. A PR author cannot
+approve their own PR; where that prevents
 an eligible CODEOWNER review, raise the review-route blocker with the Project
 Leader. Do not count a self-review or a merge-authority bypass as approval.
 
