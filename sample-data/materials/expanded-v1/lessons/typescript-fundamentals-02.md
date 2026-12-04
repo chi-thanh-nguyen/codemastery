@@ -12,15 +12,15 @@ As you might expect, these are the same names you'd see if you used the JavaScri
 - `number` is for numbers like `42`. JavaScript does not have a special runtime value for integers, so there's no equivalent to `int` or `float` - everything is simply `number`
 - `boolean` is for the two values `true` and `false`
 
-&gt; The type names `String`, `Number`, and `Boolean` (starting with capital letters) are legal, but refer to some special built-in types that will very rarely appear in your code. _Always_ use `string`, `number`, or `boolean` for types.
+> The type names `String`, `Number`, and `Boolean` (starting with capital letters) are legal, but refer to some special built-in types that will very rarely appear in your code. _Always_ use `string`, `number`, or `boolean` for types.
 
 ## Arrays
 
 To specify the type of an array like `[1, 2, 3]`, you can use the syntax `number[]`; this syntax works for any type (e.g. `string[]` is an array of strings, and so on).
-You may also see this written as `Array&lt;number&gt;`, which means the same thing.
-We'll learn more about the syntax `T&lt;U&gt;` when we cover _generics_.
+You may also see this written as `Array<number>`, which means the same thing.
+We'll learn more about the syntax `T<U>` when we cover _generics_.
 
-&gt; Note that `[number]` is a different thing; refer to the section on [Tuples](https://raw.githubusercontent.com/docs/handbook/2/objects.html#tuple-types).
+> Note that `[number]` is a different thing; refer to the section on [Tuples](https://www.typescriptlang.org/docs/handbook/2/objects.html#tuple-types).
 
 ## `any`
 
@@ -47,7 +47,7 @@ The `any` type is useful when you don't want to write out a long type just to co
 When you don't specify a type, and TypeScript can't infer it from context, the compiler will typically default to `any`.
 
 You usually want to avoid this, though, because `any` isn't type-checked.
-Use the compiler flag [`noImplicitAny`](https://raw.githubusercontent.com/tsconfig#noImplicitAny) to flag any implicit `any` as an error.
+Use the compiler flag [`noImplicitAny`](https://www.typescriptlang.org/tsconfig#noImplicitAny) to flag any implicit `any` as an error.
 
 ## Type Annotations on Variables
 
@@ -58,8 +58,8 @@ let myName: string = "Alice";
 //        ^^^^^^^^ Type annotation
 ```
 
-&gt; TypeScript doesn't use "types on the left"-style declarations like `int x = 0;`
-&gt; Type annotations will always go _after_ the thing being typed.
+> TypeScript doesn't use "types on the left"-style declarations like `int x = 0;`
+> Type annotations will always go _after_ the thing being typed.
 
 In most cases, though, this isn't needed.
 Wherever possible, TypeScript tries to automatically _infer_ the types in your code.
@@ -81,5 +81,9 @@ Explain the key operation in your own words. Change one input or precondition an
 
 ## Source and license
 
-Adapted excerpt from [TypeScript Handbook: Everyday Types](https://raw.githubusercontent.com/microsoft/TypeScript-Website/bfee36f956e2f15cc48b5a10516dfd857a1607ba/packages/documentation/copy/en/handbook-v2/Everyday%20Types.md), source lines 17–87, revision `bfee36f956e2f15cc48b5a10516dfd857a1607ba`. Microsoft and contributors, TypeScript Handbook, CC BY 4.0; code under MIT. [License: CC-BY-4.0 documentation; MIT code](https://github.com/microsoft/TypeScript-Website/blob/bfee36f956e2f15cc48b5a10516dfd857a1607ba/LICENSE). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
+Adapted excerpt from [TypeScript Handbook: Everyday Types](https://raw.githubusercontent.com/microsoft/TypeScript-Website/bfee36f956e2f15cc48b5a10516dfd857a1607ba/packages/documentation/copy/en/handbook-v2/Everyday%20Types.md), source lines 17–87, revision `bfee36f956e2f15cc48b5a10516dfd857a1607ba`. Microsoft and contributors, TypeScript Handbook, CC BY 4.0; code under MIT. [Documentation license: CC-BY-4.0](https://github.com/microsoft/TypeScript-Website/blob/bfee36f956e2f15cc48b5a10516dfd857a1607ba/LICENSE). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+
+[MIT code license](https://github.com/chi-thanh-nguyen/codemastery/blob/9a53c9e08db7f70f533d9fffb6b3b96de20d9ac7/sample-data/materials/expanded-v1/licenses/TypeScript-MIT-code.txt).
+
+Targeted errata (5 December 2026): Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable. Pinned source bytes and original attribution are retained.

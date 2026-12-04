@@ -2247,3 +2247,42 @@ integration remain separate. No PR merge, auto-merge, production seeding/deploym
 security/ownership bypass or fabricated approval occurred. OpenAI Codex assisted
 the corrections, qualification and evidence; independent source review is bounded
 as stated above.
+
+### SD05 targeted finding remediation — 5 December 2026
+
+The Leader authorized named, substantiated educational errata and same-cause
+occurrences in PR #347, plus sole repository review ownership. Incoming runtime
+baseline: `9a53c9e08db7f70f533d9fffb6b3b96de20d9ac7`; its runtime results above
+remain historical. This delta corrects 89 lesson adaptations and four question
+wordings, reconciles checksums/bytes and SQL source coordinates, and retains all
+600 answer masks/identities. The five open CodeRabbit threads are covered by the
+DOM/reference-link fixes. Raw-source-only errors outside selected published
+excerpts are disclosed in `resources.json.knownSourceErrata`; pinned references
+are preserved. The intended TypeScript spelling correction was already correct;
+intentional misspellings in the diagnostic example remain intentional.
+
+Delta verification: `python3 -m unittest discover -s sample-data/expanded-v1 -p
+test_provision.py -k Inventory -v` passes **7 tests**, including new MDN/reference
+and SGML-location regressions. All three `provision.py --profile <profile>
+validate` admissions pass. C array-bound/input, allocation and struct examples,
+and C++ failed-input/Point examples compile and execute with AddressSanitizer and
+UndefinedBehaviorSanitizer (**11 input cases**); the actual repaired Python
+initializers pass both `can_fly` values. TypeScript **7.0.2** strict checking of
+the named type/method witnesses reports zero diagnostics. Parsing the 89 changed
+Markdown lessons preserves **318 links, 1,309 inline-code spans and 335 fenced
+blocks**, without the reported broken raw-host links or empty inline-code spans.
+A new local Chrome session passes **18 targeted DOM checks**, including connected
+and disconnected comparison, alternative removal/reattachment, reentrant `once`,
+cancelable form submission and the actual listener/delegation examples; it is closed.
+
+Preservation checks compare all **68** retained source/Markdown/license/PDF and
+baseline-seed files byte-for-byte with the incoming commit, all 600 masks, the
+596 unchanged questions, and all non-provenance catalogue fields. The sole active
+CODEOWNERS rule is `* @chi-thanh-nguyen`, covering all **993** tracked paths and
+future paths; base-branch review eligibility and branch protection are unchanged.
+No full technical review, full runtime installation, PDF/course/bank audit or
+C# compiler run is claimed. No C# toolchain is installed; the named corrections
+were checked against the retained declarations and official language guidance.
+Independent educational/key acceptance and protected human integration remain
+separate. Hosted CI/scanner results must be assessed on the pushed delta head;
+incoming-head successes do not qualify that new SHA.

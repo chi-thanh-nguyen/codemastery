@@ -28,17 +28,17 @@ printId("202");
 printId({ myID: 22342 });
 ```
 
-&gt; The separator of the union members is allowed before the first element, so you could also write this:
-&gt; ```ts twoslash
-&gt; function printTextOrNumberOrBool(
-&gt;   textOrNumberOrBool:
-&gt;     | string
-&gt;     | number
-&gt;     | boolean
-&gt; ) {
-&gt;   console.log(textOrNumberOrBool);
-&gt; }
-&gt; ```
+> The separator of the union members is allowed before the first element, so you could also write this:
+> ```ts twoslash
+> function printTextOrNumberOrBool(
+>   textOrNumberOrBool:
+>     | string
+>     | number
+>     | boolean
+> ) {
+>   console.log(textOrNumberOrBool);
+> }
+> ```
 
 ### Working with Union Types
 
@@ -99,11 +99,11 @@ function getFirstThree(x: number[] | string) {
 }
 ```
 
-&gt; It might be confusing that a _union_ of types appears to have the _intersection_ of those types' properties.
-&gt; This is not an accident - the name _union_ comes from type theory.
-&gt; The _union_ `number | string` is composed by taking the union _of the values_ from each type.
-&gt; Notice that given two sets with corresponding facts about each set, only the _intersection_ of those facts applies to the _union_ of the sets themselves.
-&gt; For example, if we had a room of tall people wearing hats, and another room of Spanish speakers wearing hats, after combining those rooms, the only thing we know about _every_ person is that they must be wearing a hat.
+> It might be confusing that a _union_ of types appears to have the _intersection_ of those types' properties.
+> This is not an accident - the name _union_ comes from type theory.
+> The _union_ `number | string` is composed by taking the union _of the values_ from each type.
+> Notice that given two sets with corresponding facts about each set, only the _intersection_ of those facts applies to the _union_ of the sets themselves.
+> For example, if we had a room of tall people wearing hats, and another room of Spanish speakers wearing hats, after combining those rooms, the only thing we know about _every_ person is that they must be wearing a hat.
 
 
 
@@ -113,5 +113,9 @@ Explain the key operation in your own words. Change one input or precondition an
 
 ## Source and license
 
-Adapted excerpt from [TypeScript Handbook: Everyday Types](https://raw.githubusercontent.com/microsoft/TypeScript-Website/bfee36f956e2f15cc48b5a10516dfd857a1607ba/packages/documentation/copy/en/handbook-v2/Everyday%20Types.md), source lines 229–331, revision `bfee36f956e2f15cc48b5a10516dfd857a1607ba`. Microsoft and contributors, TypeScript Handbook, CC BY 4.0; code under MIT. [License: CC-BY-4.0 documentation; MIT code](https://github.com/microsoft/TypeScript-Website/blob/bfee36f956e2f15cc48b5a10516dfd857a1607ba/LICENSE). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
+Adapted excerpt from [TypeScript Handbook: Everyday Types](https://raw.githubusercontent.com/microsoft/TypeScript-Website/bfee36f956e2f15cc48b5a10516dfd857a1607ba/packages/documentation/copy/en/handbook-v2/Everyday%20Types.md), source lines 229–331, revision `bfee36f956e2f15cc48b5a10516dfd857a1607ba`. Microsoft and contributors, TypeScript Handbook, CC BY 4.0; code under MIT. [Documentation license: CC-BY-4.0](https://github.com/microsoft/TypeScript-Website/blob/bfee36f956e2f15cc48b5a10516dfd857a1607ba/LICENSE). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+
+[MIT code license](https://github.com/chi-thanh-nguyen/codemastery/blob/9a53c9e08db7f70f533d9fffb6b3b96de20d9ac7/sample-data/materials/expanded-v1/licenses/TypeScript-MIT-code.txt).
+
+Targeted errata (5 December 2026): Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable. Pinned source bytes and original attribution are retained.

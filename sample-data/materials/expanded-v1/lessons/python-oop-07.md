@@ -40,15 +40,18 @@ from bat import Bat
 # Define Batman as a child that inherits from both Superhero and Bat
 class Batman(Superhero, Bat):
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *, can_fly=False):
         # Typically to inherit attributes you have to call super:
         # super(Batman, self).__init__(*args, **kwargs)
         # However we are dealing with multiple inheritance here, and super()
         # only works with the next base class in the MRO list.
-        # So instead we explicitly call __init__ for all ancestors.
-        # The use of *args and **kwargs allows for a clean way to pass
-        # arguments, with each parent "peeling a layer of the onion".
+        # So instead we explicitly call the two selected parent initializers.
+        Superhero.__init__(self, "anonymous", movie=True, superpowers=["Wealthy"])
+        Bat.__init__(self, can_fly=can_fly)
+        self.name = "Sad Affleck"
 ```
+
+Lesson 08, “Composing inherited behavior”, continues the same class with its inherited-method and MRO examples.
 
 
 
@@ -60,3 +63,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn Python in Y Minutes](https://learnxinyminutes.com/python/), source lines 935–979, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Louie Dinh; Steven Basart; Andre Polykanine; Zachary Ferguson; evuez; Rommel Martinez; Roberto Fernandez Diaz; caminsha; Stanislav Modrak; John Paul Wohlscheid and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Route explicit constructor arguments to the intended parents. Complete the split initializer and explicitly link its continuation. Pinned source bytes and original attribution are retained.

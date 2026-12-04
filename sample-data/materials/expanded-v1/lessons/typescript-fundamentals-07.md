@@ -56,7 +56,7 @@ let output = identity<string>("myString");
 //       ^?
 ```
 
-Here we explicitly set `Type` to be `string` as one of the arguments to the function call, denoted using the `&lt;&gt;` around the arguments rather than `()`.
+Here we explicitly set `Type` to be `string` as one of the arguments to the function call, denoted using the `<>` around the arguments rather than `()`.
 
 The second way is also perhaps the most common. Here we use _type argument inference_ -- that is, we want the compiler to set the value of `Type` for us automatically based on the type of the argument we pass in:
 
@@ -69,7 +69,7 @@ let output = identity("myString");
 //       ^?
 ```
 
-Notice that we didn't have to explicitly pass the type in the angle brackets (`&lt;&gt;`); the compiler just looked at the value `"myString"`, and set `Type` to its type.
+Notice that we didn't have to explicitly pass the type in the angle brackets (`<>`); the compiler just looked at the value `"myString"`, and set `Type` to its type.
 While type argument inference can be a helpful tool to keep code shorter and more readable, you may need to explicitly pass in the type arguments as we did in the previous example when the compiler fails to infer the type, as may happen in more complex examples.
 
 ## Working with Generic Type Variables
@@ -123,7 +123,7 @@ function loggingIdentity<Type>(arg: Array<Type>): Array<Type> {
 ```
 
 You may already be familiar with this style of type from other languages.
-In the next section, we'll cover how you can create your own generic types like `Array&lt;Type&gt;`.
+In the next section, we'll cover how you can create your own generic types like `Array<Type>`.
 
 ## Generic Types
 
@@ -176,7 +176,7 @@ let myIdentity: GenericIdentityFn = identity;
 ```
 
 In a similar example, we may want to move the generic parameter to be a parameter of the whole interface.
-This lets us see what type(s) we're generic over (e.g. `Dictionary&lt;string&gt;` rather than just `Dictionary`).
+This lets us see what type(s) we're generic over (e.g. `Dictionary<string>` rather than just `Dictionary`).
 This makes the type parameter visible to all the other members of the interface.
 
 ```ts
@@ -207,5 +207,9 @@ Explain the key operation in your own words. Change one input or precondition an
 
 ## Source and license
 
-Adapted excerpt from [TypeScript Handbook: Generics](https://raw.githubusercontent.com/microsoft/TypeScript-Website/bfee36f956e2f15cc48b5a10516dfd857a1607ba/packages/documentation/copy/en/handbook-v2/Type%20Manipulation/Generics.md), source lines 14–210, revision `bfee36f956e2f15cc48b5a10516dfd857a1607ba`. Microsoft and contributors, TypeScript Handbook, CC BY 4.0; code under MIT. [License: CC-BY-4.0 documentation; MIT code](https://github.com/microsoft/TypeScript-Website/blob/bfee36f956e2f15cc48b5a10516dfd857a1607ba/LICENSE). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
+Adapted excerpt from [TypeScript Handbook: Generics](https://raw.githubusercontent.com/microsoft/TypeScript-Website/bfee36f956e2f15cc48b5a10516dfd857a1607ba/packages/documentation/copy/en/handbook-v2/Type%20Manipulation/Generics.md), source lines 14–210, revision `bfee36f956e2f15cc48b5a10516dfd857a1607ba`. Microsoft and contributors, TypeScript Handbook, CC BY 4.0; code under MIT. [Documentation license: CC-BY-4.0](https://github.com/microsoft/TypeScript-Website/blob/bfee36f956e2f15cc48b5a10516dfd857a1607ba/LICENSE). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+
+[MIT code license](https://github.com/chi-thanh-nguyen/codemastery/blob/9a53c9e08db7f70f533d9fffb6b3b96de20d9ac7/sample-data/materials/expanded-v1/licenses/TypeScript-MIT-code.txt).
+
+Targeted errata (5 December 2026): Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable. Pinned source bytes and original attribution are retained.

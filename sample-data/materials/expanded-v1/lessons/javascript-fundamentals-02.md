@@ -53,7 +53,7 @@ null;      // used to indicate a deliberate non-value
 undefined; // used to indicate a value is not currently present (although
            // `undefined` is actually a value itself)
 
-// false, null, undefined, NaN, 0 and "" are falsy; everything else is truthy.
+// false, null, undefined, NaN, 0, -0, 0n and "" are falsy; other ordinary values are truthy.
 // Note that 0 is falsy and "0" is truthy, even though 0 == "0".
 ```
 
@@ -67,3 +67,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn JavaScript in Y Minutes](https://learnxinyminutes.com/javascript/), source lines 87–139, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Leigh Brenecki; Ariel Krakowski and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Include BigInt zero in falsy values. Pinned source bytes and original attribution are retained.

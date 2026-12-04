@@ -52,6 +52,14 @@ Study branches and loop conditions in the context of C Programming Fundamentals.
   switch (a) {
   case 0: // labels need to be integral *constant* expressions (such as enums)
     printf("Hey, 'a' equals 0!\n");
+    break;
+  case 1:
+    printf("a equals 1\n");
+    break;
+  default:
+    printf("a has another value\n");
+    break;
+  }
 ```
 
 
@@ -64,3 +72,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn C in Y Minutes](https://learnxinyminutes.com/c/), source lines 322–370, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Adam Bard; Árpád Goretity; Jakub Trzebiatowski; Marco Scannadinari; Zachary Ferguson; himanshu; Joshua Li; Dragos B. Chirila; Heitor P. de Bittencourt and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Complete the truncated switch, including default and breaks. Pinned source bytes and original attribution are retained.

@@ -24,7 +24,7 @@ class PennyFarthing extends Bicycle {
 // Object casting
 // Since the PennyFarthing class is extending the Bicycle class, we can say
 // a PennyFarthing is a Bicycle and write :
-// Bicycle bicycle = new PennyFarthing();
+// Bicycle bicycle = new PennyFarthing(50, 5);
 // This is called object casting where an object is taken for another one. There
 // are lots of details and deals with some more intermediate concepts here:
 // https://docs.oracle.com/javase/tutorial/java/IandI/subclasses.html
@@ -42,3 +42,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn Java in Y Minutes](https://learnxinyminutes.com/java/), source lines 701–727, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Jake Prather; Jakukyo Friel; Madison Dickson; Simon Morgan; Zachary Ferguson; Cameron Schermerhorn; Rachel Stiyer; Michael Dähnert; Rob Rose; Sean Nam; Shawn M. Hanes; E. F. Souza Lima and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Pass the constructor arguments declared by PennyFarthing. Pinned source bytes and original attribution are retained.

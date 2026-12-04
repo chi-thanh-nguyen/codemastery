@@ -9,8 +9,8 @@ Study references and binding in the context of C++ Programming Fundamentals. Tra
 
 // In addition to pointers like the ones in C,
 // C++ has _references_.
-// These are pointer types that cannot be reassigned once set
-// and cannot be null.
+// A reference binds to an object or function; it is not a pointer type.
+// It cannot be reseated, and a valid reference must refer to an object/function.
 // They also have the same syntax as the variable itself:
 // No * is needed for dereferencing and
 // & (address of) is not used for assignment.
@@ -50,3 +50,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn C++ in Y Minutes](https://learnxinyminutes.com/c++/), source lines 247–281, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Steven Basart; Matt Kline; Geoff Liu; Connor Waters; Ankush Goyal; Jatin Dhankhar and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Distinguish references from pointers. Pinned source bytes and original attribution are retained.

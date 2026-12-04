@@ -27,9 +27,8 @@ def my_function(x,y):       # def my_function(x,y):
 # When function definitions are long, it can be hard to parse the non-decorated
 # assignment at the end of the definition.
 
-my_function(1,2)  # => "Entering function my_function"
-                  # => "3"
-                  # => "Exiting function my_function"
+my_function(1,2)  # prints "Entering function my_function", then "Exiting function my_function"
+                  # returns 3; a script does not automatically print that return value
 
 # But there's a problem.
 # What happens if we try to get some information about my_function?
@@ -59,9 +58,8 @@ def my_function(x,y):
     """Adds two numbers together."""
     return x+y
 
-my_function(1,2)  # => "Entering function my_function"
-                  # => "3"
-                  # => "Exiting function my_function"
+my_function(1,2)  # prints "Entering function my_function", then "Exiting function my_function"
+                  # returns 3; a script does not automatically print that return value
 ```
 
 
@@ -74,3 +72,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn Python in Y Minutes](https://learnxinyminutes.com/python/), source lines 1049–1108, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Louie Dinh; Steven Basart; Andre Polykanine; Zachary Ferguson; evuez; Rommel Martinez; Roberto Fernandez Diaz; caminsha; Stanislav Modrak; John Paul Wohlscheid and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Correct printed-output order versus returned value in both decorator examples. Pinned source bytes and original attribution are retained.

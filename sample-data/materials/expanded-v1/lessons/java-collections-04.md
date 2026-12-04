@@ -4,7 +4,7 @@ Study lazy stream transformations in the context of Java Collections and Excepti
 
 ```java
 ///////////////////////////////////////
-// Streams & Optional (Java 8+)
+// Streams & Optional (this example uses List.of and requires Java 9+)
 ///////////////////////////////////////
 
 import java.util.stream.Collectors;
@@ -36,3 +36,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn Java in Y Minutes](https://learnxinyminutes.com/java/), source lines 1278–1299, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Jake Prather; Jakukyo Friel; Madison Dickson; Simon Morgan; Zachary Ferguson; Cameron Schermerhorn; Rachel Stiyer; Michael Dähnert; Rob Rose; Sean Nam; Shawn M. Hanes; E. F. Souza Lima and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): State the version required by List.of. Pinned source bytes and original attribution are retained.

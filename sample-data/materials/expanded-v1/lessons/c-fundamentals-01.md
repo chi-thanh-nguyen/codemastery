@@ -63,9 +63,9 @@ int add_two_ints(int x1, int x2); // function prototype
 // before the compiler knows of its existence, while also giving the developer a
 // clean header file to share with the rest of the project.
 
-// Your program's entry point is a function called "main". The return type can
-// be anything, however most operating systems expect a return type of `int` for
-// error code processing.
+// In a hosted C implementation, main returns int (unless the implementation
+// explicitly documents another supported entry-point form). Return 0 for success
+// or a nonzero status to report failure.
 int main(void) {
   // your program
 }
@@ -97,3 +97,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn C in Y Minutes](https://learnxinyminutes.com/c/), source lines 15–99, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Adam Bard; Árpád Goretity; Jakub Trzebiatowski; Marco Scannadinari; Zachary Ferguson; himanshu; Joshua Li; Dragos B. Chirila; Heitor P. de Bittencourt and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Qualify the hosted-C main return type. Pinned source bytes and original attribution are retained.

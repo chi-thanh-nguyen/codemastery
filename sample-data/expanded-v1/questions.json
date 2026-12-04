@@ -546,7 +546,7 @@
     {
       "key": "course/python-oop/skill/5/question/5",
       "skill": "course/python-oop/skill/5",
-      "prompt": "For class A: pass; class B(A): pass; class C(A): pass; class D(B,C): pass, what is the MRO prefix?",
+      "prompt": "For these classes, what is the MRO prefix of D?\n\n```python\nclass A:\n    pass\nclass B(A):\n    pass\nclass C(A):\n    pass\nclass D(B, C):\n    pass\n```",
       "kind": "single_choice",
       "difficulty": "hard",
       "options": [
@@ -2156,7 +2156,7 @@
       "options": [
         "They always transfer ownership to the function.",
         "They can avoid copying a large argument.",
-        "They prohibit mutation through that reference.",
+        "They prevent direct mutation of non-mutable data members through that reference.",
         "They guarantee the underlying object is never changed by any other alias."
       ],
       "correct_options": [
@@ -2165,7 +2165,7 @@
         true,
         false
       ],
-      "explanation": "Const reference access restricts that access path, not other aliases or ownership."
+      "explanation": "A const T& prevents direct modification of non-mutable members through that reference. Mutable members can still change, and other non-const aliases can modify the underlying object."
     },
     {
       "key": "course/cpp-fundamentals/skill/4/question/5",
@@ -5810,7 +5810,7 @@
       "kind": "single_choice",
       "difficulty": "easy",
       "options": [
-        "Elements added through this reference must be strings",
+        "Non-null elements added through this reference must be compatible with String.",
         "The list can hold only one element",
         "The list is immutable",
         "Strings are stored without objects"
@@ -5821,7 +5821,7 @@
         false,
         false
       ],
-      "explanation": "A parameterized List applies its element type to operations."
+      "explanation": "List<String> constrains non-null arguments to String-compatible values. ArrayList accepts null, so names.add(null) compiles and is valid."
     },
     {
       "key": "course/java-collections/skill/1/question/2",
@@ -7238,7 +7238,7 @@
       "kind": "single_choice",
       "difficulty": "medium",
       "options": [
-        "It removes that listener after its first invocation",
+        "It removes the listener registration before invoking its callback.",
         "It prevents every other listener from running",
         "It dispatches the event immediately",
         "It makes all child elements ignore clicks"
@@ -7249,7 +7249,7 @@
         false,
         false
       ],
-      "explanation": "once automatically removes the listener after one invocation."
+      "explanation": "With once: true, the registration is removed before its callback runs. Reentrant dispatch of the same event type on the same target cannot invoke that removed registration again."
     },
     {
       "key": "course/javascript-dom/skill/3/question/4",

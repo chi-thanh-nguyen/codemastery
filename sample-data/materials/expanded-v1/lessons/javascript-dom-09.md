@@ -49,7 +49,7 @@ up to the handler and runs `modifyText()`.
 
 ### Add an abortable listener
 
-This example demonstrates how to add an `addEventListener()` that can be aborted with an .
+This example demonstrates how to add an `addEventListener()` that can be aborted with an `AbortSignal`.
 
 #### HTML
 
@@ -86,7 +86,7 @@ function modifyText() {
 }
 ```
 
-In the example above, we modify the code in the previous example such that after the second row's content changes to "three", we call `abort()` from the  we passed to the `addEventListener()` call. That results in the value remaining as "three" forever because we no longer have any code listening for a click event.
+In the example above, we modify the code in the previous example such that after the second row's content changes to "three", we call `abort()` from the `AbortController` we passed to the `addEventListener()` call. That results in the value remaining as "three" forever because we no longer have any code listening for a click event.
 
 #### Result
 
@@ -101,8 +101,36 @@ event listener.
 
 ```html
 <table id="outside">
+  <tbody>
+    <tr>
+      <td id="t1">one</td>
+    </tr>
+    <tr>
+      <td id="t2">two</td>
+    </tr>
+  </tbody>
+</table>
 ```
 
+#### JavaScript
+
+```js
+// Function to change the content of t2
+function modifyText(newText) {
+  const t2 = document.getElementById("t2");
+  t2.firstChild.nodeValue = newText;
+}
+
+// Function to add event listener to table
+const el = document.getElementById("outside");
+el.addEventListener("click", function () {
+  modifyText("four");
+});
+```
+
+Notice that the listener is an anonymous function that encapsulates code that is then,
+in turn, able to send parameters to the `modifyText()` function, which is
+responsible for actually responding to the event.
 
 
 ## Practice and reflection
@@ -111,5 +139,6 @@ Explain the key operation in your own words. Change one input or precondition an
 
 ## Source and license
 
-Adapted excerpt from [EventTarget: addEventListener()](https://developer.mozilla.org/en-US/docs/web/api/eventtarget/addeventlistener), source lines 347–445, revision `85ffac2213eec89f9f45c66a1669902465a25441`. "EventTarget: addEventListener()" by Mozilla Contributors, licensed under CC BY-SA 2.5; source-native document unchanged. [License: CC-BY-SA-2.5 prose; CC0/MIT code as documented](https://github.com/mdn/content/blob/85ffac2213eec89f9f45c66a1669902465a25441/LICENSE.md). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
+Adapted excerpt from [EventTarget: addEventListener()](https://developer.mozilla.org/en-US/docs/web/api/eventtarget/addeventlistener), source lines 347–475, revision `85ffac2213eec89f9f45c66a1669902465a25441`. "EventTarget: addEventListener()" by Mozilla Contributors, licensed under CC BY-SA 2.5; source-native document unchanged. [License: CC-BY-SA-2.5 prose; CC0/MIT code as documented](https://github.com/mdn/content/blob/85ffac2213eec89f9f45c66a1669902465a25441/LICENSE.md). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution. Pinned source bytes and original attribution are retained.

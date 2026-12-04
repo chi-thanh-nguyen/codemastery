@@ -3,7 +3,7 @@
 Study sizeof, array initialization and indexing in the context of C Programming Fundamentals. Trace the worked examples and identify the assumptions that make each operation valid. Code fragments may depend on declarations from the linked tutorial; a fragment is not necessarily a complete standalone program.
 
 ```c
-  // is not evaluated (except VLAs (see below)).
+  // sizeof does not evaluate an expression operand unless its type is a VLA.
   // The value it yields in this case is a compile-time constant.
   int a = 1;
   // size_t is an unsigned integer type of at least 2 bytes used to represent
@@ -52,3 +52,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn C in Y Minutes](https://learnxinyminutes.com/c/), source lines 147–184, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Adam Bard; Árpád Goretity; Jakub Trzebiatowski; Marco Scannadinari; Zachary Ferguson; himanshu; Joshua Li; Dragos B. Chirila; Heitor P. de Bittencourt and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Make the continuation self-contained. Pinned source bytes and original attribution are retained.

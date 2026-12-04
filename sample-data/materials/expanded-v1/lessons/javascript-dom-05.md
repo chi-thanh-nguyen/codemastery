@@ -39,13 +39,13 @@ To react to an event, you attach an **event listener** to it. This is a code fea
 
 ### An example: handling a click event
 
-In the following example, we have a single  in the page:
+In the following example, we have a single `<button>` in the page:
 
 ```html
 <button>Change color</button>
 ```
 
-```css
+```css hidden
 button {
   margin: 10px;
 }
@@ -72,7 +72,7 @@ The example output is as follows. Try clicking the button:
 
 ## Using addEventListener()
 
-As we saw in the last example, objects that can fire events have an  method, and this is the recommended mechanism for adding event listeners.
+As we saw in the last example, objects that can fire events have an `addEventListener()` method, and this is the recommended mechanism for adding event listeners.
 
 Let's take a closer look at the code from the last example:
 
@@ -89,10 +89,10 @@ btn.addEventListener("click", () => {
 });
 ```
 
-The HTML  element will fire a `click` event when the user clicks it. We call the `addEventListener()` method on it to add an event listener; this takes two parameters:
+The HTML `<button>` element will fire a `click` event when the user clicks it. We call the `addEventListener()` method on it to add an event listener; this takes two parameters:
 
 - the string `"click"`, to indicate that we want to listen to the `click` event. Buttons can fire lots of other events, such as [`"mouseover"`](https://developer.mozilla.org/en-US/docs/Web/API/Element/mouseover_event) when the user moves their mouse over the button, or [`"keydown"`](https://developer.mozilla.org/en-US/docs/Web/API/Element/keydown_event) when the user presses a key and the button is focused.
-- a function to call when the event happens. In our case, the defined anonymous function generates a random RGB color and sets the  of the page [`&lt;body&gt;`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/body) to that color.
+- a function to call when the event happens. In our case, the defined anonymous function generates a random RGB color and sets the `background-color` of the page [`<body>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/body) to that color.
 
 You could also create a separate named function, and reference that in the second parameter of `addEventListener()`, like this:
 
@@ -113,7 +113,7 @@ btn.addEventListener("click", changeBackground);
 
 ### Listening for other events
 
-There are many different events that can be fired by a `&lt;button&gt;` element. Let's experiment.
+There are many different events that can be fired by a `<button>` element. Let's experiment.
 
 First, create a new HTML file on your local file system, and add the following code to it:
 
@@ -157,7 +157,7 @@ Now try changing `click` to the following different values in turn, and observin
 - [`dblclick`](https://developer.mozilla.org/en-US/docs/Web/API/Element/dblclick_event) — The color changes only when the button is double-clicked.
 - [`mouseover`](https://developer.mozilla.org/en-US/docs/Web/API/Element/mouseover_event) and [`mouseout`](https://developer.mozilla.org/en-US/docs/Web/API/Element/mouseout_event) — The color changes when the mouse pointer hovers over the button, or when the pointer moves off the button, respectively.
 
-Some events, such as `click`, are available on nearly any element. Others are more specific and only useful in certain situations: for example, the [`play`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play_event) event is only available on elements that have play functionality, such as .
+Some events, such as `click`, are available on nearly any element. Others are more specific and only useful in certain situations: for example, the [`play`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play_event) event is only available on elements that have play functionality, such as `<video>`.
 
 ### Removing listeners
 
@@ -172,7 +172,7 @@ Also, the ability to remove event handlers allows you to have the same button pe
 
 ### Adding multiple listeners for a single event
 
-By making more than one call to , providing different handlers, you can have multiple handler functions running in response to a single event:
+By making more than one call to `addEventListener()`, providing different handlers, you can have multiple handler functions running in response to a single event:
 
 ```js
 myElement.addEventListener("click", functionA);
@@ -225,7 +225,6 @@ btn.onclick = bgChange;
 Event handler properties have disadvantages compared to `addEventListener()`. One of the most significant is that you can't [add more than one listener for a single event](https://developer.mozilla.org/en-US/docs/learn_web_development/core/scripting/events#adding_multiple_listeners_for_a_single_event). The following pattern doesn't work, because any subsequent attempts to set the property value will overwrite earlier ones:
 
 
-
 ## Practice and reflection
 
 Explain the key operation in your own words. Change one input or precondition and predict the result before trying the example. Describe an edge case where the same operation needs a check or a different approach.
@@ -234,3 +233,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Introduction to events](https://developer.mozilla.org/en-US/docs/learn_web_development/core/scripting/events), source lines 20–240, revision `85ffac2213eec89f9f45c66a1669902465a25441`. "Introduction to events" by Mozilla Contributors, licensed under CC BY-SA 2.5; source-native document unchanged. [License: CC-BY-SA-2.5 prose; CC0/MIT code as documented](https://github.com/mdn/content/blob/85ffac2213eec89f9f45c66a1669902465a25441/LICENSE.md). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution. Pinned source bytes and original attribution are retained.

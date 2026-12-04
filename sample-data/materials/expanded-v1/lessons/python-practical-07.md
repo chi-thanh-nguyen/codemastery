@@ -32,11 +32,9 @@ math.sqrt(16) == m.sqrt(16)  # => True
 import math
 dir(math)
 
-# If you have a Python script named math.py in the same
-# folder as your current script, the file math.py will
-# be loaded instead of the built-in Python module.
-# This happens because the local folder has priority
-# over Python's built-in libraries.
+# For an uncached path-based import, a local module can shadow another module
+# found later on sys.path. Python checks sys.modules first, and built-in modules
+# precede filesystem lookup; an already imported math is not replaced by math.py.
 
 ```
 
@@ -50,3 +48,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn Python in Y Minutes](https://learnxinyminutes.com/python/), source lines 705–740, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Louie Dinh; Steven Basart; Andre Polykanine; Zachary Ferguson; evuez; Rommel Martinez; Roberto Fernandez Diaz; caminsha; Stanislav Modrak; John Paul Wohlscheid and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Qualify local module shadowing with cache and built-in precedence. Pinned source bytes and original attribution are retained.

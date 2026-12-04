@@ -25,10 +25,10 @@ Study arithmetic and comparisons in the context of C Programming Fundamentals. T
   i1 / (double)i2; // => 0.5 // Same with double
   f1 / f2; // => 0.5, plus or minus epsilon
 
-  // Floating-point numbers are defined by IEEE 754, thus cannot store perfectly
-  // exact values. For instance, the following does not produce expected results
-  // because 0.1 might actually be 0.099999999999 inside the computer, and 0.3
-  // might be stored as 0.300000000001.
+  // Many C implementations use IEEE 754, but the C language does not require
+  // that representation universally. Binary floating point represents values
+  // such as 0.5 exactly; decimal fractions such as 0.1 are generally rounded.
+  // On a typical binary implementation, the rounded additions below differ.
   (0.1 + 0.1 + 0.1) != 0.3; // => 1 (true)
   // and it is NOT associative due to reasons mentioned above.
   1 + (1e123 - 1e123) != (1 + 1e123) - 1e123; // => 1 (true)
@@ -66,3 +66,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn C in Y Minutes](https://learnxinyminutes.com/c/), source lines 225–275, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Adam Bard; Árpád Goretity; Jakub Trzebiatowski; Marco Scannadinari; Zachary Ferguson; himanshu; Joshua Li; Dragos B. Chirila; Heitor P. de Bittencourt and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Qualify binary floating-point exactness and implementation assumptions. Pinned source bytes and original attribution are retained.

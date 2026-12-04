@@ -7,20 +7,23 @@ Study characters, booleans and literals in the context of Java Programming Funda
         // char, however, is 16-bit unsigned.
 
         // Float - Single-precision 32-bit IEEE 754 Floating Point
-        // 2^-149 <= float <= (2-2^-23) * 2^127
+        // Positive finite nonzero magnitudes: 2^-149 through (2-2^-23) * 2^127.
+        // float also has negative values, signed zeros, infinities and NaN.
         float fooFloat = 234.5f;
         // f or F is used to denote that this variable value is of type float;
         // otherwise it is treated as double.
 
         // Double - Double-precision 64-bit IEEE 754 Floating Point
-        // 2^-1074 <= x <= (2-2^-52) * 2^1023
+        // Positive finite nonzero magnitudes: 2^-1074 through (2-2^-52) * 2^1023.
+        // double also has negative values, signed zeros, infinities and NaN.
         double fooDouble = 123.4;
 
         // Boolean - true & false
         boolean fooBoolean = true;
         boolean barBoolean = false;
 
-        // Char - A single 16-bit Unicode character
+        // char is one unsigned 16-bit UTF-16 code unit; a supplementary Unicode
+        // code point requires a surrogate pair (two char values).
         char fooChar = 'A';
 
         // final variables can't be reassigned,
@@ -64,3 +67,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn Java in Y Minutes](https://learnxinyminutes.com/java/), source lines 165–214, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Jake Prather; Jakukyo Friel; Madison Dickson; Simon Morgan; Zachary Ferguson; Cameron Schermerhorn; Rachel Stiyer; Michael Dähnert; Rob Rose; Sean Nam; Shawn M. Hanes; E. F. Souza Lima and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Label the floating-point magnitude range correctly. Label the double magnitude range correctly. Distinguish UTF-16 code units from Unicode code points. Pinned source bytes and original attribution are retained.

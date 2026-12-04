@@ -42,6 +42,8 @@ on a new line! ""Wow!"", the masses cried";
     // String interpolation by prefixing the string with $
     // and wrapping the expression you want to interpolate with { braces }
     // You can also combine both interpolated and verbatim strings with $@
+    string greetingName = "Ada";
+    Console.WriteLine($"Hello, {greetingName}!"); // Hello, Ada!
     public class Rectangle
     {
         public int Length { get; set; }
@@ -63,3 +65,4 @@ Adapted excerpt from [Learn C# in Y Minutes](https://learnxinyminutes.com/csharp
 
 Adapted excerpt from [Learn C# in Y Minutes](https://learnxinyminutes.com/csharp/), source lines 1022–1031, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Irfan Charania; Max Yankov; Melvyn Laïly; Shaun McCarthy; Wouter Van Schandevijl; Jo Pearce; Chris Zimmerman; Shawn McGuire and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Include the interpolation example promised by the lesson. Pinned source bytes and original attribution are retained.

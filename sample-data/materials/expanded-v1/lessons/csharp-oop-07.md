@@ -37,7 +37,7 @@ Study inheritance and interface contracts in the context of Object-Oriented C# a
         public override string Info()
         {
             string result = "PennyFarthing bicycle ";
-            result += base.ToString(); // Calling the base version of the method
+            result += base.Info(); // Call the base implementation of Info
             return result;
         }
     }
@@ -100,3 +100,5 @@ Explain the key operation in your own words. Change one input or precondition an
 Adapted excerpt from [Learn C# in Y Minutes](https://learnxinyminutes.com/csharp/), source lines 908–992, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Irfan Charania; Max Yankov; Melvyn Laïly; Shaun McCarthy; Wouter Van Schandevijl; Jo Pearce; Chris Zimmerman; Shawn McGuire and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
 Curator corrections: csharp-interface-defaults. Pinned original bytes are retained separately.
+
+Targeted errata (5 December 2026): Use the intended overridden base method. Pinned source bytes and original attribution are retained.

@@ -48,7 +48,7 @@ Point Point::operator+(const Point& rhs) const
 }
 
 // It's good practice to return a reference to the leftmost variable of
-// an assignment. `(a += b) == c` will work this way.
+// an assignment. `(a += b) += c` can chain the implemented operator this way.
 Point& Point::operator+=(const Point& rhs)
 {
     x += rhs.x;
@@ -80,3 +80,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn C++ in Y Minutes](https://learnxinyminutes.com/c++/), source lines 526–590, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Steven Basart; Matt Kline; Geoff Liu; Connor Waters; Ankush Goyal; Jatin Dhankhar and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Use chaining supported by Point without assuming operator==. Pinned source bytes and original attribution are retained.

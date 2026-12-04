@@ -25,10 +25,11 @@ Study class declarations and properties in the context of Object-Oriented C# and
         }
         private int _cadence;
 
+        private int _gear;
         protected virtual int Gear // Protected: Accessible from the class and subclasses
         {
-            get; // creates an auto property so you don't need a member field
-            set;
+            get => _gear;
+            set => _gear = value;
         }
 
         internal int Wheels // Internal: Accessible from within the assembly
@@ -93,7 +94,7 @@ Study class declarations and properties in the context of Object-Oriented C# and
         // This is a default constructor
         public Bicycle()
         {
-            this.Gear = 1; // you can access members of the object with the keyword this
+            _gear = 1; // initialize backing state without virtual setter dispatch
             Cadence = 50;  // but you don't always need it
             _speed = 5;
             Name = "Bontrager";
@@ -106,12 +107,13 @@ Study class declarations and properties in the context of Object-Oriented C# and
                        string name, bool hasCardsInSpokes, BikeBrand brand)
             : base() // calls base first
         {
-            Gear = startGear;
+            _gear = startGear; // do not dispatch to a derived setter during construction
             Cadence = startCadence;
             _speed = startSpeed;
             Name = name;
             _hasCardsInSpokes = hasCardsInSpokes;
             Brand = brand;
+            BicyclesCreated++;
         }
 
         // Constructors can be chained
@@ -150,7 +152,8 @@ Study class declarations and properties in the context of Object-Oriented C# and
 
         // You can also define an automatic property in one line
         // this syntax will create a backing field automatically.
-        // You can set an access modifier on either the getter or the setter (or both)
+        // At most one accessor may have an explicit access modifier; it must be
+        // more restrictive than the property's declared accessibility.
         // to restrict its access:
         public bool IsBroken { get; private set; }
 
@@ -214,3 +217,5 @@ Explain the key operation in your own words. Change one input or precondition an
 Adapted excerpt from [Learn C# in Y Minutes](https://learnxinyminutes.com/csharp/), source lines 709–906, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Irfan Charania; Max Yankov; Melvyn Laïly; Shaun McCarthy; Wouter Van Schandevijl; Jo Pearce; Chris Zimmerman; Shawn McGuire and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
 Curator corrections: csharp-enum-aliases. Pinned original bytes are retained separately.
+
+Targeted errata (5 December 2026): Provide non-virtual backing storage for safe constructor initialization. Avoid virtual property dispatch during base construction. Avoid virtual property dispatch on the parameterized path. Count each parameterized/chained construction exactly once. Correct accessor-modifier restrictions. Pinned source bytes and original attribution are retained.

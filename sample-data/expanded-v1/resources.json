@@ -405,6 +405,14 @@
           "name": "Th3G33k",
           "url": "https://github.com/Th3G33k"
         }
+      ],
+      "knownSourceErrata": [
+        {
+          "start": 98,
+          "end": 99,
+          "note": "The two table totals require independent COUNT(*) scalar subqueries; counting a cross join counts pairs.",
+          "disposition": "Retained reference bytes preserved. This passage is outside the selected published lesson excerpts."
+        }
       ]
     },
     {
@@ -447,7 +455,21 @@
       },
       "originalUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Document_Object_Model/building_and_updating_the_dom_tree",
       "sha256": "3af9a77a06b8792ee4fdb7e5fe95b4dd2da6b5b50b1879c3f8dd98c9e181e5aa",
-      "bytes": 14282
+      "bytes": 14282,
+      "knownSourceErrata": [
+        {
+          "start": 225,
+          "end": 226,
+          "note": "The later node example requires secondParagraph in its own scope and the next example requires myBody.",
+          "disposition": "Retained reference bytes preserved. This passage is outside the selected published lesson excerpts."
+        },
+        {
+          "start": 326,
+          "end": 326,
+          "note": "childNodes contains immediate children, not every descendant.",
+          "disposition": "Retained reference bytes preserved. This passage is outside the selected published lesson excerpts."
+        }
+      ]
     },
     {
       "id": "mdn-dom-scripting",
@@ -653,7 +675,15 @@
         "status": "RETRIEVED_PINNED_BYTES"
       },
       "sha256": "9c3a434461a367add9a537de678f1727bbb8a82536bd3ece35c06ca0be61f0eb",
-      "bytes": 29231
+      "bytes": 29231,
+      "knownSourceErrata": [
+        {
+          "start": 138,
+          "end": 141,
+          "note": "With strictNullChecks, firstElement results also include undefined.",
+          "disposition": "Retained reference bytes preserved. This passage is outside the selected published lesson excerpts."
+        }
+      ]
     },
     {
       "id": "ts-handbook-object-types",
@@ -713,7 +743,15 @@
         "status": "RETRIEVED_PINNED_BYTES"
       },
       "sha256": "03ba6d7620fe02cfd7610507e895bc6ef5e20357d3a3ff4f9d7ad195d5381412",
-      "bytes": 22877
+      "bytes": 22877,
+      "knownSourceErrata": [
+        {
+          "start": 519,
+          "end": 519,
+          "note": "number is assignable to string | number; the source explanation states the opposite.",
+          "disposition": "Retained reference bytes preserved. This passage is outside the selected published lesson excerpts."
+        }
+      ]
     },
     {
       "id": "ts-handbook-keyof",
@@ -903,7 +941,21 @@
       },
       "sha256": "38a5093c09146d8496ae7254969c9d1f5faa96048e064ec93f9e5c086d40109b",
       "sourceSha256": "21406147cb4723805167c9f1f3291b5e9cd4250fc821bf16148fe85de2044ce5",
-      "bytes": 36391
+      "bytes": 36391,
+      "knownSourceErrata": [
+        {
+          "start": 397,
+          "end": 397,
+          "note": "The converted table-function synopsis lost optional brackets; WITH ORDINALITY and aliases are optional.",
+          "disposition": "Retained reference bytes preserved. This passage is outside the selected published lesson excerpts."
+        },
+        {
+          "start": 603,
+          "end": 603,
+          "note": "NATURAL JOIN is equivalent to the preceding id join only when id is the only common column; otherwise use JOIN USING (id).",
+          "disposition": "Retained reference bytes preserved. This passage is outside the selected published lesson excerpts."
+        }
+      ]
     },
     {
       "id": "postgresql-with",
@@ -2525,11 +2577,13 @@
           "end": 878
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Complete the selected subclass constructor using its adjacent source continuation."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "3f3b00f62f1f824c9a8ac822cf7425d778df584a8a0e1923a2d901940e3a87b3",
-      "bytes": 3087
+      "sha256": "62e436bacf7b79e269ebe481d270c34de5393bed49667fa191a246a8f709064c",
+      "bytes": 3391
     },
     {
       "id": "course/python-oop/lesson/5",
@@ -2606,11 +2660,14 @@
           "end": 979
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Route explicit constructor arguments to the intended parents.",
+        "Complete the split initializer and explicitly link its continuation."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "2a5111075ce9ca9337babd287cc7b84112ded73c4c4713b797fe93672d543939",
-      "bytes": 2645
+      "sha256": "53c52af0081aa970072fff95ed3a22dc92eb4136234fbccc9dd3426c208040f8",
+      "bytes": 3018
     },
     {
       "id": "course/python-oop/lesson/8",
@@ -2633,11 +2690,13 @@
           "end": 1018
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Do not forward Bat-only keywords to Superhero."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "8eb90707b8f718065a5f78ff49c5581f31613f68fb76283d1d362d3976a11180",
-      "bytes": 2701
+      "sha256": "c799e30c9c272e1fa034d6324dd8169b4292216add297349e7d19d865c87978a",
+      "bytes": 2865
     },
     {
       "id": "course/python-collections/lesson/1",
@@ -2741,11 +2800,14 @@
           "end": 345
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "State hashability rather than immutability as the key requirement.",
+        "Distinguish update return value from resulting dictionary and retain the key."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "531c42a2706fb0b370fb494a6a2c75c2bca917939de5311d497dc10d472c6d36",
-      "bytes": 3822
+      "sha256": "c26cbb9de6dc8f8fac0b468390515f9c5e0457e324a41ab0047952a4b5efd2d9",
+      "bytes": 4086
     },
     {
       "id": "course/python-collections/lesson/5",
@@ -2768,11 +2830,13 @@
           "end": 389
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "State the same hashability requirement for set elements."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "205d1a439c6d8f80fc9b13c1d04df1c78173a5126c189e01345a8fc740e5dc87",
-      "bytes": 2586
+      "sha256": "278f4e18cf4d97025d0e22365d7cb53e3318f9f42fb9a0dfed7c301ffae82487",
+      "bytes": 2736
     },
     {
       "id": "course/python-collections/lesson/6",
@@ -3011,11 +3075,13 @@
           "end": 740
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Qualify local module shadowing with cache and built-in precedence."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "4101e46edabd61b262b48db8e895c4888a286aed12ca4e64856e0bc1ce991804",
-      "bytes": 2328
+      "sha256": "7117023f73be6889c3220cd0e4848603feab75c16b6840607a7291916db2009d",
+      "bytes": 2479
     },
     {
       "id": "course/python-practical/lesson/8",
@@ -3038,11 +3104,13 @@
           "end": 1047
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Distinguish range from generators."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "e6115a8ce3e6a7bb51249b88bdc0a09b45422c3476c11c357dccd2a77203e5de",
-      "bytes": 2268
+      "sha256": "194b4c6febde257e28bd01e4219535400a6b8bcd8725cc113b29df193ab0a176",
+      "bytes": 2440
     },
     {
       "id": "course/python-practical/lesson/9",
@@ -3065,11 +3133,13 @@
           "end": 1108
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct printed-output order versus returned value in both decorator examples."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "ce85d64b6294e5d051005aa0d9094f5152f2b5e06121934882957a2d7845d9bf",
-      "bytes": 3595
+      "sha256": "17b714c2619329e3f7e322cb17c550283ed84aa1a8ca220c42ecc1b2883c41a8",
+      "bytes": 3862
     },
     {
       "id": "course/cpp-fundamentals/lesson/1",
@@ -3093,12 +3163,13 @@
         }
       ],
       "curator_corrections": [
-        "cpp-character-width"
+        "cpp-character-width",
+        "Qualify the pre-C23 empty-parameter declaration."
       ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "b767462dda5d90f93bbaf47a4af1bdf8a9c8d88e9718dc4bc4c48eb35c209401",
-      "bytes": 3662
+      "sha256": "3d354e0bd0909b2a6140339ffd978616897733591b78b6c1da0c6d0b0e48e613",
+      "bytes": 3909
     },
     {
       "id": "course/cpp-fundamentals/lesson/2",
@@ -3202,11 +3273,13 @@
           "end": 217
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Refuse failed stream extraction before reading the variable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "066916b1b8a372adbdb02a01fe5a304680895c02585bf74cd75c21dad1396088",
-      "bytes": 2045
+      "sha256": "7b6f9ec12b91eb5feb2f1a39d2d3c3b5460191914d4fb9582699564e8d5f90b3",
+      "bytes": 2274
     },
     {
       "id": "course/cpp-fundamentals/lesson/6",
@@ -3256,11 +3329,13 @@
           "end": 281
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Distinguish references from pointers."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "cd434fc4a7e6397b2a40dc3a155ec4fc9fb408c0c871ab41d3ed692da9e2d3c3",
-      "bytes": 2503
+      "sha256": "ea334a4e7b6c91ee9924408f571b7808184ce1a16647834e99cac58cf9237ab3",
+      "bytes": 2705
     },
     {
       "id": "course/cpp-fundamentals/lesson/8",
@@ -3284,12 +3359,14 @@
         }
       ],
       "curator_corrections": [
-        "cpp-temporary-lifetime"
+        "cpp-temporary-lifetime",
+        "Qualify temporary lifetime extension for direct binding.",
+        "Correct rvalue-reference variables and value categories."
       ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "2b356a8bdf0d96e6dd7f23b14d6b158181c3c3292aef29bd0c03a23ab6091a72",
-      "bytes": 3248
+      "sha256": "8cbb792a959f8e31850a7376575b3525d2df10b4b4a569cd3835fc94cd0070da",
+      "bytes": 3544
     },
     {
       "id": "course/cpp-fundamentals/lesson/9",
@@ -3366,11 +3443,13 @@
           "end": 468
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Initialize weight before default-construction readback."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "f0224511be0c4bc142c262734041405cbde83825cc35f78fcdc0e34f1ff11e63",
-      "bytes": 1683
+      "sha256": "8f254978244e9376e55e3510dc145da3d6b7dee9c8e16efc0c6df6723484b79b",
+      "bytes": 1845
     },
     {
       "id": "course/cpp-oop/lesson/3",
@@ -3447,11 +3526,13 @@
           "end": 590
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Use chaining supported by Point without assuming operator==."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "5e7faa597bc9cc2e8e857504521a2686e9fe8ab7ec1716734e5380754c9b5d2f",
-      "bytes": 3146
+      "sha256": "ebbd2bc4a2d7ea1c3ac70dc78e7c5f5c5d56ba3fd1ed0c2e9e0cc909f0f11d9e",
+      "bytes": 3326
     },
     {
       "id": "course/cpp-oop/lesson/6",
@@ -3501,11 +3582,13 @@
           "end": 833
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Check stream-open state before passing the stream to processors."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "f0fe72d6adc4eef72bb3284996e31680964fab602c9dfb6c08c127ab4abb7f1d",
-      "bytes": 5661
+      "sha256": "088f461822b51e6377eaffb96de90a44a734a06645b1ae885a89c5a39c610230",
+      "bytes": 5921
     },
     {
       "id": "course/cpp-stl/lesson/1",
@@ -3668,11 +3751,13 @@
           "end": 1000
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Compare the returned iterator with end()."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "e7edc69b5612fad3cd12f9aef65ced111e1ef445ce54ce0db9b5bf1889eb0c8e",
-      "bytes": 2514
+      "sha256": "a0c5f65d1bfd729578939a415479e94d31a42358a9c56aca18f1cc9633c63772",
+      "bytes": 2693
     },
     {
       "id": "course/cpp-stl/lesson/7",
@@ -3749,11 +3834,13 @@
           "end": 99
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Qualify the hosted-C main return type."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "32d3112109bdd0e071c75c96bacd64bc714dfe9d6cf9b3f28133b16fdc5613c2",
-      "bytes": 4608
+      "sha256": "7cd6d5cd15d1e1ef199aaef270cc6bfd20586edba9a2ad05e5ba9fbbad5cddb1",
+      "bytes": 4756
     },
     {
       "id": "course/c-fundamentals/lesson/2",
@@ -3776,11 +3863,15 @@
           "end": 146
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Distinguish C bytes from octets.",
+        "State the long-long range without assuming CHAR_BIT == 8.",
+        "Complete the split sizeof explanation."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "7ed4370b0b3855d4722ee65cf396d5499e476d63ab3922284cff1efa6384fb3e",
-      "bytes": 3216
+      "sha256": "6e6ef148fd8c23532c6fbb0feb74bc9514b3570d5b2bf0614b32960053c80c39",
+      "bytes": 3532
     },
     {
       "id": "course/c-fundamentals/lesson/3",
@@ -3803,11 +3894,13 @@
           "end": 184
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Make the continuation self-contained."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "b5c02e193d387e0e804cc92ff86ca5e5395566ab43f2f35a948105ea22f26500",
-      "bytes": 3260
+      "sha256": "8a32cf3784643891ad8014da9d4b80b4208d2ee6bdc2e17987b0b31f2d8d4447",
+      "bytes": 3421
     },
     {
       "id": "course/c-fundamentals/lesson/4",
@@ -3830,11 +3923,14 @@
           "end": 224
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Declare the array required by the indexed example.",
+        "Validate conversion, range and allocation bound before a VLA."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "167a918bf1c907a042ac00e9d9444ac29521a45eb728deb10caf0324878786a3",
-      "bytes": 2760
+      "sha256": "92c1cb5b32036f729eb0ca2eaf28d6bbaa72e0d30e08c1cf083e1b968cfebd21",
+      "bytes": 3389
     },
     {
       "id": "course/c-fundamentals/lesson/5",
@@ -3857,11 +3953,13 @@
           "end": 275
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Qualify binary floating-point exactness and implementation assumptions."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "5ee5020489fe21c4e151b763f21150841098038b3be31412eec1fee114813e29",
-      "bytes": 3388
+      "sha256": "5f06ec92ef5cb834ea82f440ac041fc56d662de5c33794ef40cbd28d5c772128",
+      "bytes": 3585
     },
     {
       "id": "course/c-fundamentals/lesson/6",
@@ -3911,11 +4009,13 @@
           "end": 370
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Complete the truncated switch, including default and breaks."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "c34457642604b0ffe24cdc62334e66571816454376f62e9f934d02c39f9db920",
-      "bytes": 2563
+      "sha256": "9a3929054d23d36b543e351504c5441965655b83d61d0e26c863b6aedcf6ab1c",
+      "bytes": 2841
     },
     {
       "id": "course/c-fundamentals/lesson/8",
@@ -3970,11 +4070,13 @@
           "end": 685
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Explain pointer-value passing for array arguments."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "daebbaf14c03822b07fa47ea8aef83df80d98e88071c72a64443f211ba5d2035",
-      "bytes": 4588
+      "sha256": "a25929519429d54fd767ec2d8b820a98d236cfc2d7225b750329254d29ba4a30",
+      "bytes": 4735
     },
     {
       "id": "course/c-memory/lesson/1",
@@ -4024,11 +4126,13 @@
           "end": 504
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Use the same array in the equivalent address expression."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "87f4e36566ff6452bf3d22465df87e54882b32507597341b9d392922fabb5216",
-      "bytes": 2788
+      "sha256": "b09b7dd868086da7adfe6fa517a78f193353c83e491b61274eb83277bc992e81",
+      "bytes": 2947
     },
     {
       "id": "course/c-memory/lesson/3",
@@ -4107,11 +4211,13 @@
           "end": 748
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Separate named and anonymous structure typedefs and variables."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "7b282d178e40380ce5cacfa78f1557665735e510d978695cf00282df99289bb3",
-      "bytes": 1876
+      "sha256": "be079daa5a83de2c283b981c995409caff9a102222e586f50cc57014ce8305b4",
+      "bytes": 2133
     },
     {
       "id": "course/c-memory/lesson/6",
@@ -4242,11 +4348,15 @@
           "end": 214
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Label the floating-point magnitude range correctly.",
+        "Label the double magnitude range correctly.",
+        "Distinguish UTF-16 code units from Unicode code points."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "abda69ed8b0e76c4e6a938c75a25ab0e4ecbf940d97d8b476e63e8d3a198c343",
-      "bytes": 3525
+      "sha256": "ced31f926d054efe1dc1cb4044d127eaf84f5f87b044ac807a5e171e6c3eef46",
+      "bytes": 4092
     },
     {
       "id": "course/java-fundamentals/lesson/4",
@@ -4269,11 +4379,13 @@
           "end": 263
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Supply the promised reference/value comparison."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "ab2a1a8ea56e6e05aebeab2b053eb2e510ca6acb9c873712fa44d7cac6bb5d89",
-      "bytes": 3675
+      "sha256": "a1eafa1b02b29aed844ab3f684cc99382a1e86a8fa8b9a7b6e2daac81891d67c",
+      "bytes": 4084
     },
     {
       "id": "course/java-fundamentals/lesson/5",
@@ -4377,11 +4489,13 @@
           "end": 471
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct switch fall-through semantics."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "1b693bebb4a32cb9ba4aafc3fd1687b29d758f8d3352786af1d6f6648f700450",
-      "bytes": 3266
+      "sha256": "f08bc358fc5a94641365cdeb0f6e852f52e43cc10159adef4ea4354890b4c36a",
+      "bytes": 3350
     },
     {
       "id": "course/java-fundamentals/lesson/9",
@@ -4485,11 +4599,13 @@
           "end": 727
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Pass the constructor arguments declared by PennyFarthing."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "6229f5f89ced7b177b3954ddb5b89cb746f7465ee223b0d64993ab550dfef356",
-      "bytes": 2414
+      "sha256": "ed5eeaa27cfe372ceff3b7980865b037ffd7483a08b973ce9e6368e2916cc3ec",
+      "bytes": 2571
     },
     {
       "id": "course/java-oop/lesson/4",
@@ -4649,11 +4765,13 @@
           "end": 1158
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Describe wildcard element-type restrictions, not read-only/write-only lists."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "a9aba7749d088a053aa5dd08c97eb66ef932b5502e5877bd2c5281691ede3e60",
-      "bytes": 3719
+      "sha256": "8ea6ebf40983a3123a65f125f3b3e1d91ef182cdcea5894ca7f9b2798e8c7e03",
+      "bytes": 3945
     },
     {
       "id": "course/java-collections/lesson/2",
@@ -4730,11 +4848,13 @@
           "end": 1299
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "State the version required by List.of."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "bdeaae92ffa3d7db0ebd3481ba8f6632da79ee24045d16a76ed75330a5bc5d25",
-      "bytes": 2252
+      "sha256": "e9f31d9445ace2aba3d3bb4dcef152d75716071f4fdd778d12c4dd6fb052fc7d",
+      "bytes": 2424
     },
     {
       "id": "course/java-collections/lesson/5",
@@ -4865,11 +4985,13 @@
           "end": 139
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Include BigInt zero in falsy values."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "4726368e93c38e91cb67929948866ca06f039a196cf35831ca5dec4683a06889",
-      "bytes": 2612
+      "sha256": "af3733316b5d3149a28d9aa6a4b656ca5e954f9235d3df4378cb51ceb5ae56c2",
+      "bytes": 2758
     },
     {
       "id": "course/javascript-fundamentals/lesson/3",
@@ -5036,11 +5158,16 @@
           "end": 341
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Give the uppercase example its own declaration.",
+        "Keep the intentional ASI example separate from other functions.",
+        "Separate timeout and interval function names.",
+        "Avoid the same-scope function redeclaration."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "268ecbeea818aff204571f0038cc317b9caf641f9285557bd480b30e89522a4e",
-      "bytes": 2413
+      "sha256": "1f9939ec5837c7c107cf2cb4aaeec4b986db09ec5483cf5516a14393efc9c35f",
+      "bytes": 2738
     },
     {
       "id": "course/javascript-dom/lesson/1",
@@ -5063,11 +5190,21 @@
           "end": 241
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution.",
+        "Replace the omitted illustration with an equivalent labeled text tree.",
+        "Describe the position of b relative to a, including the ancestor bitmask.",
+        "Correct the reciprocal descendant bitmask.",
+        "Correct preceding sibling comparison.",
+        "Correct following sibling comparison.",
+        "Exclude disconnected nodes before interpreting document order.",
+        "Qualify the example and attribute ordering.",
+        "Qualify implementation-specific attribute ordering consistently with the DOM comparison correction."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content. Adaptations must retain the source share-alike license (or permitted compatible license).",
-      "sha256": "d2dc0c730d08793e5191f0c90c8aede27c79e8204f4fbd4029dc59182121d622",
-      "bytes": 20781
+      "sha256": "ab5417cf1d8e092f1419689d5cae0c1cd0f4d21cee2b54712b57cc5bf877329f",
+      "bytes": 23301
     },
     {
       "id": "course/javascript-dom/lesson/2",
@@ -5090,11 +5227,13 @@
           "end": 176
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content. Adaptations must retain the source share-alike license (or permitted compatible license).",
-      "sha256": "d507837cf17d22360ea5d85fd8ef6f31cad8a020f2e4f544100398b3e413b95f",
-      "bytes": 6749
+      "sha256": "95e1b3627bb964a7455890428e4d3a75f847a8e792801209eb98845cf06cde23",
+      "bytes": 7200
     },
     {
       "id": "course/javascript-dom/lesson/3",
@@ -5117,11 +5256,13 @@
           "end": 146
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content. Adaptations must retain the source share-alike license (or permitted compatible license).",
-      "sha256": "8fc0519851266501f8ab98a8906de56da6e8d53110d51b24bb630007c582cf31",
-      "bytes": 5340
+      "sha256": "d073d3eeabd360812123cc3f26f9ce540e517c5e35f6bdae7dd6327335ee365a",
+      "bytes": 5411
     },
     {
       "id": "course/javascript-dom/lesson/4",
@@ -5144,11 +5285,15 @@
           "end": 265
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution.",
+        "Do not execute three alternative removal methods sequentially.",
+        "Restore the literal <script></script> example."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content. Adaptations must retain the source share-alike license (or permitted compatible license).",
-      "sha256": "c565dd3dcbd48b3be31f74c1f686f1df7908e45e9341fbb3bd2dbcaa9ba9d064",
-      "bytes": 10007
+      "sha256": "628539b8e1ea658b5975c356a2e239059d33d8f99a83450fd912fc7745b59c4e",
+      "bytes": 11055
     },
     {
       "id": "course/javascript-dom/lesson/5",
@@ -5171,11 +5316,13 @@
           "end": 240
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content. Adaptations must retain the source share-alike license (or permitted compatible license).",
-      "sha256": "90f547f3e0b79ffafc94b32a2e7f02547b43044b9eaea44ab4719e2138deb47e",
-      "bytes": 11512
+      "sha256": "c2ac1075c356d2b78935681e205620e8ab90c8d568b577c95c5cf680f9e1b9a2",
+      "bytes": 11814
     },
     {
       "id": "course/javascript-dom/lesson/6",
@@ -5198,11 +5345,13 @@
           "end": 131
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content. Adaptations must retain the source share-alike license (or permitted compatible license).",
-      "sha256": "5aa241fb6704dc46eae6fed127f5ebadf7c84eac0b2a8db6fa94f754fd6707d7",
-      "bytes": 6164
+      "sha256": "892059dcf8c2548adc44191a7353db90e3d7455c0c4f3454ba389f8dac50925c",
+      "bytes": 6696
     },
     {
       "id": "course/javascript-dom/lesson/7",
@@ -5222,14 +5371,16 @@
         {
           "resource": "mdn-event-bubbling",
           "start": 15,
-          "end": 300
+          "end": 363
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content. Adaptations must retain the source share-alike license (or permitted compatible license).",
-      "sha256": "72857cf6ce8aa586170ac7ed6197c9ea92302cd40c9916f8a03bc0f902fe874f",
-      "bytes": 10506
+      "sha256": "0157b597319660eeb10a11fe7457621d79e7785ac2d7cf506365c895a7458663",
+      "bytes": 13010
     },
     {
       "id": "course/javascript-dom/lesson/8",
@@ -5262,11 +5413,14 @@
           "end": 82
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution.",
+        "Put validation and cancelable submit-event dispatch before submission."
+      ],
       "original_gap_supplement": true,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content. Adaptations must retain the source share-alike license (or permitted compatible license).",
-      "sha256": "068042cd9a7bdc8ce07ebdc2c170e4d4294520da2f1b44984452c459d0aa59af",
-      "bytes": 8175
+      "sha256": "a55c25d481ffdda04e21ffb5882d7dd05b3220cb096b560f87ddcb6025f3dafc",
+      "bytes": 8420
     },
     {
       "id": "course/javascript-dom/lesson/9",
@@ -5286,14 +5440,16 @@
         {
           "resource": "mdn-add-event-listener",
           "start": 347,
-          "end": 445
+          "end": 475
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content. Adaptations must retain the source share-alike license (or permitted compatible license).",
-      "sha256": "b7e8b7121bc9dd4bb448b55d74865561ce2732070baf087ba8652923e781660e",
-      "bytes": 3554
+      "sha256": "b90bd14c9dd9237c67da3dacb3fedaa6e78d3a21afc201ba7427c3c40c87537b",
+      "bytes": 4480
     },
     {
       "id": "course/javascript-modern/lesson/1",
@@ -5316,11 +5472,13 @@
           "end": 386
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Distinguish var from lexical block-scoped declarations."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "ab10a8361000cba48c1cc69adc73601146eb0496bbdd99ab39d1cc6ad3d13505",
-      "bytes": 3042
+      "sha256": "56c74e6a9a5259023ab8aee8e4ff86e2479f303aadf2f713c6212447fa42ad5b",
+      "bytes": 3229
     },
     {
       "id": "course/javascript-modern/lesson/2",
@@ -5343,11 +5501,13 @@
           "end": 430
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Match the actual myString capitalization."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "19e76fb32d6b9da23ba174299d3c584490fccc566192623327dfe2f3b56d9938",
-      "bytes": 2576
+      "sha256": "8e5c9b427b08ebb932c6421cab4572d7af19a5e3f887f03c773a5fb9fe62378c",
+      "bytes": 2712
     },
     {
       "id": "course/javascript-modern/lesson/3",
@@ -5397,11 +5557,13 @@
           "end": 523
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct the legacy standardized __proto__ status."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "b91d4b9c07b4e9e0525a52351802950abfda189ede726af4580fe2a074ccde54",
-      "bytes": 2901
+      "sha256": "3ad1b2854826ef625a2d24a6b214896458b690dc956c03cfa7d932abb39075a3",
+      "bytes": 2950
     },
     {
       "id": "course/javascript-modern/lesson/5",
@@ -5429,11 +5591,13 @@
           "end": 556
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Name the standard prototype-mutation API and its operational caveat."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "bd70ccb87422cbc8183cf0ef67208619f633b7add023d58bbccfea77641933be",
-      "bytes": 3463
+      "sha256": "fbc9fb89aeaa6f4e931d30f1dd12d41ce87a8f105ecad24de276267d7f6e690e",
+      "bytes": 3650
     },
     {
       "id": "course/javascript-modern/lesson/6",
@@ -5498,11 +5662,14 @@
           "end": 294
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution.",
+        "Correct the unbound ordinary class method result."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content. Adaptations must retain the source share-alike license (or permitted compatible license).",
-      "sha256": "50fbe1ca55bd1c00b52f8caeda277278e5f9f639fc10c2e759b1757b12f157da",
-      "bytes": 9597
+      "sha256": "a5ffb394bf74a38aae14f8be42f902559d697234aa225aa3cdfe95130b4925eb",
+      "bytes": 10020
     },
     {
       "id": "course/typescript-fundamentals/lesson/1",
@@ -5525,11 +5692,13 @@
           "end": 197
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "22f8aebe2fd2c4b55bdb4e9191a75d8a145e8c4e7f8be13580667fe346d01f91",
-      "bytes": 6056
+      "sha256": "aaefd5f1db5c9ff090583936bea7f5fac1c19f38e373dcec3874724c8d5417b6",
+      "bytes": 6473
     },
     {
       "id": "course/typescript-fundamentals/lesson/2",
@@ -5552,11 +5721,13 @@
           "end": 87
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "e66dcca7371f84f803246b1f7ccada2c370b62bde2e59369d62026633c806681",
-      "bytes": 4901
+      "sha256": "6fbca9ac8b0bd87a0d8b279321d47a3f5229984f206f615fa01b9269c7c4400f",
+      "bytes": 5288
     },
     {
       "id": "course/typescript-fundamentals/lesson/3",
@@ -5579,11 +5750,13 @@
           "end": 172
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "d044de87196a8ec6fcb5f7d57c26b7bcf1512aa067194625e452c66289a89182",
-      "bytes": 4352
+      "sha256": "d49e4861e4962539cf90d8fb3daf3e73d47ed67cdec86d378f33981f4e1ab632",
+      "bytes": 4766
     },
     {
       "id": "course/typescript-fundamentals/lesson/4",
@@ -5606,11 +5779,13 @@
           "end": 228
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "8888120061ad614178b51edc0e8b31c48f0491a75ae5072013131a28ee04f7f9",
-      "bytes": 3262
+      "sha256": "45243f8edf312453c66dadb8ffa8816b2b4cc86c8b080abf7b985196c041b0e5",
+      "bytes": 3679
     },
     {
       "id": "course/typescript-fundamentals/lesson/5",
@@ -5633,11 +5808,13 @@
           "end": 331
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "9fa3d0d10e5fa9f89c83ea7997caf5d2f25a04a8289e862901f29e1f49a0434b",
-      "bytes": 4966
+      "sha256": "d2757e2746cc2edbf3b5025d9d7327017f8aed837ed16536cff86f3c3de13fcb",
+      "bytes": 5335
     },
     {
       "id": "course/typescript-fundamentals/lesson/6",
@@ -5660,11 +5837,13 @@
           "end": 487
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "4f9175dfb106fd2b20f2a234bdbcd359fb534071c2c8c85118c9cc87c81c0acf",
-      "bytes": 8727
+      "sha256": "17688fba5ead4a995deee1ab6f797ecfb9606bd7eaafbd7066c7f0e48b7a9745",
+      "bytes": 8291
     },
     {
       "id": "course/typescript-fundamentals/lesson/7",
@@ -5687,11 +5866,13 @@
           "end": 210
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "5a205b154b2f919148578d56aa2a62a5755a34f6a18dc7ca99dc6db4ac28ff1c",
-      "bytes": 9259
+      "sha256": "12dd403a5880211708f93f91b871482d86654abec43204e925d2096b23b3cbb2",
+      "bytes": 9652
     },
     {
       "id": "course/typescript-advanced/lesson/1",
@@ -5714,11 +5895,14 @@
           "end": 210
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Restore the missing function declaration from the pinned source.",
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "e3469623f093c03f3e346f900216f65826d162ab413f261d7cbcbf6c7342ec94",
-      "bytes": 8984
+      "sha256": "b8b7358090b9fe931e0aaf63ed949fdc8e9123e0fe7e871caa0a348a5a9fcb2d",
+      "bytes": 9534
     },
     {
       "id": "course/typescript-advanced/lesson/2",
@@ -5741,11 +5925,13 @@
           "end": 740
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "42efb121418b63583480238ec7a3b09c8854b09f849a38612911e117f4bc74f4",
-      "bytes": 8024
+      "sha256": "49d71b79e2ad27be7470f354adc8f9bb07d4ceb02e5d088c186bbe99453ed7de",
+      "bytes": 8423
     },
     {
       "id": "course/typescript-advanced/lesson/3",
@@ -5768,11 +5954,15 @@
           "end": 33
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Include symbol keys in keyof.",
+        "Qualify key coercion without erasing symbol keys.",
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "0bb7e5e421fcd14a5bd03c2c92d2f3ced93998382be114cf2cac3766657ec9d2",
-      "bytes": 2196
+      "sha256": "3c8794ce2ecd1b3a88283e9f45e2400cd1655480e3c54769f36269d1e8a0f014",
+      "bytes": 2744
     },
     {
       "id": "course/typescript-advanced/lesson/4",
@@ -5795,11 +5985,13 @@
           "end": 70
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "db434643eb0c6ba3ad0cdc9b42f3901e2ca90175dcfb3f3fc95cf8d6165a422c",
-      "bytes": 3023
+      "sha256": "1b5bddbbe48a92e76a6083275e37ff3d841cda14c0117475f8c431e0f681e718",
+      "bytes": 3434
     },
     {
       "id": "course/typescript-advanced/lesson/5",
@@ -5822,11 +6014,13 @@
           "end": 77
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "6876b72cdadd4177ee2558287e78d7b3908062db5cf6578867ec0d4c3d05c706",
-      "bytes": 3014
+      "sha256": "da9195ce188c2c2eb321d4c74ad15ebc286ad6a19cdfa7199ee96e33c17f1d40",
+      "bytes": 3431
     },
     {
       "id": "course/typescript-advanced/lesson/6",
@@ -5849,11 +6043,13 @@
           "end": 210
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "070512fcd2623b74c0fbaac61658c24bc7efe4c84a89b8eba357281464ef7e11",
-      "bytes": 7998
+      "sha256": "36fd4f930d9f7c052834bde43565b1ede4d665b191e1308758e77a57ecfd4a68",
+      "bytes": 8415
     },
     {
       "id": "course/typescript-advanced/lesson/7",
@@ -5876,11 +6072,13 @@
           "end": 160
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "042180f2ce71d7860793511f86d4d68839eadf9a3e44531026f8e832b4a81226",
-      "bytes": 5347
+      "sha256": "f130ba0285ae9c902b68fe35a4c10fc208169935ff129350837d2da215183d80",
+      "bytes": 5755
     },
     {
       "id": "course/typescript-advanced/lesson/8",
@@ -5903,11 +6101,13 @@
           "end": 175
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "7efefb8298619792403019bbe0e7cae471426ca921042b555d8885b6ae1732ff",
-      "bytes": 8534
+      "sha256": "49a9ab402b5018a05be110894aab0e51b9acb04a4ab15163f14c95a5b3b04b77",
+      "bytes": 8942
     },
     {
       "id": "course/typescript-advanced/lesson/9",
@@ -5930,11 +6130,13 @@
           "end": 234
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "1097eb743b394709853a21abda7f646a79ee552e0c61c4808554ef87e88fdbe6",
-      "bytes": 2798
+      "sha256": "ad571109c55ed42ccf20d512a34d5c5aaaebe155b0ba20096a1d4793dcb2ac4f",
+      "bytes": 3191
     },
     {
       "id": "course/csharp-fundamentals/lesson/1",
@@ -5984,11 +6186,13 @@
           "end": 121
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Include long and ulong in unsuffixed integer literal types."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "cbacb95aead199c573701b1c16b46f05552aa998a0c62bff1ac601c0a4769866",
-      "bytes": 3285
+      "sha256": "4890ce3fb2c76af2c22e617a3c793ff66df3dbb466cc35f086f1533bec725c71",
+      "bytes": 3494
     },
     {
       "id": "course/csharp-fundamentals/lesson/3",
@@ -6016,11 +6220,13 @@
           "end": 1031
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Include the interpolation example promised by the lesson."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "23a7465dbbc0176c221c1e796850b47fc115ac479ce399839a070f0dc9fdac3b",
-      "bytes": 4005
+      "sha256": "b8f2a362515af3c977c77a78fa7735aaca4a22143a535036dde8ef455524f6d2",
+      "bytes": 4255
     },
     {
       "id": "course/csharp-fundamentals/lesson/4",
@@ -6158,11 +6364,13 @@
           "end": 297
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct the shared do-while iteration-count comment."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "3f69704764c60e56ff9922af6dc7314cae05809e3258791b9347502aa5ac078e",
-      "bytes": 2765
+      "sha256": "94b3e8bc979dcf895eb7feb8e3c31f3f1a774309a03dbc63592b7d6e92a34bc6",
+      "bytes": 2934
     },
     {
       "id": "course/csharp-oop/lesson/1",
@@ -6185,11 +6393,13 @@
           "end": 400
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Distinguish record value semantics from member mutability."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "55ded0fb353a7251f9af16138e87a5c60cd4e2f48120ab54396b56b635487e3e",
-      "bytes": 2557
+      "sha256": "b841fce08791007d150af765dfc2edd7b35b19c4381ad61a68f295cc88562f43",
+      "bytes": 2765
     },
     {
       "id": "course/csharp-oop/lesson/2",
@@ -6333,12 +6543,17 @@
         }
       ],
       "curator_corrections": [
-        "csharp-enum-aliases"
+        "csharp-enum-aliases",
+        "Provide non-virtual backing storage for safe constructor initialization.",
+        "Avoid virtual property dispatch during base construction.",
+        "Avoid virtual property dispatch on the parameterized path.",
+        "Count each parameterized/chained construction exactly once.",
+        "Correct accessor-modifier restrictions."
       ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "6a879f0695435fd75f1a32d7ad9261d4b0505be5c8a386a5052fd895ba71b159",
-      "bytes": 9067
+      "sha256": "c13967bf92034c604add40b650a46cc85251c4f3f22cce504d09180caab32317",
+      "bytes": 9595
     },
     {
       "id": "course/csharp-oop/lesson/7",
@@ -6362,12 +6577,13 @@
         }
       ],
       "curator_corrections": [
-        "csharp-interface-defaults"
+        "csharp-interface-defaults",
+        "Use the intended overridden base method."
       ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "7d2ba73c7f58dec35005652ed6858871c93a13f7f7b653eddee00a983f8deb49",
-      "bytes": 3842
+      "sha256": "54aadeb18cd79b31b11dadf33cccc46a6304698328b1c3d33fa4f8a4fc8e0256",
+      "bytes": 3972
     },
     {
       "id": "course/csharp-oop/lesson/8",
@@ -6390,11 +6606,13 @@
           "end": 570
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Catch the Gear setter exception actually thrown by CreateWithGears."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "6f55ea940e325dd0f4b4a40dba813d5bf11aa9011f41109f47bbd4113038787c",
-      "bytes": 2883
+      "sha256": "91a6e3f811929a883fba36539a3025c99fdbca804d6c68dac624348f0abf232a",
+      "bytes": 3049
     },
     {
       "id": "course/sql-fundamentals/lesson/1",
@@ -6413,15 +6631,20 @@
       "sources": [
         {
           "resource": "postgresql-query",
-          "start": 42,
-          "end": 57
+          "start": 60,
+          "end": 100,
+          "excerptStart": 42,
+          "excerptEnd": 57,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "3c42d4e6e737a34f731d52d04cf5dcd3eb760a3ea452dd298a545905ed42239e",
-      "bytes": 2532
+      "sha256": "7a0bdf0f25e4207e9bb057c5991af301da0d6e1df9e230d945b04a99e5358ce5",
+      "bytes": 2817
     },
     {
       "id": "course/sql-fundamentals/lesson/2",
@@ -6440,15 +6663,20 @@
       "sources": [
         {
           "resource": "postgresql-query",
-          "start": 58,
-          "end": 110
+          "start": 106,
+          "end": 189,
+          "excerptStart": 58,
+          "excerptEnd": 110,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "4acb86d1c347d65434bd176f8e1181f79588799227e28857e91a4b03ff5ce1f2",
-      "bytes": 3519
+      "sha256": "735d4c419a5acd37a9f18fcff8bc9bd5c3655dc3b5fcd4b7e228e97b5c8cc7b2",
+      "bytes": 3805
     },
     {
       "id": "course/sql-fundamentals/lesson/3",
@@ -6467,15 +6695,21 @@
       "sources": [
         {
           "resource": "postgresql-query",
-          "start": 111,
-          "end": 186
+          "start": 196,
+          "end": 277,
+          "excerptStart": 111,
+          "excerptEnd": 186,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Use the default COPY text delimiter, actual tabs.",
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "f29f8d132dc01c5372043003198914df5a4e323c15358dec7187b38b8ea23914",
-      "bytes": 3604
+      "sha256": "29985336147af5eda6c0c45fcccd72bfa37fdef8a92f8ff38587f7e712c9ed64",
+      "bytes": 3904
     },
     {
       "id": "course/sql-fundamentals/lesson/4",
@@ -6494,15 +6728,21 @@
       "sources": [
         {
           "resource": "postgresql-query",
-          "start": 187,
-          "end": 267
+          "start": 284,
+          "end": 368,
+          "excerptStart": 187,
+          "excerptEnd": 267,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Complete the selected query output with its matching row.",
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "0cd9dab2affb212eb67a41259f83fc2cc04327206554f3ec608d937e6798dcc0",
-      "bytes": 3609
+      "sha256": "50f31ee29f0cc44202b9f3be4cd070392cb4eb32370d3fe84400ddcb6325f599",
+      "bytes": 4016
     },
     {
       "id": "course/sql-fundamentals/lesson/5",
@@ -6521,15 +6761,20 @@
       "sources": [
         {
           "resource": "postgresql-query",
-          "start": 268,
-          "end": 349
+          "start": 364,
+          "end": 436,
+          "excerptStart": 268,
+          "excerptEnd": 349,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "8c8beb03778e643a77a19225c99ad0a26f48b70b9b0e3b6d403733e50bda1265",
-      "bytes": 2823
+      "sha256": "5590df17b8e9fba07dedb0dfbdc76a23c512c43bf210fad171c291a4e1c037ce",
+      "bytes": 3109
     },
     {
       "id": "course/sql-fundamentals/lesson/6",
@@ -6548,15 +6793,21 @@
       "sources": [
         {
           "resource": "postgresql-query",
-          "start": 511,
-          "end": 681
+          "start": 644,
+          "end": 835,
+          "excerptStart": 511,
+          "excerptEnd": 681,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Qualify aggregate NULL handling.",
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "2abc5959b54449814547a571ce4abcd260f55b9a070979fbb576773b45bdc9c7",
-      "bytes": 5832
+      "sha256": "f0955f9f0613b795ed8f3209cac47d1fc4c65be07b447c6cd95a91c74246e8cb",
+      "bytes": 6196
     },
     {
       "id": "course/sql-fundamentals/lesson/7",
@@ -6575,15 +6826,20 @@
       "sources": [
         {
           "resource": "postgresql-query",
-          "start": 682,
-          "end": 756
+          "start": 841,
+          "end": 916,
+          "excerptStart": 682,
+          "excerptEnd": 756,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "02b00b0a70f14b3c8e28f77a98c3738916cb5de3511293b8a64fcecfc87cc198",
-      "bytes": 2886
+      "sha256": "7c39944cd0d4aa1ee04f423775e70ad20e20318d5ffec60064aa4659e05696f0",
+      "bytes": 3172
     },
     {
       "id": "course/sql-fundamentals/lesson/8",
@@ -6602,15 +6858,21 @@
       "sources": [
         {
           "resource": "postgresql-advanced",
-          "start": 98,
-          "end": 206
+          "start": 141,
+          "end": 314,
+          "excerptStart": 98,
+          "excerptEnd": 206,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-advanced.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "State the PostgreSQL durability configuration precondition.",
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "b49a81e67dfcc594d6e6c32b0396f8187c7bb059816719c0c3e8cde5452cebdb",
-      "bytes": 7732
+      "sha256": "0442f9513f53f9d2937e55b8f568666da0c2b383d0aa118a6abacf04b2641344",
+      "bytes": 8170
     },
     {
       "id": "course/sql-joins/lesson/1",
@@ -6629,15 +6891,20 @@
       "sources": [
         {
           "resource": "postgresql-query",
-          "start": 350,
-          "end": 438
+          "start": 443,
+          "end": 553,
+          "excerptStart": 350,
+          "excerptEnd": 438,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "2ed731e6e911fc5f544c0c569dee7956b36cce9fcd74a18b250435fc223acfdd",
-      "bytes": 4724
+      "sha256": "3b889d9555d76bbda17695a2e0acb01a56300f355de24fc3051cb021903f88e9",
+      "bytes": 5010
     },
     {
       "id": "course/sql-joins/lesson/2",
@@ -6656,15 +6923,20 @@
       "sources": [
         {
           "resource": "postgresql-query",
-          "start": 439,
-          "end": 466
+          "start": 559,
+          "end": 589,
+          "excerptStart": 439,
+          "excerptEnd": 466,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "38ce457de69e95e6ee24f3881400bfaec31ba1d9944e04ed0c3b8073159091b4",
-      "bytes": 2689
+      "sha256": "fcde3301b20f326c8512d9663fd32f23a932531b4c81955dd0b0df03e3101557",
+      "bytes": 2975
     },
     {
       "id": "course/sql-joins/lesson/3",
@@ -6683,15 +6955,20 @@
       "sources": [
         {
           "resource": "postgresql-table-expressions",
-          "start": 265,
-          "end": 349
+          "start": 534,
+          "end": 627,
+          "excerptStart": 265,
+          "excerptEnd": 349,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-queries.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Preserve full original copyright and permission paragraphs. No endorsement.",
-      "sha256": "5077d602606a0d928173888a2a28a9bef0bcf1490068c816726bfbdd71d43be0",
-      "bytes": 3653
+      "sha256": "b09c05e004c6be5ea7848c868401406792df2473781df34307a20ff4148b6e8b",
+      "bytes": 3939
     },
     {
       "id": "course/sql-joins/lesson/4",
@@ -6710,15 +6987,20 @@
       "sources": [
         {
           "resource": "postgresql-table-expressions",
-          "start": 350,
-          "end": 386
+          "start": 632,
+          "end": 671,
+          "excerptStart": 350,
+          "excerptEnd": 386,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-queries.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Preserve full original copyright and permission paragraphs. No endorsement.",
-      "sha256": "2edc954f53f397e00bc38317c08da7bdb681b724c34cd8edbda5d34ffdf9fb48",
-      "bytes": 2496
+      "sha256": "388f5f4cfaecb399e2fe016c970f6ca9b931236e8983eba92ed0345846f1428c",
+      "bytes": 2807
     },
     {
       "id": "course/sql-joins/lesson/5",
@@ -6737,15 +7019,20 @@
       "sources": [
         {
           "resource": "postgresql-table-expressions",
-          "start": 492,
-          "end": 568
+          "start": 843,
+          "end": 930,
+          "excerptStart": 492,
+          "excerptEnd": 568,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-queries.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Preserve full original copyright and permission paragraphs. No endorsement.",
-      "sha256": "e4c14c212f2944064b61a8fe0fc7ecd5b901adb3001a5871a0ede65d9da529a8",
-      "bytes": 4368
+      "sha256": "8a99d1250a1d051e97949ba8912003437764212901d2503bc54dc949607abd10",
+      "bytes": 4654
     },
     {
       "id": "course/sql-joins/lesson/6",
@@ -6764,15 +7051,21 @@
       "sources": [
         {
           "resource": "postgresql-advanced",
-          "start": 207,
-          "end": 404
+          "start": 321,
+          "end": 556,
+          "excerptStart": 207,
+          "excerptEnd": 404,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-advanced.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Distinguish the window frame from its partition.",
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution, full applicable notices and license; no endorsement or trademark rights. Not relicensed as original CodeMastery MIT content.",
-      "sha256": "dcd3bf52aee6148118910850f0d3b2bd94b2cb4c11c9a168527de6d29653fbb1",
-      "bytes": 9107
+      "sha256": "08d1e1fef5d5a9a973b01c413eb8d082985dc54725b5a4661bdc3e9c9a8fa547",
+      "bytes": 9544
     },
     {
       "id": "course/sql-joins/lesson/7",
@@ -6791,15 +7084,20 @@
       "sources": [
         {
           "resource": "postgresql-with",
-          "start": 1,
-          "end": 39
+          "start": 2048,
+          "end": 2107,
+          "excerptStart": 1,
+          "excerptEnd": 39,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-queries.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Preserve full original copyright and permission paragraphs. No endorsement.",
-      "sha256": "cc1c25f671efcc40d82fe3a14bbad3bac22bcfc0000b91905911de858032b412",
-      "bytes": 2905
+      "sha256": "b8a528403f20e518b7745b1c36c70d1687b5d6d8592f7781bedec65ab4ad4856",
+      "bytes": 3193
     },
     {
       "id": "course/sql-joins/lesson/8",
@@ -6818,15 +7116,20 @@
       "sources": [
         {
           "resource": "postgresql-with",
-          "start": 40,
-          "end": 113
+          "start": 2112,
+          "end": 2211,
+          "excerptStart": 40,
+          "excerptEnd": 113,
+          "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-queries.sgml"
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Preserve full original copyright and permission paragraphs. No endorsement.",
-      "sha256": "3860d2c034c67c16c7b8fe2b5c7335976e7857df35f9fa953f7208f42e8908f3",
-      "bytes": 3844
+      "sha256": "b5f276fe3538cb3a438f267f0a72e4fa98dd8d5f614560337e6fdfa100547e99",
+      "bytes": 4132
     },
     {
       "id": "course/python-oop-workshop-draft/lesson/1",
@@ -6903,11 +7206,13 @@
           "end": 450
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Describe non-virtual base-pointer deletion as undefined behavior."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "af08eb51895e0ee05449c8c7660c03168acc2e6335c8759192c9e835da5050a2",
-      "bytes": 3333
+      "sha256": "20a7331731eae672ba7350209b7b3b4216c3f7b80f723b227110863bc248fae5",
+      "bytes": 3480
     },
     {
       "id": "course/cpp-oop-workshop-draft/lesson/2",
@@ -6930,11 +7235,13 @@
           "end": 833
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Check stream-open state before passing the stream to processors."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "50f09cd81a920220cc07e037018a7ae467dd990651b1d345cc1f144bdbff5060",
-      "bytes": 5802
+      "sha256": "c3c170164663f691f5195aae9286024f6d531c30eb787483a2ad4c153c127f08",
+      "bytes": 6062
     },
     {
       "id": "course/java-oop-workshop-draft/lesson/1",
@@ -7040,11 +7347,13 @@
           "end": 297
         }
       ],
-      "curator_corrections": [],
+      "curator_corrections": [
+        "Correct the shared do-while iteration-count comment."
+      ],
       "original_gap_supplement": false,
       "restrictions": "Retain attribution and license. Adaptations must remain CC BY-SA 3.0 (or compatible license). No endorsement. Not relicensed under CodeMastery MIT.",
-      "sha256": "24a70cc0ee2ca69848618e8063636b8868fc797ed8a04551257d6cbc245b4ae7",
-      "bytes": 2906
+      "sha256": "c81fb4ac4f4678b4c118194a9f3474c4fd10a9b8a48399125dd19dd4117b7530",
+      "bytes": 3075
     }
   ]
 }

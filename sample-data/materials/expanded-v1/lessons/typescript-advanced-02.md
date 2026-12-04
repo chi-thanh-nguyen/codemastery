@@ -4,7 +4,7 @@ Study discriminated unions and exhaustiveness in the context of Advanced TypeScr
 
 &lt;!-- TODO --&gt;
 
-Under [`strictNullChecks`](https://raw.githubusercontent.com/tsconfig#strictNullChecks) that gives us an error - which is appropriate since `radius` might not be defined.
+Under [`strictNullChecks`](https://www.typescriptlang.org/tsconfig#strictNullChecks) that gives us an error - which is appropriate since `radius` might not be defined.
 But what if we perform the appropriate checks on the `kind` property?
 
 ```ts
@@ -44,7 +44,7 @@ function getArea(shape: Shape) {
 
 But this doesn't feel ideal.
 We had to shout a bit at the type-checker with those non-null assertions (`!`) to convince it that `shape.radius` was defined, but those assertions are error-prone if we start to move code around.
-Additionally, outside of [`strictNullChecks`](https://raw.githubusercontent.com/tsconfig#strictNullChecks) we're able to accidentally access any of those fields anyway (since optional properties are just assumed to always be present when reading them).
+Additionally, outside of [`strictNullChecks`](https://www.typescriptlang.org/tsconfig#strictNullChecks) we're able to accidentally access any of those fields anyway (since optional properties are just assumed to always be present when reading them).
 We can definitely do better.
 
 The problem with this encoding of `Shape` is that the type-checker doesn't have any way to know whether or not `radius` or `sideLength` are present based on the `kind` property.
@@ -90,9 +90,9 @@ function getArea(shape: Shape) {
 ```
 
 Like with our first definition of `Shape`, this is still an error.
-When `radius` was optional, we got an error (with [`strictNullChecks`](https://raw.githubusercontent.com/tsconfig#strictNullChecks) enabled) because TypeScript couldn't tell whether the property was present.
+When `radius` was optional, we got an error (with [`strictNullChecks`](https://www.typescriptlang.org/tsconfig#strictNullChecks) enabled) because TypeScript couldn't tell whether the property was present.
 Now that `Shape` is a union, TypeScript is telling us that `shape` might be a `Square`, and `Square`s don't have `radius` defined on them!
-Both interpretations are correct, but only the union encoding of `Shape` will cause an error regardless of how [`strictNullChecks`](https://raw.githubusercontent.com/tsconfig#strictNullChecks) is configured.
+Both interpretations are correct, but only the union encoding of `Shape` will cause an error regardless of how [`strictNullChecks`](https://www.typescriptlang.org/tsconfig#strictNullChecks) is configured.
 
 But what if we tried checking the `kind` property again?
 
@@ -159,8 +159,8 @@ Communicating the right information to TypeScript - that `Circle` and `Square` w
 Doing that lets us write type-safe TypeScript code that looks no different than the JavaScript we would've written otherwise.
 From there, the type system was able to do the "right" thing and figure out the types in each branch of our `switch` statement.
 
-&gt; As an aside, try playing around with the above example and remove some of the return keywords.
-&gt; You'll see that type-checking can help avoid bugs when accidentally falling through different clauses in a `switch` statement.
+> As an aside, try playing around with the above example and remove some of the return keywords.
+> You'll see that type-checking can help avoid bugs when accidentally falling through different clauses in a `switch` statement.
 
 Discriminated unions are useful for more than just talking about circles and squares.
 They're good for representing any sort of messaging scheme in JavaScript, like when sending messages over the network (client/server communication), or encoding mutations in a state management framework.
@@ -210,5 +210,9 @@ Explain the key operation in your own words. Change one input or precondition an
 
 ## Source and license
 
-Adapted excerpt from [TypeScript Handbook: Narrowing](https://raw.githubusercontent.com/microsoft/TypeScript-Website/bfee36f956e2f15cc48b5a10516dfd857a1607ba/packages/documentation/copy/en/handbook-v2/Narrowing.md), source lines 540–740, revision `bfee36f956e2f15cc48b5a10516dfd857a1607ba`. Microsoft and contributors, TypeScript Handbook, CC BY 4.0; code under MIT. [License: CC-BY-4.0 documentation; MIT code](https://github.com/microsoft/TypeScript-Website/blob/bfee36f956e2f15cc48b5a10516dfd857a1607ba/LICENSE). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
+Adapted excerpt from [TypeScript Handbook: Narrowing](https://raw.githubusercontent.com/microsoft/TypeScript-Website/bfee36f956e2f15cc48b5a10516dfd857a1607ba/packages/documentation/copy/en/handbook-v2/Narrowing.md), source lines 540–740, revision `bfee36f956e2f15cc48b5a10516dfd857a1607ba`. Microsoft and contributors, TypeScript Handbook, CC BY 4.0; code under MIT. [Documentation license: CC-BY-4.0](https://github.com/microsoft/TypeScript-Website/blob/bfee36f956e2f15cc48b5a10516dfd857a1607ba/LICENSE). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+
+[MIT code license](https://github.com/chi-thanh-nguyen/codemastery/blob/9a53c9e08db7f70f533d9fffb6b3b96de20d9ac7/sample-data/materials/expanded-v1/licenses/TypeScript-MIT-code.txt).
+
+Targeted errata (5 December 2026): Repair TypeScript website links, literal Markdown code/operators and separate MIT code-license access; restore comparison examples where applicable. Pinned source bytes and original attribution are retained.

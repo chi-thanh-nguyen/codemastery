@@ -32,8 +32,8 @@ Study loops and switch dispatch in the context of Java Programming Fundamentals.
         // String class, and a few special classes that wrap primitive types:
         // Character, Byte, Short, and Integer.
         // Starting in Java 7 and above, we can also use the String type.
-        // Note: Do remember that, not adding "break" at end any particular case ends up in
-        // executing the very next case(given it satisfies the condition provided) as well.
+        // Without break, execution falls through into the next statement group
+        // without checking the next case label again.
         int month = 3;
         String monthString;
         switch (month) {
@@ -60,3 +60,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn Java in Y Minutes](https://learnxinyminutes.com/java/), source lines 426–471, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Jake Prather; Jakukyo Friel; Madison Dickson; Simon Morgan; Zachary Ferguson; Cameron Schermerhorn; Rachel Stiyer; Michael Dähnert; Rob Rose; Sean Nam; Shawn M. Hanes; E. F. Souza Lima and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Correct switch fall-through semantics. Pinned source bytes and original attribution are retained.

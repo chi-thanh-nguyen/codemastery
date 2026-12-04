@@ -16,10 +16,10 @@ int add_two_ints(int x1, int x2)
 }
 
 /*
-Functions are call by value. When a function is called, the arguments passed to
-the function are copies of the original arguments (except arrays). Anything you
-do to the arguments in the function does not change the value of the original
-argument where the function was called.
+C passes arguments by value. An array expression normally converts to a pointer
+to its first element, and that pointer is itself passed by value. Reassigning the
+parameter pointer does not change the caller's pointer; writing through it can
+change elements in the caller's array.
 
 Use pointers if you need to edit the original argument values (arrays are always
 passed in as pointers).
@@ -88,3 +88,4 @@ Adapted excerpt from [Learn C in Y Minutes](https://learnxinyminutes.com/c/), so
 
 Adapted excerpt from [Learn C in Y Minutes](https://learnxinyminutes.com/c/), source lines 666–685, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Adam Bard; Árpád Goretity; Jakub Trzebiatowski; Marco Scannadinari; Zachary Ferguson; himanshu; Joshua Li; Dragos B. Chirila; Heitor P. de Bittencourt and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Explain pointer-value passing for array arguments. Pinned source bytes and original attribution are retained.

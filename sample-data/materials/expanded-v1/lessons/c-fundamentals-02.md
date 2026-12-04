@@ -20,13 +20,13 @@ Study primitive types and conversion in the context of C Programming Fundamental
   // shorts are usually 2 bytes (use the `sizeof` operator to check)
   short x_short = 0;
 
-  // chars are defined as the smallest addressable unit for a processor.
-  // This is usually 1 byte, but for some systems it can be more (ex. for TMS320 from TI it's 2 bytes).
+  // sizeof(char) is exactly one C byte, the smallest addressable unit.
+  // CHAR_BIT (from <limits.h>) gives its bit count, which is at least 8.
   char x_char = 0;
   char y_char = 'y'; // Char literals are quoted with ''
 
-  // longs are often 4 to 8 bytes; long longs are guaranteed to be at least
-  // 8 bytes
+  // longs are often 4 to 8 C bytes; long long provides at least 64 bits
+  // of value range, rather than a portable guarantee of eight C bytes.
   long x_long = 0;
   long long x_long_long = 0;
 
@@ -49,7 +49,8 @@ Study primitive types and conversion in the context of C Programming Fundamental
   // sizeof(obj) yields the size of the expression (variable, literal, etc.).
   printf("%zu\n", sizeof(int)); // => 4 (on most machines with 4-byte words)
 
-  // If the argument of the `sizeof` operator is an expression, then its argument
+  // An expression operand of sizeof is not evaluated unless its type is
+  // a variable-length array type; sizeof(a++) does not increment an int a.
 ```
 
 
@@ -62,3 +63,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn C in Y Minutes](https://learnxinyminutes.com/c/), source lines 100–146, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Adam Bard; Árpád Goretity; Jakub Trzebiatowski; Marco Scannadinari; Zachary Ferguson; himanshu; Joshua Li; Dragos B. Chirila; Heitor P. de Bittencourt and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Distinguish C bytes from octets. State the long-long range without assuming CHAR_BIT == 8. Complete the split sizeof explanation. Pinned source bytes and original attribution are retained.

@@ -3746,3 +3746,16 @@ completion; known rejected optional restorations require manual reconciliation.
 Persist verified Admin restoration readback separately from HTTP acknowledgement;
 missing legacy proof cannot authorize startup. Keep initial daemon refusal inside
 containment without permitting per-ID commands on an unverified daemon.
+
+The subsequent “Targeted Finding Remediation & CODEOWNERS Consolidation” instruction
+(5 December 2026) supersedes the educational exclusion only for substantiated named
+findings and occurrences with the same cause. It authorizes corrected adaptations,
+four question-wording fixes with all 600 stored masks/identities unchanged, checksum
+and source-coordinate reconciliation, verified thread resolution and normal pushes
+to #347. Retained sources, licenses, PDFs and baseline seeds stay immutable. This is
+not a whole-course/question/PDF audit or independent educational/key acceptance.
+Earlier exact-byte observations remain revision-pinned to their recorded input tree;
+they are not claims that corrected adaptations were already runtime-qualified.
+The separate [sole-CODEOWNER decision](governance.md#repository-wide-codeowner--5-december-2026)
+supersedes review routing only. No merge, auto-merge, protection change, fabricated
+approval, deployment or full runtime repetition is authorized.

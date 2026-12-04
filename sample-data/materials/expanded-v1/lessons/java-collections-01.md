@@ -60,8 +60,9 @@ class GenericsDemo {
     }
 
     // Wildcards:
-    // ? extends T -> some subtype of T; read-only access ("producer").
-    // ? super T   -> some supertype of T; write-only access ("consumer").
+    // ? extends T: read elements as T; generally cannot add a non-null T.
+    //             Operations such as clear() remain permitted.
+    // ? super T: add T values; reads have static type Object.
     static double sumOfList(List<? extends Number> list) {
         double sum = 0;
         for (Number n : list) {
@@ -97,3 +98,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn Java in Y Minutes](https://learnxinyminutes.com/java/), source lines 1076–1158, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Jake Prather; Jakukyo Friel; Madison Dickson; Simon Morgan; Zachary Ferguson; Cameron Schermerhorn; Rachel Stiyer; Michael Dähnert; Rob Rose; Sean Nam; Shawn M. Hanes; E. F. Souza Lima and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Describe wildcard element-type restrictions, not read-only/write-only lists. Pinned source bytes and original attribution are retained.

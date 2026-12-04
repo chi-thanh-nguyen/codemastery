@@ -13,9 +13,9 @@ std::string retVal = tempObjectFun();
 // destroyed before foo is called: ordinary cleanup happens after that call.
 // Separate lifetime-extension rules can apply when binding references.
 
-// Now back to references. The exception to the "at the end of the enclosing
-// expression" rule is if a temporary object is bound to a const reference, in
-// which case its life gets extended to the current scope:
+// Directly binding a local const reference to the temporary in this example
+// extends its lifetime to the reference's scope. This does not generally apply
+// to a reference returned by another function (for example std::move).
 
 void constReferenceTempObjectFun() {
     // constRef gets the temporary object, and it is valid until the end of this
@@ -24,9 +24,9 @@ void constReferenceTempObjectFun() {
     ...
 }
 
-// Another kind of reference introduced in C++11 is specifically for temporary
-// objects. You cannot have a variable of its type, but it takes precedence in
-// overload resolution:
+// C++11 rvalue references bind to rvalues, including temporaries and existing
+// objects cast with std::move. Variables such as std::string&& r = std::string("x")
+// are valid; the expression naming r is still an lvalue. They affect overload resolution:
 
 void someFun(std::string& s) { ... }  // Regular reference
 void someFun(std::string&& s) { ... }  // Reference to temporary object
@@ -57,3 +57,5 @@ Explain the key operation in your own words. Change one input or precondition an
 Adapted excerpt from [Learn C++ in Y Minutes](https://learnxinyminutes.com/c++/), source lines 282–333, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Steven Basart; Matt Kline; Geoff Liu; Connor Waters; Ankush Goyal; Jatin Dhankhar and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
 Curator corrections: cpp-temporary-lifetime. Pinned original bytes are retained separately.
+
+Targeted errata (5 December 2026): Qualify temporary lifetime extension for direct binding. Correct rvalue-reference variables and value categories. Pinned source bytes and original attribution are retained.

@@ -36,7 +36,7 @@ Consider a web page like this:
 <pre id="output"></pre>
 ```
 
-Here the button is inside another element, a  element. We say that the `` element here is the **parent** of the element it contains. What happens if we add a click event handler to the parent, then click the button?
+Here the button is inside another element, a `<div>` element. We say that the `<div>` element here is the **parent** of the element it contains. What happens if we add a click event handler to the parent, then click the button?
 
 ```js
 const output = document.querySelector("#output");
@@ -56,7 +56,7 @@ You'll see that the parent fires a click event when the user clicks the button:
 You clicked on a DIV element
 ```
 
-This makes sense: the button is inside the ``, so when you click the button you're also implicitly clicking the element it is inside.
+This makes sense: the button is inside the `<div>`, so when you click the button you're also implicitly clicking the element it is inside.
 
 ### Bubbling example
 
@@ -71,7 +71,7 @@ What happens if we add event listeners to the button _and_ the parent?
 </body>
 ```
 
-Let's try adding click event handlers to the button, its parent (the ``), and the  element that contains both of them:
+Let's try adding click event handlers to the button, its parent (the `<div>`), and the `<body>` element that contains both of them:
 
 ```js
 const output = document.querySelector("#output");
@@ -100,8 +100,8 @@ You clicked on a BODY element
 In this case:
 
 - the click on the button fires first.
-- followed by the click on its parent (the `` element).
-- followed by the click on the `` element's parent (the `&lt;body&gt;` element).
+- followed by the click on its parent (the `<div>` element).
+- followed by the click on the `<div>` element's parent (the `<body>` element).
 
 We describe this by saying that the event **bubbles up** from the innermost element that was clicked.
 
@@ -133,13 +133,13 @@ The HTML looks like this:
 
 It includes:
 
-- a `&lt;button&gt;` element.
-- a `` element which initially has a `class="hidden"` attribute.
-- a `&lt;video&gt;` element nested inside the `` element.
+- a `<button>` element.
+- a `<div>` element which initially has a `class="hidden"` attribute.
+- a `<video>` element nested inside the `<div>` element.
 
 We're using CSS to hide elements with the `"hidden"` class set.
 
-```css
+```css hidden
 div {
   width: 100%;
   height: 100%;
@@ -172,9 +172,9 @@ box.addEventListener("click", () => box.classList.add("hidden"));
 
 This adds three `'click'` event listeners:
 
-- one on the `&lt;button&gt;`, which shows the `` that contains the `&lt;video&gt;`.
-- one on the `&lt;video&gt;`, which starts playing the video.
-- one on the ``, which hides the video.
+- one on the `<button>`, which shows the `<div>` that contains the `<video>`.
+- one on the `<video>`, which starts playing the video.
+- one on the `<div>`, which hides the video.
 
 Let's see how this works:
 
@@ -182,7 +182,7 @@ Let's see how this works:
 
 You should see that when you click the button, the box and the video it contains are shown. But then when you click the video, the video starts to play, but the box is hidden again!
 
-The video is inside the `` — it is part of it — so clicking the video runs _both_ the event handlers, causing this behavior.
+The video is inside the `<div>` — it is part of it — so clicking the video runs _both_ the event handlers, causing this behavior.
 
 ### Fixing the problem with `stopPropagation()`
 
@@ -206,11 +206,11 @@ video.addEventListener("click", (event) => {
 box.addEventListener("click", () => box.classList.add("hidden"));
 ```
 
-All we're doing here is calling `stopPropagation()` on the event object in the handler for the `&lt;video&gt;` element's `'click'` event. This will stop that event from bubbling up to the box. Now try clicking the button and then the video:
+All we're doing here is calling `stopPropagation()` on the event object in the handler for the `<video>` element's `'click'` event. This will stop that event from bubbling up to the box. Now try clicking the button and then the video:
 
 
 
-```html
+```html hidden
 <button>Display video</button>
 
 <div class="hidden">
@@ -224,7 +224,7 @@ All we're doing here is calling `stopPropagation()` on the event object in the h
 </div>
 ```
 
-```css
+```css hidden
 div {
   width: 100%;
   height: 100%;
@@ -276,7 +276,7 @@ button.addEventListener("click", handleClick);
 
 
 
-In this case, the order of messages is reversed: the `&lt;body&gt;` event handler fires first, followed by the `` event handler, followed by the `&lt;button&gt;` event handler:
+In this case, the order of messages is reversed: the `<body>` event handler fires first, followed by the `<div>` event handler, followed by the `<button>` event handler:
 
 ```plain
 You clicked on a BODY element
@@ -288,6 +288,66 @@ Why bother with both capturing and bubbling? In the bad old days, when browsers 
 
 By default almost all event handlers are registered in the bubbling phase, and this makes more sense most of the time.
 
+## Event delegation
+
+In the last section, we looked at a problem caused by event bubbling and how to fix it. Event bubbling isn't just annoying, though: it can be very useful. In particular, it enables **event delegation**. In this practice, when we want some code to run when the user interacts with any one of a large number of child elements, we set the event listener on their parent and have events that happen on them bubble up to their parent rather than having to set the event listener on every child individually.
+
+Let's go back to our [first example](https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Scripting/Events#an_example_handling_a_click_event),
+where we set the background color of the whole page when the user clicked a button. Suppose that instead, the page is divided into 16 tiles, and we want to set each tile to a random color when the user clicks that tile.
+
+Here's the HTML:
+
+```html
+<div id="container">
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+  <div class="tile"></div>
+</div>
+```
+
+We have a little CSS, to set the size and position of the tiles:
+
+```css
+#container {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: 100px;
+}
+```
+
+Now in JavaScript, we could add a click event handler for every tile. But a much simpler and more efficient option is to set the click event handler on the parent, and rely on event bubbling to ensure that the handler is executed when the user clicks on a tile:
+
+```js
+function random(number) {
+  return Math.floor(Math.random() * number);
+}
+
+function bgChange() {
+  const rndCol = `rgb(${random(255)} ${random(255)} ${random(255)})`;
+  return rndCol;
+}
+
+const container = document.querySelector("#container");
+
+container.addEventListener("click", (event) => {
+  event.target.style.backgroundColor = bgChange();
+});
+```
+
+The output is as follows (try clicking around on it):
 
 
 ## Practice and reflection
@@ -296,5 +356,6 @@ Explain the key operation in your own words. Change one input or precondition an
 
 ## Source and license
 
-Adapted excerpt from [Event bubbling](https://developer.mozilla.org/en-US/docs/learn_web_development/core/scripting/event_bubbling), source lines 15–300, revision `85ffac2213eec89f9f45c66a1669902465a25441`. "Event bubbling" by Mozilla Contributors, licensed under CC BY-SA 2.5; source-native document unchanged. [License: CC-BY-SA-2.5 prose; CC0/MIT code as documented](https://github.com/mdn/content/blob/85ffac2213eec89f9f45c66a1669902465a25441/LICENSE.md). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
+Adapted excerpt from [Event bubbling](https://developer.mozilla.org/en-US/docs/learn_web_development/core/scripting/event_bubbling), source lines 15–363, revision `85ffac2213eec89f9f45c66a1669902465a25441`. "Event bubbling" by Mozilla Contributors, licensed under CC BY-SA 2.5; source-native document unchanged. [License: CC-BY-SA-2.5 prose; CC0/MIT code as documented](https://github.com/mdn/content/blob/85ffac2213eec89f9f45c66a1669902465a25441/LICENSE.md). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution. Pinned source bytes and original attribution are retained.

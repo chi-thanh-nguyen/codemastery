@@ -155,7 +155,17 @@ startup may treat them as settled; legacy ACKs without proof are not backfilled.
 An initial daemon refusal also enters containment, with no per-ID command until
 the pinned daemon is independently verified. Reorder retries validate the original
 order even when the earlier temporary observation failed.
-Educational accuracy is excluded from the current technical qualification; stored
-answer masks are fixture inputs for application scoring and Adaptive verification.
+The 5 December 2026 targeted-remediation authorization permits only reported
+educational errata and occurrences with the same cause; it does not authorize a
+whole-course, question-bank or PDF accuracy audit. Stored answer masks remain
+unchanged fixture inputs for scoring and Adaptive verification. Corrected lesson
+adaptations identify their errata and retain the original attribution/license.
+Source snapshots, PDFs, licenses and all baseline seeds remain byte-identical.
+For SQL provenance, `sources.start/end` now locate the retained SGML `sourcePath`;
+`excerptStart/excerptEnd` preserve the converted Markdown selection coordinates.
+Other excerpts retain source-native Markdown coordinates. `knownSourceErrata`
+records named upstream errors outside published excerpts, with line numbers
+relative to the resource's retained `path`; preserving these references does not
+endorse those errors. See [targeted verification](../../docs/testing.md#sd05-targeted-finding-remediation--5-december-2026).
 
 Offline checks cover namespace, ownership, DAGs, coverage, masks, composition, content/provenance and private custody. Live guards cover wrong cluster, unattested database, exact conflict and duplicate rejection with unchanged counts. [docs/testing.md](../../docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026) owns actual commands, measured results and limitations.

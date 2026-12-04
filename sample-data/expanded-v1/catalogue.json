@@ -4918,7 +4918,7 @@
                 {
                   "resource": "mdn-event-bubbling",
                   "start": 15,
-                  "end": 300
+                  "end": 363
                 }
               ],
               "skills": [
@@ -4964,7 +4964,7 @@
                 {
                   "resource": "mdn-add-event-listener",
                   "start": 347,
-                  "end": 445
+                  "end": 475
                 }
               ],
               "skills": [
@@ -6765,8 +6765,11 @@
               "sources": [
                 {
                   "resource": "postgresql-query",
-                  "start": 42,
-                  "end": 57
+                  "start": 60,
+                  "end": 100,
+                  "excerptStart": 42,
+                  "excerptEnd": 57,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
                 }
               ],
               "skills": [
@@ -6783,8 +6786,11 @@
               "sources": [
                 {
                   "resource": "postgresql-query",
-                  "start": 58,
-                  "end": 110
+                  "start": 106,
+                  "end": 189,
+                  "excerptStart": 58,
+                  "excerptEnd": 110,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
                 }
               ],
               "skills": [
@@ -6803,8 +6809,11 @@
               "sources": [
                 {
                   "resource": "postgresql-query",
-                  "start": 111,
-                  "end": 186
+                  "start": 196,
+                  "end": 277,
+                  "excerptStart": 111,
+                  "excerptEnd": 186,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
                 }
               ],
               "skills": [
@@ -6827,8 +6836,11 @@
               "sources": [
                 {
                   "resource": "postgresql-query",
-                  "start": 187,
-                  "end": 267
+                  "start": 284,
+                  "end": 368,
+                  "excerptStart": 187,
+                  "excerptEnd": 267,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
                 }
               ],
               "skills": [
@@ -6849,8 +6861,11 @@
               "sources": [
                 {
                   "resource": "postgresql-query",
-                  "start": 268,
-                  "end": 349
+                  "start": 364,
+                  "end": 436,
+                  "excerptStart": 268,
+                  "excerptEnd": 349,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
                 }
               ],
               "skills": [
@@ -6873,8 +6888,11 @@
               "sources": [
                 {
                   "resource": "postgresql-query",
-                  "start": 511,
-                  "end": 681
+                  "start": 644,
+                  "end": 835,
+                  "excerptStart": 511,
+                  "excerptEnd": 681,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
                 }
               ],
               "skills": [
@@ -6891,8 +6909,11 @@
               "sources": [
                 {
                   "resource": "postgresql-query",
-                  "start": 682,
-                  "end": 756
+                  "start": 841,
+                  "end": 916,
+                  "excerptStart": 682,
+                  "excerptEnd": 756,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
                 }
               ],
               "skills": [
@@ -6913,8 +6934,11 @@
               "sources": [
                 {
                   "resource": "postgresql-advanced",
-                  "start": 98,
-                  "end": 206
+                  "start": 141,
+                  "end": 314,
+                  "excerptStart": 98,
+                  "excerptEnd": 206,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-advanced.sgml"
                 }
               ],
               "skills": [
@@ -7108,8 +7132,11 @@
               "sources": [
                 {
                   "resource": "postgresql-query",
-                  "start": 350,
-                  "end": 438
+                  "start": 443,
+                  "end": 553,
+                  "excerptStart": 350,
+                  "excerptEnd": 438,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
                 }
               ],
               "skills": [
@@ -7130,8 +7157,11 @@
               "sources": [
                 {
                   "resource": "postgresql-query",
-                  "start": 439,
-                  "end": 466
+                  "start": 559,
+                  "end": 589,
+                  "excerptStart": 439,
+                  "excerptEnd": 466,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-query.sgml"
                 }
               ],
               "skills": [
@@ -7148,8 +7178,11 @@
               "sources": [
                 {
                   "resource": "postgresql-table-expressions",
-                  "start": 265,
-                  "end": 349
+                  "start": 534,
+                  "end": 627,
+                  "excerptStart": 265,
+                  "excerptEnd": 349,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-queries.sgml"
                 }
               ],
               "skills": [
@@ -7172,8 +7205,11 @@
               "sources": [
                 {
                   "resource": "postgresql-table-expressions",
-                  "start": 350,
-                  "end": 386
+                  "start": 632,
+                  "end": 671,
+                  "excerptStart": 350,
+                  "excerptEnd": 386,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-queries.sgml"
                 }
               ],
               "skills": [
@@ -7190,8 +7226,11 @@
               "sources": [
                 {
                   "resource": "postgresql-table-expressions",
-                  "start": 492,
-                  "end": 568
+                  "start": 843,
+                  "end": 930,
+                  "excerptStart": 492,
+                  "excerptEnd": 568,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-queries.sgml"
                 }
               ],
               "skills": [
@@ -7218,8 +7257,11 @@
               "sources": [
                 {
                   "resource": "postgresql-advanced",
-                  "start": 207,
-                  "end": 404
+                  "start": 321,
+                  "end": 556,
+                  "excerptStart": 207,
+                  "excerptEnd": 404,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-advanced.sgml"
                 }
               ],
               "skills": [
@@ -7236,8 +7278,11 @@
               "sources": [
                 {
                   "resource": "postgresql-with",
-                  "start": 1,
-                  "end": 39
+                  "start": 2048,
+                  "end": 2107,
+                  "excerptStart": 1,
+                  "excerptEnd": 39,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-queries.sgml"
                 }
               ],
               "skills": [
@@ -7256,8 +7301,11 @@
               "sources": [
                 {
                   "resource": "postgresql-with",
-                  "start": 40,
-                  "end": 113
+                  "start": 2112,
+                  "end": 2211,
+                  "excerptStart": 40,
+                  "excerptEnd": 113,
+                  "sourcePath": "sample-data/materials/expanded-v1/sources/postgresql-queries.sgml"
                 }
               ],
               "skills": [

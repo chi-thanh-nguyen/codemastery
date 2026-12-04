@@ -42,7 +42,7 @@ The first three output columns come directly from the table empsalary, and there
 
 
 
-A window function call always contains an `OVER` clause directly following the window function's name and argument(s). This is what syntactically distinguishes it from a normal function or non-window aggregate. The `OVER` clause determines exactly how the rows of the query are split up for processing by the window function. The `PARTITION BY` clause within `OVER` divides the rows into groups, or partitions, that share the same values of the `PARTITION BY` expression(s). For each row, the window function is computed across the rows that fall into the same partition as the current row. 
+A window function call always contains an `OVER` clause directly following the window function's name and argument(s). This is what syntactically distinguishes it from a normal function or non-window aggregate. The `OVER` clause determines exactly how the rows of the query are split up for processing by the window function. The `PARTITION BY` clause within `OVER` divides the rows into groups, or partitions, that share the same values of the `PARTITION BY` expression(s). The partition defines the available group; frame-sensitive functions such as sum compute over the current window frame, which can be smaller than that partition.
 
 
 
@@ -90,7 +90,7 @@ We already saw that `ORDER BY` can be omitted if the ordering of rows is not imp
 
 There is another important concept associated with window functions: for each row, there is a set of rows within its partition called its window frame. Some window functions act only on the rows of the window frame, rather than of the whole partition. By default, if `ORDER BY` is supplied then the frame consists of all rows from the start of the partition up through the current row, plus any following rows that are equal to the current row according to the `ORDER BY` clause. When `ORDER BY` is omitted the default frame consists of all rows in the partition.  
 
-There are options to define the window frame in other ways, but this tutorial does not cover them. See [syntax window functions](https://www.postgresql.org/docs/17/syntax-window-functions.html) for details. 
+There are options to define the window frame in other ways, but this tutorial does not cover them. See [syntax window functions](https://www.postgresql.org/docs/17/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS) for details.
 
 Here is an example using sum: 
 
@@ -196,7 +196,7 @@ WINDOW w AS (PARTITION BY depname ORDER BY salary DESC);
 
 
 
-More details about window functions can be found in [syntax window functions](https://www.postgresql.org/docs/17/syntax-window-functions.html), [functions window](https://www.postgresql.org/docs/17/functions-window.html), [queries window](https://www.postgresql.org/docs/17/queries-window.html), and the [sql select](https://www.postgresql.org/docs/17/sql-select.html) reference page.
+More details about window functions can be found in [syntax window functions](https://www.postgresql.org/docs/17/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS), [functions window](https://www.postgresql.org/docs/17/functions-window.html), [queries window](https://www.postgresql.org/docs/17/queries-table-expressions.html#QUERIES-WINDOW), and the [sql select](https://www.postgresql.org/docs/17/sql-select.html) reference page.
 
 
 
@@ -206,5 +206,6 @@ Explain the key operation in your own words. Change one input or precondition an
 
 ## Source and license
 
-Adapted excerpt from [PostgreSQL 17.7 Tutorial: Advanced Features](https://raw.githubusercontent.com/postgres/postgres/fbb530a3dff569222bea7098ad4de3d8bde97740/doc/src/sgml/advanced.sgml), source lines 207–404, revision `fbb530a3dff569222bea7098ad4de3d8bde97740`. Portions Copyright (c) 1996–2025 PostgreSQL Global Development Group; Portions Copyright (c) 1994 The Regents of the University of California. [License: PostgreSQL](https://github.com/postgres/postgres/blob/fbb530a3dff569222bea7098ad4de3d8bde97740/COPYRIGHT). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
+Adapted excerpt from [PostgreSQL 17.7 Tutorial: Advanced Features](https://raw.githubusercontent.com/postgres/postgres/fbb530a3dff569222bea7098ad4de3d8bde97740/doc/src/sgml/advanced.sgml), retained SGML source lines 321–556 (converted Markdown excerpt lines 207–404), revision `fbb530a3dff569222bea7098ad4de3d8bde97740`. Portions Copyright (c) 1996–2025 PostgreSQL Global Development Group; Portions Copyright (c) 1994 The Regents of the University of California. [License: PostgreSQL](https://github.com/postgres/postgres/blob/fbb530a3dff569222bea7098ad4de3d8bde97740/COPYRIGHT). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Distinguish the window frame from its partition. Correct SGML source coordinates; keep converted Markdown excerpt coordinates distinct. Repair section-page anchors where applicable. Pinned source bytes and original attribution are retained.

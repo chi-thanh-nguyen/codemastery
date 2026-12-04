@@ -49,8 +49,9 @@ int main(int argc, char** argv)
 void func(); // function which accepts no arguments
 void func(void); // same as earlier
 
-// In C
-void func(); // function which may accept any number of arguments with unknown type
+// In C before C23, an empty parameter list leaves parameter types unspecified.
+// In C23, as in C++, it declares no parameters.
+void func(); // interpretation depends on the selected C standard
 void func(void); // function which accepts no arguments
 
 // Use nullptr instead of NULL in C++
@@ -84,3 +85,5 @@ Explain the key operation in your own words. Change one input or precondition an
 Adapted excerpt from [Learn C++ in Y Minutes](https://learnxinyminutes.com/c++/), source lines 20–91, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Steven Basart; Matt Kline; Geoff Liu; Connor Waters; Ankush Goyal; Jatin Dhankhar and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
 Curator corrections: cpp-character-width. Pinned original bytes are retained separately.
+
+Targeted errata (5 December 2026): Qualify the pre-C23 empty-parameter declaration. Pinned source bytes and original attribution are retained.

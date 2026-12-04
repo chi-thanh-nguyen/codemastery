@@ -2,12 +2,12 @@
 
 Study arrow functions and lexical receivers in the context of Modern JavaScript Programming. Trace the worked examples and identify the assumptions that make each operation valid. Code fragments may depend on declarations from the linked tutorial; a fragment is not necessarily a complete standalone program.
 
-- Arrow functions cannot be used as [constructors](https://developer.mozilla.org/en-US/docs/Glossary/Constructor). Calling them with [`new`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/new) throws a . They also don't have access to the [`new.target`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/new.target) keyword.
+- Arrow functions cannot be used as [constructors](https://developer.mozilla.org/en-US/docs/Glossary/Constructor). Calling them with [`new`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/new) throws a `TypeError`. They also don't have access to the [`new.target`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/new.target) keyword.
 - Arrow functions cannot use [`yield`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/yield) within their body and cannot be created as generator functions.
 
 
 
-```js
+```js interactive-example
 const materials = ["Hydrogen", "Helium", "Lithium", "Beryllium"];
 
 console.log(materials.map((material) => material.length));
@@ -56,7 +56,6 @@ async (param1, param2, ...paramN) => {
 }
 ```
 
-
 ### Function body
 
 Arrow functions can have either an _expression body_ or the usual _block body_.
@@ -80,9 +79,9 @@ const add3 = (b) => {
 };
 ```
 
-Returning object literals using the expression body syntax `(params) =&gt; { object: literal }` does not work as expected.
+Returning object literals using the expression body syntax `(params) => { object: literal }` does not work as expected.
 
-```js-nolint
+```js-nolint example-bad
 const func = () => { foo: 1 };
 // Calling func() returns undefined!
 
@@ -97,7 +96,7 @@ This is because JavaScript only sees the arrow function as having an expression 
 
 To fix this, wrap the object literal in parentheses:
 
-```js
+```js example-good
 const func = () => ({ foo: 1 });
 ```
 
@@ -120,7 +119,7 @@ obj.b(); // logs undefined, Window { /* … */ } (or the global object)
 obj.c(); // logs 10, Object { /* … */ }
 ```
 
-Another example involving :
+Another example involving `Object.defineProperty()`:
 
 ```js
 "use strict";
@@ -151,7 +150,8 @@ const c = new C();
 c.autoBoundMethod(); // 1
 const { autoBoundMethod } = c;
 autoBoundMethod(); // 1
-// If it were a normal method, it should be undefined in this case
+// A normal class method called without its instance has this === undefined;
+// reading this.a would throw a TypeError rather than return undefined.
 ```
 
 Arrow function properties are often said to be "auto-bound methods", because the equivalent with normal methods is:
@@ -168,8 +168,8 @@ class C {
 }
 ```
 
-&gt; [!NOTE]
-&gt; Class fields are defined on the _instance_, not on the _prototype_, so every instance creation would create a new function reference and allocate a new closure, potentially leading to more memory usage than a normal unbound method.
+> [!NOTE]
+> Class fields are defined on the _instance_, not on the _prototype_, so every instance creation would create a new function reference and allocate a new closure, potentially leading to more memory usage than a normal unbound method.
 
 For similar reasons, the [`call()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Function/call), [`apply()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Function/apply), and [`bind()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Function/bind) methods are not useful when called on arrow functions, because arrow functions establish `this` based on the scope the arrow function is defined within, and the `this` value does not change based on how the function is invoked.
 
@@ -209,7 +209,6 @@ console.log("prototype" in Foo); // false
 ```
 
 
-
 ## Practice and reflection
 
 Explain the key operation in your own words. Change one input or precondition and predict the result before trying the example. Describe an edge case where the same operation needs a check or a different approach.
@@ -220,3 +219,4 @@ Adapted excerpt from [Arrow function expressions](https://developer.mozilla.org/
 
 Adapted excerpt from [Arrow function expressions](https://developer.mozilla.org/en-US/docs/web/javascript/reference/functions/arrow_functions), source lines 144–294, revision `85ffac2213eec89f9f45c66a1669902465a25441`. "Arrow function expressions" by Mozilla Contributors, licensed under CC BY-SA 2.5; source-native document unchanged. [License: CC-BY-SA-2.5 prose; CC0/MIT code as documented](https://github.com/mdn/content/blob/85ffac2213eec89f9f45c66a1669902465a25441/LICENSE.md). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Restore MDN macro reference labels from the exact pinned source excerpt; preserve safe Markdown/code and original attribution. Correct the unbound ordinary class method result. Pinned source bytes and original attribution are retained.

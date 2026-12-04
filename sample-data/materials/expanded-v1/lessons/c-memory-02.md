@@ -24,7 +24,7 @@ Study pointer arithmetic and arrays in the context of C Pointers and Memory Mana
   char otherarr[] = "foobarbazquirk";
   // or when it's the argument of the `sizeof` or `alignof` operator:
   int arraythethird[10];
-  int *ptr = arraythethird; // equivalent with int *ptr = &arr[0];
+  int *ptr = arraythethird; // equivalent to int *ptr = &arraythethird[0];
   printf("%zu, %zu\n", sizeof(arraythethird), sizeof(ptr));
   // probably prints "40, 4" or "40, 8"
 
@@ -44,3 +44,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn C in Y Minutes](https://learnxinyminutes.com/c/), source lines 476–504, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Adam Bard; Árpád Goretity; Jakub Trzebiatowski; Marco Scannadinari; Zachary Ferguson; himanshu; Joshua Li; Dragos B. Chirila; Heitor P. de Bittencourt and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Use the same array in the equivalent address expression. Pinned source bytes and original attribution are retained.

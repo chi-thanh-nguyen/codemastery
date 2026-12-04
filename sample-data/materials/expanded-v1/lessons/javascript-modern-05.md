@@ -16,9 +16,9 @@ myNewObj.myNumber; // = 5
 
 
 ```js
-// We mentioned that `__proto__` was non-standard, and there's no standard way to
-// change the prototype of an existing object. However, there are two ways to
-// create a new object with a given prototype.
+// Object.setPrototypeOf can change an existing object's prototype, although
+// changing prototypes can hurt performance. Prefer creating an object with
+// the intended prototype; the following examples demonstrate two approaches.
 
 // The first is Object.create, which is a recent addition to JS, and therefore
 // not available in all implementations yet.
@@ -62,3 +62,4 @@ Adapted excerpt from [Learn JavaScript in Y Minutes](https://learnxinyminutes.co
 
 Adapted excerpt from [Learn JavaScript in Y Minutes](https://learnxinyminutes.com/javascript/), source lines 525–556, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Leigh Brenecki; Ariel Krakowski and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Name the standard prototype-mutation API and its operational caveat. Pinned source bytes and original attribution are retained.

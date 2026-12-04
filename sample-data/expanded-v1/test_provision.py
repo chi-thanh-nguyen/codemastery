@@ -159,6 +159,49 @@ class Inventory(unittest.TestCase):
                     self.assertNotIn(h, hashes, 'Identical published lesson content')
                     hashes.add(h)
 
+    def test_named_dom_excerpts_keep_api_references_and_complete_examples(self):
+        lessons = REPO / 'sample-data/materials/expanded-v1/lessons'
+        expected = {
+            'javascript-dom-01.md': ['`parentNode`', '`childNodes`', 'DOCUMENT_POSITION_DISCONNECTED'],
+            'javascript-dom-02.md': ['`querySelector()`', '`Element`'],
+            'javascript-dom-04.md': ['<script></script>', 'alternatives', 'sect.appendChild(linkPara)'],
+            'javascript-dom-06.md': ['`wheel`', '`touchstart`', '`touchmove`'],
+            'javascript-dom-07.md': ['const container = document.querySelector("#container")', 'event.target.style.backgroundColor'],
+            'javascript-dom-08.md': ['`FormData.append()`', '`FormData.delete()`', 'before submission'],
+            'javascript-dom-09.md': ['function ()', 'modifyText("four")', '<table id="outside">'],
+        }
+        for filename, required in expected.items():
+            text = (lessons / filename).read_text()
+            self.assertNotIn('{{', text, filename)
+            for value in required:
+                self.assertIn(value, text, filename)
+        prompt = next(q['prompt'] for q in self.questions
+                      if q['key'] == 'course/python-oop/skill/5/question/5')
+        code = re.search(r'```python\n(.*?)```', prompt, re.S).group(1)
+        namespace = {}
+        exec(compile(code, '<MRO question>', 'exec'), namespace)
+        self.assertEqual([cls.__name__ for cls in namespace['D'].__mro__[:4]], ['D', 'B', 'C', 'A'])
+
+    def test_named_sql_source_coordinates_locate_pinned_examples(self):
+        import html
+        resources = {r['id']: r for r in self.resources['adaptations']}
+        for course in self.catalogue['courses']:
+            if not course['key'].startswith('course/sql-'):
+                continue
+            for chapter in course['chapters']:
+                for lesson in chapter['lessons']:
+                    source = lesson['sources'][0]
+                    self.assertEqual(source, resources[lesson['key']]['sources'][0])
+                    self.assertLessEqual(source['start'], source['end'])
+                    raw = p.asset(source['sourcePath']).decode().splitlines()
+                    excerpt = '\n'.join(raw[source['start'] - 1:source['end']])
+                    code = re.search(r'```sql\n(.*?)```', p.asset(lesson['content_path']).decode(), re.S)
+                    if code is None:  # The introductory database-concepts excerpt has no SQL program.
+                        self.assertEqual(lesson['key'], 'course/sql-fundamentals/lesson/1')
+                        continue
+                    normalize = lambda value: re.sub(r'\s+', '', html.unescape(value))
+                    self.assertIn(normalize(code.group(1)), normalize(excerpt), lesson['key'])
+
     def test_resource_integrity_and_verified_media(self):
         for category in ['markdown', 'pdfs', 'licenses', 'adaptations']:
             for r in self.resources.get(category, []):

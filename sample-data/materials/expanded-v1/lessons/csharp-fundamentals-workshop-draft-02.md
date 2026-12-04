@@ -15,7 +15,7 @@ Instructor draft: this worked example and its review exercise are unpublished. S
             int fooDoWhile = 0;
             do
             {
-                // Start iteration 100 times, fooDoWhile 0->99
+                // Runs 50 times: the break below stops after fooDoWhile reaches 50.
                 if (false)
                     continue; // skip the current iteration
 
@@ -54,3 +54,4 @@ Explain the key operation in your own words. Change one input or precondition an
 
 Adapted excerpt from [Learn C# in Y Minutes](https://learnxinyminutes.com/csharp/), source lines 259–297, revision `78548dd09e4e5e9bd9ee235e3d59b43dfeccea05`. Irfan Charania; Max Yankov; Melvyn Laïly; Shaun McCarthy; Wouter Van Schandevijl; Jo Pearce; Chris Zimmerman; Shawn McGuire and contributors, Learn X in Y Minutes, CC BY-SA 3.0. [License: CC-BY-SA-3.0](https://github.com/adambard/learnxinyminutes-docs/blob/78548dd09e4e5e9bd9ee235e3d59b43dfeccea05/LICENSE.txt). Selection, headings, framing and identified factual corrections modified by CodeMastery; original authors do not endorse CodeMastery. The adapted lesson retains its source license and is excluded from the repository MIT license.
 
+Targeted errata (5 December 2026): Correct the shared do-while iteration-count comment. Pinned source bytes and original attribution are retained.
