@@ -137,6 +137,54 @@ class ManifestAdmission(unittest.TestCase):
             with self.assertRaises(d.Refused): r.main(['provision'])
 
 
+    def test_lesson_changed_after_admission_never_enters_payload(self):
+        path = self.catalogue['courses'][0]['chapters'][0]['lessons'][0]['content_path']
+        original = d.asset
+        def edited(selected):
+            return original(selected) + (b'\nUnreviewed post-admission edit\n' if selected == path else b'')
+        hashes = {a['key']: 'fixture-only' for a in self.catalogue['accounts']}
+        deadlines = {a['key']: '2027-01-01T00:00:00+00:00'
+                     for c in self.catalogue['courses'] for a in c['assignments']}
+        with patch.object(d, 'asset', side_effect=edited), self.assertRaises(d.Refused):
+            d.build_payload(self.catalogue, self.bank, hashes, deadlines, self.resources)
+
+    def test_late_seed_drift_precedes_all_sql_and_credential_work(self):
+        with tempfile.TemporaryDirectory() as temp:
+            task = r.Provisioner(Path(temp), 'final-v1')
+            task.verify_targets = lambda: None
+            task.prepare_credentials = lambda _: self.fail('Credentials prepared after baseline drift')
+            task.psql = lambda *a, **kw: self.fail('SQL submitted after baseline drift')
+            original = d.asset
+            def edited(path):
+                return original(path) + (b'-- changed after admission' if path.endswith('05-learner-profiles.sql') else b'')
+            with patch.object(d, 'asset', side_effect=edited), self.assertRaises(d.Refused):
+                task.load({'accounts': []}, {}, [])
+
+    def test_pdf_changed_after_admission_is_refused_before_upload(self):
+        task = object.__new__(r.Provisioner)
+        task.mutate = lambda *a, **kw: self.fail('Upload attempted with changed PDF bytes')
+        catalogue = copy.deepcopy(self.catalogue)
+        course = next(c for c in catalogue['courses']
+                      if any(l['pdfs'] for ch in c['chapters'] for l in ch['lessons']))
+        with patch.object(d, 'asset', return_value=b'%PDF-changed after admission'), self.assertRaises(d.Refused):
+            task.upload_materials({'courses': [course]}, self.resources, {})
+
+    def test_payload_uses_the_verified_buffer_without_reopening(self):
+        original = d.asset
+        count = {}
+        def once(path):
+            count[path] = count.get(path, 0) + 1
+            self.assertEqual(count[path], 1, 'Verified bytes must not be reopened before use')
+            return original(path)
+        hashes = {a['key']: 'fixture-only' for a in self.catalogue['accounts']}
+        deadlines = {a['key']: '2027-01-01T00:00:00+00:00'
+                     for c in self.catalogue['courses'] for a in c['assignments']}
+        with patch.object(d, 'asset', side_effect=once):
+            payload = d.build_payload(self.catalogue, self.bank, hashes, deadlines, self.resources)
+        self.assertEqual(len(payload['lessons']), 168)
+        self.assertEqual(len(count), 168)
+
+
 class Recovery(unittest.TestCase):
     def test_initial_daemon_failure_leaves_no_credentials_and_can_retry(self):
         with tempfile.TemporaryDirectory() as temp:

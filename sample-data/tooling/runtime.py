@@ -28,7 +28,7 @@ import uuid
 import zipfile
 
 from .dataset import (REPO, HERE, Refused, uid, digest, read_json, asset, resource_rows,
-                      build_payload, preflight, validate_resources, load_profile, validate_profile)
+                      build_payload, preflight, validate_resources, load_profile, validate_profile, verified_asset)
 TOOLING = Path(__file__).resolve().parent
 DEFAULT_STATE = REPO.parent / "sd05-expanded-v1-state"
 SCHEMA = "codemastery-expanded-v1/1"
@@ -496,6 +496,10 @@ class Provisioner:
 
     def load(self, catalogue, questions, resources):
         self.verify_targets()
+        # Pin every baseline buffer before the first SQL stage; a build can take
+        # long enough for the checkout to change after initial offline admission.
+        seed_sql = [verified_asset(path, self.profile["seed_sha256"][path]).decode("utf-8")
+                    for path in self.profile["seeds"]]
         self.prepare_credentials(catalogue["accounts"])
         final = self.profile["id"] != "interim-v1"
         if final and not self.credentials["deadlines"]:
@@ -513,13 +517,13 @@ class Provisioner:
             "CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE": self.credentials["deadlines"]["baseline/files"]})
         for key in self.profile["accounts"]:
             environment["CODEMASTERY_SEED_" + key.upper() + "_PASSWORD_HASH"] = self.credentials["hashes"]["baseline/" + key]
-        for path in self.profile["seeds"]:
-            self.psql(asset(path).decode("utf-8"), extra=environment)
+        for sql in seed_sql:
+            self.psql(sql, extra=environment)
         if self.profile["id"] != "expanded-v1":
             self.state["phases"]["seed_files"] = len(self.profile["seeds"])
             self.save()
             return
-        payload = build_payload(catalogue, questions, self.credentials["hashes"], self.credentials["deadlines"])
+        payload = build_payload(catalogue, questions, self.credentials["hashes"], self.credentials["deadlines"], resources)
         lookup = {row["id"]: row for row in resources if row.get("id")}
         for course in catalogue["courses"]:
             for chapter in course["chapters"]:
@@ -638,7 +642,7 @@ class Provisioner:
                 for lesson in chapter["lessons"]:
                     for resource_id in lesson.get("pdfs", []):
                         resource = inventory[resource_id]
-                        data = asset(resource["path"])
+                        data = verified_asset(resource["path"], resource["sha256"])
                         title = resource["title"]
                         lesson_id = uid(lesson["key"], course.get("dataset", "expanded-v1"))
                         owned_path = "/api/instructor/courses/" + course_id + "/lessons/" + lesson_id
@@ -1010,7 +1014,7 @@ done
     def verify_counts(self, catalogue, questions, resources):
         """Read actual rows in one snapshot; intended loop counts are not delivery evidence."""
         self.verify_targets()
-        payload = build_payload(catalogue, questions, self.credentials["hashes"], self.credentials["deadlines"])
+        payload = build_payload(catalogue, questions, self.credentials["hashes"], self.credentials["deadlines"], resources)
 
         def ids(keys):
             identities = [uid(key) for key in keys]

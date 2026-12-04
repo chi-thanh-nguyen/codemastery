@@ -98,6 +98,8 @@ It checks registry composition/order, baseline hashes, JSON duplicate keys/schem
 resource/source hashes, exact retained inventory, ownership/DAGs, assessment masks,
 difficulty coverage and Course-local references. Runtime imports that boundary,
 then applies existing ownership/attestation/transaction/journal mechanisms.
+Baseline seed, Lesson and PDF bytes are also checked on the captured buffer used
+for SQL or upload, so a file edit during image building cannot bypass admission.
 Keep the cohesive runtime together: splitting Docker, API and cleanup into separate
 frameworks would obscure the identity and mutation journal they share.
 
