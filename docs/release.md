@@ -27,6 +27,20 @@ following this document's maintenance history.
   modified AGPL `mc` Corresponding Source with its archive; do not imply MinIO
   server legal clearance from functional qualification or Console disablement.
 
+## Explicit upload configuration and handoff
+
+Future candidates require repository `MAX_UPLOAD_SIZE` in explicit bytes; see
+[CT09.config](decisions/runtime-and-storage.md#delegated-production-upload-selection--5-december-2026)
+for the selected cap and framing rule. The current tooling tests the archived
+ingress and refuses missing/mismatched upload binding even for an older source;
+promotion smoke uses the admitted manifest value. Legacy packages keep their own
+verifiers and gain no retroactive upload qualification.
+
+The candidate summary supplies the exact tag, manifest digest and all-severity
+finding count for `stage=promote`. The Leader must choose the version and make the
+separate admission decision; `accept_critical_or_high` stays false without explicit
+authority. A summary grants no admission, publication or deployment authority.
+
 ## Operational workflow
 
 ### Build and qualify a candidate
