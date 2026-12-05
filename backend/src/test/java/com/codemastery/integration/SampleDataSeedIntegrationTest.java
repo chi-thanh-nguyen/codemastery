@@ -1761,6 +1761,163 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         assertSafeEquals(before, assessmentSnapshot(db), "valid unrelated practice/hidden diagnostic/foreign bank survive unchanged");
     }
 
+    /** QA06.metrics: actual repository SQL, retaining the existing target attestation and resource ownership. */
+    @Test void qa06ActualFinalSeedMetricsMatchIndependentCommittedRows() throws Exception {
+        try (ConsumerFixture fixture = ConsumerFixture.open()) {
+            String db = fixture.database;
+            loadFinal(db, USERS, COURSES, GRAPH);
+            assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+            assertFinalLoaded(db, PROFILES);
+            var jdbc = fixture.application.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+            var metrics = fixture.application.getBean(com.codemastery.modules.admin.application.reporting.PlatformMetricsService.class);
+            var principal = new com.codemastery.modules.auth.infrastructure.security.AuthenticatedUser(
+                    final5("user/admin"), com.codemastery.modules.auth.domain.model.Role.ADMIN);
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                    new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+            try {
+                var oracle = new InteractionAdminIntegrationTest.MetricsSqlOracle(jdbc);
+                var ids = jdbc.queryForList("SELECT id FROM courses ORDER BY title COLLATE \"C\", id", UUID.class);
+                assertEquals(4, ids.size());
+                for (UUID course : ids) oracle.assertMatches(metrics, course);
+                var python = metrics.readCourseMetrics(PYTHON);
+                assertEquals(3, python.course().activeEnrollments()); assertEquals(3, python.course().joinedLearners());
+                assertEquals(0, python.course().completedEnrollments()); assertEquals(0, python.course().leftEnrollments());
+                assertEquals(0, python.course().completedLearners()); assertEquals(0, python.course().completionRatePercent());
+                assertEquals(0, python.course().scoredLearnerQuizPairs()); assertNull(python.course().averageQuizScore());
+                assertEquals(20, python.masteryDistribution().size());
+                for (var skill : python.masteryDistribution()) {
+                    assertEquals(3, skill.unknown()); assertEquals(0, skill.learning());
+                    assertEquals(0, skill.mastered()); assertEquals(0, skill.weak());
+                }
+                for (int page = 0; page < ids.size(); page++) {
+                    var result = metrics.listCourseMetrics(page, 1);
+                    assertEquals(4, result.totalElements()); assertEquals(4, result.totalPages());
+                    assertEquals(List.of(ids.get(page)), result.content().stream().map(row -> row.courseId()).toList());
+                }
+                assertTrue(metrics.listCourseMetrics(4, 1).content().isEmpty());
+            } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+        }
+    }
+
+    /** QA06.notify: actual hidden-to-published producers and their new CT11 activity subscriber. */
+    @Test void qa06RealAssessmentPublicationChecksCommitRollbackVisibilityAndInteractionFailure() throws Exception {
+        try (ConsumerFixture fixture = ConsumerFixture.open()) {
+            String db = fixture.database;
+            loadFinal(db, USERS, COURSES, GRAPH);
+            assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+            assertFinalLoaded(db, PROFILES);
+            var jdbc = fixture.application.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+            var quizzes = fixture.application.getBean(com.codemastery.modules.assessment.application.service.QuizService.class);
+            var assignments = fixture.application.getBean(com.codemastery.modules.assessment.application.service.AssignmentService.class);
+            var tx = new org.springframework.transaction.support.TransactionTemplate(
+                    fixture.application.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+            tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+            var principal = new com.codemastery.modules.auth.infrastructure.security.AuthenticatedUser(
+                    INSTRUCTOR, com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                    new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+            try {
+                // Real owner, joined profile Learners, and an extra left Learner distinguish exact recipients.
+                jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status) VALUES(?,?,?,'left')", UUID.randomUUID(), LEARNER, PYTHON);
+                for (String kind : List.of("quiz", "assignment")) {
+                    String table = kind.equals("quiz") ? "quizzes" : "assignments";
+                    UUID resource = jdbc.queryForObject("SELECT id FROM " + table + " WHERE course_id=? ORDER BY title COLLATE \"C\" LIMIT 1", UUID.class, PYTHON);
+                    String title = jdbc.queryForObject("SELECT title FROM " + table + " WHERE id=?", String.class, resource);
+                    Runnable publish = () -> { if (kind.equals("quiz")) quizzes.publish(PYTHON, resource, true);
+                        else assignments.setPublication(PYTHON, resource, "published"); };
+                    for (String outcome : List.of("commit", "rollback", "hidden-at-commit", "interaction-failure")) {
+                        jdbc.update("DELETE FROM notifications");
+                        jdbc.update("UPDATE " + table + " SET publication_status='hidden' WHERE id=?", resource);
+                        if (outcome.equals("interaction-failure")) {
+                            jdbc.execute("CREATE SEQUENCE qa06_publication_attempts");
+                            jdbc.execute("CREATE FUNCTION qa06_publication_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('qa06_publication_attempts'); RAISE EXCEPTION 'QA06 delivery fault' USING ERRCODE='P0603'; END $$");
+                            jdbc.execute("CREATE TRIGGER qa06_publication_fault BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION qa06_publication_fault()");
+                        }
+                        Runnable producer = () -> tx.executeWithoutResult(status -> {
+                            publish.run();
+                            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM notifications", Integer.class), "no notification before commit");
+                            if (outcome.equals("rollback")) throw new IllegalStateException("QA06 publication rollback");
+                            if (outcome.equals("hidden-at-commit")) jdbc.update("UPDATE " + table + " SET publication_status='hidden' WHERE id=?", resource);
+                        });
+                        if (outcome.equals("rollback")) assertThrows(IllegalStateException.class, producer::run);
+                        else producer.run();
+                        assertEquals(outcome.equals("rollback") || outcome.equals("hidden-at-commit") ? "hidden" : "published",
+                                jdbc.queryForObject("SELECT publication_status FROM " + table + " WHERE id=?", String.class, resource));
+                        int expectedCount = outcome.equals("commit") ? 3 : 0;
+                        assertEquals(expectedCount, jdbc.queryForObject("SELECT count(*) FROM notifications", Integer.class), kind + "/" + outcome);
+                        if (expectedCount > 0) {
+                            var recipients = jdbc.queryForList("SELECT user_id FROM notifications", UUID.class);
+                            assertEquals(PROFILE_KEYS.stream().map(key -> final5("user/" + key)).collect(java.util.stream.Collectors.toSet()), Set.copyOf(recipients));
+                            assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM notifications WHERE notification_type='CONTENT' AND destination_kind=? "
+                                    + "AND destination_course_id=? AND destination_resource_id=? AND NOT is_read AND message=?", Integer.class,
+                                    kind.equals("quiz") ? "QUIZ" : "ASSIGNMENT", PYTHON, resource,
+                                    "New " + kind + " in \"Python Fundamentals\": \"" + title + "\"."));
+                            publish.run();
+                            assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM notifications", Integer.class), "idempotent publication emits no duplicate activity");
+                        }
+                        if (outcome.equals("interaction-failure")) {
+                            assertTrue(jdbc.queryForObject("SELECT is_called FROM qa06_publication_attempts", Boolean.class), "real delivery reached its INSERT");
+                            jdbc.execute("DROP TRIGGER qa06_publication_fault ON notifications");
+                            jdbc.execute("DROP SEQUENCE qa06_publication_attempts");
+                        }
+                        if (outcome.equals("interaction-failure")) jdbc.execute("DROP FUNCTION qa06_publication_fault()");
+                    }
+                }
+            } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+        }
+    }
+
+    /** The newest implemented subscription uses real Assessment writes, MinIO and PostgreSQL, without a mock producer. */
+    @Test void qa06RealSubmissionCreationAndReplacementNotifyOnlyTheOwnerAndIsolateFailures() throws Exception {
+        try (ConsumerFixture fixture = ConsumerFixture.open()) {
+            String db = fixture.database;
+            loadFinal(db, USERS, COURSES, GRAPH);
+            assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+            assertFinalLoaded(db, PROFILES);
+            var jdbc = fixture.application.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+            var submissions = fixture.application.getBean(com.codemastery.modules.assessment.application.service.SubmissionService.class);
+            UUID assignment = jdbc.queryForObject("SELECT id FROM assignments WHERE course_id=? ORDER BY title COLLATE \"C\" LIMIT 1", UUID.class, PYTHON);
+            byte[] bytes = Files.readAllBytes(SLIDES);
+            var principal = new com.codemastery.modules.auth.infrastructure.security.AuthenticatedUser(
+                    final5("user/p1"), com.codemastery.modules.auth.domain.model.Role.LEARNER);
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                    new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+            java.util.function.Supplier<com.codemastery.modules.assessment.application.service.SubmissionService.FilePart> part = () -> {
+                return new com.codemastery.modules.assessment.application.service.SubmissionService.FilePart(
+                        "qa06.pdf", bytes.length, new java.io.ByteArrayInputStream(bytes));
+            };
+            try {
+                var first = submissions.submitOrReplace(PYTHON, assignment, part);
+                assertTrue(first.created());
+                assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM notifications", Integer.class));
+                var second = submissions.submitOrReplace(PYTHON, assignment, part);
+                assertFalse(second.created());
+                assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM submissions WHERE assignment_id=?", Integer.class, assignment));
+                assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM notifications", Integer.class));
+                assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id=? AND notification_type='GRADING' "
+                        + "AND destination_kind='GRADING' AND destination_course_id=? AND destination_resource_id=? AND NOT is_read",
+                        Integer.class, INSTRUCTOR, PYTHON, assignment));
+                assertEquals(2, jdbc.queryForObject("SELECT count(DISTINCT id) FROM notifications", Integer.class));
+                // A real notification INSERT failure is after the producer commit; replacement still succeeds.
+                jdbc.execute("CREATE SEQUENCE qa06_notify_attempts");
+                jdbc.execute("CREATE FUNCTION qa06_notify_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('qa06_notify_attempts'); RAISE EXCEPTION 'QA06 notification fault' USING ERRCODE='P0601'; END $$");
+                jdbc.execute("CREATE TRIGGER qa06_notify_fault BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION qa06_notify_fault()");
+                var third = submissions.submitOrReplace(PYTHON, assignment, part);
+                assertFalse(third.created()); assertTrue(third.submission().submittedAt().isAfter(second.submission().submittedAt()));
+                assertTrue(jdbc.queryForObject("SELECT is_called FROM qa06_notify_attempts", Boolean.class), "real notification INSERT was attempted");
+                assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM notifications", Integer.class));
+                jdbc.execute("DROP TRIGGER qa06_notify_fault ON notifications");
+                // Commit rejection occurs after publication, proving the registered callback is discarded on rollback.
+                jdbc.execute("CREATE FUNCTION qa06_submit_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'QA06 producer fault' USING ERRCODE='P0602'; END $$");
+                jdbc.execute("CREATE CONSTRAINT TRIGGER qa06_submit_fault AFTER UPDATE ON submissions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION qa06_submit_fault()");
+                var before = jdbc.queryForList("SELECT id,object_key,submitted_at FROM submissions WHERE assignment_id=?", assignment);
+                assertThrows(RuntimeException.class, () -> submissions.submitOrReplace(PYTHON, assignment, part));
+                assertEquals(before, jdbc.queryForList("SELECT id,object_key,submitted_at FROM submissions WHERE assignment_id=?", assignment));
+                assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM notifications", Integer.class));
+            } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+        }
+    }
+
     /** Real production reads and grading, with the seed files loaded through psql. No mock data producer. */
     @Test void sd04ActualAssessmentCoveragePlacementPracticeAndAssignmentConsumers() throws Exception {
         try (ConsumerFixture fixture = ConsumerFixture.open()) {

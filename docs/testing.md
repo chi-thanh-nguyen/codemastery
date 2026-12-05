@@ -1009,6 +1009,27 @@ wire fields, safe provider failures and no-store; retain IN10 regression coverag
 Reporting transaction-setup failure must not preempt malformed-query or role refusal.
 Mocks alone do not establish this integration or whole-QA06 acceptance.
 
+QA06 uses `InteractionAdminIntegrationTest.SeededDatasetMetricsOracle` for focused
+synthetic populations and an independent SQL oracle over committed rows. Keep
+hand-computed checks for status versus actual completion, zero-Lesson Courses,
+empty populations with existing Skills, latest eligible quiz pairs, midpoint
+rounding, exclusions and paging. Preserve zero-count Skill rows with an outer join;
+count only real joined Enrollments. Sort Skill names by CT07's UTF-16 order in the
+test, independently of production helpers and database collation. The same oracle
+checks actual `final-v1` rows in `SampleDataSeedIntegrationTest`, through its existing
+attested psql loader and owned consumer lifecycle. Synthetic fixtures are not actual
+seed execution.
+
+The role/status catalogue test checks each mutation's exact audit delta, actor,
+action, target and microsecond timestamp before checking its no-op separately;
+cumulative totals alone can conceal a missing row paired with a duplicate. Real
+INSERT corruption controls must make that oracle fail. Existing Course/moderation
+integration tests retain their catalogue, rollback and concurrency responsibilities.
+`SampleDataSeedIntegrationTest` additionally exercises the CT11 Assessment activity
+subscription through actual publication and file-submission/replacement producers,
+with real MinIO, rollback silence and after-commit INSERT-failure isolation. These
+checks extend QA06 evidence; independent acceptance remains separate.
+
 Admin Course list tests use literal case-insensitive substring matching (including
 `%`/`_`), title/UUID order, count/page and page-only distinct instructor-name reads
 in one read-only REPEATABLE READ snapshot. Hiding admits Course existence before
