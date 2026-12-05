@@ -11,6 +11,30 @@ Implementation facts were reviewed at
 `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; dated execution records below retain their
 own revisions.
 
+## Manual deployment readiness verification — 5 December 2026
+
+[PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349) adds explicit
+upload/header, NSG collision/readback, bytecode cleanliness and full-ack regressions.
+Author checks passed 60 deployment/recovery and 100 release unit tests, production
+frontend build and npm audit (zero findings), real Nginx conditional-header and
+20 MiB/20 MiB+1 boundaries, Linux custody/rendered-Compose and real image save/load.
+The Docker Desktop DP01 UID/certificate-layout check was inconclusive locally;
+the hosted Linux ingress job is the authoritative regression for that fixture.
+The full local frontend run passed 3366 and failed 117 after timeout/cleanup failures;
+serial reruns of both affected files passed all 295 tests. Do not describe that
+initial full run as green. Exact-head hosted CI remains separately attributable in
+the PR; existing tests were not relaxed to clear failures.
+
+Actual rc.2 capture/full PostgreSQL+MinIO object/IAM restore, conditional encrypted
+Azure publication, independent ledger/VM receipt, launchd execution and staging TLS
+challenge passed. See [Recovery](recovery.md#setup-and-qualification--5-december-2026)
+for the exact point and limits. No new application release or RPO/RTO acceptance.
+SonarCloud S5332 on the deliberate plaintext-to-TLS negative fixture remains with
+the Leader/security authority for disposition; no suppression, Safe/False Positive
+mark or risk acceptance was made by this task. All requests there are synthetic,
+and the test must continue to prove plaintext rejection. Review current PR findings
+and required checks again before protected integration.
+
 ## Test layers and evidence
 
 | Layer | Entry point | Evidence boundary |
