@@ -5,6 +5,7 @@ import { generatePath, Outlet, useLocation, useNavigate, useParams } from 'react
 import { ROUTE_PATHS } from '../../../../routes/routePaths';
 import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
+import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../../shared/components/PageHeader';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { CircleAction, Tile } from '../../../../shared/components/Tile';
@@ -149,7 +150,7 @@ export function CourseEditorFrame() {
     const ctx = useCourseEditorContext()!;
     const { courseId, course, isTabDirty, setTabDirty } = ctx;
     const ops = useCourseOperations(courseId);
-    const location = useLocation(), navigate = useNavigate();
+    const location = useLocation(), navigate = useNavigate(), returnTo = useReturnTo();
     const tab = activeTabFrom(location.pathname);
     const regionId = `${useId()}-course-tab`;
     const [confirmPub, setConfirmPub] = useState<CoursePublicationStatus | null>(null);
@@ -191,12 +192,14 @@ export function CourseEditorFrame() {
 
     const go = (to: string) => {
         if (to === location.pathname) return;
+        // Teaching is a return (a history step when the editor was opened from it); tabs are new entries.
+        const move = () => (to === '/teach' ? returnTo(to) : navigate(to));
         if (isTabDirty()) {
-            setLeaveTarget({ go: () => navigate(to) });
+            setLeaveTarget({ go: move });
         } else {
             setNotice(null);
             setAlert(null);
-            navigate(to);
+            move();
         }
     };
 

@@ -279,7 +279,7 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
             <PageHeader
                 title={displayTitle}
                 subtitle={summary ? quizKindLabel[summary.kind] : undefined}
-                back={{ label: 'Assessments', href: `/courses/${encodeURIComponent(courseId)}/assessments` }}
+                back={{ label: 'Assessments', href: `/courses/${encodeURIComponent(courseId)}/assessments`, contextual: true }}
                 actions={
                     history && history.length > 0 && (
                         <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}/history`} variant="outlined">

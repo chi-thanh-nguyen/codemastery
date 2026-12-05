@@ -2,6 +2,7 @@ import { matchRoutes } from 'react-router';
 import type { RouteObject } from 'react-router';
 import type { UserRole } from '../features/auth/types/authTypes';
 import type { PresentationIconName } from '../shared/components/PresentationIcon';
+import type { ReturnPlace } from '../shared/hooks/useNavigationHistory';
 
 export const ROUTE_PATHS = {
     HOME: '/',
@@ -171,4 +172,47 @@ export function currentSection(pathname: string, role?: UserRole, routes: RouteO
     const section = matches?.at(-1)?.route.handle as string | undefined;
     if (section === ROUTE_PATHS.NOTIFICATIONS) return notificationsAvailable(role, routes) ? section : undefined;
     return roleNavigation(role, routes).some(({ id }) => id === section) ? section : undefined;
+}
+
+/**
+ * Places a back link may return to (DESIGN.md › Navigation semantics): the return label and the parent in the
+ * sitemap. A route absent here (timed attempts, forms, editors) is never a return target, so a back link opens its
+ * own canonical destination instead.
+ */
+const RETURN_PLACES: Record<string, { label: string; parent?: string }> = {
+    'catalogue-index': { label: 'Catalogue' },
+    'course-detail': { label: 'Course details', parent: 'catalogue-index' },
+    'learner-home': { label: 'Home' },
+    'my-courses': { label: 'My courses' },
+    'learner-course': { label: 'Course path', parent: 'my-courses' },
+    'learner-lesson': { label: 'Lesson', parent: 'learner-course' },
+    'learner-mastery': { label: 'Mastery Map', parent: 'learner-course' },
+    'learner-assessments': { label: 'Assessments', parent: 'learner-course' },
+    'learner-quiz': { label: 'Quiz', parent: 'learner-assessments' },
+    'learner-quiz-history': { label: 'Attempt history', parent: 'learner-quiz' },
+    'learner-quiz-result': { label: 'Quiz result', parent: 'learner-quiz' },
+    'learner-assignment': { label: 'Assignment', parent: 'learner-assessments' },
+    notifications: { label: 'Notifications' },
+    profile: { label: 'Profile' },
+    'admin-overview': { label: 'Overview' },
+    'admin-users': { label: 'Users' },
+    'admin-courses': { label: 'Courses' },
+    'admin-reports': { label: 'Reports' },
+    'admin-audit': { label: 'Audit log' },
+    teaching: { label: 'Teaching' },
+    grading: { label: 'Grading' },
+    'grade-submission': { label: 'Submission', parent: 'grading' },
+    'insight-entry': { label: 'Learners' },
+    'course-learners': { label: 'Course learners', parent: 'teaching' },
+    'course-learner': { label: 'Learner', parent: 'course-learners' },
+};
+/** The return label, sitemap lineage and course of a live, returnable path for this role; otherwise null. */
+export function returnPlace(pathname: string, role?: UserRole, routes: RouteObject[] = WORKSPACE_ROUTES): ReturnPlace | null {
+    if (!isDestinationLive(pathname, role, routes)) return null;
+    const match = matchRoutes(routes, pathname)?.at(-1), id = match?.route.id;
+    const place = id ? RETURN_PLACES[id] : undefined;
+    if (!match || !id || !place) return null;
+    const lineage: string[] = [];
+    for (let step: string | undefined = id; step && !lineage.includes(step); step = RETURN_PLACES[step]?.parent) lineage.push(step);
+    return { label: place.label, lineage, scope: match.params.courseId };
 }

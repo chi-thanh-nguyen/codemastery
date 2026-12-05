@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { useAuth } from '../../../auth/hooks/useAuth';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import { ErrorView, SystemStateView } from '../../../../shared/components/StatusViews';
@@ -19,6 +19,7 @@ import type { ReactNode } from 'react';
 import { Alert, Autocomplete, Box, Button, Chip, Skeleton, TextField, Typography } from '@mui/material';
 import { Page, useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
+import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../../shared/components/PageHeader';
 import { Tile } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
@@ -108,7 +109,7 @@ export function ProductionLessonEditorPage() {
 }
 
 function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
-    const ctx = useCourseEditorContext()!, navigate = useNavigate(), auth = useAuth();
+    const ctx = useCourseEditorContext()!, auth = useAuth(), returnTo = useReturnTo();
     const { courseId, course, skillGraph } = ctx;
     const ops = useAuthoringOperation(ctx.courseMutations);
     const mappingOps = useAuthoringOperation(ctx.graphMutations);
@@ -232,7 +233,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
     const openMaterial = (value: NonNullable<typeof material>, invoker: HTMLElement) => { materialFocus.capture(invoker); setAlert(null); setFields({}); setMaterialDirty(false); setMaterial(value); };
     return <Page width="form">
         <PageHeader title={saved.title} subtitle={course.data!.title}
-            back={{ label: 'Content', href: `/teach/courses/${courseId}`, onClick: () => attemptLeave(() => navigate(`/teach/courses/${courseId}`)) }}
+            back={{ label: 'Content', href: `/teach/courses/${courseId}`, onClick: () => attemptLeave(() => returnTo(`/teach/courses/${courseId}`)) }}
             meta={<PublicationPill publication={lesson.publicationStatus} />} actions={<Button variant="outlined" disabled={locked} onClick={() => confirmPublication()}>{lesson.publicationStatus === 'published' ? 'Hide lesson' : 'Publish lesson'}</Button>} />
         <CourseRefreshAlert course={course} />
         {alert && <Alert severity="warning" sx={{ mb: 2 }}>{alert}</Alert>}

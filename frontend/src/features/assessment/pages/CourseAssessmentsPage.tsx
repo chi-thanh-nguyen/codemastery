@@ -14,6 +14,7 @@ import type { ReactNode } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
+import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../shared/components/PageHeader';
 import { SegmentedControl } from '../../../shared/components/ViewRail';
 import { DataTable, PaginationBar } from '../../../shared/components/DataTable';
@@ -67,9 +68,10 @@ export function LiveCourseAssessmentsPage({ courseId: providedCourseId, courseTi
 }
 function AssessmentsSession({ courseId, courseTitle }: { courseId?: string; courseTitle?: string }) {
     const auth = useAuth(), generation = auth.generation;
-    const [tab, setTab] = useState<'quizzes' | 'assignments'>('assignments');
+    // The tab and each tab's page belong to this history entry, so Back restores them (the read still runs again).
+    const [tab, setTab] = useEntryState<'quizzes' | 'assignments'>('assessments.tab', 'assignments');
     // Each operation retains its own server page, without filtering or merging incomplete pages.
-    const [pages, setPages] = useState({ quizzes: 0, assignments: 0 });
+    const [pages, setPages] = useEntryState('assessments.pages', { quizzes: 0, assignments: 0 });
     const [revision, retry] = useState(0), [now, setNow] = useState(Date.now);
     const [read, setRead] = useState<{ key: string; data: B3QuizSummaryPage | PageResponse<B5LearnerAssignmentSummary> | null; error: ApiError | null }>({ key: '', data: null, error: null });
     const key = `${tab}|${pages[tab]}|${revision}`;
@@ -89,12 +91,12 @@ function AssessmentsSession({ courseId, courseTitle }: { courseId?: string; cour
             setRead({ key, data, error: null });
         }).catch(error => { if (current()) setRead({ key, data: null, error: error instanceof ApiError ? error : new ApiError('network', "Couldn't load assessments. Try again.") }); });
         return () => { active = false; controller.abort(); };
-    }, [key, courseId, generation]);
+    }, [key, courseId, generation, setPages]);
     const data = read.key === key ? read.data : null, error = read.key === key ? read.error : null;
     const coursePath = `/courses/${encodeURIComponent(courseId ?? '')}`;
     const footer = data ? <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length}
         onChange={page => setPages(p => ({ ...p, [tab]: page }))} noun={tab} nounOne={tab === 'assignments' ? 'assignment' : 'quiz'} /> : undefined;
-    return <Page><PageHeader title="Assessments" subtitle={courseTitle} back={{ label: 'Course details', href: coursePath }} />
+    return <Page><PageHeader title="Assessments" subtitle={courseTitle} back={{ label: 'Course path', href: `${coursePath}/learn`, contextual: true }} />
         <Box sx={{ mb: 3 }}><SegmentedControl label="Assessment type" value={tab} onChange={setTab} options={[{ value: 'quizzes', label: 'Quizzes' }, { value: 'assignments', label: 'Assignments' }]} /></Box>
         {!assignmentIdValid(courseId) ? <SystemStateView icon="search" title="Invalid course link" message="Open assessments from the course details." />
             : error?.status === 403 ? <SystemStateView icon="lock" title="Rejoin the course to see assessments" message="Your membership is required." actions={<Button component={Link} to={coursePath}>View course details</Button>} />
