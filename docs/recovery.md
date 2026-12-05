@@ -108,7 +108,10 @@ credential changes. It neither qualifies a data point nor proves offline custody
 
 Use `config.json`'s actual operator transport, producer fingerprint and
 `restore_test` configuration. `postgres_image` must be the captured server image
-identity. `minio_escrow` names an absolute owner-only JSON file from authorized
+identity. Qualify the pre-update point with the predecessor image before changing
+this selector. After deployment, select the new captured image and qualify a point
+from that release; retain images needed by retained points.
+`minio_escrow` names an absolute owner-only JSON file from authorized
 custody with `root_user`, `root_password`, `app_user`, `app_password`, `bucket`.
 The helper image must be locally available and provide GNU tar (default
 `ubuntu:24.04`). Never invent credentials, print the escrow or commit it.
