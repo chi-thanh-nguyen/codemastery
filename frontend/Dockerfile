@@ -214,7 +214,8 @@ RUN set -eu; \
 # no nginx-unprivileged 1.30.7 image was published (23 November 2026). The base
 # installed Nginx and its four dynamic modules from nginx.org's signed Alpine
 # repository, so they are raised there, together and to exact versions: the
-# packages upstream's 1.30.7 Dockerfiles install. apk verifies them against
+# packages upstream's Dockerfiles install. The 1.30.8 security revision retains
+# those fixes and addresses CVE-2026-132779. apk verifies them against
 # nginx.org's signing key, which the base already trusts and whose SHA-512 is
 # checked first (upstream's pin). Only that repository is consulted for them,
 # so Alpine's differently built nginx package can never be selected. The base's
@@ -224,6 +225,7 @@ RUN set -eu; \
 # runtime user could rewrite nginx.conf or replace conf.d entries. Nginx only
 # writes /var/cache/nginx and /tmp, which stay as the base sets them. The
 # base's non-root UID 101 is then restored.
+# BusyBox's pinned security revision also covers its binsh/ssl_client packages.
 FROM nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS release
 ARG MAX_UPLOAD_SIZE
 LABEL com.codemastery.max-upload-size-bytes="${MAX_UPLOAD_SIZE}"
@@ -231,19 +233,20 @@ LABEL com.codemastery.max-upload-size-bytes="${MAX_UPLOAD_SIZE}"
 USER root
 RUN set -eu; \
     apk add --no-cache \
-        alpine-release=3.24.4-r0 brotli-libs=1.2.1-r0 c-ares=1.34.9-r0 \
+        alpine-release=3.24.4-r0 brotli-libs=1.2.1-r0 \
+        busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 c-ares=1.34.9-r0 \
         ca-certificates=20261020-r0 ca-certificates-bundle=20261020-r0 \
         curl=8.23.0-r0 libcrypto3=3.5.10-r0 libcurl=8.23.0-r0 libexpat=2.11.0-r0 \
         libssl3=3.5.10-r0 libxml2=2.13.9-r5 libxslt=1.1.43-r4 musl=1.2.6-r3 \
-        musl-utils=1.2.6-r3 zlib=1.4-r0; \
+        musl-utils=1.2.6-r3 ssl_client=1.37.0-r32 zlib=1.4-r0; \
     echo 'e09fa32f0a0eab2b879ccbbc4d0e4fb9751486eedda75e35fac65802cc9faa266425edf83e261137a2f4d16281ce2c1a5f4502930fe75154723da014214f0655  /etc/apk/keys/nginx_signing.rsa.pub' \
         | sha512sum -c -; \
     apk add --no-cache --repositories-file /dev/null \
         -X https://nginx.org/packages/alpine/v3.24/main \
-        nginx=1.30.7-r1 nginx-module-geoip=1.30.7-r1 nginx-module-image-filter=1.30.7-r1 \
-        nginx-module-njs=1.30.7.1.0.2-r1 nginx-module-xslt=1.30.7-r1; \
+        nginx=1.30.8-r1 nginx-module-geoip=1.30.8-r1 nginx-module-image-filter=1.30.8-r1 \
+        nginx-module-njs=1.30.8.1.0.2-r1 nginx-module-xslt=1.30.8-r1; \
     rm /etc/nginx/nginx.conf.apk-new /etc/nginx/conf.d/default.conf.apk-new; \
-    [ "$(nginx -v 2>&1)" = 'nginx version: nginx/1.30.7' ]; \
+    [ "$(nginx -v 2>&1)" = 'nginx version: nginx/1.30.8' ]; \
     chown -R -h root:root /etc/nginx; \
     chmod -R go-w /etc/nginx
 USER 101
@@ -273,21 +276,22 @@ RUN if [ -n "${VITE_API_BASE_URL:-}" ]; then \
 
 FROM nginxinc/nginx-unprivileged:1.30.6-alpine-slim@sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6 AS runtime
 
-# Apply the same reviewed Alpine fixes, Nginx 1.30.7 from nginx.org and
+# Apply the same reviewed Alpine fixes, Nginx 1.30.8 from nginx.org and
 # configuration ownership as the release target, limited to packages present
 # in the slim HTTP runtime (it has no dynamic modules).
 USER root
 RUN set -eu; \
     apk add --no-cache \
-        alpine-release=3.24.4-r0 ca-certificates-bundle=20261020-r0 \
+        alpine-release=3.24.4-r0 busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 \
+        ca-certificates-bundle=20261020-r0 \
         libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
         musl=1.2.6-r3 musl-utils=1.2.6-r3 zlib=1.4-r0; \
     echo 'e09fa32f0a0eab2b879ccbbc4d0e4fb9751486eedda75e35fac65802cc9faa266425edf83e261137a2f4d16281ce2c1a5f4502930fe75154723da014214f0655  /etc/apk/keys/nginx_signing.rsa.pub' \
         | sha512sum -c -; \
     apk add --no-cache --repositories-file /dev/null \
-        -X https://nginx.org/packages/alpine/v3.24/main nginx=1.30.7-r1; \
+        -X https://nginx.org/packages/alpine/v3.24/main nginx=1.30.8-r1; \
     rm /etc/nginx/nginx.conf.apk-new /etc/nginx/conf.d/default.conf.apk-new; \
-    [ "$(nginx -v 2>&1)" = 'nginx version: nginx/1.30.7' ]; \
+    [ "$(nginx -v 2>&1)" = 'nginx version: nginx/1.30.8' ]; \
     chown -R -h root:root /etc/nginx; \
     chmod -R go-w /etc/nginx
 USER 101
