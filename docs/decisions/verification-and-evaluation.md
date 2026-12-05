@@ -1512,8 +1512,15 @@ Original record: [ADR013 §10 clauses](https://github.com/chi-thanh-nguyen/codem
 `AdaptiveProfileScenarioTest` (existing) holds the rule-level P, G and M cases; the
 existing `AdaptiveLearningFlowIntegrationTest` holds the integrated P1–P3, G10/G14/G24
 and M cases on real PostgreSQL; `ScenarioLoader`, `CourseFixtures` and
-`SkillGraphFixtures` (existing) build the `final-v1` graph for tests. No new file,
-dependency or result is claimed; all cases are specified, NOT_RUN.
+`SkillGraphFixtures` (existing) build the `final-v1` graph for tests. The Leader's
+5 December 2026 [PR #351](https://github.com/chi-thanh-nguyen/codemastery/pull/351)
+focused QA05 review/remediation instruction explicitly authorizes this
+bounded placement: retain P2-R, G′10/G′14/G′24, simulated learning gain and their
+seed-lifecycle regressions in `AdaptiveLearningFlowIntegrationTest`, alongside
+P1–P3, G10/G14/G24 and M01–M11. This reconciles QA05's historical five-file scope
+for these cases only; mandatory real-PostgreSQL execution and substantive CT36
+oracles/measures are unchanged. No new file, dependency, acceptance or execution
+result is claimed by this placement decision.
 
 <a id="adr013-ct20f--final-coverage-allocation-u33u34"></a>
 
