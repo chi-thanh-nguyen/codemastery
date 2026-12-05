@@ -7,7 +7,13 @@
 set -euo pipefail
 # The frontend release image's HTTPS ingress against a stub backend.
 fe_image="$FRONTEND_RELEASE_IMAGE"; local_image="$FRONTEND_LOCAL_IMAGE"
-host=ingress.codemastery.test
+host="${INGRESS_TEST_HOST:-ingress.codemastery.test}"
+# Refuse legacy/mismatched artifacts before creating any fixture resources.
+limit="$(docker image inspect --format '{{index .Config.Labels "com.codemastery.max-upload-size-bytes"}}' "$fe_image")"
+if [[ ! "$limit" =~ ^[1-9][0-9]*$ || "$limit" != "${EXPECTED_UPLOAD_SIZE_BYTES:-$limit}" ]]; then
+  echo 'INGRESS REFUSED: image upload label is missing or differs from the declared bytes.' >&2
+  exit 2
+fi
 work="$(mktemp -d)"
 prefix="codemastery-ingress-${GITHUB_RUN_ID:-local}-$$"
 net="$prefix-net"
@@ -55,10 +61,15 @@ mkdir -p "$work/stub"
 cat > "$work/stub/default.conf" <<'NGINX'
 server {
     listen 8080;
+    client_max_body_size 0; # fixture upstream: only the release ingress is under test
     default_type text/plain;
     location = /api { return 200 "reached uri=$request_uri\n"; }
+    # 201 avoids Nginx's own 200-response precondition filter in this echo fixture.
+    location = /api/conditional {
+        return 201 "ifmatch=$http_if_match ifnonematch=$http_if_none_match end\n";
+    }
     location /api/echo {
-        return 200 "reached uri=$request_uri method=$request_method host=$http_host auth=$http_authorization origin=$http_origin accept=$http_accept ctype=$http_content_type clen=$http_content_length acrm=$http_access_control_request_method acrh=$http_access_control_request_headers forwarded=$http_forwarded xff=$http_x_forwarded_for xfh=$http_x_forwarded_host xfproto=$http_x_forwarded_proto xfport=$http_x_forwarded_port xfprefix=$http_x_forwarded_prefix xfserver=$http_x_forwarded_server xfssl=$http_x_forwarded_ssl xrealip=$http_x_real_ip xfscheme=$http_x_forwarded_scheme xfprotocol=$http_x_forwarded_protocol xfuri=$http_x_forwarded_uri xfpath=$http_x_forwarded_path xfother=$http_x_forwarded_codemastery_probe xorigurl=$http_x_original_url xrewriteurl=$http_x_rewrite_url xclientip=$http_x_client_ip trueclientip=$http_true_client_ip xorigxff=$http_x_original_forwarded_for override=$http_x_http_method_override cookie=$http_cookie proxyauth=$http_proxy_authorization ua=$http_user_agent end\n";
+        return 200 "reached uri=$request_uri method=$request_method host=$http_host auth=$http_authorization origin=$http_origin accept=$http_accept ctype=$http_content_type clen=$http_content_length ifmatch=$http_if_match ifnonematch=$http_if_none_match acrm=$http_access_control_request_method acrh=$http_access_control_request_headers forwarded=$http_forwarded xff=$http_x_forwarded_for xfh=$http_x_forwarded_host xfproto=$http_x_forwarded_proto xfport=$http_x_forwarded_port xfprefix=$http_x_forwarded_prefix xfserver=$http_x_forwarded_server xfssl=$http_x_forwarded_ssl xrealip=$http_x_real_ip xfscheme=$http_x_forwarded_scheme xfprotocol=$http_x_forwarded_protocol xfuri=$http_x_forwarded_uri xfpath=$http_x_forwarded_path xfother=$http_x_forwarded_codemastery_probe xorigurl=$http_x_original_url xrewriteurl=$http_x_rewrite_url xclientip=$http_x_client_ip trueclientip=$http_true_client_ip xorigxff=$http_x_original_forwarded_for override=$http_x_http_method_override cookie=$http_cookie proxyauth=$http_proxy_authorization ua=$http_user_agent end\n";
     }
     location = /api/problem-401 {
         default_type application/problem+json;
@@ -173,6 +184,27 @@ request "/assets/$asset"
 expect "existing build asset" "$STATUS" 200
 
 echo "== /api proxy: prefix, query, statuses, content types and headers"
+request /api/conditional -X PUT -H 'If-Match: "current"' -H 'If-None-Match: W/"other"' --data '{}'
+contains 'If-Match survives the release ingress' "$BODY" 'ifmatch="current" '
+contains 'If-None-Match survives the release ingress' "$BODY" 'ifnonematch=W/"other" '
+# Verify the image's exact total-body ceiling, including a body larger than the old 1-MiB default.
+python3 - "$work/body" "$limit" <<'PY'
+import sys
+with open(sys.argv[1], 'wb') as f:
+    f.truncate(int(sys.argv[2]))
+PY
+body_client() {
+  docker run --rm --network "$net" -v "$work/trust:/trust:ro" -v "$work/body:/body:ro" --entrypoint curl "$fe_image" \
+    --silent --show-error --cacert /trust/root.pem -X POST --data-binary @/body -o /dev/null -w '%{http_code}' \
+    "https://$host:8080/api/echo"
+}
+expect 'body at the configured request ceiling reaches upstream' "$(body_client)" 200
+python3 - "$work/body" <<'PY'
+import os, sys
+with open(sys.argv[1], 'r+b') as f:
+    f.truncate(os.path.getsize(sys.argv[1]) + 1)
+PY
+expect 'body above the configured request ceiling is refused' "$(body_client)" 413
 request '/api'
 expect "exact /api" "$STATUS" 200; expect "exact /api forwarded unchanged" "$BODY" "reached uri=/api"
 request '/api?probe=1'

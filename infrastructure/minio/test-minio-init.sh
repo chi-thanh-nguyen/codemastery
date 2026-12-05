@@ -918,8 +918,8 @@ pass "an unreachable server fails after the readiness deadline"
 # ------------------------------------------------------------------ Compose
 
 section "VM Compose contract and failure propagation"
-# Qualify this generated fixture, never inherited CT38 inputs from the caller.
-unset APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE APP_DEADLINE_REMINDER_ENABLED APP_DEADLINE_REMINDER_DELAY_MS APP_DEADLINE_REMINDER_LEAD_MINUTES APP_DEADLINE_REMINDER_BATCH_SIZE
+# Qualify the generated fixture, never inherited upload/CT38 inputs from the caller.
+unset MAX_UPLOAD_SIZE APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE APP_DEADLINE_REMINDER_ENABLED APP_DEADLINE_REMINDER_DELAY_MS APP_DEADLINE_REMINDER_LEAD_MINUTES APP_DEADLINE_REMINDER_BATCH_SIZE
 cat > "${WORK}/compose.env" <<EOF
 POSTGRES_DB=codemastery
 POSTGRES_USER=bootstrap
@@ -929,6 +929,7 @@ DB_USER=runtime
 DB_PASSWORD=unused-in-this-test
 JWT_SECRET=unused-in-this-test-unused-in-this-test
 CORS_ALLOWED_ORIGINS=https://minio-init.codemastery.test
+MAX_UPLOAD_SIZE=2097152
 SPRING_FLYWAY_URL=jdbc:postgresql://postgres:5432/codemastery
 SPRING_FLYWAY_USER=migrator
 SPRING_FLYWAY_PASSWORD=unused-in-this-test
@@ -989,7 +990,8 @@ check_quiz_env() {  # compose-command...
     || die "Compose rendering failed for the generated MinIO fixture."
   python3 - "${WORK}/compose.env" "${WORK}/quiz-model.json" <<'PYQUIZ'
 import json, pathlib, sys
-expected = {"APP_QUIZ_AUTO_SUBMIT_ENABLED": "false",
+expected = {"MAX_UPLOAD_SIZE": "2097152",
+            "APP_QUIZ_AUTO_SUBMIT_ENABLED": "false",
             "APP_QUIZ_AUTO_SUBMIT_DELAY_MS": "1000",
             "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE": "2",
             "APP_DEADLINE_REMINDER_ENABLED": "false",

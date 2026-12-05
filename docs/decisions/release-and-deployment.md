@@ -1652,6 +1652,53 @@ role limited to the NSG's security rules — a Leader-reserved permission (secti
 Without it, the workflow stops at the genuine network/authentication gate and the local
 operator path (D9) remains.
 
+#### Delegated readiness hardening — 5 December 2026
+
+The Project Leader authorized this audit implementation in the current Codex chat,
+including Azure/VM/workstation configuration and necessary technical adjustments.
+This grants no merge, security-risk acceptance or new production-release deployment.
+
+In the same chat, the Leader explicitly approved the proposed USD 1/month target
+for private Hot/LRS recovery storage in `rg-codemastery`, with safe resource
+selection delegated. This authorizes only `cmrecovery1391772534/recovery` and its
+container-scoped Entra publisher access; it resolves the earlier pending cloud
+setup/cost gate for that scope. The budget tracks cost rather than capping spend.
+VM uptime, broader spending, risk acceptance and RPO/RTO acceptance remain reserved.
+
+The NSG identity uses the verified immutable OIDC subject
+`repo:chi-thanh-nguyen@212181152/codemastery@1391772534:environment:production`,
+issuer `https://token.actions.githubusercontent.com` and audience
+`api://AzureADTokenExchange`. Its custom role grants NSG read and security-rule
+read/write/delete at this VM's NSG only. Rule writes still cover all rules in that
+NSG; no claim of narrower rule-name isolation or risk acceptance is made. The gate
+verifies the single approved NIC attachment, refuses priority/name collisions,
+restricts destination to `172.16.0.4/32` and reads back its exact runner `/32` TCP22
+rule. Cleanup verifies absence. A hard runner termination still requires operator
+inspection/removal of only the abandoned run rule.
+
+PF-1 is addressed by a `VirtualNetwork` TCP22 deny after the operator/runner allows,
+rather than accepting that internal SSH path. The existing 00:00 UTC daily shutdown
+is retained to preserve cost policy. Coordinated capture retains its eight-hour
+cadence at 05:00, 13:00 and 21:00 UTC. The last slot is three hours before
+shutdown, leaving one hour of scheduling margin beyond the two-hour guard (the
+capture service timeout is one hour). Persistent timers
+run one missed invocation at boot; no always-on or RPO guarantee follows.
+`prepare`/`deploy` refuse a window with 120 minutes or less remaining. The VM also enforces its operator-recorded
+`ops.conf.shutdown_utc` before capture/prepare/deploy, covering local operator
+calls and persistent capture after a late boot. The initial check precedes the
+operation lock; prepare/deploy recheck after staging/preflight, before capture or
+the deployment attempt can stop writers or release a hold's database fence.
+A refused/missed capture creates no recovery success;
+point age and service journals still need monitoring. This is not an uptime or
+recovery-objective guarantee.
+`RECOVERY_ACK_WAIT_SECONDS` optionally polls authenticated status for 1–3600 seconds,
+binds the exact hold/set/manifest and requires the full four-PASS restore receipt
+behind `+RESTORE_TESTED`. Invalid status, transport failure or timeout retains the
+hold and blocks deployment; it never acknowledges or replays deployment. Both
+protected dispatches/approvals remain separate. The operator may install a committed
+immutable tooling tree to repair recovery without replacing application images;
+that is operational setup, not application-release acceptance or independent review.
+
 <a id="adr017-d4--operations-and-gates"></a>
 
 ### D4 — Operations and gates
@@ -1777,7 +1824,8 @@ home without installing: the qualification ADR009 requires before enabling the t
 
 ### D12 — Scheduling and monitoring
 
-systemd `codemastery-capture.timer` (00:00/08:00/16:00 UTC, `Persistent=true`, no catch-up
+systemd `codemastery-capture.timer` (05:00/13:00/21:00 UTC under the delegated readiness
+hardening above, `Persistent=true`, no catch-up
 burst) and `codemastery-tls-renew.timer` (03:30 UTC) are installed **disabled**;
 `codemastery-ops timers enable` after qualification. Failures and lock contention are
 journal entries and `status.json`; `codemastery-ops status` and `recovery.py status`

@@ -41,6 +41,7 @@ DEPLOY_AUTHORIZATION=""
 EXPOSURE_AUTHORIZATION=""
 PACKET_FILTER_VERIFICATION=""
 WAIT_TIMEOUT=""
+EXPECTED_UPLOAD_SIZE=""
 RECOVERY_VERIFIED="no"
 COMPATIBILITY_VERIFIED="no"
 PERSISTENT_STATE_PRESERVED="no"
@@ -73,6 +74,9 @@ Usage: deploy.sh <preflight|load|provision|deploy|all> [options]
 Always required:
   --env-file PATH               Real runtime env file (mode 0600, directory 0700)
   --origin https://HOST         The single approved external HTTPS origin
+  --expected-upload-size-bytes N
+                                Optional attested release configuration; must
+                                equal the explicit MAX_UPLOAD_SIZE runtime input.
 
 Compose:
   --compose-override PATH       Extra Compose file (repeatable). The local base
@@ -158,6 +162,7 @@ parse_args() {
     case "$1" in
       (--env-file)         ENV_FILE="${2:?--env-file needs a value}"; shift 2 ;;
       (--origin)           ORIGIN="${2:?--origin needs a value}"; shift 2 ;;
+      (--expected-upload-size-bytes) EXPECTED_UPLOAD_SIZE="${2:?--expected-upload-size-bytes needs a value}"; shift 2 ;;
       (--compose-override) OVERRIDES+=("${2:?--compose-override needs a value}"); shift 2 ;;
       (--archive)          ARCHIVE="${2:?--archive needs a value}"; shift 2 ;;
       (--archive-sha256)   ARCHIVE_SHA256="${2:?--archive-sha256 needs a value}"; shift 2 ;;
@@ -319,12 +324,19 @@ validate_env_file() {
   local k
   for k in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD DB_NAME DB_USER DB_PASSWORD \
            MINIO_ROOT_USER MINIO_ROOT_PASSWORD STORAGE_ACCESS_KEY STORAGE_SECRET_KEY \
-           JWT_SECRET CORS_ALLOWED_ORIGINS \
+           JWT_SECRET CORS_ALLOWED_ORIGINS MAX_UPLOAD_SIZE \
            APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE \
            APP_DEADLINE_REMINDER_ENABLED APP_DEADLINE_REMINDER_DELAY_MS APP_DEADLINE_REMINDER_LEAD_MINUTES APP_DEADLINE_REMINDER_BATCH_SIZE \
            SPRING_FLYWAY_URL SPRING_FLYWAY_USER SPRING_FLYWAY_PASSWORD; do
     need "${k}"
   done
+  python3 - "$(env_get MAX_UPLOAD_SIZE)" "${EXPECTED_UPLOAD_SIZE}" <<'PYUPLOAD' \
+    || fail "MAX_UPLOAD_SIZE must be explicit bytes in 1..2147483647 and match the attested release."
+import re, sys
+value, expected = sys.argv[1:]
+sys.exit(0 if re.fullmatch(r"[1-9][0-9]{0,9}", value) and int(value) <= 2147483647
+         and (not expected or value == expected) else 1)
+PYUPLOAD
   for k in POSTGRES_PASSWORD DB_PASSWORD MINIO_ROOT_PASSWORD STORAGE_SECRET_KEY \
            JWT_SECRET SPRING_FLYWAY_PASSWORD; do
     need_secret_charset "${k}"
@@ -484,7 +496,7 @@ allowed_environment = {
                 "SPRING_FLYWAY_URL", "SPRING_FLYWAY_USER", "SPRING_FLYWAY_PASSWORD",
                 "STORAGE_ENDPOINT", "STORAGE_PATH_STYLE_ACCESS", "STORAGE_BUCKET",
                 "STORAGE_REGION", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
-                "JWT_SECRET", "JWT_EXPIRATION", "CORS_ALLOWED_ORIGINS",
+                "JWT_SECRET", "JWT_EXPIRATION", "CORS_ALLOWED_ORIGINS", "MAX_UPLOAD_SIZE",
                 "APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS", "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE",
                 "APP_DEADLINE_REMINDER_ENABLED", "APP_DEADLINE_REMINDER_DELAY_MS", "APP_DEADLINE_REMINDER_LEAD_MINUTES", "APP_DEADLINE_REMINDER_BATCH_SIZE",
                 "ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS", "ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS",
@@ -735,7 +747,7 @@ bindings("postgres", ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"))
 bindings("backend", ("DB_NAME", "DB_USER", "DB_PASSWORD", "SPRING_FLYWAY_URL",
                      "SPRING_FLYWAY_USER", "SPRING_FLYWAY_PASSWORD", "JWT_SECRET",
                      "CORS_ALLOWED_ORIGINS", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
-                     "APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS", "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE",
+                     "MAX_UPLOAD_SIZE", "APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS", "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE",
                      "APP_DEADLINE_REMINDER_ENABLED", "APP_DEADLINE_REMINDER_DELAY_MS",
                      "APP_DEADLINE_REMINDER_LEAD_MINUTES", "APP_DEADLINE_REMINDER_BATCH_SIZE"))
 bindings("minio", ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"))
@@ -884,6 +896,9 @@ try:
     if not image.get('Entrypoint') and not image.get('Cmd'):
         raise ValueError()
     if service == 'frontend':
+        upload = str(data['model']['services']['backend']['environment']['MAX_UPLOAD_SIZE'])
+        if (image.get('Labels') or {}).get('com.codemastery.max-upload-size-bytes') != upload:
+            raise ValueError()
         health = image.get('Healthcheck') or {}
         if not health.get('Test') or health['Test'][0] == 'NONE':
             raise ValueError()

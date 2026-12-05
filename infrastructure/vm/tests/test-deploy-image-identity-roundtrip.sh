@@ -15,8 +15,8 @@ cleanup() {
 }
 trap cleanup EXIT
 printf 'fixture\n' > "$work/payload"
-printf 'FROM scratch\nCOPY payload /payload\nCMD ["/payload"]\n' > "$work/backend.Dockerfile"
-printf 'FROM scratch\nCOPY payload /payload\nHEALTHCHECK CMD ["/payload"]\nCMD ["/payload"]\n' > "$work/frontend.Dockerfile"
+printf 'FROM scratch\nCOPY payload /payload\nENV MAX_UPLOAD_SIZE=2097152\nCMD ["/payload"]\n' > "$work/backend.Dockerfile"
+printf 'FROM scratch\nCOPY payload /payload\nHEALTHCHECK CMD ["/payload"]\nLABEL com.codemastery.max-upload-size-bytes="2097152"\nCMD ["/payload"]\n' > "$work/frontend.Dockerfile"
 for service in backend frontend; do
   docker build -q --platform linux/amd64 -f "$work/$service.Dockerfile" \
     -t "$prefix/$service:r1" "$work" >/dev/null
@@ -33,7 +33,7 @@ bash -c '
   RELEASE_IMAGES="$(printf "%s\n" "$be" "$fe")"
   COMPOSE_MODEL="$(python3 -c "import json,sys; b,f=sys.argv[1:]; print(json.dumps({\"services\": {
     \"postgres\": {\"image\": b}, \"minio\": {\"image\": b}, \"minio-init\": {\"image\": b},
-    \"backend\": {\"image\": b}, \"frontend\": {\"image\": f}}}))" "$be" "$fe")"
+    \"backend\": {\"image\": b, \"environment\": {\"MAX_UPLOAD_SIZE\": \"2097152\"}}, \"frontend\": {\"image\": f}}}))" "$be" "$fe")"
   ARCHIVE="$work/release.tar"
   docker save -o "$ARCHIVE" "$be" "$fe"
   ARCHIVE_SHA256="$(sha256sum "$ARCHIVE" | awk "{print \$1}")"
