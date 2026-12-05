@@ -1136,6 +1136,9 @@ separately authorized compatible procedure; do not bypass T1 or describe it as a
 available deployment step. Credential custody and demonstration-seeding permission
 remain separate Leader/operator gates. *(Consolidation clarification, not an ADR013
 decision: derived from the unchanged T1 guard and seed SQL; it grants no approval.)*
+The bounded [academic demonstration transfer exception](#ct15-demo-transfer)
+(5 December 2026) adds a separately gated portable-package import procedure; it
+leaves this limit, T1 and the seed SQL unchanged.
 
 Excluded: actual credential values, their custody and rotation/lock after grading
 (operator and Leader actions), production seeding authorization and any new loader
@@ -3762,3 +3765,89 @@ exclusive to the Leader; all other ownership is restored from before `fa060a6`.
 The content corrections in `04d8426` remain unchanged. No merge, auto-merge,
 protection change, fabricated approval, deployment or full runtime repetition
 is authorized.
+
+
+<a id="ct15-demo-transfer"></a>
+
+## CT15 academic demonstration data materialization and transfer exception — 5 December 2026
+
+Revision `CT15-DEMO-TRANSFER-2026-12-05-r1`, `LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION`.
+The Project Leader's instruction “CodeMastery — One-time Academic Demo Data
+Materialization, Portable VM Transfer & Automation Toolkit Synchronization”
+(5 December 2026) authorizes this bounded operational exception for the
+non-commercial academic demonstration of CO3103. Claude Code records it under
+that instruction; this is not CODEOWNER review, independent acceptance,
+protected integration, QA13/CT36 acceptance, deployment or release authorization.
+No PR merge, auto-merge or production seeding policy change is authorized.
+
+**Local materialization.** The canonical `expanded-v1` dataset, as produced by
+the unchanged managed lifecycle of
+[CT15-SD05-MANAGEMENT-2026-12-04-r1](#ct15-sd05-dataset-management-modernization--4-december-2026)
+at a qualified revision, may replace the synthetic test data of the operator's
+**normal local Compose application** (project `codemastery` of the operator's
+checkout, on a positively identified local Unix-socket Docker daemon). Only the
+two normal project volumes `codemastery_postgres-data` and `codemastery_minio-data`
+may be replaced, after verified identity and ownership, writer quiescence and a
+verified cold backup retained for restoration. No other container, volume,
+network, image, configuration or credential is in scope. Repeated local
+materialization on the same target is permitted during the exception's term.
+
+**Portable transfer mechanism.** Data move only as a logical package: one
+REPEATABLE READ snapshot of every classified application table (PostgreSQL COPY
+text, primary-key order, parents before children) plus the referenced MinIO
+objects with their keys, bytes, media types and user metadata, and a manifest of
+format, source revision/provenance, Flyway history, schema/table fingerprints,
+row counts, object lengths and SHA-256. Raw volumes, schema, Flyway history,
+roles, ACLs, MinIO IAM, disposable-target attestation, `.env`/JWT/storage secrets,
+custody and mutation journals are never transferred. `refresh_sessions`,
+`refresh_tokens` and `password_reset_tokens` are excluded; password hashes are
+replaced by a non-credential placeholder. Before each import, every account
+receives a new distinct high-entropy credential generated on the trusted operator
+machine and hashed with the application's existing BCrypt helper (`$2b$`, cost 14);
+plaintext exists only in private operator custody. Canonical authored rows
+(UUIDv5) and application-produced activity are distinguished in the manifest;
+`audit_logs` travel only as synthetic history consistent with the transferred
+rows. Timestamps, deadlines and history are transferred unchanged, never shifted.
+Packages remain in private custody (directories 0700, files 0600); they are never
+committed or uploaded to GitHub, CI artifacts, Issues or PRs.
+
+**Import boundary.** An import requires an already migrated target whose Flyway
+history and schema fingerprint equal the package, with every application table
+empty and no bucket object outside the package. Objects are written first with
+the application storage identity and verified by readback; all rows are then
+inserted by the table-owning migrator identity in one transaction whose commit is
+the cutover point. Schema, migration history, roles and grants are not changed;
+a privilege fingerprint must be identical before and after. Unknown outcomes stop
+for read-only reconciliation; nothing is replayed blindly, and application
+writers are not restarted on unsettled stores.
+
+**Future VM import.** The capability may be prepared and rehearsed on isolated
+VM-compatible targets. Execution on the deployment VM requires a **separate
+explicit Leader execution authorization**, a compatible deployed release, an
+identified qualified pre-import recovery point, the pinned target fingerprint,
+the VM operations lock and the existing pinned-host-key operator SSH transport.
+A non-empty target is refused; local reset permission is never inferred as
+permission to delete VM data. No public PostgreSQL/MinIO/backend port, privilege
+reduction, ingress/TLS change, release-trust change, cloud-resource change or
+SSH restriction change is authorized. The VM-side package copy is removed after
+import; generated credentials reach the lecturer only through a Leader-controlled
+secure location, as [CT15.F-admin-account](#adr013-ct15f-admin-account--trial-accounts-per-role) requires.
+
+**Preserved decisions.** [T1](#adr002-t1--ct15target-guard-trusted-disposable-target-verification)
+and the canonical loader's cluster-bound attestation are unchanged; no production
+or VM database is marked disposable. The
+[deployment-target execution limit](#adr013-demonstration-seeding-limitation)
+continues to bind the seed SQL: this record supplies a separately authorized
+procedure only for importing this portable package under its own gates, and does
+not permit running seed SQL against a shared, staging or production database.
+Flyway migrations, Spring Boot startup, normal Compose initialization, default CI,
+release/deployment workflows, APIs, persistence, the CT17-P6 runtime matrix and
+security controls are unchanged. The operator implementation lives in the
+external automation toolkit; no repository file or structure is added.
+
+**Term and reuse.** The exception ends at the earliest of the end of the
+Semester 261 academic demonstration and grading, a superseding Leader decision,
+or completion of the single authorized VM import. Any other target, a second VM
+import, data deletion on a VM or general production seeding requires a new
+explicit decision. Author verification of the toolkit and rehearsals remains
+separate from independent review and formal acceptance.
