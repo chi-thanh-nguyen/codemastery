@@ -53,9 +53,11 @@ after boot. `RECOVERY_ACK_WAIT_SECONDS=1800` bounds prepare's optional full-rece
 wait. The entire runner SSH operation, including Prepare and polling, stops before
 the job's final ten minutes reserved for cleanup; status requests also fit that
 deadline. The workflow closes the NSG gate before its outside scan/report. An
-operation timeout leaves the remote outcome unknown: inspect capture/hold/deployment
-state through the operator path without automatic retry or resume. Receipt timeout
-retains the hold; runner loss still needs operator cleanup.
+operation timeout or cancellation leaves the remote outcome unknown: inspect
+capture/hold/deployment state through the operator path without automatic retry or
+resume. Receipt timeout retains the hold. Cancellation stops runner SSH process
+groups before gate cleanup; it does not prove the remote operation stopped. Runner
+loss still needs operator cleanup.
 [Recovery](recovery.md) owns timer/publisher setup and failure handling.
 
 Before `prepare`, the Leader must reserve time for capture, qualification and the

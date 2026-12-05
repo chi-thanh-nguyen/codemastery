@@ -968,6 +968,128 @@ class ManualReadiness(unittest.TestCase):
                 subprocess.run(['bash', '-e', '-c', cleanup], cwd=directory, env=env, check=True)
                 with open(os.path.join(directory, 'cleanup')) as handle: self.assertEqual('closed', handle.read())
 
+    def test_workflow_cancellation_reaps_ssh_groups_before_cleanup_without_replay(self):
+        with open(os.path.join(ROOT, '.github/workflows/deploy.yml')) as handle: workflow = handle.read()
+        def step(name):
+            section = workflow.split('      - name: ' + name + '\n', 1)[1].split('\n      - name:', 1)[0]
+            if '        run: |\n' in section:
+                return textwrap.dedent(section.split('        run: |\n', 1)[1])
+            return section.split('        run: ', 1)[1].splitlines()[0]
+        for phase in ('transport', 'prepare', 'receipt'):
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                with self.subTest(phase=phase, signum=signum), tempfile.TemporaryDirectory() as directory:
+                    for relative in ('infrastructure/vm/cd/cd.py', 'infrastructure/release/release.py'):
+                        target = os.path.join(directory, relative)
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        shutil.copyfile(os.path.join(ROOT, relative), target)
+                    slow = ('echo "$$" > "$RUNNER_TEMP/active"\n'
+                            'bash -c \'exec 9>"$RUNNER_TEMP/liveness"; printf ready >&9; sleep 20\' &\n'
+                            'wait\nprintf late > "$RUNNER_TEMP/late"\n')
+                    fifo = os.path.join(directory, 'liveness')
+                    os.mkfifo(fifo)
+                    alive = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+                    result = {'capture': {'set_id': 'fixture', 'manifest_sha256': 'ab' * 32}}
+                    scripts = {
+                        'vm-transport.sh': ('if [[ "$1" == check ]]; then\n' +
+                            (slow if phase == 'transport' else ':\n') + '\nelse\n' + slow + '\nfi\n'),
+                        'deploy-release.sh': ('printf "prepare\\n" >> "$RUNNER_TEMP/calls"\n'
+                            'printf held > "$RUNNER_TEMP/hold"\n' +
+                            (slow if phase == 'prepare' else
+                             'printf \'%s\' \'' + json.dumps(result) + '\' > "$RUNNER_TEMP/result.json"\n')),
+                        'nsg-gate.sh': 'printf closed > "$RUNNER_TEMP/cleanup"\n'}
+                    for name, body in scripts.items():
+                        with open(os.path.join(directory, 'infrastructure/vm/cd', name), 'w') as handle:
+                            handle.write('#!/bin/bash\n' + body)
+                    with open(os.path.join(directory, 'dispatch.json'), 'w') as handle:
+                        json.dump({'request': {'operation': 'prepare', 'version': 'v1.0.0',
+                                              'recovery_set': '', 'recovery_manifest_sha256': ''}}, handle)
+                    script = os.path.join(directory, 'step.sh')
+                    with open(script, 'w') as handle: handle.write(step('Run the operation over SSH'))
+                    env = dict(os.environ, RUNNER_TEMP=directory, RECOVERY_ACK_WAIT_SECONDS='1800',
+                               DEPLOYMENT_JOB_DEADLINE=str(time.monotonic() + 7200))
+                    proc = subprocess.Popen(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', script],
+                                            cwd=directory, env=env, stdout=subprocess.PIPE,
+                                            stderr=subprocess.PIPE, start_new_session=True)
+                    group = None
+                    try:
+                        active = os.path.join(directory, 'active')
+                        until = time.monotonic() + 5
+                        while not os.path.exists(active) and time.monotonic() < until:
+                            time.sleep(0.01)
+                        self.assertTrue(os.path.exists(active), 'synthetic SSH boundary was not reached')
+                        with open(active) as handle: group = os.getpgid(int(handle.read()))
+                        ready = b''
+                        while not ready and time.monotonic() < until:
+                            try: ready = os.read(alive, 5)
+                            except BlockingIOError: pass
+                            if not ready: time.sleep(0.01)
+                        self.assertEqual(b'ready', ready, 'descendant did not open its liveness pipe')
+                        os.kill(proc.pid, signum)  # The runner signals the entry PID, not its process group.
+                        try:
+                            stdout, stderr = proc.communicate(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            self.fail('cancelled step left a driver/descendant holding its output pipes')
+                        self.assertEqual(128 + signum, proc.returncode, (stdout, stderr))
+                        self.assertIn(b'remote outcome is unknown', stderr)
+                        self.assertIn(b'do not retry or resume automatically', stderr)
+                        try: remaining = os.read(alive, 1)
+                        except BlockingIOError: self.fail('SSH descendant is still alive after cancellation')
+                        self.assertEqual(b'', remaining)
+                        self.assertFalse(os.path.exists(os.path.join(directory, 'late')))
+                        if phase != 'transport':
+                            with open(os.path.join(directory, 'calls')) as handle:
+                                self.assertEqual(['prepare'], handle.read().splitlines())
+                            with open(os.path.join(directory, 'hold')) as handle:
+                                self.assertEqual('held', handle.read())
+                        else:
+                            self.assertFalse(os.path.exists(os.path.join(directory, 'calls')))
+                        # The separate liveness pipe also covers captured receipt-status output.
+                        subprocess.run(['bash', '-e', '-c', step('Close the temporary SSH network gate')],
+                                       cwd=directory, env=env, check=True)
+                        with open(os.path.join(directory, 'cleanup')) as handle:
+                            self.assertEqual('closed', handle.read())
+                    finally:
+                        for pid in (group, proc.pid if proc.poll() is None else None):
+                            if pid is not None:
+                                try: os.killpg(pid, signal.SIGKILL)
+                                except ProcessLookupError: pass
+                        proc.communicate()
+                        os.close(alive)
+
+    def test_cancellation_during_spawn_and_cleanup_still_reaps_the_group(self):
+        previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        for signum in previous:
+            with self.subTest(signum=signum):
+                proc = mock.Mock(pid=12345, stdout=None, stderr=None)
+                def start(*args, **kwargs):
+                    signal.raise_signal(signum)
+                    return proc
+                def kill(*args):
+                    signal.raise_signal(signal.SIGINT)
+                    signal.raise_signal(signal.SIGTERM)
+                with mock.patch.object(cd.subprocess, 'Popen', side_effect=start), \
+                     mock.patch.object(cd.os, 'killpg', side_effect=kill) as terminate:
+                    with self.assertRaises(cd.OperationCancelled):
+                        cd.run_operation(['unused'], time.monotonic() + 7200)
+                    terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                    proc.wait.assert_called_once_with()
+                self.assertEqual(previous, {sig: signal.getsignal(sig) for sig in previous})
+
+    def test_receipt_supervision_preserves_fresh_success_and_command_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, 'result.json')
+            with open(path, 'w') as handle: json.dump({'result': 'READY_FRESH'}, handle)
+            args = ['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                    '--receipt-result', path, '--receipt-seconds', '1800', '--', 'unused']
+            with mock.patch.object(cd, 'run_operation', return_value=0), \
+                 mock.patch.object(cd, 'read_recovery_status') as status:
+                self.assertEqual(0, cd.main(args))
+                status.assert_not_called()
+            with mock.patch.object(cd, 'run_operation', return_value=7), \
+                 mock.patch.object(cd, 'wait_for_receipt') as receipt:
+                self.assertEqual(7, cd.main(args))
+                receipt.assert_not_called()
+
     def test_shutdown_window_preserves_existing_cost_policy(self):
         at = datetime.datetime(2026, 12, 5, 22, 0, tzinfo=datetime.timezone.utc)
         with self.assertRaises(rel.Refused): cd.check_window('00:00', 'prepare', at)

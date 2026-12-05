@@ -232,15 +232,15 @@ jobs:
           [[ "$version" == - ]] || args+=(--version "$version")
           [[ "$rset" == - ]] || args+=(--recovery-set "$rset" --recovery-manifest-sha256 "$rsha")
           [[ "$op" != deploy ]] || args+=(--context-file "$RUNNER_TEMP/context.json")
-          python3 infrastructure/vm/cd/cd.py run-operation --job-deadline "$DEPLOYMENT_JOB_DEADLINE" -- \
+          receipt_args=()
+          if [[ "$op" == prepare && -n "$RECOVERY_ACK_WAIT_SECONDS" ]]; then
+            receipt_args=(--receipt-result "$RUNNER_TEMP/result.json" --receipt-seconds "$RECOVERY_ACK_WAIT_SECONDS")
+          fi
+          exec python3 infrastructure/vm/cd/cd.py run-operation --job-deadline "$DEPLOYMENT_JOB_DEADLINE" "${receipt_args[@]}" -- \
             bash -euo pipefail -c '
               bash infrastructure/vm/cd/vm-transport.sh check
               bash infrastructure/vm/cd/deploy-release.sh "$@" > /dev/null
             ' _ "${args[@]}"
-          if [[ "$op" == prepare && -n "$RECOVERY_ACK_WAIT_SECONDS" ]]; then
-            python3 infrastructure/vm/cd/cd.py wait-ack --result "$RUNNER_TEMP/result.json" \
-              --seconds "$RECOVERY_ACK_WAIT_SECONDS" --job-deadline "$DEPLOYMENT_JOB_DEADLINE"
-          fi
       - name: Close the temporary SSH network gate
         if: always() && vars.NSG_NAME != ''
         timeout-minutes: 5

@@ -17,6 +17,7 @@ pinned Leader as the release admission); changing them is a reviewed code change
 """
 import argparse
 import base64
+from contextlib import contextmanager
 import datetime
 import hashlib
 import ipaddress
@@ -258,39 +259,74 @@ def receipt_cleanup_deadline(job_deadline):
     return deadline - CLEANUP_RESERVE_SECONDS
 
 
+class OperationCancelled(BaseException):
+    def __init__(self, signum):
+        self.signum = signum
+
+
+def cancel_operation(signum, _frame):
+    raise OperationCancelled(signum)
+
+
+@contextmanager
+def cancellation_signals(handler=cancel_operation):
+    previous = {sig: signal.signal(sig, handler) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for sig, old in previous.items():
+            signal.signal(sig, old)
+
+
+@contextmanager
+def ssh_process(command, **kwargs):
+    """Own the group through cancellation, including signals arriving during spawn."""
+    proc = None
+    pending = []
+
+    def cancel(signum, _frame):
+        if proc is None:
+            pending.append(signum)
+        else:
+            raise OperationCancelled(signum)
+
+    with cancellation_signals(cancel):
+        try:
+            proc = subprocess.Popen(command, start_new_session=True, **kwargs)
+            if pending:
+                raise OperationCancelled(pending[0])
+            yield proc
+        finally:
+            # A second cancellation must not interrupt group termination/reaping.
+            with cancellation_signals(signal.SIG_IGN):
+                if proc is not None:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    proc.wait()
+                    for stream in (proc.stdout, proc.stderr):
+                        if stream is not None:
+                            stream.close()
+
+
 def run_operation(command, job_deadline):
     """Bound the complete runner operation, including Prepare, before gate cleanup."""
     deadline = receipt_cleanup_deadline(job_deadline)
     if deadline <= time.monotonic():
         refuse("insufficient job time for the operation and SSH gate cleanup; nothing was started")
-    proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True)
     try:
-        return proc.wait(timeout=max(0, deadline - time.monotonic()))
-    except BaseException as exc:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.wait()
-        if isinstance(exc, subprocess.TimeoutExpired):
-            refuse("operation stopped to reserve SSH network-gate cleanup time; remote outcome is unknown. "
-                   "Inspect capture/hold/deployment state through the operator path; do not retry or resume automatically")
-        raise
+        with ssh_process(command, stdin=subprocess.DEVNULL) as proc:
+            return proc.wait(timeout=max(0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        refuse("operation stopped to reserve SSH network-gate cleanup time; remote outcome is unknown. "
+               "Inspect capture/hold/deployment state through the operator path; do not retry or resume automatically")
 
 
 def read_recovery_status(timeout):
     command = ["bash", os.path.join(os.path.dirname(__file__), "vm-transport.sh"), "ops", "status"]
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-    try:
+    with ssh_process(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         stdout, _ = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        # Killing only bash leaves SSH/authentication children holding the pipes.
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.communicate()
-        raise
     if proc.returncode:
         refuse("recovery status could not be authenticated; application remains held")
     return json.loads(stdout)
@@ -328,6 +364,15 @@ def wait_for_ack(result, seconds, read_status, clock=time.monotonic, sleep=time.
     result["blockers"] = list(result.get("blockers") or []) + [
         reason + " Application remains held. Inspect publisher or approve resume before any deployment attempt."]
     return False
+
+
+def wait_for_receipt(path, seconds, job_deadline):
+    result = rel.load_json(path, "prepare result")
+    if result.get("result") == "READY_FRESH":
+        return 0
+    ready = wait_for_ack(result, seconds, read_recovery_status, job_deadline=job_deadline)
+    rel.write_json(path, result)
+    return 0 if ready else 3
 
 
 def external_checks(origin, address, ports=PUBLIC_PORTS, timeout=8):
@@ -490,6 +535,8 @@ def main(argv=None):
     s.add_argument("--job-deadline", type=float)
     s = sub.add_parser("run-operation")
     s.add_argument("--job-deadline", required=True, type=float)
+    s.add_argument("--receipt-result")
+    s.add_argument("--receipt-seconds")
     s.add_argument("command", nargs=argparse.REMAINDER)
     a = p.parse_args(argv)
     try:
@@ -497,7 +544,15 @@ def main(argv=None):
             command = a.command[1:] if a.command[:1] == ["--"] else a.command
             if not command:
                 refuse("run-operation needs a command")
-            return run_operation(command, a.job_deadline)
+            with cancellation_signals():
+                if bool(a.receipt_result) != bool(a.receipt_seconds):
+                    refuse("receipt polling needs both a result path and wait seconds")
+                if a.receipt_seconds:
+                    ack_wait_seconds(a.receipt_seconds)
+                status = run_operation(command, a.job_deadline)
+                if status or not a.receipt_result:
+                    return status
+                return wait_for_receipt(a.receipt_result, a.receipt_seconds, a.job_deadline)
         elif a.cmd == "window":
             receipt_wait = os.environ.get("RECOVERY_ACK_WAIT_SECONDS", "")
             if a.operation == "prepare" and receipt_wait:
@@ -507,12 +562,8 @@ def main(argv=None):
             check_window(os.environ.get("VM_SHUTDOWN_UTC", ""), a.operation)
             print("Maintenance window check passed.")
         elif a.cmd == "wait-ack":
-            result = rel.load_json(a.result, "prepare result")
-            if result.get("result") == "READY_FRESH":
-                return 0
-            ready = wait_for_ack(result, a.seconds, read_recovery_status, job_deadline=a.job_deadline)
-            rel.write_json(a.result, result)
-            return 0 if ready else 3
+            with cancellation_signals():
+                return wait_for_receipt(a.result, a.seconds, a.job_deadline)
         elif a.cmd == "nsg-check":
             check_nsg(rel.load_json(a.nsg, "NSG"), a.run, a.priority, a.source, a.destination, a.opened)
             print("NSG scope and temporary-rule checks passed.")
@@ -546,6 +597,11 @@ def main(argv=None):
             if (dispatch or {}).get("request", {}).get("operation") in ("deploy", "verify") and \
                     (not external or external.get("problems")):
                 return 1
+    except OperationCancelled as exc:
+        print("CANCELLED: runner SSH processes stopped; remote outcome is unknown. "
+              "Inspect capture/hold/deployment state through the operator path; "
+              "do not retry or resume automatically", file=sys.stderr)
+        return 128 + exc.signum
     except rel.Refused as exc:
         print("REFUSED: %s" % exc, file=sys.stderr)
         return 2
