@@ -4469,42 +4469,102 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         return now.plusSeconds(30L * 86400).truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString();
     }
 
-    /** Same fail-closed policy as the seed suite's databaseProcess; no provider diagnostics escape. */
+    private static final java.util.function.BiConsumer<Throwable, IllegalStateException> QA05_NO_OBSERVER =
+            (source, token) -> { };
+
+    private static boolean qa05Fatal(Throwable failure) {
+        return failure instanceof VirtualMachineError || failure instanceof ThreadDeath;
+    }
+
+    /** Retain only sanitized diagnostics in the shared fence; observers qualify test injections by identity. */
+    private static IllegalStateException qa05SeedLoss(String message, Throwable source,
+            java.util.function.BiConsumer<Throwable, IllegalStateException> observer) {
+        var safe = new IllegalStateException(message + " (diagnostics withheld)");
+        recordIsolationLoss(safe);
+        observer.accept(source, safe);
+        return safe;
+    }
+
     private static org.testcontainers.containers.Container.ExecResult qa05SeedProcess(
             java.util.concurrent.Callable<org.testcontainers.containers.Container.ExecResult> process) {
+        return qa05SeedProcess(process, QA05_NO_OBSERVER);
+    }
+
+    /** Every failed exec has unknown completion. Recording a fence never converts an Error to success. */
+    private static org.testcontainers.containers.Container.ExecResult qa05SeedProcess(
+            java.util.concurrent.Callable<org.testcontainers.containers.Container.ExecResult> process,
+            java.util.function.BiConsumer<Throwable, IllegalStateException> observer) {
         try { return process.call(); }
-        catch (Exception | LinkageError | AssertionError unknown) {
+        catch (Exception | Error unknown) {
             if (unknown instanceof InterruptedException) Thread.currentThread().interrupt();
-            var safe = new IllegalStateException("QA05 seed process completion unknown (diagnostics withheld)");
-            recordIsolationLoss(safe);
+            var safe = qa05SeedLoss("QA05 seed process completion unknown", unknown, observer);
+            if (qa05Fatal(unknown)) throw (Error) unknown;
             throw safe;
         }
     }
 
-    /** Ownership discovery and attestation restoration are independent, even after partial setup. */
     private static void qa05SeedSetup(Runnable seed, Runnable ownership, Runnable restoration) {
+        qa05SeedSetup(seed, ownership, restoration, QA05_NO_OBSERVER);
+    }
+
+    /** Ownership discovery and attestation restoration are independent, even after partial setup. */
+    private static void qa05SeedSetup(Runnable seed, Runnable ownership, Runnable restoration,
+            java.util.function.BiConsumer<Throwable, IllegalStateException> observer) {
         Throwable failure = null;
         try { seed.run(); }
         catch (RuntimeException | Error thrown) { failure = thrown; }
         boolean interrupted = Thread.interrupted();
-        // A returned exec result proves exit, including a nonzero exit. An exception does not.
-        if (isolationLoss() == null) {
-            try { ownership.run(); }
-            catch (RuntimeException | Error unknown) {
-                var safe = new IllegalStateException("QA05 seed ownership unknown (diagnostics withheld)");
-                recordIsolationLoss(safe);
-                if (failure == null) failure = safe; else failure.addSuppressed(safe);
+        try {
+            // A returned exec result proves exit, including a nonzero exit. An exception does not.
+            if (isolationLoss() == null) {
+                try { ownership.run(); }
+                catch (RuntimeException | Error unknown) {
+                    var safe = qa05SeedLoss("QA05 seed ownership unknown", unknown, observer);
+                    Throwable reported = qa05Fatal(unknown) ? unknown : safe;
+                    if (failure == null) failure = reported; else if (failure != reported) failure.addSuppressed(reported);
+                }
             }
+            try { restoration.run(); }
+            catch (RuntimeException | Error unknown) {
+                var safe = qa05SeedLoss("QA05 seed attestation restoration failed", unknown, observer);
+                Throwable reported = qa05Fatal(unknown) ? unknown : safe;
+                if (failure == null) failure = reported; else if (failure != reported) failure.addSuppressed(reported);
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
-        try { restoration.run(); }
-        catch (RuntimeException | Error unknown) {
-            var safe = new IllegalStateException("QA05 seed attestation restoration failed (diagnostics withheld)");
-            recordIsolationLoss(safe);
-            if (failure == null) failure = safe; else failure.addSuppressed(safe);
-        }
-        if (interrupted) Thread.currentThread().interrupt();
         if (failure instanceof Error error) throw error;
         if (failure != null) throw (RuntimeException) failure;
+    }
+
+    /** A regression's final reset has the same fail-closed obligation as setup restoration. */
+    private static void qa05FinalAttestationReset(Runnable restoration) {
+        try { restoration.run(); }
+        catch (RuntimeException | Error unknown) {
+            var safe = qa05SeedLoss("QA05 final attestation reset failed", unknown, QA05_NO_OBSERVER);
+            if (qa05Fatal(unknown)) throw (Error) unknown;
+            throw safe;
+        }
+    }
+
+    /** A reached injection source and its exact sanitized token are distinct from infrastructure failures. */
+    private static final class Qa05FailureQualification {
+        private final Set<Throwable> reached = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        private final Map<Throwable, IllegalStateException> tokens = new java.util.IdentityHashMap<>();
+        private final List<Throwable> orderedTokens = new ArrayList<>();
+
+        void reached(Throwable source) { reached.add(source); }
+        void observed(Throwable source, IllegalStateException token) {
+            if (reached.contains(source)) {
+                tokens.put(source, token);
+                orderedTokens.add(token);
+            }
+        }
+        boolean retire() {
+            Set<Throwable> own = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            own.addAll(orderedTokens);
+            return !orderedTokens.isEmpty() && clearSimulatedIsolationLosses(orderedTokens.getFirst(), own);
+        }
     }
 
     /** Database-level setting, not current_setting from an already-open pooled session. */
@@ -4560,7 +4620,8 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         }
 
         @ParameterizedTest
-        @CsvSource({"success,false", "success,true", "nonzero,false", "ownership,true", "restore,true", "both,true", "unknown,true", "interrupted,false"})
+        @CsvSource({"success,false", "success,true", "nonzero,false", "ownership,true", "restore,true", "both,true",
+                "unknown,true", "interrupted,false", "error,true", "fatal,false"})
         void setupFailuresRestorePriorSettingAndFenceUnsafeCleanup(String fault, boolean priorPresent) {
             String original = qa05Attestation();
             String prior = priorPresent ? "prior:'quoted'" : null;
@@ -4569,7 +4630,16 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             var deleted = new java.util.concurrent.atomic.AtomicBoolean();
             var processExited = new java.util.concurrent.atomic.AtomicBoolean();
             var knownFailure = new IllegalStateException("confirmed seed failure");
-            Throwable simulated = null;
+            var ownershipFailure = new IllegalStateException("injected ownership diagnostics");
+            var restorationFailure = new IllegalStateException("injected restoration diagnostics");
+            Throwable processFailure = switch (fault) {
+                case "interrupted" -> new InterruptedException("injected provider diagnostics");
+                case "error" -> new java.util.ServiceConfigurationError("injected provider diagnostics");
+                case "fatal" -> new StackOverflowError("safely injected; no recursive execution");
+                default -> new java.io.IOException("injected provider diagnostics");
+            };
+            var qualification = new Qa05FailureQualification();
+            Throwable bodyFailure = null;
             try {
                 qa05Attestation(prior);
                 Runnable setup = () -> qa05SeedSetup(() -> {
@@ -4578,52 +4648,163 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                         var result = POSTGRES.execInContainer("psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
                                 "-U", POSTGRES.getUsername(), "-d", POSTGRES.getDatabaseName(),
                                 "-c", fault.equals("nonzero") ? "SELECT 1/0" : "SELECT 1");
-                        processExited.set(true); // Witness retained only by fault injection, hidden from the harness.
-                        if (fault.equals("unknown")) throw new java.io.IOException("credential-bearing provider diagnostics");
-                        if (fault.equals("interrupted")) throw new InterruptedException("provider diagnostics");
+                        processExited.set(true); // Fault injector's exit witness, unavailable to the harness.
+                        if (Set.of("unknown", "interrupted", "error", "fatal").contains(fault)) {
+                            qualification.reached(processFailure);
+                            if (processFailure instanceof Error error) throw error;
+                            throw (Exception) processFailure;
+                        }
                         return result;
-                    });
+                    }, qualification::observed);
                     if (exit.getExitCode() != 0 || fault.equals("both")) throw knownFailure;
                 }, () -> {
                     ownershipRead.set(true);
-                    if (fault.equals("ownership") || fault.equals("both")) throw new IllegalStateException("SQL diagnostics");
+                    if (fault.equals("ownership") || fault.equals("both")) {
+                        qualification.reached(ownershipFailure);
+                        throw ownershipFailure;
+                    }
                 }, () -> {
                     restored.set(true);
-                    qa05Attestation(prior);
-                    if (fault.equals("restore") || fault.equals("both")) throw new IllegalStateException("SQL diagnostics");
-                });
+                    qa05Attestation(prior); // A real failure here never reaches the injection checkpoint.
+                    if (fault.equals("restore") || fault.equals("both")) {
+                        qualification.reached(restorationFailure);
+                        throw restorationFailure;
+                    }
+                }, qualification::observed);
                 if (fault.equals("success")) setup.run();
                 else {
-                    var failure = assertThrows(IllegalStateException.class, setup::run);
+                    Throwable failure = fault.equals("fatal")
+                            ? assertThrows(Error.class, setup::run) : assertThrows(IllegalStateException.class, setup::run);
                     if (fault.equals("nonzero") || fault.equals("both")) assertSame(knownFailure, failure);
-                    else assertNull(failure.getCause(), "Do not retain credential-bearing diagnostics");
-                    if (fault.equals("both")) assertEquals(2, failure.getSuppressed().length);
+                    else if (fault.equals("fatal")) assertSame(processFailure, failure);
+                    else assertNull(failure.getCause(), "Do not retain provider diagnostics");
+                    if (fault.equals("both")) {
+                        assertEquals(2, failure.getSuppressed().length);
+                        assertSame(qualification.tokens.get(ownershipFailure), failure.getSuppressed()[0]);
+                        assertSame(qualification.tokens.get(restorationFailure), failure.getSuppressed()[1]);
+                    } else if (!fault.equals("nonzero")) {
+                        assertFalse(qualification.orderedTokens.isEmpty(), "Every injected unknown completion must record its exact token");
+                        assertSame(qualification.orderedTokens.getFirst(), isolationLoss());
+                        if (!fault.equals("fatal")) assertSame(isolationLoss(), failure);
+                    }
                 }
-                simulated = isolationLoss();
                 if (fault.equals("interrupted")) assertTrue(Thread.interrupted(), "Preserve caller interrupt after finalizers");
                 assertTrue(restored.get(), "Restoration is independent of ownership/process success");
                 assertEquals(prior, qa05Attestation(), "Restore actual prior value or absence");
-                assertEquals(!Set.of("unknown", "interrupted").contains(fault), ownershipRead.get());
+                assertEquals(!Set.of("unknown", "interrupted", "error", "fatal").contains(fault), ownershipRead.get());
                 if (Set.of("success", "nonzero").contains(fault)) {
-                    assertNull(simulated);
+                    assertNull(isolationLoss());
                     cleanupSharedPostgresql(() -> deleted.set(true));
                     assertTrue(deleted.get(), "Known process exit permits owned cleanup");
                 } else {
-                    assertNotNull(simulated);
+                    assertNotNull(isolationLoss());
+                    assertNull(isolationLoss().getCause(), "The ledger retains no provider diagnostics");
                     assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> deleted.set(true)));
                     assertFalse(deleted.get());
                     assertThrows(IllegalStateException.class, () -> requireSharedPostgresqlIsolation());
                 }
+            } catch (RuntimeException | Error failure) {
+                bodyFailure = failure;
+                throw failure;
             } finally {
-                // These callbacks spawn no remote process. Retire only their exact simulated losses.
-                Thread.interrupted();
-                qa05Attestation(original);
-                if (simulated != null) {
-                    assertTrue(processExited.get(), "Only this test's confirmed process exit permits retiring its simulation");
-                    Set<Throwable> own = new java.util.HashSet<>(); own.add(simulated);
-                    if (fault.equals("both")) own.addAll(List.of(knownFailure.getSuppressed()));
-                    assertTrue(clearSimulatedIsolationLosses(simulated, own));
+                boolean interrupted = Thread.interrupted();
+                try {
+                    qa05FinalAttestationReset(() -> qa05Attestation(original));
+                    if (!qualification.orderedTokens.isEmpty()) {
+                        assertTrue(processExited.get(), "Only confirmed process exit permits retiring its simulation");
+                        assertTrue(qualification.retire(), "Never retire unrecognized or concurrent isolation losses");
+                    }
+                } catch (RuntimeException | Error cleanupFailure) {
+                    if (bodyFailure == null) throw cleanupFailure;
+                    bodyFailure.addSuppressed(cleanupFailure);
+                } finally {
+                    if (interrupted) Thread.currentThread().interrupt();
                 }
+            }
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"restoration", "final-reset"})
+        void realRestorationFailuresRemainFencedInAnIsolatedJvm(String stage) throws Exception {
+            // A genuine loss must never be cleared for suite continuity. Its JVM owns a separate container.
+            var output = java.nio.file.Files.createTempFile("qa05-isolation-", ".log");
+            Process child = null;
+            try {
+                child = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                        "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                        Qa05IsolationProbe.class.getName(), stage).redirectErrorStream(true).redirectOutput(output.toFile()).start();
+                assertTrue(child.waitFor(60, TimeUnit.SECONDS), "Isolated restoration probe did not settle");
+                String transcript = java.nio.file.Files.readString(output);
+                String checkpoints = transcript.lines().filter(line -> line.startsWith("QA05 PROBE "))
+                        .collect(Collectors.joining("; "));
+                assertEquals(0, child.exitValue(), "Isolated restoration probe failed; diagnostics withheld; " + checkpoints);
+                assertTrue(transcript.contains("QA05 RESTORATION FENCE PASS " + stage));
+            } finally {
+                if (child != null && child.isAlive()) {
+                    child.destroyForcibly();
+                    assertTrue(child.waitFor(20, TimeUnit.SECONDS), "Isolated probe process did not terminate");
+                }
+                java.nio.file.Files.deleteIfExists(output);
+            }
+        }
+    }
+
+    /** Deliberately retains a real loss until this isolated JVM and its disposable PostgreSQL exit. */
+    public static final class Qa05IsolationProbe extends IntegrationTestLifecycle {
+        public static void main(String[] args) {
+            var qualification = new Qa05FailureQualification();
+            var ownership = new IllegalStateException("intentional ownership injection");
+            var restoration = new IllegalStateException("intentional restoration injection");
+            var primary = new IllegalStateException("confirmed seed failure");
+            var infrastructure = new AtomicReference<RuntimeException>();
+            var observed = new java.util.IdentityHashMap<Throwable, IllegalStateException>();
+            java.util.function.BiConsumer<Throwable, IllegalStateException> observer = (source, token) -> {
+                qualification.observed(source, token);
+                observed.put(source, token);
+            };
+            Runnable actualSqlFailure = () -> {
+                try (var connection = java.sql.DriverManager.getConnection(
+                        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                     var statement = connection.createStatement()) {
+                    statement.execute("SELECT 1/0");
+                    fail("Expected real PostgreSQL failure");
+                } catch (SQLException failure) {
+                    assertEquals("22012", failure.getSQLState());
+                    var actual = new IllegalStateException("real restoration statement failed", failure);
+                    infrastructure.set(actual);
+                    throw actual;
+                }
+            };
+            try {
+                var failure = assertThrows(IllegalStateException.class, () -> qa05SeedSetup(() -> { throw primary; },
+                        () -> { qualification.reached(ownership); throw ownership; }, () -> {
+                            if (args[0].equals("restoration")) actualSqlFailure.run();
+                            qualification.reached(restoration); throw restoration;
+                        }, observer));
+                assertSame(primary, failure);
+                assertEquals(2, failure.getSuppressed().length);
+                assertSame(qualification.tokens.get(ownership), failure.getSuppressed()[0]);
+                if (args[0].equals("restoration")) {
+                    assertNotNull(infrastructure.get());
+                    assertFalse(qualification.reached.contains(restoration));
+                    assertFalse(qualification.tokens.containsKey(restoration));
+                    assertSame(observed.get(infrastructure.get()), failure.getSuppressed()[1]);
+                    assertNotSame(qualification.tokens.get(ownership), failure.getSuppressed()[1]);
+                    assertNull(failure.getSuppressed()[1].getCause(), "Sanitize the actual SQL error");
+                } else {
+                    assertSame(qualification.tokens.get(restoration), failure.getSuppressed()[1]);
+                    assertThrows(IllegalStateException.class, () -> qa05FinalAttestationReset(actualSqlFailure));
+                    assertNotNull(infrastructure.get());
+                }
+                boolean retired = qualification.retire();
+                System.out.println("QA05 PROBE " + args[0] + " actual SQL failure reached; retired=" + retired);
+                assertFalse(retired, "A real loss cannot be retired with the reached injection tokens");
+                var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+                assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> deleted.set(true)));
+                assertFalse(deleted.get());
+                assertThrows(IllegalStateException.class, () -> new Qa05IsolationProbe().requireSharedPostgresqlIsolation());
+                System.out.println("QA05 RESTORATION FENCE PASS " + args[0]);
+            } finally {
+                POSTGRES.stop(); // This JVM's entire owned fixture; never the parent test JVM's container.
             }
         }
     }
@@ -4852,6 +5033,14 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             for (UUID l : manual) as(p.learnerId(), Role.LEARNER, () -> learnerStates.complete(course, l));
             submit(p.learnerId(), p.placementQuizId(), q -> profile == 1 || profile == 2 && questionSkills.get(q) <= 7);
             assertStates(p.learnerId(), p.expected().masteryBySkill());
+            JsonNode map = json(call(new Operation(HttpMethod.GET, "/api/courses/" + course + "/mastery-map", null),
+                    bearer(p.learnerId())), 200);
+            Map<UUID, String> visibleStates = new HashMap<>();
+            map.get("skills").valueStream().forEach(node -> assertNull(visibleStates.put(
+                    UUID.fromString(node.get("id").asString()), node.get("state").asString()), "Duplicate Mastery Map skill"));
+            Map<UUID, String> expectedStates = new HashMap<>();
+            p.expected().masteryBySkill().forEach((id, state) -> expectedStates.put(id, state.getCode()));
+            assertEquals(expectedStates, visibleStates, "Full learner Mastery Map, including all Unknown skills");
             var expected = review ? p.discriminatingVariant().orElseThrow().expected() : p.expected();
             var next = expected.recommendations().getLast();
             assertRoute(p.learnerId(), p.enrollmentId(), expected.testOutLessonIds(), manual, next.type(), next.targetLessonId(), next.reason(), expected.divergence().total(), name);
@@ -4907,7 +5096,9 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             before.remove(simulation.skillId());
             var unassessed = new HashMap<>(masteryRows(user)); unassessed.remove(simulation.skillId());
             assertEquals(before, unassessed, "M07 no changes to any unassessed persisted skill");
+            var preHistory = committedHistory(p2.enrollmentId());
             for (UUID l : simulation.completedLessonIds()) as(user, Role.LEARNER, () -> learnerStates.complete(course, l));
+            assertEquals(preHistory, committedHistory(p2.enrollmentId()), "Manual completion never appends or rewrites history");
             var post = submit(user, simulation.quizId(), q -> true); // M01 all correct 6/6
             assertEquals(new BigDecimal("100.00"), post.scorePercentage());
             assertEquals("mastered", masteryRows(user).get(simulation.skillId()));
@@ -4915,7 +5106,9 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             assertEquals(before, after, "Practice writes exactly its assessed skill");
             assertEquals(unchangedRows, jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", user, simulation.skillId()));
             var finalHistory = committedHistory(p2.enrollmentId());
-            assertEquals(9, finalHistory.size(), "Placement run plus one new continue; manual completion does not rewrite history");
+            assertEquals(9, finalHistory.size(), "Placement run plus one new continue");
+            assertEquals(preHistory.size() + 1, finalHistory.size(), "The post-test submission appends exactly one recommendation");
+            assertEquals(preHistory, finalHistory.subList(1, finalHistory.size()), "All pre-submission history is preserved");
             assertEquals(RecommendationType.CONTINUE, finalHistory.getFirst().recommendationType());
             assertEquals(p2.lessons().get(8).id(), finalHistory.getFirst().lessonId());
             assertEquals("Continue with the next lesson in the course order.", finalHistory.getFirst().reason());
@@ -4988,19 +5181,20 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                     Clock.fixed(now, ZoneOffset.UTC), context);
         }
 
-        @ParameterizedTest @ValueSource(strings = {"started_at", "quiz_id", "attempt_number", "quiz_before_attempt", "submitted_before_started"})
+        @ParameterizedTest @ValueSource(strings = {"started_at", "quiz_id", "attempt_number", "attempt_number_correct", "quiz_before_attempt", "submitted_before_started"})
         void qa05M11ProductionTieBreakers(String tie) {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
             Instant t = Instant.parse("2026-12-01T08:00:00Z");
             UUID a = oneQuestionQuiz(1), b = oneQuestionQuiz(1);
             UUID low = a.toString().compareTo(b.toString()) < 0 ? a : b, high = low.equals(a) ? b : a;
             as(learner, Role.LEARNER, () -> {
-                if (tie.equals("attempt_number")) {
+                if (tie.startsWith("attempt_number")) {
+                    boolean secondCorrect = tie.equals("attempt_number_correct");
                     var first = at(t).start(course, low).attempt();
-                    at(t.plusSeconds(60)).submit(course, low, first.attemptId(), input(low, q -> true));
-                    assertEquals("mastered", masteryRows(learner).get(topology.skills().getFirst().id()));
+                    at(t.plusSeconds(60)).submit(course, low, first.attemptId(), input(low, q -> !secondCorrect));
+                    assertEquals(secondCorrect ? "weak" : "mastered", masteryRows(learner).get(topology.skills().getFirst().id()));
                     var second = at(t).start(course, low).attempt();
-                    at(t.plusSeconds(60)).submit(course, low, second.attemptId(), input(low, q -> false));
+                    at(t.plusSeconds(60)).submit(course, low, second.attemptId(), input(low, q -> secondCorrect));
                     assertEquals(2, second.attemptNumber());
                 } else if (tie.equals("submitted_before_started")) {
                     var winner = at(t).start(course, low).attempt();
@@ -5024,7 +5218,8 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                     at(t.plusSeconds(60)).submit(course, winnerQuiz, winner.attemptId(), input(winnerQuiz, q -> false));
                     at(t.plusSeconds(60)).submit(course, loserQuiz, loser.attemptId(), input(loserQuiz, q -> true));
                 }
-                assertEquals("weak", masteryRows(learner).get(topology.skills().getFirst().id()), "Production latest-evidence tuple " + tie);
+                assertEquals(tie.equals("attempt_number_correct") ? "mastered" : "weak",
+                        masteryRows(learner).get(topology.skills().getFirst().id()), "Production latest-evidence tuple " + tie);
                 var tuples = jdbc.queryForList("SELECT submitted_at,started_at,quiz_id,attempt_number FROM public.attempts WHERE user_id=? ORDER BY submitted_at,started_at,quiz_id::text,attempt_number", learner);
                 assertEquals(tie.equals("quiz_before_attempt") ? 3 : 2, tuples.size());
                 var runnerUp = tuples.get(tuples.size() - 2);
@@ -5034,6 +5229,13 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 } else {
                     assertEquals(runnerUp.get("submitted_at"), tuples.getLast().get("submitted_at"));
                     if (!tie.equals("started_at")) assertEquals(runnerUp.get("started_at"), tuples.getLast().get("started_at"));
+                }
+                if (tie.equals("quiz_before_attempt")) {
+                    assertEquals(low, runnerUp.get("quiz_id")); assertEquals(2, runnerUp.get("attempt_number"));
+                    assertEquals(high, tuples.getLast().get("quiz_id")); assertEquals(1, tuples.getLast().get("attempt_number"));
+                } else if (tie.startsWith("attempt_number")) {
+                    assertEquals(low, runnerUp.get("quiz_id")); assertEquals(low, tuples.getLast().get("quiz_id"));
+                    assertEquals(1, runnerUp.get("attempt_number")); assertEquals(2, tuples.getLast().get("attempt_number"));
                 }
                 assertEquals(1, masteryRows(learner).size(), "No unassessed writes");
                 return null;
