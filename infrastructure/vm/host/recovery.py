@@ -1466,7 +1466,7 @@ def restore_test(set_dir, manifest, ws, postgres_image, minio_image=None, docker
                "--tmpfs", "/var/lib/postgresql/data:rw,size=%dm" % (size_mb * 4), "-e", "POSTGRES_USER=cm_bootstrap",
                "-e", "POSTGRES_PASSWORD=" + bootstrap, "-e", "POSTGRES_DB=codemastery", postgres_image)
     try:
-        _wait(lambda: docker.run("exec", name, "pg_isready", "-U", "cm_bootstrap", "-d", "codemastery",
+        _wait(lambda: docker.run("exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "cm_bootstrap", "-d", "codemastery",
                                  ok_fail=True) is not None, 120, "restore PostgreSQL readiness")
         sink = subprocess.Popen([docker.binary, "exec", "-i", name, "sh", "-c", "umask 077; cat > /stage/postgres.dump"],
                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

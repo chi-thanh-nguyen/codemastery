@@ -35,6 +35,53 @@ service with a compatible forward release or an explicitly authorized coordinate
 restore of that point. Do not remove columns, change migration history or relax the
 schema/privilege gate to make an image rollback pass.
 
+## Setup and qualification — 5 December 2026
+
+The Project Leader authorized recovery setup/qualification in the current Codex
+chat, and separately approved a target budget of **USD 1/month** for private Azure
+Hot/LRS storage. Existing VM auto-shutdown is preserved. No production restore,
+new application release, risk acceptance or measured 24 h RPO / 48 h RTO is claimed.
+
+- Operator capture and isolated PostgreSQL/MinIO object/IAM restore qualified
+  `CMRS-20261205T103150Z-manual-36cb2109`, cut `2026-12-05T10:31:56Z`, manifest
+  `5e4e7244c97d1570ada4d9d512bdf2ef215b518af036cea4ff90617fe1f6cc78`.
+  All four receipt fields passed; 27 PostgreSQL tables were compared. The VM
+  acknowledged `VERIFIED_INDEPENDENT_AZURE+RESTORE_TESTED`, with no application hold;
+  subsequent rc.2 verification remained `VERIFIED`.
+- Independent encrypted custody, pinned producer, encrypted recipient key, Keychain
+  passphrase, private MinIO escrow, attested rc.2 artifacts and exact captured
+  image IDs are on the Leader workstation. No key/passphrase or escrow was sent
+  to GitHub or Azure. Azure receives encrypted components and public manifest only.
+- Storage account `cmrecovery1391772534`, East Asia, StorageV2 Hot/Standard_LRS;
+  private container `recovery`. Resource-filtered monthly budget
+  `codemastery-recovery-monthly` tracks USD 1 through 1 December 2027; it neither
+  caps spending nor sends notifications. Review Cost Management usage before
+  increasing data or cadence. Shared-key/public-blob access is disabled, HTTPS
+  and TLS 1.2 minimum enforced, network default deny with the current operator IP
+  admitted. The workstation's Entra user has Blob Data Contributor at that
+  container only. The NSG deployment identity has no storage permission.
+- The publisher's first successful launchd invocation independently re-verified,
+  restored and published the set to Azure with conditional creates, full readback
+  and completion marker last; ledger and VM receipt were read back. A preceding
+  manual attempt failed during isolated restore and did not record cloud success.
+- The per-user LaunchAgent is loaded, runs every 900 seconds and uses a committed
+  checkout under `~/CodeMasteryRecovery/tooling/`, OpenSSL 3 and Docker Desktop's
+  `/usr/local/bin`. A successful poll is not a promise that the workstation stays
+  awake/unlocked/online or that Entra tokens stay valid. Inspect `ledger/publisher.log`
+  and `recovery.py status`; renew `az login` interactively when needed.
+
+The actual capture exposed the initializer's Bash-only shell; both inventory paths
+now use `/bin/bash`, also verified on the local Community client. Failed capture
+cleanup restored services and retained partial encrypted evidence. PostgreSQL
+restore readiness now probes TCP 127.0.0.1 so the entrypoint's temporary Unix-only
+initialization server cannot be mistaken for the final server. Capture slots are
+06:00/14:00/22:00 UTC, preserving eight hours while avoiding the existing midnight
+shutdown. Timers may run once after boot; availability, periodic failure monitoring,
+offline key/passphrase copies and replacement-host recovery remain operational
+responsibilities. Never delete the last qualified point or treat cloud cost budget
+as a hard spending cap. See [Deployment](deployment.md#readiness-configuration--5-december-2026)
+for integration and protected workflow gates.
+
 ## Operational workflow
 
 ### Recovery custody and qualification
