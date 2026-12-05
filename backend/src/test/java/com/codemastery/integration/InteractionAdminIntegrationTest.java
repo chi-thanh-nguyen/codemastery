@@ -4354,4 +4354,305 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             }
         }
     }
+
+    /**
+     * QA06.metrics / B7-O11: every figure of {@code PlatformMetricsService} must equal a value that this class
+     * computes on its own with PostgreSQL queries over committed rows. The oracle never calls a module service
+     * or repository and never repeats the production code: it re-states ADR012 section 13.1 (CT13.metrics) and
+     * ADR005 section 6.1's latest-attempt tuple (submitted_at, started_at, quiz_id, attempt_number) in SQL.
+     *
+     * <p>The data is <em>shaped like</em> the {@code final-v1} dataset (README: one active Enrollment per
+     * profile Learner in a Course with twenty skills, no attempts, no mastery rows, no progress), plus a second
+     * Course with deliberate activity. The real {@code final-v1} SQL is not loaded here: it needs the attested
+     * disposable-database procedure of {@code SampleDataSeedIntegrationTest}. Hand-computed values are asserted
+     * next to the oracle so that a wrong oracle cannot pass silently.
+     */
+    @Nested
+    class SeededDatasetMetricsOracle {
+        private static final java.time.OffsetDateTime T0 = java.time.OffsetDateTime.parse("2026-11-15T00:00:00Z");
+        /** Stored Enrollment status of learners a..h of the activity Course. */
+        private static final String[] STATUS = {"active", "completed", "active", "active", "active", "left",
+                "completed", "active"};
+
+        @Autowired com.codemastery.modules.admin.application.reporting.PlatformMetricsService metrics;
+
+        private final String tag = "qa06-" + UUID.randomUUID();
+        private final List<UUID> courses = new ArrayList<>();
+        private UUID baseline, activity, control;
+        private final UUID[] enrollment = new UUID[8];
+
+        private record Oracle(long active, long completed, long left, long joined, long completedLearners,
+                              Integer rate, long pairs, java.math.BigDecimal average,
+                              List<com.codemastery.modules.admin.application.reporting.PlatformMetricsService
+                                      .SkillMasteryView> skills) {}
+
+        @BeforeEach void qa06Fixtures() {
+            UUID owner = user("instructor", "QA06 Owner");
+
+            // Baseline: shaped like final-v1 (three profile Learners, one active Enrollment each, twenty skills).
+            baseline = insertCourse(owner, "1 baseline", "published");
+            UUID baselineChapter = insertChapter(baseline);
+            insertLesson(baselineChapter, 1, "published");
+            insertLesson(baselineChapter, 2, "published");
+            for (int i = 1; i <= 20; i++) insertSkill(baseline, "S%02d".formatted(i));
+            for (int i = 1; i <= 3; i++) enroll(user("learner", "QA06 Profile " + i), baseline, "active");
+
+            // Activity: published Course with a hidden Lesson, every Enrollment status and quiz tie-break shape.
+            activity = insertCourse(owner, "2 activity", "published");
+            UUID chapter = insertChapter(activity);
+            UUID lesson1 = insertLesson(chapter, 1, "published");
+            UUID lesson2 = insertLesson(chapter, 2, "published");
+            UUID lesson3 = insertLesson(chapter, 3, "hidden");
+            UUID s1 = insertSkill(activity, "S01");
+            UUID s2 = insertSkill(activity, "S02");
+            insertSkill(activity, "S03");
+            UUID[] learner = new UUID[8];
+            for (int i = 0; i < 8; i++) {
+                learner[i] = user("learner", "QA06 Learner " + (char) ('a' + i));
+                enrollment[i] = enroll(learner[i], activity, STATUS[i]);
+            }
+            UUID outsider = user("learner", "QA06 Outsider");
+
+            // Only the two published Lessons decide completion; the hidden Lesson never counts.
+            progress(enrollment[0], lesson1); progress(enrollment[0], lesson2);                 // a: complete
+            progress(enrollment[1], lesson1);                                                   // b: stored completed, not complete
+            progress(enrollment[2], lesson1); progress(enrollment[2], lesson2); progress(enrollment[2], lesson3); // c: complete
+            progress(enrollment[3], lesson3);                                                   // d: hidden Lesson only
+            progress(enrollment[5], lesson1); progress(enrollment[5], lesson2);                 // f: left, excluded
+            progress(enrollment[6], lesson1); progress(enrollment[6], lesson2);                 // g: complete
+
+            mastery(learner[0], s1, "learning"); mastery(learner[1], s1, "mastered");
+            mastery(learner[2], s1, "weak"); mastery(learner[3], s1, "unknown");
+            mastery(learner[5], s1, "mastered");   // left: excluded
+            mastery(learner[6], s1, "mastered");
+            mastery(outsider, s1, "mastered");     // not enrolled: excluded
+            mastery(learner[0], s2, "mastered");
+
+            UUID practice = insertQuiz(activity, "practice");
+            UUID test = insertQuiz(activity, "test");
+            UUID diagnostic = insertQuiz(activity, "diagnostic");
+            // a/practice: equal submitted_at, started_at decides, the unsubmitted attempt never wins.
+            insertAttempt(learner[0], practice, 1, 10, 30, "33.33");
+            insertAttempt(learner[0], practice, 2, 0, 30, "100.00");
+            insertAttempt(learner[0], practice, 3, 50, null, null);
+            // b/practice: submitted_at and started_at tie, attempt_number decides.
+            insertAttempt(learner[1], practice, 1, 0, 20, "100.00");
+            insertAttempt(learner[1], practice, 2, 0, 20, "0.00");
+            // c/practice: the later submitted_at decides although started_at is equal.
+            insertAttempt(learner[2], practice, 1, 5, 20, "66.67");
+            insertAttempt(learner[2], practice, 2, 5, 40, "50.00");
+            // d/practice: only an unsubmitted attempt, so no pair.
+            insertAttempt(learner[3], practice, 1, 0, null, null);
+            insertAttempt(learner[0], test, 1, 0, 20, "33.33");
+            insertAttempt(learner[6], test, 1, 0, 20, "87.50");
+            insertAttempt(learner[5], test, 1, 0, 20, "100.00");      // left: excluded
+            insertAttempt(outsider, test, 1, 0, 20, "100.00");        // not enrolled: excluded
+            insertAttempt(learner[0], diagnostic, 1, 0, 20, "100.00"); // diagnostics are excluded
+
+            // Control: no joined learner. A learner enrolled elsewhere must not count here.
+            control = insertCourse(owner, "3 control", "hidden");
+            insertAttempt(learner[0], insertQuiz(control, "practice"), 1, 0, 20, "100.00");
+
+            signIn(admin, Role.ADMIN);
+        }
+
+        @AfterEach void removeQa06Fixtures() {
+            cleanupSharedPostgresql(() -> {
+                for (UUID id : courses) {
+                    jdbc.update("DELETE FROM learner_skill_masteries WHERE skill_id IN (SELECT id FROM skills WHERE course_id=?)", id);
+                    jdbc.update("DELETE FROM attempts WHERE quiz_id IN (SELECT id FROM quizzes WHERE course_id=?)", id);
+                    jdbc.update("DELETE FROM quizzes WHERE course_id=?", id);
+                    jdbc.update("DELETE FROM skills WHERE course_id=?", id);
+                    jdbc.update("DELETE FROM lesson_progress WHERE enrollment_id IN (SELECT id FROM enrollments WHERE course_id=?)", id);
+                    jdbc.update("DELETE FROM enrollments WHERE course_id=?", id);
+                    jdbc.update("DELETE FROM lessons WHERE chapter_id IN (SELECT id FROM chapters WHERE course_id=?)", id);
+                    jdbc.update("DELETE FROM chapters WHERE course_id=?", id);
+                    jdbc.update("DELETE FROM courses WHERE id=?", id);
+                }
+                courses.clear();
+            });
+        }
+
+        // ------------------------------------------------------------------------------------------ fixtures
+
+        private UUID insertCourse(UUID owner, String suffix, String state) {
+            UUID id = UUID.randomUUID(); courses.add(id);
+            jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) "
+                    + "VALUES (?,?,?,'QA06 fixture',?,false)", id, owner, tag + " " + suffix, state);
+            return id;
+        }
+        private UUID insertChapter(UUID course) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES (?,?,'Chapter',1)", id, course);
+            return id;
+        }
+        private UUID insertLesson(UUID chapter, int position, String state) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("INSERT INTO lessons(id,chapter_id,title,content_markdown,position,publication_status) "
+                    + "VALUES (?,?,?,'Body',?,?)", id, chapter, "Lesson " + position, position, state);
+            return id;
+        }
+        private UUID insertSkill(UUID course, String name) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("INSERT INTO skills(id,course_id,name) VALUES (?,?,?)", id, course, name);
+            return id;
+        }
+        private UUID enroll(UUID learner, UUID course, String status) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status) VALUES (?,?,?,?)", id, learner, course, status);
+            return id;
+        }
+        private void progress(UUID enrollmentId, UUID lesson) {
+            jdbc.update("INSERT INTO lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) "
+                    + "VALUES (?,?,?,true,false)", UUID.randomUUID(), enrollmentId, lesson);
+        }
+        private void mastery(UUID learner, UUID skill, String state) {
+            jdbc.update("INSERT INTO learner_skill_masteries(id,user_id,skill_id,state) VALUES (?,?,?,?)",
+                    UUID.randomUUID(), learner, skill, state);
+        }
+        private UUID insertQuiz(UUID course, String kind) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("INSERT INTO quizzes(id,course_id,title,kind,time_limit_seconds,publication_status) "
+                    + "VALUES (?,?,'QA06 quiz',?,60,'hidden')", id, course, kind);
+            return id;
+        }
+        private void insertAttempt(UUID learner, UUID quiz, int number, int started, Integer submitted, String score) {
+            jdbc.update("INSERT INTO attempts(id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage) "
+                    + "VALUES (?,?,?,?,?,?,?,?)", UUID.randomUUID(), learner, quiz, number, T0.plusSeconds(started),
+                    T0.plusSeconds(started + 60), submitted == null ? null : T0.plusSeconds(submitted),
+                    score == null ? null : new java.math.BigDecimal(score));
+        }
+
+        // ------------------------------------------------------------------------------------------ oracle
+
+        private long scalar(String sql, UUID course) {
+            return jdbc.queryForObject(sql, Long.class, course);
+        }
+
+        /** ADR012 section 13.1 restated in SQL; touches no module service, repository or production class. */
+        private Oracle oracle(UUID course) {
+            long active = scalar("SELECT count(*) FROM enrollments WHERE course_id=? AND status='active'", course);
+            long completed = scalar("SELECT count(*) FROM enrollments WHERE course_id=? AND status='completed'", course);
+            long left = scalar("SELECT count(*) FROM enrollments WHERE course_id=? AND status='left'", course);
+            long joined = scalar("SELECT count(*) FROM enrollments WHERE course_id=? AND status IN ('active','completed')", course);
+            // R = currently published Lessons; a joined learner is complete when R > 0 and every Lesson of R is done.
+            long completedLearners = scalar("SELECT count(*) FROM enrollments e WHERE e.course_id=? "
+                    + "AND e.status IN ('active','completed') "
+                    + "AND EXISTS (SELECT 1 FROM lessons l JOIN chapters c ON c.id=l.chapter_id "
+                    + "            WHERE c.course_id=e.course_id AND l.publication_status='published') "
+                    + "AND NOT EXISTS (SELECT 1 FROM lessons l JOIN chapters c ON c.id=l.chapter_id "
+                    + "                WHERE c.course_id=e.course_id AND l.publication_status='published' "
+                    + "                AND NOT EXISTS (SELECT 1 FROM lesson_progress p "
+                    + "                                WHERE p.enrollment_id=e.id AND p.lesson_id=l.id AND p.completed))", course);
+            Integer rate = jdbc.queryForObject("SELECT CASE WHEN ?::bigint = 0 THEN NULL "
+                    + "ELSE floor(100.0 * ?::bigint / ?::bigint)::int END", Integer.class, joined, completedLearners, joined);
+            // One latest submitted attempt per (joined learner, practice/test Quiz) by the ADR005 tuple; Quiz id is
+            // constant inside a pair, so the order is (submitted_at, started_at, attempt_number) descending.
+            var quiz = jdbc.queryForObject("WITH latest AS (SELECT DISTINCT ON (a.user_id, a.quiz_id) a.score_percentage "
+                    + "FROM attempts a JOIN quizzes q ON q.id=a.quiz_id "
+                    + "JOIN enrollments e ON e.user_id=a.user_id AND e.course_id=q.course_id AND e.status IN ('active','completed') "
+                    + "WHERE q.course_id=? AND q.kind IN ('practice','test') AND a.submitted_at IS NOT NULL "
+                    + "ORDER BY a.user_id, a.quiz_id, a.submitted_at DESC, a.started_at DESC, a.attempt_number DESC) "
+                    + "SELECT count(*), round(avg(score_percentage)::numeric, 2) FROM latest",
+                    (row, index) -> new Object[] {row.getLong(1), row.getBigDecimal(2)}, course);
+            var skills = jdbc.query("SELECT s.id, s.name, "
+                    + "count(*) FILTER (WHERE m.state IS NULL OR m.state='unknown'), "
+                    + "count(*) FILTER (WHERE m.state='learning'), "
+                    + "count(*) FILTER (WHERE m.state='mastered'), "
+                    + "count(*) FILTER (WHERE m.state='weak') "
+                    + "FROM skills s JOIN enrollments e ON e.course_id=s.course_id AND e.status IN ('active','completed') "
+                    + "LEFT JOIN learner_skill_masteries m ON m.skill_id=s.id AND m.user_id=e.user_id "
+                    + "WHERE s.course_id=? GROUP BY s.id, s.name ORDER BY s.name COLLATE \"C\", s.id",
+                    (row, index) -> new com.codemastery.modules.admin.application.reporting.PlatformMetricsService
+                            .SkillMasteryView(row.getObject(1, UUID.class), row.getString(2), row.getLong(3),
+                            row.getLong(4), row.getLong(5), row.getLong(6)), course);
+            return new Oracle(active, completed, left, joined, completedLearners, rate, (Long) quiz[0],
+                    (java.math.BigDecimal) quiz[1], skills);
+        }
+
+        private com.codemastery.modules.admin.application.reporting.PlatformMetricsService.CourseMetricsView listed(UUID course) {
+            return metrics.listCourseMetrics(0, 100).content().stream().filter(r -> r.courseId().equals(course))
+                    .findFirst().orElseThrow();
+        }
+
+        private void assertMatchesOracle(UUID course) {
+            Oracle expected = oracle(course);
+            var row = listed(course);
+            var detail = metrics.readCourseMetrics(course);
+            assertEquals(row, detail.course(), "the list row and the detail row are the same figures");
+            assertEquals(expected.active(), row.activeEnrollments());
+            assertEquals(expected.completed(), row.completedEnrollments());
+            assertEquals(expected.left(), row.leftEnrollments());
+            assertEquals(expected.joined(), row.joinedLearners());
+            assertEquals(expected.completedLearners(), row.completedLearners());
+            assertEquals(expected.rate(), row.completionRatePercent());
+            assertEquals(expected.pairs(), row.scoredLearnerQuizPairs());
+            if (expected.average() == null) {
+                org.junit.jupiter.api.Assertions.assertNull(row.averageQuizScore());
+            } else {
+                assertEquals(0, expected.average().compareTo(row.averageQuizScore()),
+                        "average " + row.averageQuizScore() + " must equal the oracle " + expected.average());
+            }
+            assertEquals(expected.skills(), detail.masteryDistribution());
+        }
+
+        // ------------------------------------------------------------------------------------------ cases
+
+        @Test void seedShapedBaselineMatchesTheKnownFinalV1ShapeAndTheOracle() {
+            assertMatchesOracle(baseline);
+            var detail = metrics.readCourseMetrics(baseline);
+            var row = detail.course();
+            // Hand-computed from the dataset description: 3 active profile Learners, no activity at all.
+            assertEquals(3, row.activeEnrollments()); assertEquals(0, row.completedEnrollments());
+            assertEquals(0, row.leftEnrollments()); assertEquals(3, row.joinedLearners());
+            assertEquals(0, row.completedLearners()); assertEquals(0, row.completionRatePercent());
+            assertEquals(0, row.scoredLearnerQuizPairs());
+            org.junit.jupiter.api.Assertions.assertNull(row.averageQuizScore());
+            assertEquals(20, detail.masteryDistribution().size());
+            for (var skill : detail.masteryDistribution()) {
+                assertEquals(3, skill.unknown(), skill.skillName());
+                assertEquals(0, skill.learning() + skill.mastered() + skill.weak(), skill.skillName());
+            }
+        }
+
+        @Test void everyFigureOfEveryFixtureCourseEqualsTheIndependentOracleThroughBothEntrypoints() {
+            for (UUID course : List.of(baseline, activity, control)) assertMatchesOracle(course);
+            assertEquals(List.of(baseline, activity, control), metrics.listCourseMetrics(0, 100).content().stream()
+                    .map(r -> r.courseId()).filter(courses::contains).toList(), "title order of the fixture rows");
+
+            // Hand-computed expectations for the activity Course, written down independently of the oracle.
+            var detail = metrics.readCourseMetrics(activity);
+            var row = detail.course();
+            assertEquals(5, row.activeEnrollments()); assertEquals(2, row.completedEnrollments());
+            assertEquals(1, row.leftEnrollments()); assertEquals(7, row.joinedLearners());
+            assertEquals(3, row.completedLearners());
+            assertEquals(42, row.completionRatePercent(), "floor(100 x 3 / 7), not the rounded 43");
+            assertEquals(5, row.scoredLearnerQuizPairs());
+            assertEquals(new java.math.BigDecimal("40.83"), row.averageQuizScore());
+            var first = detail.masteryDistribution().get(0);
+            assertEquals("S01", first.skillName());
+            assertEquals(3, first.unknown()); assertEquals(1, first.learning());
+            assertEquals(2, first.mastered()); assertEquals(1, first.weak());
+            var second = detail.masteryDistribution().get(1);
+            assertEquals(6, second.unknown()); assertEquals(1, second.mastered());
+            assertEquals(7, detail.masteryDistribution().get(2).unknown());
+
+            var empty = metrics.readCourseMetrics(control).course();
+            assertEquals(0, empty.joinedLearners());
+            org.junit.jupiter.api.Assertions.assertNull(empty.completionRatePercent());
+            assertEquals(0, empty.scoredLearnerQuizPairs());
+            org.junit.jupiter.api.Assertions.assertNull(empty.averageQuizScore());
+        }
+
+        @Test void aCommittedChangeMovesTheServiceAndTheOracleTogether() {
+            assertEquals(42, listed(activity).completionRatePercent());
+            assertEquals(1, jdbc.update("UPDATE enrollments SET status='left' WHERE id=?", enrollment[7]));
+            assertMatchesOracle(activity);
+            var row = listed(activity);
+            assertEquals(6, row.joinedLearners());
+            assertEquals(2, row.leftEnrollments(), "two learners have now left");
+            assertEquals(50, row.completionRatePercent(), "floor(100 x 3 / 6)");
+            assertNotEquals(42, row.completionRatePercent());
+        }
+    }
 }
