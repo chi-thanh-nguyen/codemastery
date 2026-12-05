@@ -104,7 +104,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Check script syntax and run the release tooling unit tests
@@ -116,12 +116,14 @@ jobs:
 
   rehearsal:
     name: Release rehearsal
+    env:
+      MAX_UPLOAD_SIZE: '2097152' # synthetic two-MiB qualification fixture only
     if: github.event_name == 'pull_request'
     needs: tooling
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Enable the containerd image store
@@ -176,6 +178,8 @@ jobs:
 
   candidate:
     name: Release candidate
+    env:
+      MAX_UPLOAD_SIZE: ${{ vars.MAX_UPLOAD_SIZE }}
     if: github.event_name == 'workflow_dispatch' && inputs.stage == 'candidate'
     needs: tooling
     runs-on: ubuntu-24.04
@@ -193,7 +197,7 @@ jobs:
         run: |
           echo "Release stages run only from main." >&2
           exit 1
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: tooling
           fetch-depth: 0
@@ -306,7 +310,7 @@ jobs:
         run: |
           echo "Release stages run only from main." >&2
           exit 1
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: tooling
           persist-credentials: false
@@ -365,7 +369,7 @@ jobs:
         run: |
           echo "Release stages run only from main." >&2
           exit 1
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: tooling
           fetch-depth: 0

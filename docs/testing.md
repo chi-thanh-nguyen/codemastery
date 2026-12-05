@@ -11,6 +11,13 @@ Implementation facts were reviewed at
 `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; dated execution records below retain their
 own revisions.
 
+## Manual deployment regressions
+
+CI VM and Release qualify upload/image/environment binding, conditional headers,
+NSG scope/cleanup, shutdown windows, checkout cleanliness and exact full-recovery
+acknowledgement. See [PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349)
+for execution evidence and limits; use current-head CI before integration.
+
 ## Test layers and evidence
 
 | Layer | Entry point | Evidence boundary |
@@ -102,7 +109,7 @@ Select a suite by the boundary it actually exercises:
 | `AuthorizationIntegrationTest` | Configured security/MVC, authentication/session/recovery, IN11 user administration, role/resource admission, representation and no denied effects. |
 | `CourseCatalogueIntegrationTest`, `EnrollmentIntegrationTest`, `repository/CourseRepositoryIntegrationTest` | Real Course queries/mappings, hidden-content filtering, progress/resume/authoring, root serialization and their distinct API/transaction boundaries. |
 | `repository/AssessmentPersistenceIntegrationTest` | Question/quiz/assignment/attempt/answer persistence, runtime privileges, clock/lock races, finalized evidence and owned worker lifecycle. |
-| `AdaptiveLearningFlowIntegrationTest`, `repository/AdaptivePersistenceIntegrationTest` | Course guard, conditional Settings/readiness/bounds, graph/mastery/history, placement and AD16 reads. |
+| `AdaptiveLearningFlowIntegrationTest`, `repository/AdaptivePersistenceIntegrationTest` | Course guard, conditional Settings/readiness/bounds, graph/mastery/history, placement and AD16 reads; QA03 integrated business flows use the flow suite. |
 | `MasteryProgressTransactionIntegrationTest` | QA04 production submit/expiry atomicity, fault-stage witnesses, independent committed snapshots, answer durability and consolidated AD13/AD10 transaction regressions. |
 | `FileStorageIntegrationTest` | Actual pinned MinIO and PostgreSQL, real RANDOM_PORT Tomcat transport, material/submission admission, streaming, compensation and commit uncertainty. |
 | `InteractionAdminIntegrationTest`, `InteractionReportIntakeIntegrationTest`, Interaction/Notification/Audit repository suites | Q&A/report/notification/audit persistence, real Admin user/Course/report orchestration, reminder admission/locks and the nested IN15 after-commit subscriptions. |
@@ -112,6 +119,13 @@ Select a suite by the boundary it actually exercises:
 QA04 consolidates PR #321's `Ad13QuizExecution` fixture and cases in the dedicated
 transaction suite under [ADR011 §24's placement continuation](decisions/adaptive-learning.md#adr011-ad13-execution-mapping-ancestry-and-completion--29-november-2026).
 QA03 retains guard, settings, graph, placement/guidance and read-flow coverage.
+Its business scenarios author Course/graph/question/Quiz fixtures through MockMvc
+and the production security/services, then start, save and submit real attempts.
+They verify exact mastery/evidence, committed Test-out/history, remedial access,
+assessment-generated contrasting learners and Course isolation. MockMvc does not
+exercise a listening HTTP server or browser. The local rational policies are test
+inputs, not production defaults. Profile-level evaluation, browser verification
+and live demonstration remain separate obligations.
 The shared submission fixture also retains AD13/AD10 diagnostic, ordering,
 subscriber, admission and recovery regressions; they execute once. QA04 checks
 full pre-existing rows, progress insertion/update, manual completion, Enrollment

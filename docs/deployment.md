@@ -8,8 +8,8 @@ data-loss authority. [Release](release.md) owns artifact qualification/admission
 [Recovery](recovery.md) owns consistent points, custody, restore and rollback.
 [Release and deployment decisions](decisions/release-and-deployment.md) and
 [runtime and storage decisions](decisions/runtime-and-storage.md) retain binding
-authority, policy, rationale and unresolved gates. Procedures describe source at
-`490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`, not current VM health.
+authority, policy, rationale and unresolved gates. Procedures describe repository tooling; current VM health requires fresh
+verification.
 
 ## Prerequisites and authorization boundaries
 
@@ -24,7 +24,7 @@ green CI, qualified candidate or typed reference is not operational approval.
 | Database | Distinct bootstrap, migrator and runtime identities; `DB_*` is never an implicit alias of `POSTGRES_*`. Flyway history must be compatible; no repair or applied-migration edit. |
 | Storage | Distinct MinIO root and bucket-scoped application identities; no anonymous or independently published storage. |
 | TLS | Directory `/etc/codemastery/tls` bound read-only to `/etc/nginx/tls`; key UID 101, mode 0400; chain root 0644; approved origin equals CORS/trusted origin and release build origin. |
-| Exposure | Issue #70's scoped exposure decision plus genuine packet-filter evidence; PF-1 remains open in the record below. Never populate `PACKET_FILTER_VERIFICATION` from authorization alone. |
+| Exposure | Issue #70's scoped exposure decision plus genuine packet-filter evidence; PF-1's remediation and integration gate are recorded in PR #349; do not infer evidence from authorization. Never populate `PACKET_FILTER_VERIFICATION` from authorization alone. |
 | Existing state | P9 verified pre-update recovery point, schema/image compatibility, persistent-state preservation and explicit update authority. |
 | Feature inputs | Explicit three Quiz-expiry and four deadline-reminder settings, valid even disabled; qualified pool, upload, ingress/tmpfs and scheduler budgets before relying on deployed capabilities. |
 
@@ -35,6 +35,62 @@ filter variables are non-secret references to actual decisions/evidence. An
 optional NSG gate requires separately authorized narrowly scoped cloud identity;
 it adds only the runner's /32 for TCP 22 and verifies removal. This guide does not
 configure an environment, credential or firewall.
+
+## Manual deployment configuration
+
+Use `production` variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`, `NSG_RESOURCE_GROUP`, `NSG_NAME`, `NSG_RULE_PRIORITY`
+and `NSG_DESTINATION_PREFIX` for the optional NSG gate. Keep the destination at
+this VM's private `/32`; revalidate NIC attachment and the operator's public IP
+before changing rules. Closing an existing run rule does not require the destination
+variable; it requires the run's temporary-rule marker and approved NSG/rule scope.
+An unverified name collision requires operator inspection. Retain the VNet SSH deny
+after the explicit operator/runner
+allows. The role boundary and immutable OIDC subject are owned by
+[ADR017](decisions/release-and-deployment.md#delegated-readiness-hardening--5-december-2026).
+
+`VM_SHUTDOWN_UTC=00:00` records the existing Azure cost policy;
+`ops.conf.shutdown_utc` must match it. Runner and VM guards refuse state-changing
+capture/prepare/deploy within two hours of shutdown, including persistent capture
+after boot. `RECOVERY_ACK_WAIT_SECONDS=1800` bounds prepare's optional full-receipt
+wait. The entire runner SSH operation, including Prepare and polling, stops before
+the job's final ten minutes reserved for cleanup; status requests also fit that
+deadline. The workflow closes the NSG gate before its outside scan/report. An
+operation timeout or cancellation leaves the remote outcome unknown: inspect
+capture/hold/deployment state through the operator path without automatic retry or
+resume. Receipt timeout retains the hold. Cancellation stops runner SSH process
+groups before gate cleanup; it does not prove the remote operation stopped. Runner
+loss still needs operator cleanup.
+[Recovery](recovery.md) owns timer/publisher setup and failure handling.
+
+Before `prepare`, the Leader must reserve time for capture, qualification and the
+second approval, and assign an operator to cancel an unused hold before 22:00 UTC
+if deployment cannot finish in the permitted window. Do not prepare without that
+coverage. While receipt polling occupies workflow concurrency, use the separately
+authorized operator SSH `ops resume` path for emergency cancellation; Resume is
+valid only before any deployment attempt and while the held containers remain.
+
+The root-owned runtime file and repository `MAX_UPLOAD_SIZE` use `20971520` bytes;
+[CT09.config](decisions/runtime-and-storage.md#delegated-production-upload-selection--5-december-2026)
+owns the selection and framing rule. The Leader selected both schedulers disabled and delegated their dormant inputs:
+each uses
+`DELAY_MS=30000`, `BATCH_SIZE=10`; reminders use `LEAD_MINUTES=60`, with the exact
+`APP_*` names in `.env.example`. These dormant values require feature/workload
+qualification before enablement; preparing the file does not restart containers.
+Deploy revalidates a private runtime-file snapshot before marking an attempt or
+releasing the hold, and uses those same bytes and the admitted upload ceiling for
+execution. Changes to the original runtime file apply to a later operation.
+
+After PF-1 has a verified disposition and human integration of the packet-filter
+evidence is complete, set
+`PACKET_FILTER_VERIFICATION` to its immutable merged-record URL, retain Issue #70's
+`PUBLIC_EXPOSURE_AUTHORIZATION`, and run/approve **Deploy / main / verify**.
+[PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349) records setup,
+verification and remaining gates; it is not new-release authority.
+
+If a runner is lost, inspect `cm-deploy-run-<id>` rules in `vm-codemastery-nsg`,
+correlate them with finished GitHub runs and remove only the abandoned run's rule.
+Never widen the source or delete operator rules to bypass a collision.
 
 ## Operational workflow
 
@@ -70,8 +126,9 @@ only by operator bootstrap, not by selectable uploaded tooling.
    Nothing changes on the VM except the uploaded tooling/source/manifests.
 2. `operation=prepare`, same version; approve. The package is verified and staged, the
    gates re-run, then a **pre-update recovery point** is captured and the application is
-   **held stopped** (maintenance window starts). The summary prints the set ID and its
-   manifest SHA-256.
+   **held stopped** (maintenance window starts). The summary prints the set ID, manifest SHA-256 and exact next-dispatch inputs.
+   Optional `RECOVERY_ACK_WAIT_SECONDS` polls for a full qualified independent receipt;
+   a timeout leaves the application held and is not deployment authority.
 3. Keep the authorized workstation on, unlocked and network-admitted so the
    publisher can use its pinned transport and recipient key. Its 15-minute
    schedule is an invocation interval, not a maximum acknowledgement time:
