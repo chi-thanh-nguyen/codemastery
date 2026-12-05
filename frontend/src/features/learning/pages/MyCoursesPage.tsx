@@ -187,7 +187,7 @@ export function MyCoursesPage() {
             .catch((error: unknown) => { if (current() && !(error instanceof ApiError && error.kind === 'cancelled')) setError(failure(error)); })
             .finally(() => { if (current() && !recovering) setLoading(false); });
         return () => { alive = false; controller.abort(); };
-    }, [page, filter, generation, revision]);
+    }, [page, filter, generation, revision, setPaging]);
     const navigate = useNavigate();
     // Tile membership changes reuse the approved CT22.membership PUT/DELETE calls; the list is then re-read from the server.
     const [leaving, setLeaving] = useState<MembershipCourse | null>(null), [mutating, setMutating] = useState<string | null>(null);

@@ -1864,13 +1864,18 @@ Effective from r16 (D16-1–D16-3); the technical slice is
   Assessments, Quiz introduction and result, Assignment, Learner detail) return to the page the reader came from
   when that page is a live place for the role, in the same course, outside the page's own subtree and not a timed
   attempt, form or editor; the link then carries that page's name ("‹ Mastery Map"). Otherwise, and after a direct
-  link, bookmark, reload or new tab, it shows the canonical destination. An upward step records no origin.
+  link, bookmark, reload or new tab, it shows the canonical destination. A history return requires verified entry
+  positions; unverifiable positions use the canonical destination. Repeated activations during a pending history
+  step are ignored. A confirmation
+  from an ended/replaced session or changed role cannot navigate. An upward step records no origin.
 - **Origins are memory only:** never in the URL, history state or storage, cleared with the session, and never
   evidence of access; destinations keep their own guards and reads. Modified clicks, middle clicks, keyboard
   activation and open-in-new-tab keep the link's real destination.
 - **Restoration.** A new page starts at the top with route focus on its heading. Back and Forward restore the
   entry's scroll position once the page is tall enough (cancelled by the reader's own scrolling or input) and its
   presentation state: view modes (Path/Outline, Graph/List), tabs, submitted search, filters and page numbers.
+  Query-only entries retain the visible position through loading; explicit fragments keep their scroll intent.
+  Restored grading pagination follows the latest server result bounds; obsolete callbacks cannot change a later entry.
   Server data is always read again; permissions, mutation state and another session's state are never restored.
   Route focus keeps CT16: the heading takes focus without moving the restored position.
 

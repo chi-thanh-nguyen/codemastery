@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Box, Button, MenuItem, TextField, Typography } from '@mui/material';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Page } from '../../../../layouts/DashboardLayout';
@@ -59,6 +59,13 @@ function GradingSelection({ courseId, assignmentId, choose }: { courseId: string
     const setAssignmentPage = (page: number) => setPaging({ courseId, page });
     const courses = useOwnedCourses(coursePage), assignments = useOwnerRead(courseId ? `grading-assignments|${courseId}|${assignmentPage}` : null,
         options => listOwnedAssignments(courseId!, assignmentPage, 20, options));
+    useEffect(() => {
+        if (courses.data && !courses.loading && !courses.error && coursePage > Math.max(0, courses.data.totalPages - 1)) setCoursePage(Math.max(0, courses.data.totalPages - 1));
+    }, [courses.data, courses.loading, courses.error, coursePage, setCoursePage]);
+    useEffect(() => {
+        if (assignments.data && !assignments.loading && !assignments.error && assignmentPage > Math.max(0, assignments.data.totalPages - 1))
+            setPaging({ courseId, page: Math.max(0, assignments.data.totalPages - 1) });
+    }, [assignments.data, assignments.loading, assignments.error, assignmentPage, courseId, setPaging]);
     const selectedCourse = useSelectedSummary(courseId ? `grading-course|${courseId}` : null,
         courses.data?.content.find(c => c.id.toLowerCase() === courseId), courses.loading,
         options => getOwnedCourse(courseId!, options));
@@ -111,6 +118,10 @@ function AssignmentSubmissions({ courseId, assignmentId, title }: { courseId: st
     const setPage = (next: number) => setPaging({ courseId, assignmentId, page: next });
     const generation = auth.generation, lifetime = auth.sessionSignal;
     const read = useSubmissions(courseId, assignmentId, page);
+    useEffect(() => {
+        if (read.data && !read.loading && !read.error && page > Math.max(0, read.data.totalPages - 1))
+            setPaging({ courseId, assignmentId, page: Math.max(0, read.data.totalPages - 1) });
+    }, [read.data, read.loading, read.error, page, courseId, assignmentId, setPaging]);
     if (courseRefused(read.error)) return <CourseUnavailable status={failureStatus(read.error)} />;
     return <Box component="section" aria-label="Assignment submissions" sx={{ minWidth: 0 }}>
         <Typography variant="h2" sx={{ mb: 2 }}>{title}</Typography>

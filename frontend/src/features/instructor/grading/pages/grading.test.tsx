@@ -14,6 +14,7 @@ import * as api from '../api/gradingApi';
 import { gradingPath, readReviewedState, reviewedState, useReviewedSubmission } from '../hooks/useSubmissions';
 import { ProductionGradeSubmissionPage, gradeErrors } from './GradeSubmissionPage';
 import { ProductionSubmissionListPage } from './SubmissionListPage';
+import { NavigationHistoryProvider } from '../../../../shared/hooks/useNavigationHistory';
 import { readOwnedAssignment, listOwnedAssignments } from '../../course-management/api/assessmentAuthoringApi';
 import { getOwnedCourse, listOwnedCourses } from '../../course-management/api/instructorCourseApi';
 vi.mock('../api/gradingApi', async original => ({ ...await original<typeof import('../api/gradingApi')>(), findSubmission: vi.fn(), listSubmissions: vi.fn(), gradeSubmission: vi.fn(), downloadSubmission: vi.fn() }));
@@ -311,6 +312,24 @@ it('IR02: visible selected summaries survive paging away without owner-tree read
     await mount(gradingPath(c,a)); await namedButton('Next page of courses'); await namedButton('Next page of assignments');
     expect(document.querySelector('[role="combobox"]')?.textContent).toBe('Course'); expect(document.querySelector('section h2')?.textContent).toBe('Lab');
     expect(getOwnedCourse).not.toHaveBeenCalled(); expect(readOwnedAssignment).not.toHaveBeenCalled();
+});
+it.each(['courses', 'assignments', 'submissions'] as const)('restored grading %s page recovers when the authoritative result shrinks', async resource => {
+    let shrunk = false;
+    const result = <T,>(rows: T[], index: number) => shrunk ? { ...page(index ? [] : rows), page: index, totalElements: rows.length, totalPages: 1 }
+        : { ...page(rows), page: index, totalElements: 21, totalPages: 2 };
+    vi.mocked(listOwnedCourses).mockImplementation(async (index = 0) => result([{ id: c, title: 'Course', description: 'Course', publicationStatus: 'published' as const }], index));
+    vi.mocked(listOwnedAssignments).mockImplementation(async (_course, index = 0) => result([assignment], index));
+    vi.mocked(api.listSubmissions).mockImplementation(async (_course, _assignment, index = 0) => result([row], index));
+    await act(async () => root.render(<ThemeProvider theme={appTheme}><MemoryRouter initialEntries={[gradingPath(c,a)]}><AuthContext.Provider value={auth}><NavigationHistoryProvider scope="s1" describe={() => null}><NavigationProbe /><Routes>
+        <Route path="/teach/grading" element={<ProductionSubmissionListPage />} /><Route path="/away" element={<div>Away</div>} />
+    </Routes></NavigationHistoryProvider></AuthContext.Provider></MemoryRouter></ThemeProvider>));
+    await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-label="Go to next page"]'))[['courses', 'assignments', 'submissions'].indexOf(resource)].click());
+    await act(async () => navigate('/away')); shrunk = true;
+    await act(async () => navigate(-1));
+    const calls = resource === 'courses' ? vi.mocked(listOwnedCourses).mock.calls.map(args => args[0])
+        : resource === 'assignments' ? vi.mocked(listOwnedAssignments).mock.calls.map(args => args[1]) : vi.mocked(api.listSubmissions).mock.calls.map(args => args[2]);
+    expect(calls.at(-1)).toBe(0);
+    expect(text()).not.toMatch(/Showing 21/);
 });
 it.each(['course','assignment'])('IR02: obsolete pending %s owner read cannot overwrite a new URL selection', async resource => {
     outsideSelection(); let done!: (v:any)=>void;

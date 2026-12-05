@@ -656,11 +656,13 @@ integration or deployment authorization.
 - **Returns.** `PageHeader` back links and breadcrumbs, and workflow returns
   (`useReturnTo`) after their unsaved-edit confirmation, navigate in the
   application. They take `navigate(-n)` only to a recorded origin entry that still
-  exists (a replaced entry is dropped) and, where React Router's browser history
-  reports both entries' positions, lies exactly `n` entries back; a navigation run
-  later (after a confirmation) steps only if the reader is still on the entry it was
-  resolved for. Otherwise they push the canonical path as an upward step that
-  records no origin. Contextual targets come from the route
+  exists (a replaced entry is dropped) and React Router's history indices prove it
+  lies exactly `n` entries back. The current native key and index are checked again
+  at activation; missing or inconsistent indices use the canonical path. Only one
+  history step may be outstanding; repeated activations during it are ignored. A delayed confirmation cannot navigate after
+  session end/replacement or role change; a stale contextual origin falls back to
+  the canonical destination. A canonical push is an upward step that records no origin.
+  Contextual targets come from the route
   registry (`returnPlace`): live for the role, same `courseId`, outside the current
   page's lineage and never an attempt, form or editor. Labels come from that
   registry, not from history data; only same-origin application paths qualify.
@@ -670,16 +672,20 @@ integration or deployment authorization.
   their own `onClick`, Markdown links) go through the shell navigation guard, so a
   mounted editor with unsaved edits asks first; workflow returns run after their own
   confirmation. `CircleAction` and every such link keep native modified, middle and
-  new-tab clicks.
+  new-tab clicks, with the same query and fragment as the plain-click destination.
 - **Restoration.** `useEntryState` keeps plain presentation values per entry; pages
   read their server data again. A page that stays mounted adopts the returned
   entry's value in the same render (render-time checks see it), keeps its on-screen
-  value for a new entry and starts from its initial value in a new session. Entries
-  the browser discards on a new navigation are forgotten. While the provider is mounted,
+  value for a new entry and starts from its initial value in a new session. Setters
+  belong to their entry/session; obsolete async settlements cannot update another
+  entry. Grading lists reconcile restored pagination with authoritative result bounds.
+  Entries the browser discards on a new navigation are forgotten. While the provider is mounted,
   `history.scrollRestoration` is `manual`: a pushed page scrolls to the top, and
   Back/Forward re-apply the saved position while the page renders, until it
-  settles, the reader scrolls or presses a key, or a bounded time passes. Route
-  focus keeps its intent rules and focuses the heading with `preventScroll`
+  settles, the reader scrolls or presses a key, or a bounded time passes. Same-path
+  PUSH/REPLACE entries retain visible scroll through query changes and short loading
+  states; an explicit fragment keeps its own scroll intent. Session end cancels restoration.
+  Route focus keeps its intent rules and focuses the heading with `preventScroll`
   (the `#discussion` fragment still scrolls to its target).
 - **Shell rendering.** The canvas outline is written to the element in its
   ResizeObserver callback (before paint) instead of through React state. The

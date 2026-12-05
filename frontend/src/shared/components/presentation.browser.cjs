@@ -3583,6 +3583,15 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         await page.goForward(); await heading(page, 'Assessments'); assert(await sameDocument(page, doc), 'Forward stays in the document');
         return { link };
     });
+    await run('repeated Back activation issues one native history step', {}, async page => {
+        await open(page, '/my-courses'); await navLink(page, 'Home').click(); await page.waitForURL('**/home');
+        await navLink(page, 'Catalogue').click(); await heading(page, 'Course catalogue');
+        await page.locator('main [data-tile-link]', { hasText: title }).click(); await heading(page, title);
+        const before = await length(page);
+        await back(page).evaluate(link => { link.click(); link.click(); }); await heading(page, 'Course catalogue'); await page.waitForTimeout(300);
+        assert.equal(path(page), '/courses'); assert.equal(await length(page), before);
+        await page.goForward(); await heading(page, title);
+    });
     await run('contextual returns across Mastery Map, Assessments and the workspace restore each view', {}, async page => {
         await open(page, `${c}/learn`); const doc = await mark(page), before = await length(page);
         await page.getByRole('button', { name: 'Outline', exact: true }).click(); assert.equal(await pressed(page, 'Outline'), 'true');
@@ -3645,6 +3654,54 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         assert.equal(await page.getByRole('searchbox', { name: 'Search courses' }).inputValue(), 'Intro', 'the submitted search is restored');
         assert(await sameDocument(page, doc), 'no document load');
         return { saved, restored };
+    });
+    for (const kind of ['PUSH', 'REPLACE']) await run(`same-path ${kind} keeps visible scroll without a new scroll event`, { viewport: { width: 1280, height: 700 } }, async (page, { api }) => {
+        let next;
+        if (kind === 'PUSH') {
+            next = `${c}/lessons/${api.ids.lesson}?entry=query`;
+            api.lesson.contentMarkdown = `[Query entry](${next})\n\n` + 'A long lesson paragraph for the scroll restoration case.\n\n'.repeat(100);
+            await open(page, `${c}/lessons/${api.ids.lesson}`);
+        } else {
+            for (const course of courses) api.base.state.memberships.set(course.id, 'active');
+            await open(page, '/my-courses');
+        }
+        await page.evaluate(() => window.scrollTo(0, 200)); await page.waitForTimeout(150);
+        assert.equal(await scrollY(page), 200);
+        await page.evaluate(kind => {
+            const control = kind === 'PUSH' ? [...document.querySelectorAll('main a')].find(a => a.textContent === 'Query entry')
+                : [...document.querySelectorAll('main button')].find(b => b.textContent === 'All');
+            control.click();
+        }, kind);
+        await page.waitForURL(kind === 'PUSH' ? `**${next}` : '**/my-courses?status=all');
+        // Production reads can temporarily shorten the page; include content and the 600 ms restoration settlement.
+        if (kind === 'PUSH') await heading(page, api.lesson.title);
+        else await page.getByRole('list', { name: 'Your courses', exact: true }).waitFor();
+        await page.waitForTimeout(800);
+        assert.equal(await scrollY(page), 200, 'the query change retains the position after loading');
+        const query = page.url();
+        // Avoid pointer focus/Playwright auto-scrolling the sticky header: this case requires no new scroll event.
+        await navLink(page, 'Catalogue').evaluate(link => link.click()); await heading(page, 'Course catalogue');
+        await page.goBack(); await page.waitForURL(query); await page.waitForTimeout(800);
+        assert.equal(await scrollY(page), 200, 'Back restores the query entry');
+        await page.goForward(); await heading(page, 'Course catalogue');
+        await page.goBack(); await page.waitForURL(query); await page.waitForTimeout(800);
+        assert.equal(await scrollY(page), 200, 'Forward/Back keeps the saved position');
+    });
+    await run('actual Lesson Editor guards Markdown and Back with Stay and Leave', { role: 'Instructor' }, async (page, { api }) => {
+        api.lesson.contentMarkdown = '[Open catalogue](/courses)';
+        const editor = `/teach/courses/${api.ids.course}/lessons/${api.ids.lesson}`;
+        await open(page, editor);
+        await page.getByRole('textbox', { name: 'Lesson title', exact: true }).fill('Unsaved lesson title');
+        await page.getByRole('button', { name: 'Preview', exact: true }).click();
+        await page.getByRole('link', { name: 'Open catalogue', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Leave without saving?', exact: true });
+        assert.equal(await dialog.count(), 1); await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
+        assert.equal(path(page), editor); assert.equal(await page.getByRole('textbox', { name: 'Lesson title', exact: true }).inputValue(), 'Unsaved lesson title');
+        await back(page).click(); await dialog.waitFor(); assert.equal(await dialog.count(), 1);
+        await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
+        await page.getByRole('link', { name: 'Open catalogue', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Leave', exact: true }).click(); await heading(page, 'Course catalogue');
+        assert.equal(api.requests.filter(r => r.method !== 'GET' && !r.path.startsWith('/api/auth/')).length, 0, 'navigation never submits the draft');
     });
     await run('back links keep modified clicks, keyboard activation and native Back', {}, async (page, { context }) => {
         await open(page, `${c}/learn`); await page.locator('main').getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
@@ -3754,6 +3811,37 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         assert.equal(await page.locator('header[data-canvas-reach]').count(), 0, 'no reach below 900 px');
         await reachSampler(page); await page.setViewportSize({ width: 1280, height: 900 }); const restored = distinct(await reachFrames(page)).filter(f => f.masked);
         assert(restored.every(f => f.height === 15 || f.height === 0) && restored.at(-1).height === 15, `crossing the breakpoint shows the bell without a rise ${JSON.stringify(restored.map(f => f.height))}`);
+    });
+    await run('canvas reach survives interrupted rises, reversed sinks and rapid A B C changes', {}, async page => {
+        await open(page, '/profile');
+        const pause = async () => page.evaluate(() => {
+            const animations = document.querySelector('header[data-sticky-header]').getAnimations().filter(a => /mask/.test(a.transitionProperty || ''));
+            for (const a of animations) { a.pause(); a.currentTime = 120; }
+            const s = getComputedStyle(document.querySelector('header[data-sticky-header]'));
+            return { x: parseFloat((s.maskPosition || s.webkitMaskPosition).split(',')[1]), height: parseFloat((s.maskSize || s.webkitMaskSize).split(',')[1].trim().split(' ')[1]) };
+        });
+        await navLink(page, 'Home').click(); await settle(page); const middle = await pause();
+        assert(middle.height > 0 && middle.height < 15, 'rise is interrupted at an intermediate frame');
+        await reachSampler(page);
+        // The profile link has no active primary destination.
+        await page.getByRole('button', { name: /Account menu/ }).click(); await page.getByRole('menuitem', { name: 'Profile', exact: true }).click();
+        const sink = distinct(await reachFrames(page));
+        assert(sink.filter(f => f.height > 0).every(f => Math.abs(f.x - middle.x) < .6), 'rise to sink stays at the same x'); assert.equal(sink.at(-1).height, 0);
+        await navLink(page, 'Home').click(); await page.waitForTimeout(300);
+        await page.getByRole('button', { name: /Account menu/ }).click(); await page.getByRole('menuitem', { name: 'Profile', exact: true }).click();
+        await settle(page); await pause();
+        await reachSampler(page);
+        await navLink(page, 'Home').click(); const reversed = distinct(await reachFrames(page));
+        assert.equal(reversed.at(-1).height, 15, 'reversed sink rises fully'); assert(reversed.filter(f => f.height > 0).every(f => Math.abs(f.x - middle.x) < .6));
+        await reachSampler(page); await navLink(page, 'Catalogue').click(); await settle(page); await pause();
+        await navLink(page, 'My courses').click(); const rapid = distinct(await reachFrames(page));
+        const target = await page.locator('header[data-sticky-header]').getAttribute('data-reach-x');
+        assert.equal(rapid.at(-1).height, 15, `rapid slide keeps full height: ${JSON.stringify(rapid)}`); assert(Math.abs(rapid.at(-1).x - Number(target)) < .6, 'latest active item owns the final x');
+        await navLink(page, 'Home').click(); await settle(page); await page.emulateMedia({ reducedMotion: 'reduce' }); await settle(page);
+        const paused = await page.locator('header[data-sticky-header]').evaluate(h => h.getAnimations().filter(a => /mask/.test(a.transitionProperty || '') && a.playState === 'paused').length);
+        assert.equal(paused, 0, 'replacement and reduced motion leave no paused mask animation');
+        assertAttached(sink, 'interrupted rise/sink'); assertAttached(reversed, 'reversed sink');
+        return { middle, sink, reversed, rapid, paused };
     });
     await run('canvas reach is instant with reduced motion', { reducedMotion: 'reduce' }, async page => {
         await open(page, '/profile'); await reachSampler(page); await navLink(page, 'Home').click(); const rise = distinct(await reachFrames(page)).filter(f => f.masked);

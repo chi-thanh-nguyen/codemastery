@@ -502,8 +502,10 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'course-assignment': <CourseAssignmentEditor />,
     };
     const role = auth.isAuthenticated ? auth.user?.role : undefined;
+    const generation = auth.generation, userId = auth.user?.id;
     const describe = useCallback((pathname: string) => returnPlace(pathname, role), [role]);
-    return <SessionEndProvider><NavigationHistoryProvider scope={`${auth.generation}|${auth.user?.id ?? ''}`} describe={describe} routable={isWorkspacePath}><Routes>
+    return <SessionEndProvider><NavigationHistoryProvider scope={`${generation}|${userId ?? ''}|${role ?? ''}`} sessionSignal={auth.sessionSignal}
+        sessionCurrent={() => auth.generation === generation && auth.user?.id === userId && auth.user?.role === role} describe={describe} routable={isWorkspacePath}><Routes>
         <Route path="/" element={<Landing />} />
         <Route path={PREVIEW_PATH} element={preview ?? <Navigate to="/courses" replace />} />
         <Route path="/login" element={<SignIn />} />

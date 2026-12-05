@@ -5,7 +5,7 @@ import type { Root } from 'react-dom/client';
 import type { ReactNode } from 'react';
 import { BrowserRouter, matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { currentSection, isDestinationLive, notificationsAvailable, returnPlace, roleNavigation, roleStartPath, ROUTE_PATHS, WORKSPACE_ROUTES } from './routePaths';
-import { NavigationHistoryProvider, useEntryState } from '../shared/hooks/useNavigationHistory';
+import { NavigationHistoryProvider, useEntryState, useReturnTo } from '../shared/hooks/useNavigationHistory';
 import { PageHeader } from '../shared/components/PageHeader';
 import { AssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
 import { MarkdownRenderer } from '../shared/components/MarkdownRenderer';
@@ -1943,5 +1943,91 @@ describe('PR #345 navigation semantics: returns, history memory and restoration'
         } finally {
             Reflect.deleteProperty(document.documentElement, 'scrollHeight'); Reflect.deleteProperty(window, 'scrollY'); Reflect.deleteProperty(history, 'scrollRestoration');
         }
+    });
+    it.each([false, true])('preserves visible scroll through a query-only entry without a scroll event (replace=%s)', async replace => {
+        vi.stubGlobal('scrollTo', vi.fn((options: ScrollToOptions) => Object.defineProperty(window, 'scrollY', { configurable: true, value: options.top })));
+        Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 5000 });
+        try {
+            await start('/courses');
+            Object.defineProperty(window, 'scrollY', { configurable: true, value: 200 });
+            await act(async () => navigate('/courses?q=programming', { replace }));
+            await go(c); expect(window.scrollY).toBe(0);
+            await act(async () => navigate(-1)); expect(at.search).toBe('?q=programming'); expect(window.scrollY).toBe(200);
+            await act(async () => navigate(1)); expect(window.scrollY).toBe(0);
+            await act(async () => navigate(-1)); expect(window.scrollY).toBe(200);
+        } finally { Reflect.deleteProperty(document.documentElement, 'scrollHeight'); Reflect.deleteProperty(window, 'scrollY'); }
+    });
+    it('discards a held contextual return and Markdown activation when the session changes on the same entry', async () => {
+        let held: (() => void) | null = null;
+        const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={[`${c}/mastery`]}><NavigationHistoryProvider scope={scope} describe={p => returnPlace(p, 'Learner')} routable={routable}><Where />
+            <GuardedShell guard={go => { held = go; return true; }}>{routes}<MarkdownRenderer markdown={`[Next](${c}/lessons/l2)`} /></GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await render('s1'); await go(`${c}/assessments`); await press(backLink()); const staleReturn = held!;
+        await press([...host.querySelectorAll('a')].find(a => a.textContent === 'Next')!); const staleMarkdown = held!;
+        await render('s2');
+        await act(async () => staleReturn()); expect(at.pathname).toBe(`${c}/assessments`);
+        await act(async () => staleMarkdown()); expect(at.pathname).toBe(`${c}/assessments`);
+    });
+    it('uses the canonical fallback when a delayed contextual origin is stale', async () => {
+        let held: (() => void) | null = null;
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/mastery`]}><NavigationHistoryProvider scope="s1" describe={p => returnPlace(p, 'Learner')}><Where />
+            <GuardedShell guard={go => { held = go; return true; }}>{routes}</GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await go(`${c}/assessments`); await press(backLink()); await go('/my-courses');
+        await act(async () => held!()); expect(at.pathname).toBe(`${c}/learn`);
+    });
+    it('does not let a retained entry setter change another entry or session', async () => {
+        let set!: (value: string | ((previous: string) => string)) => void;
+        function State() { const [value, update] = useEntryState('late', 'initial'); set = update; return <output>{value}</output>; }
+        const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope={scope} describe={() => null}><Where /><State /></NavigationHistoryProvider></MemoryRouter>));
+        await render('s1'); const stale = set; await go('/courses?q=next');
+        await act(async () => stale('obsolete')); expect(host.textContent).toBe('initial');
+        await act(async () => set(value => value + '-current')); expect(host.textContent).toBe('initial-current');
+        const oldSession = set; await render('s2'); await act(async () => oldSession('private')); expect(host.textContent).toBe('initial');
+    });
+    it.each(['missing', 'inconsistent', 'native-moved', 'pending'] as const)('never blindly traverses native history: %s', async scenario => {
+        window.history.replaceState(null, '', `${c}/learn`);
+        await act(async () => root.render(<BrowserRouter><NavigationHistoryProvider scope="s1" describe={p => returnPlace(p, 'Learner')}><Where />{routes}</NavigationHistoryProvider></BrowserRouter>));
+        await go(`${c}/assessments`);
+        const nativeGo = vi.spyOn(history, 'go').mockImplementation(() => undefined);
+        if (scenario === 'missing') { const { idx: _idx, ...state } = history.state; history.replaceState(state, ''); }
+        if (scenario === 'inconsistent') history.replaceState({ ...history.state, idx: history.state.idx + 5 }, '');
+        if (scenario === 'native-moved') history.pushState({ key: 'not-painted', idx: history.state.idx + 1 }, '', '/my-courses');
+        if (scenario === 'pending') {
+            await act(async () => { backLink().click(); backLink().click(); });
+            expect(nativeGo).toHaveBeenCalledTimes(1);
+        } else { await press(backLink()); expect(nativeGo).not.toHaveBeenCalled(); expect(at.pathname).toBe(`${c}/learn`); }
+    });
+    it('keeps the resolved href and history destination identical including query and fragment', async () => {
+        await start(`${c}/learn?view=outline#discussion`); await go(`${c}/assessments`);
+        expect(backLink().getAttribute('href')).toBe(`${c}/learn?view=outline#discussion`);
+        await press(backLink()); expect(at.search).toBe('?view=outline'); expect(at.hash).toBe('#discussion');
+    });
+    it('does not replace an explicit requested fragment with a different origin fragment', async () => {
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses#old']}><NavigationHistoryProvider scope="s1" describe={p => returnPlace(p, 'Learner')}><Where />
+            <PageHeader title="Fragment return" back={{ label: 'Catalogue', href: '/courses#new', contextual: true }} /></NavigationHistoryProvider></MemoryRouter>));
+        await go(c); await press(backLink()); expect(at.pathname).toBe('/courses'); expect(at.hash).toBe('#new');
+        await act(async () => navigate(-1)); expect(at.pathname).toBe(c);
+    });
+    it.each(['signal', 'role'] as const)('rejects a held activation before the session change renders: %s', async change => {
+        const lifetime = new AbortController(); let current = true, held!: () => void;
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/learn`]}><NavigationHistoryProvider scope="s1" sessionSignal={lifetime.signal} sessionCurrent={() => current} describe={p => returnPlace(p, 'Learner')}><Where />
+            <GuardedShell guard={go => { held = go; return true; }}>{routes}</GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await go(`${c}/assessments`); await press(backLink());
+        if (change === 'signal') lifetime.abort(); else current = false;
+        await act(async () => held()); expect(at.pathname).toBe(`${c}/assessments`);
+    });
+    it('adopts and updates entry state under StrictMode without losing functional updates', async () => {
+        function Counter() { const [value, set] = useEntryState('strict.counter', 0); return <button onClick={() => { set(v => v + 1); set(v => v + 1); }}>{value}</button>; }
+        await act(async () => root.render(<StrictMode><MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" describe={() => null}><Where /><Counter /></NavigationHistoryProvider></MemoryRouter></StrictMode>));
+        await press(host.querySelector('button')!); expect(host.textContent).toBe('2');
+        await go('/courses?q=next'); await press(host.querySelector('button')!); expect(host.textContent).toBe('4');
+        await act(async () => navigate(-1)); expect(host.textContent).toBe('2');
+        await act(async () => navigate(1)); expect(host.textContent).toBe('4');
+    });
+    it('drops a workflow return captured by a previous session', async () => {
+        let workflow!: (href: string) => void;
+        function Workflow() { workflow = useReturnTo(); return null; }
+        const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={[`${c}/assessments`]}><NavigationHistoryProvider scope={scope} describe={() => null}><Where /><Workflow /></NavigationHistoryProvider></MemoryRouter>));
+        await render('s1'); const old = workflow; await render('s2');
+        await act(async () => old(`${c}/learn`)); expect(at.pathname).toBe(`${c}/assessments`);
     });
 });

@@ -91,7 +91,7 @@ function AssessmentsSession({ courseId, courseTitle }: { courseId?: string; cour
             setRead({ key, data, error: null });
         }).catch(error => { if (current()) setRead({ key, data: null, error: error instanceof ApiError ? error : new ApiError('network', "Couldn't load assessments. Try again.") }); });
         return () => { active = false; controller.abort(); };
-    }, [key, courseId, generation]);
+    }, [key, courseId, generation, setPages]);
     const data = read.key === key ? read.data : null, error = read.key === key ? read.error : null;
     const coursePath = `/courses/${encodeURIComponent(courseId ?? '')}`;
     const footer = data ? <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length}

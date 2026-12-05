@@ -36,7 +36,7 @@ export function useCourseCatalogue(initialPage = 0, initialSize = 20) {
             }
         }).finally(() => { if (current && !recovering) setLoading(false); });
         return () => { current = false; controller.abort(); };
-    }, [page, size, revision, filters]);
+    }, [page, size, revision, filters, setPage]);
 
     return { courses, page, totalPages, totalElements, loading, error, setPage: (next: number) => { setLoading(true); setError(null); setPage(next); }, refetch, applyFilters: (next: typeof filters) => { setLoading(true); setError(null); setPage(0); setFilters(next); } };
 }

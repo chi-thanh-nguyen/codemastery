@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import { useInRouterContext, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { UNSAFE_NavigationContext, useInRouterContext, useLocation, useNavigate, useNavigationType } from 'react-router';
 import type { Location } from 'react-router';
 import { useShellNavigation } from '../../layouts/DashboardLayout';
 
@@ -42,18 +42,21 @@ interface HistoryMemory {
     scope(): string;
     /** The location on screen now (a navigation performed later, such as after a confirmation, checks it). */
     current(): Location | null;
+    position(key: string): number | undefined;
+    claimStep(): boolean;
+    active(): boolean;
 }
 const HistoryMemoryContext = createContext<HistoryMemory | null>(null);
 
 /**
  * The browser's index for the history entry `key`, as React Router records it in `history.state`, when that entry is
- * the current one; otherwise undefined. It only confirms a recorded distance: without it the distance is trusted.
+ * the current one; otherwise undefined. Missing or invalid indices never authorize a native history step.
  */
 function nativeIndex(key: string): number | undefined {
     const state: unknown = window.history.state;
     if (!state || typeof state !== 'object') return undefined;
     const { key: stateKey, idx } = state as { key?: unknown; idx?: unknown };
-    return (stateKey ?? 'default') === key && typeof idx === 'number' ? idx : undefined;
+    return (stateKey ?? 'default') === key && typeof idx === 'number' && Number.isSafeInteger(idx) && idx >= 0 ? idx : undefined;
 }
 
 const toTop = () => { if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' }); };
@@ -93,16 +96,24 @@ function restoreScroll(target: number, done: () => void): () => void {
  * Records each history entry's origin, presentation state and scroll position for the current session (`scope`).
  * A new page starts at the top; Back and Forward return to the saved position.
  */
-export function NavigationHistoryProvider({ scope, describe, routable = () => false, children }: { scope: string; describe: DescribePlace; routable?: (pathname: string) => boolean; children: ReactNode }) {
+export function NavigationHistoryProvider({ scope, sessionSignal, sessionCurrent = () => true, describe, routable = () => false, children }: { scope: string; sessionSignal?: AbortSignal; sessionCurrent?: () => boolean; describe: DescribePlace; routable?: (pathname: string) => boolean; children: ReactNode }) {
     const location = useLocation(), navigationType = useNavigationType();
+    const { navigator } = useContext(UNSAFE_NavigationContext);
+    // The pinned router's MemoryRouter exposes its synchronous position; BrowserRouter uses native history.
+    // Neither a rendered location nor history.length proves the browser's current position.
+    const position = (key: string) => 'index' in navigator && 'location' in navigator
+        ? (navigator.location as Location).key === key && typeof navigator.index === 'number' ? navigator.index : undefined
+        : nativeIndex(key);
     const entries = useRef(new Map<string, Entry>()), up = useRef<string | null>(null);
     // `recorded` is the last location whose entry was recorded (during render, so the page rendering for it already
     // sees its origin); `painted` is the last one the scroll handling ran for.
     const recorded = useRef<Location | null>(null), painted = useRef<Location | null>(null);
+    const paintedScope = useRef(scope), pendingStep = useRef(false), active = useRef(true);
     const owner = useRef(scope), describeRef = useRef(describe), routableRef = useRef(routable);
-    describeRef.current = describe; routableRef.current = routable;
+    const sessionCurrentRef = useRef(sessionCurrent);
+    describeRef.current = describe; routableRef.current = routable; sessionCurrentRef.current = sessionCurrent;
     // A different session never sees this one's origins or state: reset before any child reads the memory.
-    if (owner.current !== scope) { owner.current = scope; entries.current = new Map(); recorded.current = null; up.current = null; }
+    if (owner.current !== scope) { owner.current = scope; entries.current = new Map(); recorded.current = null; up.current = null; pendingStep.current = false; }
     const restoring = useRef<(() => void) | null>(null);
     const memory = useMemo<HistoryMemory>(() => ({
         entry(key) {
@@ -116,6 +127,9 @@ export function NavigationHistoryProvider({ scope, describe, routable = () => fa
         markUp(pathname) { up.current = pathname; },
         scope: () => owner.current,
         current: () => painted.current,
+        position,
+        claimStep() { if (pendingStep.current) return false; pendingStep.current = true; return true; },
+        active: () => active.current && !sessionSignal?.aborted && sessionCurrentRef.current(),
     // A new value per session, so pages that stay mounted re-render and drop the previous session's state.
     }), [scope]);
     if (recorded.current?.key !== location.key) {
@@ -123,10 +137,14 @@ export function NavigationHistoryProvider({ scope, describe, routable = () => fa
         // one after a reload.
         const before = recorded.current, upTarget = up.current;
         recorded.current = location; up.current = null;
-        const entry = memory.entry(location.key), index = nativeIndex(location.key);
+        const entry = memory.entry(location.key), index = memory.position(location.key);
         if (index !== undefined) entry.index = index;
         if (before && navigationType !== 'POP') {
             const prior = entries.current.get(before.key), moved = before.pathname !== location.pathname;
+            // Read before children commit a loading state that can shorten the document. A query entry starts
+            // where the reader is looking even if the browser emits no scroll event for the transition.
+            if (!moved && paintedScope.current === scope && painted.current?.pathname === location.pathname && !location.hash)
+                entry.scroll = restoring.current && prior?.scroll !== undefined ? prior.scroll : window.scrollY;
             // A new entry discards the browser's forward entries: nothing can return to them, so forget them.
             if (navigationType === 'PUSH' && index !== undefined)
                 for (const [key, other] of entries.current) if (key !== location.key && other.index !== undefined && other.index >= index) entries.current.delete(key);
@@ -142,27 +160,35 @@ export function NavigationHistoryProvider({ scope, describe, routable = () => fa
         }
     }
     useLayoutEffect(() => {
-        const before = painted.current;
+        const before = paintedScope.current === scope ? painted.current : null;
+        paintedScope.current = scope;
         painted.current = location;
+        pendingStep.current = false;
         restoring.current?.();
         const entry = memory.entry(location.key);
-        entry.index ??= nativeIndex(location.key);
+        entry.index ??= memory.position(location.key);
         if (!before || before.key === location.key) return;
         const moved = before.pathname !== location.pathname;
-        if (navigationType === 'POP') {
+        if (navigationType === 'POP' || !moved && !location.hash) {
             // A known entry returns to its position; one from before a reload starts a different page at the top.
             if (entry.scroll !== undefined) restoring.current = restoreScroll(entry.scroll, () => { restoring.current = null; });
             else if (moved) toTop();
         // A fragment target scrolls itself into view (route focus); another page starts at the top.
         } else if (moved && !location.hash) toTop();
-    }, [location.key]);
+    }, [location.key, scope]);
+    useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+    useLayoutEffect(() => {
+        const end = () => { restoring.current?.(); entries.current.clear(); up.current = null; };
+        sessionSignal?.addEventListener('abort', end, { once: true });
+        return () => sessionSignal?.removeEventListener('abort', end);
+    }, [sessionSignal]);
     // A session change stops a restoration still running for the previous session's page.
     useLayoutEffect(() => () => restoring.current?.(), [scope]);
     useEffect(() => {
         const manual = 'scrollRestoration' in history ? history.scrollRestoration : undefined;
         // The browser would restore against the previous page before the next one renders.
         if (manual) history.scrollRestoration = 'manual';
-        const save = () => { if (!restoring.current && painted.current) memory.entry(painted.current.key).scroll = window.scrollY; };
+        const save = () => { if (memory.active() && !restoring.current && painted.current) memory.entry(painted.current.key).scroll = window.scrollY; };
         window.addEventListener('scroll', save, { passive: true });
         return () => {
             window.removeEventListener('scroll', save);
@@ -191,17 +217,18 @@ export interface Navigation { step(delta: number): void; open(href: string): voi
 const APP_BASE = 'https://app.invalid';
 const samePlace = (href: string, origin: Origin) => {
     const url = new URL(href, APP_BASE);
-    return url.pathname === origin.pathname && (!url.search || url.search === origin.search);
+    return url.pathname === origin.pathname && (!url.search || url.search === origin.search) && (!url.hash || url.hash === origin.hash);
 };
 
 /**
  * The entry the current one was opened from, when a history step can still reach it: the entry exists (a replaced
- * one is forgotten) and, where the browser reports both positions, it is exactly the recorded distance back.
+ * one is forgotten) and its verified index is exactly the recorded distance behind the current native entry.
  */
 function reachableOrigin(memory: HistoryMemory, location: Location): Origin | undefined {
     const entry = memory.has(location.key) ? memory.entry(location.key) : undefined, origin = entry?.origin;
     if (!origin || !memory.has(origin.key)) return undefined;
-    if (entry.index !== undefined && origin.index !== undefined && entry.index - origin.index !== origin.distance) return undefined;
+    if (entry.index === undefined || origin.index === undefined || entry.index - origin.index !== origin.distance
+        || memory.entry(origin.key).index !== origin.index || memory.position(location.key) !== entry.index) return undefined;
     return origin;
 }
 
@@ -210,25 +237,30 @@ function reachableOrigin(memory: HistoryMemory, location: Location): Origin | un
  * destination, or (for a contextual return) another place this page may return to, the link takes the history step
  * back to that entry, restoring its state and adding no entry. Otherwise it opens its canonical destination as an
  * upward navigation. Outside the application router the link is native. `go` runs later than the render (after a
- * click or a confirmation): if the reader has moved to another entry by then, it opens `href` instead of stepping.
+ * click or a confirmation): another entry uses the canonical `href`, and a changed session drops the callback.
  */
 export function resolveReturn(request: ReturnRequest, memory: HistoryMemory | null, location: Location | null, navigation: Navigation | null): ReturnLink {
     const { label, href } = request;
     if (!navigation || !location || !isAppPath(href)) return { label, href };
-    const open = (target: string) => { memory?.markUp(new URL(target, APP_BASE).pathname); navigation.open(target); };
+    const scope = memory?.scope();
+    const live = () => !memory || memory.active() && memory.scope() === scope;
+    const open = (target: string) => { if (!live()) return; memory?.markUp(new URL(target, APP_BASE).pathname); navigation.open(target); };
     const origin = memory ? reachableOrigin(memory, location) : undefined;
-    const stepTo = (target: string): ReturnLink['go'] => () => {
+    const stepTo = (): ReturnLink['go'] => () => {
+        if (!live()) return;
         const now = memory?.current();
-        if (origin && (!now || now.key === location.key)) navigation.step(-origin.distance); else open(target);
+        if (origin && now?.key === location.key && reachableOrigin(memory!, location)?.key === origin.key) {
+            if (memory!.claimStep()) navigation.step(-origin.distance);
+        } else open(href);
     };
     if (origin && memory) {
-        if (samePlace(href, origin)) return { label, href, go: stepTo(href) };
-        if (request.contextual) {
+        const target = `${origin.pathname}${origin.search}${origin.hash}`;
+        if (samePlace(href, origin)) return { label, href: target, go: stepTo() };
+        if (request.contextual && new URL(href, APP_BASE).pathname !== origin.pathname) {
             const place = memory.describe(origin.pathname), here = memory.describe(location.pathname);
             // Never "back" into this page's own subtree, and never across resources (another course).
             if (place && here && !place.lineage.includes(here.lineage[0]) && (!place.scope || !here.scope || place.scope === here.scope)) {
-                const target = `${origin.pathname}${origin.search}${origin.hash}`;
-                return { label: place.label, href: target, go: stepTo(target) };
+                return { label: place.label, href: target, go: stepTo() };
             }
         }
     }
@@ -275,9 +307,10 @@ export function useEntryState<T>(name: string, initial: T | (() => T)): [T, (nex
     }
     const value = current.value;
     useEffect(() => { store?.set(name, value); }, [store, name, value]);
-    const set = useCallback((next: T | ((previous: T) => T)) => setHeld((previous) => ({
-        ...previous, value: typeof next === 'function' ? (next as (previous: T) => T)(previous.value) : next,
-    })), []);
+    const set = useCallback((next: T | ((previous: T) => T)) => setHeld((previous) => {
+        if (previous.store !== store || previous.scope !== scope || memory && (!memory.active() || memory.scope() !== scope)) return previous;
+        return { ...previous, value: typeof next === 'function' ? (next as (previous: T) => T)(previous.value) : next };
+    }), [store, scope, memory]);
     return [value, set];
 }
 
@@ -288,7 +321,9 @@ export function useEntryState<T>(name: string, initial: T | (() => T)): [T, (nex
  */
 export function useReturnTo(): (href: string) => void {
     const routed = useRouterNavigation();
+    const scope = routed?.memory?.scope();
     return (href) => {
+        if (routed?.memory && (!routed.memory.active() || routed.memory.scope() !== scope)) return;
         const link = resolveReturn({ label: '', href }, routed?.memory ?? null, routed?.location ?? null, routed?.navigation ?? null);
         if (link.go) link.go(); else window.location.assign(href);
     };
@@ -303,9 +338,14 @@ export function useAppLinkClick(href: string | undefined): ((event: ReactMouseEv
     const routed = useRouterNavigation(), shell = useShellNavigation();
     if (!routed?.memory || !isAppPath(href) || !routed.memory.routable(new URL(href, APP_BASE).pathname)) return undefined;
     const { navigation } = routed;
+    const scope = routed.memory.scope(), key = routed.location.key;
+    const go = () => {
+        if (routed.memory?.active() && routed.memory.scope() === scope && routed.memory.current()?.key === key
+            && routed.memory.position(key) !== undefined) navigation.open(href);
+    };
     return (event) => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        if (shell) shell.attempt(() => navigation.open(href)); else navigation.open(href);
+        if (shell) shell.attempt(go); else go();
     };
 }
