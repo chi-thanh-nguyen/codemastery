@@ -4028,23 +4028,21 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings={"diagnostic","practice","test"})
     void ad08MalformedSubmittedHistoryInHiddenQuizFreezesEvenInitialPolicyAndDisable(String kind) throws Exception {
-        UUID quiz = quizRow(COURSE);
-        jdbc.update("UPDATE public.quizzes SET kind=? WHERE id=?", kind, quiz);
+        UUID quiz=quizRow(COURSE);
+        jdbc.update("UPDATE public.quizzes SET kind=? WHERE id=?",kind,quiz);
         // A submitted score with no captured answers/members is malformed evidence,
         // while still satisfying the schema's terminal-field pairing constraint.
-        jdbc.update(
-                "INSERT INTO public.attempts(id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage) "
-                        + "VALUES (?,?,?,1,now(),now()+interval '1 minute',now(),0)",
-                UUID.randomUUID(), LEARNER, quiz);
-        String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
-        String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
-        assertProblem(putSettings(path, owner, settingsBody(false, 1, 2, 3, 4, 1), tag, null), 409,
+        jdbc.update("INSERT INTO public.attempts(id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage) "
+                + "VALUES (?,?,?,1,now(),now()+interval '1 minute',now(),0)",UUID.randomUUID(),LEARNER,quiz);
+        String path="/api/courses/"+COURSE+"/adaptive-settings",owner=bearer(OWNER);
+        String tag=call(new Operation(HttpMethod.GET,path,null),owner).getResponse().getHeader(HttpHeaders.ETAG);
+        assertProblem(putSettings(path,owner,settingsBody(false,1,2,3,4,1),tag,null),409,
                 "Adaptive thresholds cannot be changed after attempts have been submitted.");
-        assertNull(jdbc.queryForObject("SELECT adaptive_settings::text FROM public.courses WHERE id=?", String.class,
-                COURSE));
+        assertNull(jdbc.queryForObject("SELECT adaptive_settings::text FROM public.courses WHERE id=?",String.class,COURSE));
     }
 
-    // QA03 integrated adaptive business-flow & invariants verification (US-03, US-06, US-07, US-11, §5.3).
+    // QA03 business flows over MockMvc, the production security/services and real PostgreSQL.
+    // Exact local fixture policy: weak=1/2, mastered=3/4; these are not production defaults.
     @Test void qa03EndToEndGraphDiagnosticQuizMasteryAndTestOutFlow() throws Exception {
         Qa03Fixture f = qa03CourseFixture();
         String learner = bearer(LEARNER);
@@ -4064,17 +4062,21 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         assertEquals(f.l2().toString(), l2Before.get("id").asString());
 
         // US-03 / US-07: submit diagnostic with 2/2 correct on Loops -> Loops Mastered, L1 tested out (skip), next is L2 (continue)
-        submitQuizOverHttp(f.course(), f.diagnosticQuiz(), learner,
-                Map.of(f.loopsQ1(), List.of(false, true), f.loopsQ2(), List.of(false, true)));
+        JsonNode diagnostic = submitQuizOverHttp(f.course(), f.diagnosticQuiz(), learner,
+                Map.of(f.loopsQ1(), List.of(false, true), f.loopsQ2(), List.of(false, true)), 100);
 
         JsonNode mapAfterDiag = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
         JsonNode loopsNode = skillInMap(mapAfterDiag, f.loops());
         JsonNode arraysNode = skillInMap(mapAfterDiag, f.arrays());
-        assertEquals("mastered", loopsNode.get("state").asString());
-        assertFalse(loopsNode.get("latestScore").isNull());
-        assertFalse(loopsNode.get("latestAssessedAt").isNull());
+        assertQa03Evidence(loopsNode, "mastered", 100, diagnostic);
+        assertEquals(sortedText(f.loops(), f.arrays()), mapAfterDiag.get("skills").valueStream()
+                .map(node -> node.get("id").asString()).toList());
+        assertEquals(List.of(), stringList(loopsNode.get("prerequisiteSkillIds")));
         assertEquals(List.of(f.l1().toString()), stringList(loopsNode.get("relatedLessonIds")));
         assertEquals("unknown", arraysNode.get("state").asString());
+        assertTrue(arraysNode.get("latestScore").isNull());
+        assertTrue(arraysNode.get("latestAssessedAt").isNull());
+        assertEquals(List.of(f.l2().toString()), stringList(arraysNode.get("relatedLessonIds")));
         assertEquals(List.of(f.loops().toString()), stringList(arraysNode.get("prerequisiteSkillIds")));
 
         JsonNode guidanceAfterDiag = guidanceJson(f.course(), learner);
@@ -4090,15 +4092,38 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         assertEquals(Boolean.TRUE, jdbc.queryForObject(
                 "SELECT mastery_skipped FROM public.lesson_progress WHERE enrollment_id = ? AND lesson_id = ?",
                 Boolean.class, enrollmentId, f.l1()));
-        assertTrue(committedHistory(enrollmentId).stream()
-                .anyMatch(r -> r.recommendationType() == RecommendationType.SKIP && r.lessonId().equals(f.l1())));
+        List<PathRecommendation> diagnosticHistory = committedHistory(enrollmentId);
+        assertEquals(2, diagnosticHistory.size());
+        PathRecommendation skip = diagnosticHistory.stream()
+                .filter(r -> r.recommendationType() == RecommendationType.SKIP).findFirst().orElseThrow();
+        assertEquals(f.l1(), skip.lessonId());
+        assertEquals("Tested out: you have mastered every skill in this lesson (\"Loops\").", skip.reason());
+        JsonNode continuation = guidanceAfterDiag.get("currentRecommendation");
+        assertEquals("Continue with the next lesson in the course order.", continuation.get("reason").asString());
+        PathRecommendation continued = diagnosticHistory.stream()
+                .filter(r -> r.recommendationType() == RecommendationType.CONTINUE).findFirst().orElseThrow();
+        assertEquals(f.l2(), continued.lessonId());
+        assertEquals(continued.reason(), continuation.get("reason").asString());
+        assertEquals(continued.recommendedAt(), Instant.parse(continuation.get("recommendedAt").asString()));
+        assertEquals(skip.recommendedAt(), continued.recommendedAt());
+        assertQa03Progress(f, learner, 1, f.l2());
 
         // US-06: submit skill-tagged practice quiz on Arrays (2/2) -> Arrays Mastered & L2 tested out
-        submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
-                Map.of(f.arraysQ1(), List.of(false, true), f.arraysQ2(), List.of(false, true)));
+        JsonNode practice = submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
+                Map.of(f.arraysQ1(), List.of(false, true), f.arraysQ2(), List.of(false, true)), 100);
 
         JsonNode mapAfterQuiz = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
-        assertEquals("mastered", skillInMap(mapAfterQuiz, f.arrays()).get("state").asString());
+        assertQa03Evidence(skillInMap(mapAfterQuiz, f.arrays()), "mastered", 100, practice);
+        assertEquals(loopsNode, skillInMap(mapAfterQuiz, f.loops()), "another skill's newer quiz does not replace Loops evidence");
+        assertQa03Progress(f, learner, 2, null);
+        assertTrue(guidanceJson(f.course(), learner).get("currentRecommendation").isNull());
+        List<PathRecommendation> completeHistory = committedHistory(enrollmentId);
+        assertEquals(3, completeHistory.size());
+        PathRecommendation arraysSkip = completeHistory.stream().filter(r -> r.lessonId().equals(f.l2())
+                && r.recommendationType() == RecommendationType.SKIP).findFirst().orElseThrow();
+        assertEquals("Tested out: you have mastered every skill in this lesson (\"Arrays\").", arraysSkip.reason());
+        assertTrue(arraysSkip.recommendedAt().isAfter(skip.recommendedAt()));
+        assertTrue(completeHistory.containsAll(diagnosticHistory), "earlier history remains immutable");
         assertEquals(Boolean.TRUE, jdbc.queryForObject(
                 "SELECT mastery_skipped FROM public.lesson_progress WHERE enrollment_id = ? AND lesson_id = ?",
                 Boolean.class, enrollmentId, f.l2()));
@@ -4111,20 +4136,34 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
 
         assertEquals(200, call(new Operation(HttpMethod.PUT, base + "/membership", null), learner).getResponse().getStatus());
 
-        // Skip diagnostic and fail Arrays practice quiz (0/2) while prerequisite Loops is still Unknown
-        submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
-                Map.of(f.arraysQ1(), List.of(true, false), f.arraysQ2(), List.of(true, false)));
+        // Skipping is navigation, with no server mutation; the offer remains on revisit.
+        String beforeSkip = mutableState();
+        assertQa03Progress(f, learner, 0, f.l1());
+        json(call(new Operation(HttpMethod.GET, base + "/lessons/" + f.l1(), null), learner), 200);
+        assertTrue(guidanceJson(f.course(), learner).get("placementOffered").asBoolean());
+        assertEquals(beforeSkip, mutableState());
+        JsonNode failed = submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
+                Map.of(f.arraysQ1(), List.of(true, false), f.arraysQ2(), List.of(true, false)), 0);
 
         JsonNode map = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
-        assertEquals("weak", skillInMap(map, f.arrays()).get("state").asString());
+        assertQa03Evidence(skillInMap(map, f.arrays()), "weak", 0, failed);
         assertEquals("unknown", skillInMap(map, f.loops()).get("state").asString());
 
         JsonNode guidance = guidanceJson(f.course(), learner);
         JsonNode rec = guidance.get("currentRecommendation");
         assertEquals("remedial", rec.get("type").asString());
         assertEquals(f.l1().toString(), rec.get("targetLessonId").asString());
-        String reason = rec.get("reason").asString();
-        assertTrue(reason.contains("Arrays") && reason.contains("Loops"), "Reason must explain prerequisite gap: " + reason);
+        String reason = "Review this lesson first: your skill \"Arrays\" is Weak and its prerequisite \"Loops\" is not yet Mastered.";
+        assertEquals(reason, rec.get("reason").asString());
+        UUID enrollmentId = jdbc.queryForObject("SELECT id FROM public.enrollments WHERE course_id=? AND user_id=?",
+                UUID.class, f.course(), LEARNER);
+        List<PathRecommendation> history = committedHistory(enrollmentId);
+        assertEquals(1, history.size());
+        assertEquals(RecommendationType.REMEDIAL, history.getFirst().recommendationType());
+        assertEquals(f.l1(), history.getFirst().lessonId());
+        assertEquals(reason, history.getFirst().reason());
+        assertEquals(history.getFirst().recommendedAt(), Instant.parse(rec.get("recommendedAt").asString()));
+        assertQa03Progress(f, learner, 0, f.l1());
         assertEquals(List.of(f.loops().toString()), unmasteredPrereqsFor(guidance, f.l2()));
 
         // No-hard-block: learner can still open advanced lesson L2 even with Weak skill and unmastered prerequisite
@@ -4148,11 +4187,30 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
 
             // Strong profile masters Loops via diagnostic -> L1 skipped, next recommendation is L2 (continue)
             submitQuizOverHttp(f.course(), f.diagnosticQuiz(), strongToken,
-                    Map.of(f.loopsQ1(), List.of(false, true), f.loopsQ2(), List.of(false, true)));
+                    Map.of(f.loopsQ1(), List.of(false, true), f.loopsQ2(), List.of(false, true)), 100);
+            JsonNode strongBeforeGap = qa03Map(f.course(), strongToken);
+            // The same diagnostic establishes a real Loops gap, rather than absent evidence.
+            JsonNode gapDiagnostic = submitQuizOverHttp(f.course(), f.diagnosticQuiz(), gapToken,
+                    Map.of(f.loopsQ1(), List.of(true, false), f.loopsQ2(), List.of(true, false)), 0);
             // Gap profile scores 0/2 on Arrays while Loops is unmastered -> next recommendation is L1 (remedial)
             submitQuizOverHttp(f.course(), f.arraysQuiz(), gapToken,
-                    Map.of(f.arraysQ1(), List.of(true, false), f.arraysQ2(), List.of(true, false)));
+                    Map.of(f.arraysQ1(), List.of(true, false), f.arraysQ2(), List.of(true, false)), 0);
 
+            JsonNode strongMap = qa03Map(f.course(), strongToken);
+            JsonNode gapMap = qa03Map(f.course(), gapToken);
+            assertEquals("mastered", skillInMap(strongMap, f.loops()).get("state").asString());
+            assertEquals("unknown", skillInMap(strongMap, f.arrays()).get("state").asString());
+            assertQa03Evidence(skillInMap(gapMap, f.loops()), "weak", 0, gapDiagnostic);
+            assertEquals("weak", skillInMap(gapMap, f.arrays()).get("state").asString());
+            assertQa03Progress(f, strongToken, 1, f.l2());
+            assertQa03Progress(f, gapToken, 0, f.l1());
+            assertEquals(List.of(), unmasteredPrereqsFor(guidanceJson(f.course(), strongToken), f.l2()));
+            assertEquals(List.of(f.loops().toString()), unmasteredPrereqsFor(guidanceJson(f.course(), gapToken), f.l2()));
+            assertEquals(strongBeforeGap, strongMap, "the other learner's submissions do not change the strong profile");
+            String readState = mutableState();
+            assertEquals(gapMap, qa03Map(f.course(), gapToken));
+            assertEquals(strongMap, qa03Map(f.course(), strongToken));
+            assertEquals(readState, mutableState(), "profile reads write no learning rows");
             JsonNode strongRec = guidanceJson(f.course(), strongToken).get("currentRecommendation");
             JsonNode gapRec = guidanceJson(f.course(), gapToken).get("currentRecommendation");
 
@@ -4163,6 +4221,84 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             assertNotEquals(strongRec.get("targetLessonId").asString(), gapRec.get("targetLessonId").asString());
         } finally {
             deleteExtraLearner(gapLearner);
+        }
+    }
+
+    @Test void qa03LatestEvidenceChangesMasteryWithoutErasingOtherSkillsOrCourses() throws Exception {
+        Qa03Fixture f = qa03CourseFixture();
+        Qa03Fixture otherCourse = qa03CourseFixture();
+        String learner = bearer(LEARNER);
+        for (Qa03Fixture course : List.of(f, otherCourse)) {
+            json(call(new Operation(HttpMethod.PUT, "/api/courses/" + course.course() + "/membership", null), learner), 200);
+        }
+        JsonNode otherMap = qa03Map(otherCourse.course(), learner);
+        JsonNode otherGuidance = guidanceJson(otherCourse.course(), learner);
+        assertTrue(otherGuidance.get("placementOffered").asBoolean());
+        assertQa03Progress(otherCourse, learner, 0, otherCourse.l1());
+        // Existing Arrays evidence is outside the diagnostic's captured Loops scope.
+        JsonNode arraysResult = submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
+                Map.of(f.arraysQ1(), List.of(false, true), f.arraysQ2(), List.of(true, false)), 50);
+        JsonNode arraysBefore = skillInMap(qa03Map(f.course(), learner), f.arrays());
+        assertQa03Evidence(arraysBefore, "learning", 50, arraysResult);
+        JsonNode diagnostic = submitQuizOverHttp(f.course(), f.diagnosticQuiz(), learner,
+                Map.of(f.loopsQ1(), List.of(false, true), f.loopsQ2(), List.of(false, true)), 100);
+        assertEquals(arraysBefore, skillInMap(qa03Map(f.course(), learner), f.arrays()));
+        assertQa03Evidence(skillInMap(qa03Map(f.course(), learner), f.loops()), "mastered", 100, diagnostic);
+
+        // Four captured items distinguish exact weak equality (2/4) and mastered equality (3/4).
+        String base = "/api/courses/" + f.course(), owner = bearer(OWNER);
+        UUID q3 = createSingleChoiceQuestion(base, owner, f.arrays(), "Array Q3");
+        UUID q4 = createSingleChoiceQuestion(base, owner, f.arrays(), "Array Q4");
+        UUID quiz = idOf(json(call(new Operation(HttpMethod.POST, base + "/quizzes",
+                "{\"title\":\"Arrays boundary check\",\"kind\":\"practice\",\"timeLimitSeconds\":300,"
+                        + "\"questionIds\":[\"" + f.arraysQ1() + "\",\"" + f.arraysQ2() + "\",\"" + q3 + "\",\"" + q4 + "\"]}"), owner), 201));
+        json(call(new Operation(HttpMethod.PUT, base + "/quizzes/" + quiz + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+        List<UUID> questions = List.of(f.arraysQ1(), f.arraysQ2(), q3, q4);
+        List<Integer> correctCounts = List.of(4, 0, 2, 3);
+        List<String> states = List.of("mastered", "weak", "learning", "mastered");
+        for (int run = 0; run < correctCounts.size(); run++) {
+            Map<UUID, List<Boolean>> masks = new LinkedHashMap<>();
+            for (int i = 0; i < questions.size(); i++) masks.put(questions.get(i),
+                    i < correctCounts.get(run) ? List.of(false, true) : List.of(true, false));
+            int score = correctCounts.get(run) * 25;
+            JsonNode result = submitQuizOverHttp(f.course(), quiz, learner, masks, score);
+            JsonNode map = qa03Map(f.course(), learner);
+            assertQa03Evidence(skillInMap(map, f.arrays()), states.get(run), score, result);
+            assertQa03Evidence(skillInMap(map, f.loops()), "mastered", 100, diagnostic);
+            assertEquals(otherMap, qa03Map(otherCourse.course(), learner), "same learner's other Course stays untouched");
+            assertEquals(otherGuidance, guidanceJson(otherCourse.course(), learner));
+            assertQa03Progress(otherCourse, learner, 0, otherCourse.l1());
+            assertEquals(List.of(), queryElsewhere("SELECT p.id::text FROM public.path_recommendations p "
+                    + "JOIN public.enrollments e ON e.id=p.enrollment_id WHERE e.course_id=?", otherCourse.course()));
+            assertQa03Progress(f, learner, 2, null); // earned test-out is monotonic despite later weakness
+        }
+    }
+
+    private JsonNode qa03Map(UUID course, String token) throws Exception {
+        return json(call(new Operation(HttpMethod.GET, "/api/courses/" + course + "/mastery-map", null), token), 200);
+    }
+
+    private static void assertQa03Evidence(JsonNode skill, String state, int score, JsonNode result) {
+        assertEquals(state, skill.get("state").asString());
+        assertEquals(0, new BigDecimal(Integer.toString(score)).compareTo(new BigDecimal(skill.get("latestScore").asString())));
+        assertEquals(Instant.parse(result.get("submittedAt").asString()), Instant.parse(skill.get("latestAssessedAt").asString()));
+    }
+
+    private void assertQa03Progress(Qa03Fixture f, String token, int completed, UUID next) throws Exception {
+        JsonNode progress = json(call(new Operation(HttpMethod.GET, "/api/courses/" + f.course() + "/progress", null), token), 200);
+        assertEquals(2, progress.get("totalLessons").asInt());
+        assertEquals(completed, progress.get("completedLessons").asInt());
+        assertEquals(completed * 50, progress.get("progressPercentage").asInt());
+        assertEquals(completed == 2, progress.get("isComplete").asBoolean());
+        assertEquals(completed == 2 ? "completed" : "active", progress.get("membershipStatus").asString());
+        if (next == null) assertTrue(progress.get("nextLessonId").isNull());
+        else assertEquals(next.toString(), progress.get("nextLessonId").asString());
+        assertEquals(List.of(f.l1().toString(), f.l2().toString()), progress.get("lessons").valueStream()
+                .map(row -> row.get("lessonId").asString()).toList());
+        for (int i = 0; i < 2; i++) {
+            assertEquals(i < completed, progress.get("lessons").get(i).get("completed").asBoolean());
+            assertEquals(i < completed, progress.get("lessons").get(i).get("masterySkipped").asBoolean());
         }
     }
 
@@ -4189,9 +4325,12 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         UUID loops = idOf(json(call(new Operation(HttpMethod.POST, base + "/skills", "{\"name\":\"Loops\"}"), owner), 201));
         UUID arrays = idOf(json(call(new Operation(HttpMethod.POST, base + "/skills", "{\"name\":\"Arrays\"}"), owner), 201));
         noContent(call(new Operation(HttpMethod.PUT, base + "/skills/" + arrays + "/prerequisites/" + loops, null), owner));
-        // US-11 cycle rejection invariant
+        List<String> graphBefore = edgesElsewhere(course);
+        assertEquals(List.of(arrays + "->" + loops), graphBefore);
+        // US-11 cycle rejection: the rejected inverse edge has no committed side effect.
         assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + loops + "/prerequisites/" + arrays, null), owner),
                 409, "This prerequisite would create a cycle.");
+        assertEquals(graphBefore, edgesElsewhere(course));
         noContent(call(new Operation(HttpMethod.PUT, base + "/lessons/" + l1 + "/skills/" + loops, null), owner));
         noContent(call(new Operation(HttpMethod.PUT, base + "/lessons/" + l2 + "/skills/" + arrays, null), owner));
 
@@ -4228,7 +4367,8 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         return idOf(json(call(new Operation(HttpMethod.POST, courseBase + "/questions", body), ownerToken), 201));
     }
 
-    private void submitQuizOverHttp(UUID courseId, UUID quizId, String learnerToken, Map<UUID, List<Boolean>> answers)
+    private JsonNode submitQuizOverHttp(UUID courseId, UUID quizId, String learnerToken,
+            Map<UUID, List<Boolean>> answers, int expectedScore)
             throws Exception {
         String attemptsPath = "/api/courses/" + courseId + "/quizzes/" + quizId + "/attempts";
         JsonNode started = json(call(new Operation(HttpMethod.POST, attemptsPath, null), learnerToken), 201);
@@ -4237,8 +4377,32 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 .map(e -> "{\"questionId\":\"" + e.getKey() + "\",\"selectedOptions\":["
                         + e.getValue().stream().map(String::valueOf).collect(Collectors.joining(",")) + "]}")
                 .collect(Collectors.joining(","));
-        json(call(new Operation(HttpMethod.POST, attemptsPath + "/" + attemptId + "/submission",
-                "{\"answers\":[" + items + "]}"), learnerToken), 200);
+        String body = "{\"answers\":[" + items + "]}";
+        json(call(new Operation(HttpMethod.PUT, attemptsPath + "/" + attemptId + "/answers", body), learnerToken), 200);
+        JsonNode result = json(call(new Operation(HttpMethod.POST, attemptsPath + "/" + attemptId + "/submission",
+                body), learnerToken), 200);
+        assertEquals(attemptId.toString(), result.get("attemptId").asString());
+        assertEquals(courseId.toString(), result.get("courseId").asString());
+        assertEquals(quizId.toString(), result.get("quizId").asString());
+        assertEquals("submitted", result.get("status").asString());
+        assertEquals(0, BigDecimal.valueOf(expectedScore).compareTo(new BigDecimal(result.get("scorePercentage").asString())));
+        assertEquals(answers.keySet().stream().map(UUID::toString).collect(Collectors.toSet()),
+                result.get("answers").valueStream().map(row -> row.get("questionId").asString()).collect(Collectors.toSet()));
+        assertEquals(answers.size(), result.get("answers").size());
+        for (JsonNode answer : result.get("answers")) {
+            List<Boolean> mask = answers.get(UUID.fromString(answer.get("questionId").asString()));
+            assertEquals(mask, answer.get("selectedOptions").valueStream().map(JsonNode::asBoolean).toList());
+            assertEquals(mask.equals(List.of(false, true)), answer.get("correct").asBoolean());
+        }
+        // The HTTP transaction has completed. An independent connection witnesses durable terminal fields.
+        assertEquals(List.of(BigDecimal.valueOf(expectedScore).stripTrailingZeros()), queryElsewhere(
+                "SELECT score_percentage::text FROM public.attempts WHERE id=? AND submitted_at IS NOT NULL", attemptId)
+                .stream().map(value -> new BigDecimal(value).stripTrailingZeros()).toList());
+        assertEquals(List.of(Instant.parse(result.get("submittedAt").asString())), queryElsewhere(
+                "SELECT to_char(submitted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM public.attempts WHERE id=?", attemptId)
+                .stream().map(Instant::parse).toList());
+        assertEquals(result, json(call(new Operation(HttpMethod.GET, attemptsPath + "/" + attemptId + "/result", null), learnerToken), 200));
+        return result;
     }
 
     private static JsonNode skillInMap(JsonNode masteryMap, UUID skillId) {
