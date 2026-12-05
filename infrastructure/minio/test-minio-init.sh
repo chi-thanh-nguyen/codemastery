@@ -109,9 +109,13 @@ cleanup() {
   [[ -z "${ids}" ]] || docker network rm ${ids} >/dev/null 2>&1 || true
   ids="$(docker volume ls -q --filter "label=${LABEL}")"
   [[ -z "${ids}" ]] || docker volume rm ${ids} >/dev/null 2>&1 || true
-  if [[ -n "${ORACLE_NEGATIVE_IMAGE:-}" ]]; then
-    docker image rm "${ORACLE_NEGATIVE_IMAGE}" >/dev/null 2>&1 || true
-  fi
+  # Only this run's labelled fixtures, by immutable ID. Never follow a stale
+  # tag (or an inherited cleanup variable) to an unrelated replacement image.
+  ids="$(docker image ls --no-trunc -q --filter "label=${LABEL}")"
+  for p in ${ids}; do
+    [[ "$(docker image inspect --format '{{index .Config.Labels "codemastery.minio-init-test"}}' "${p}" 2>/dev/null)" == "${RUN_ID}" ]] || continue
+    docker image rm "${p}" >/dev/null 2>&1 || true
+  done
   rm -rf "${WORK}"
 }
 trap cleanup EXIT
@@ -487,20 +491,20 @@ initializer_oracle() {
     "${INIT_MC_SHA256}" "${INIT_BASE_MC_SHA256}" "${INIT_BASE_MC_PATHS}" "${INIT_MC_DOCS}" "${INIT_BASE_FS_SHA256}" "${INIT_ROOTFS_FS_SHA256}"
 }
 
-# Load/save only: none of these deliberately altered images is executed. Keep
-# genuine DiffIDs/config hashes so rejection exercises the member oracle, not
-# an unrelated archive-integrity failure. The valid image above is the control
-# that also preserves the base's legitimate hard links between distinct paths.
+# No fixture is executed. Every raw archive exercises the oracle before Docker
+# can reject duplicate paths itself. A valid labelled copy must load/save and
+# pass; a negative load may fail only with the specific duplicate-path error.
+# Successful negative loads must retain the fixture and fail the oracle again.
 verify_initializer_oracle_regressions() {
   local ref="codemastery-test/minio-init-negative:${RUN_ID}"
-  ! docker image inspect "${ref}" >/dev/null 2>&1 || die "Negative-control tag already exists: ${ref}"
-  ORACLE_NEGATIVE_IMAGE="${ref}"
-  python3 - "${WORK}" "${ref}" "${ROOT}/infrastructure/minio/minio-init.sh" \
+  python3 - "${WORK}" "${ref}" "${RUN_ID}" "${BASH_SOURCE[0]}" "${ROOT}/infrastructure/minio/minio-init.sh" \
       "${INIT_MC_SHA256}" "${INIT_BASE_MC_SHA256}" "${INIT_BASE_MC_PATHS}" "${INIT_MC_DOCS}" "${INIT_BASE_FS_SHA256}" "${INIT_ROOTFS_FS_SHA256}" <<'PY' \
     || die "Initializer oracle duplicate-member regression failed."
-import copy, gzip, hashlib, io, json, pathlib, subprocess, sys, tarfile
-work, ref, *oracle_args = sys.argv[1:]
+import copy, gzip, hashlib, io, json, os, pathlib, re, subprocess, sys, tarfile
+work, ref, run_id, suite, *oracle_args = sys.argv[1:]
 work = pathlib.Path(work)
+owner_key = "codemastery.minio-init-test"
+owned = set()
 with tarfile.open(work / "initializer.tar") as image:
     row = json.load(image.extractfile("manifest.json"))[0]
     config = json.load(image.extractfile(row["Config"]))
@@ -514,9 +518,99 @@ def members(data):
     with tarfile.open(fileobj=io.BytesIO(data)) as t:
         return [(copy.copy(m), t.extractfile(m).read() if m.isreg() else None) for m in t]
 
+def inspect(ref):
+    result = subprocess.run(["docker", "image", "inspect", ref], capture_output=True, text=True)
+    return json.loads(result.stdout)[0] if result.returncode == 0 else None
+
+def remember(ref):
+    image = inspect(ref)
+    if image and (image["Config"].get("Labels") or {}).get(owner_key) == run_id:
+        owned.add(image["Id"])
+        return image["Id"]
+    return None
+
+def remove_owned(image_id):
+    image = inspect(image_id)
+    if image:
+        assert (image["Config"].get("Labels") or {}).get(owner_key) == run_id, "fixture ownership changed"
+        # No force: preserve references added by another client. A rebound tag
+        # cannot cause this immutable-ID removal to select its new image.
+        subprocess.run(["docker", "image", "rm", image_id], check=True, stdout=subprocess.DEVNULL)
+    owned.discard(image_id)
+
+def archive(modified, tag, case):
+    cfg = copy.deepcopy(config)
+    labels = cfg["config"].get("Labels") or {}
+    labels.update({owner_key: run_id, "com.codemastery.minio-oracle-case": case})
+    cfg["config"]["Labels"] = labels
+    cfg["rootfs"]["diff_ids"] = ["sha256:" + hashlib.sha256(b).hexdigest() for b in modified]
+    cfg_bytes = json.dumps(cfg).encode()
+    cfg_path = "blobs/sha256/" + hashlib.sha256(cfg_bytes).hexdigest()
+    manifest = {"Config": cfg_path, "RepoTags": [tag],
+                "Layers": ["blobs/sha256/" + hashlib.sha256(b).hexdigest() for b in modified]}
+    blobs = {cfg_path: cfg_bytes, "manifest.json": json.dumps([manifest]).encode()}
+    blobs.update(zip(manifest["Layers"], modified))
+    path = work / "oracle-fixture.tar"
+    with tarfile.open(path, "w") as t:
+        for name, data in blobs.items():
+            m = tarfile.TarInfo(name)
+            m.size = len(data)
+            t.addfile(m, io.BytesIO(data))
+    return path
+
+def oracle(path, reason=None):
+    result = subprocess.run([sys.executable, str(work / "initializer-oracle.py"),
+                             str(path), str(work / "base.tar"), *oracle_args], capture_output=True, text=True)
+    assert (result.returncode == 0 if reason is None else result.returncode != 0 and reason in result.stderr), \
+        (str(path), reason, result.returncode, result.stderr)
+
+def load(path, tag, duplicate=False):
+    assert inspect(tag) is None, "fixture tag already exists: %s" % tag
+    result = subprocess.run(["docker", "load", "-i", str(path)], capture_output=True, text=True)
+    image_id = remember(tag)  # Also account for a partially successful load.
+    if result.returncode:
+        message = (result.stdout + result.stderr).strip()
+        assert duplicate and result.returncode == 1 and re.fullmatch(
+            r"(?:Error response from daemon: )?duplicates of file paths not supported", message), \
+            (result.returncode, result.stdout, result.stderr)
+        return None
+    assert image_id, "loaded fixture has no matching run ownership"
+    return image_id
+
+def save(tag):
+    path = work / "roundtrip.tar"
+    subprocess.run(["docker", "save", "-o", str(path), tag], check=True)
+    return path
+
 original = members(layers[0])
 regular = next(m for m, _ in original if m.isreg() and m.name == "usr/bin/bash")
 hard = next(m for m, _ in original if m.islnk())
+positive = ref + "-positive"
+try:
+    path = archive(layers, positive, "positive")
+    oracle(path)
+    positive_id = load(path, positive)
+    oracle(save(positive))
+    # An early-exit child must ignore a cleanup target inherited from its caller.
+    child = subprocess.run(["bash", suite], env={**os.environ, "MINIO_INIT_TEST_SERVER": "invalid",
+                           "ORACLE_NEGATIVE_IMAGE": positive}, capture_output=True, text=True)
+    assert child.returncode != 0 and "MINIO_INIT_TEST_SERVER must" in child.stderr, child.stderr
+    sentinel = inspect(positive)
+    assert sentinel and sentinel["Id"] == positive_id, "early-exit cleanup removed the caller's sentinel"
+    print("ok - positive Docker roundtrip and inherited-cleanup sentinel", flush=True)
+    # Rebind the name to another fixture before removing the original ID.
+    path = archive(layers, positive, "replacement")
+    result = subprocess.run(["docker", "load", "-i", str(path)], capture_output=True, text=True)
+    replacement_id = remember(positive)
+    assert result.returncode == 0 and replacement_id and replacement_id != positive_id, result.stderr
+    remove_owned(positive_id)
+    sentinel = inspect(positive)
+    assert sentinel and sentinel["Id"] == replacement_id, "cleanup followed a rebound tag"
+    print("ok - immutable-ID cleanup preserves a rebound tag", flush=True)
+finally:
+    for image_id in list(owned):
+        remove_owned(image_id)
+
 for case, target, body, reason in (
         ("shadowed old mc", regular, old_mc, "tar member still holds the replaced mc"),
         ("duplicate regular path", regular, b"unapproved content", "duplicate tar member"),
@@ -531,38 +625,25 @@ for case, target, body, reason in (
         for m, data in original:
             t.addfile(m, io.BytesIO(data) if data is not None else None)
     modified = [changed.getvalue()] + layers[1:]
-    cfg = copy.deepcopy(config)
-    cfg["rootfs"]["diff_ids"] = ["sha256:" + hashlib.sha256(b).hexdigest() for b in modified]
-    cfg_bytes = json.dumps(cfg).encode()
-    cfg_path = "blobs/sha256/" + hashlib.sha256(cfg_bytes).hexdigest()
-    manifest = {"Config": cfg_path, "RepoTags": [ref],
-                "Layers": ["blobs/sha256/" + hashlib.sha256(b).hexdigest() for b in modified]}
-    blobs = {cfg_path: cfg_bytes, "manifest.json": json.dumps([manifest]).encode()}
-    blobs.update(zip(manifest["Layers"], modified))
-    with tarfile.open(work / "negative.tar", "w") as t:
-        for name, data in blobs.items():
-            m = tarfile.TarInfo(name)
-            m.size = len(data)
-            t.addfile(m, io.BytesIO(data))
-    loaded = False
+    path = archive(modified, ref, case)
+    oracle(path, reason)
     try:
-        subprocess.run(["docker", "load", "-i", str(work / "negative.tar")], check=True, stdout=subprocess.DEVNULL)
-        loaded = True
-        subprocess.run(["docker", "save", "-o", str(work / "roundtrip.tar"), ref], check=True)
-        with tarfile.open(work / "roundtrip.tar") as image:
+        image_id = load(path, ref, duplicate=True)
+        if image_id is None:
+            print("ok - raw oracle rejects %s; Docker also refuses duplicate paths" % case, flush=True)
+            continue
+        path = save(ref)
+        with tarfile.open(path) as image:
             saved = json.load(image.extractfile("manifest.json"))[0]
             data = image.extractfile(saved["Layers"][0]).read()
         data = gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
         duplicates = [(m, b) for m, b in members(data) if m.name.removeprefix("./").strip("/") == target.name]
         assert len(duplicates) == 2 and duplicates[0][1] == body, "Docker did not preserve the duplicate-member fixture"
-        result = subprocess.run([sys.executable, str(work / "initializer-oracle.py"),
-                                 str(work / "roundtrip.tar"), str(work / "base.tar"), *oracle_args],
-                                capture_output=True, text=True)
-        assert result.returncode != 0 and reason in result.stderr, (case, result.returncode, result.stderr)
-        print("ok - oracle rejects %s after Docker load/save" % case, flush=True)
+        oracle(path, reason)
+        print("ok - raw and Docker-roundtripped oracle reject %s" % case, flush=True)
     finally:
-        if loaded:
-            subprocess.run(["docker", "image", "rm", ref], check=True, stdout=subprocess.DEVNULL)
+        for image_id in list(owned):
+            remove_owned(image_id)
 PY
 }
 
