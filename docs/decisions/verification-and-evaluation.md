@@ -3866,3 +3866,50 @@ Semester 261 academic demonstration and grading, a superseding Leader decision,
 or completion of the single authorized VM import. Any other target, a second VM
 import, data deletion on a VM or general production seeding requires a new
 explicit decision.
+
+#### One-time deployment data replacement — 6 December 2026
+
+Revision `CT15-DEMO-REPLACEMENT-2026-12-06-r1`,
+`LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION`. The Project Leader's direct
+“CodeMastery — One-time Academic Demo Data Transfer & VM Data Replacement”
+instruction (6 December 2026) supplies the separate execution and data-loss
+authorization required above. It refines only this exception's non-empty-target
+and VM-data-deletion exclusions for the positively verified `vm-codemastery`
+deployment serving `https://codemastery.app`, for one academic demonstration
+replacement. All existing application rows, including accounts, activity, audit
+history and authentication sessions/tokens, are disposable test data and may be
+replaced; old application-bucket objects may be removed if necessary. This grants
+no authority over another target, schema, Flyway history, roles/grants, MinIO IAM,
+runtime secrets, release artifacts, infrastructure or retained recovery history.
+
+Use a fresh verified logical export of the existing normal localhost data, without
+re-materializing it. Keep local credential hashes and authentication capabilities
+excluded; prepare distinct target credentials in private operator custody and
+promote them only against the matching verified import result. Preserve the
+deployed release and all five image identities. The external toolkit may implement
+the smallest controlled replacement needed; this is not a reusable production seed
+path or a change to T1, ADR013's seed-SQL restriction or release/deployment policy.
+
+Before any data mutation, retain a fresh signed coordinated pre-import point of
+the unchanged target, verified independent and Azure copies and all four PASS
+restore receipts. Keep writer exclusion, disabled automatic writer restart, the
+PostgreSQL connection fence, the operations lock, exact target/package/recovery
+bindings and durable mutation intent consistent across reset and import. A reset
+outside that operation must not invalidate recovery evidence or bypass empty-target
+admission. One transaction may clear the explicitly classified application tables
+(excluding Flyway history) and insert the package, with the empty-table check
+between them; no `CASCADE`, schema change or grant change is authorized. Objects
+are verified before relational commit. An operation that requires an empty bucket
+must refuse an existing object rather than silently broaden its deletion scope.
+
+Unknown outcomes require durable-journal reconciliation against complete data and
+object fingerprints; do not replay committed SQL, restore destructively or restart
+writers on unsettled stores. Restart only after verified consistency, unchanged
+schema/privileges/images and the matching prepared credential rotation. Qualify a post-import
+point in both destinations with full restore receipts, retaining the pre-import
+point and its exact restore artifacts. Actual execution, verification and academic
+or operational acceptance remain separate evidence. This record supplies no
+CODEOWNER review, protected integration, PR merge/auto-merge, direct `main` push,
+new release, architecture/API/migration change, security relaxation or new Azure
+resource authority. Repository changes retain their normal review/CI/integration
+requirements; direct Leader operational authorization does not fabricate them.
