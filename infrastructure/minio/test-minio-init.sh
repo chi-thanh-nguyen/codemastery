@@ -109,6 +109,9 @@ cleanup() {
   [[ -z "${ids}" ]] || docker network rm ${ids} >/dev/null 2>&1 || true
   ids="$(docker volume ls -q --filter "label=${LABEL}")"
   [[ -z "${ids}" ]] || docker volume rm ${ids} >/dev/null 2>&1 || true
+  if [[ -n "${ORACLE_NEGATIVE_IMAGE:-}" ]]; then
+    docker image rm "${ORACLE_NEGATIVE_IMAGE}" >/dev/null 2>&1 || true
+  fi
   rm -rf "${WORK}"
 }
 trap cleanup EXIT
@@ -385,9 +388,7 @@ verify_initializer_artifact() {
   docker export -o "${WORK}/base.tar" "${cid}"
   docker rm "${cid}" >/dev/null
   docker save -o "${WORK}/initializer.tar" "${IMAGE}" || die "Cannot export ${IMAGE} for verification."
-  python3 - "${WORK}/initializer.tar" "${WORK}/base.tar" "${ROOT}/infrastructure/minio/minio-init.sh" \
-      "${INIT_MC_SHA256}" "${INIT_BASE_MC_SHA256}" "${INIT_BASE_MC_PATHS}" "${INIT_MC_DOCS}" "${INIT_BASE_FS_SHA256}" "${INIT_ROOTFS_FS_SHA256}" <<'PY' \
-    || die "${IMAGE} is not the reviewed patched base with only the reviewed mc, notices and script."
+  cat > "${WORK}/initializer-oracle.py" <<'PY'
 import gzip, hashlib, io, json, sys, tarfile
 archive, base_export, script, mc_sha, old_mc_sha, removed, docs, base_fs, patched_fs = sys.argv[1:10]
 removed = set(removed.split())
@@ -397,16 +398,22 @@ with open(script, "rb") as f:
 script_path = "usr/local/bin/codemastery-minio-init"
 runtime = {".dockerenv", "dev", "proc", "sys", "etc/hostname", "etc/hosts", "etc/mtab", "etc/resolv.conf"}
 
-def entries(t):  # name -> (kind, mode, uid, gid, symlink target, sha256)
-    out, hard = {}, {}
+def entries(t, reject_old_mc=False):  # name -> (kind, mode, uid, gid, symlink target, sha256)
+    out, hard, seen = {}, {}, set()
     for m in t:
         name = (m.name[2:] if m.name.startswith("./") else m.name).strip("/")
+        # Check every member before dictionaries or hard-link resolution can
+        # hide an earlier entry, including a regular/hard-link collision.
+        assert name not in seen, "duplicate tar member: %s" % name
+        seen.add(name)
         if m.islnk():  # which name of a hard-link group comes first varies by builder
             hard[name] = m.linkname.strip("/")
             continue
         kind = ("d" if m.isdir() else "l" if m.issym() else "f" if m.isreg()
                 else "c%d:%d" % (m.devmajor, m.devminor) if m.ischr() else "?" + m.type.decode())
         sha = hashlib.sha256(t.extractfile(m).read()).hexdigest() if m.isreg() else None
+        if reject_old_mc:
+            assert sha != old_mc_sha, "tar member still holds the replaced mc as %s" % name
         out[name] = (kind, m.mode & 0o7777, m.uid, m.gid, m.linkname if m.issym() else "", sha)
     for name, target in hard.items():
         out[name] = out[target[2:] if target.startswith("./") else target]
@@ -425,7 +432,7 @@ with tarfile.open(archive) as o:
         if data[:2] == b"\x1f\x8b":
             data = gzip.decompress(data)
         assert "sha256:" + hashlib.sha256(data).hexdigest() == diff_id, "layer %s does not match %s" % (path, diff_id)
-        layers.append(entries(tarfile.open(fileobj=io.BytesIO(data))))
+        layers.append(entries(tarfile.open(fileobj=io.BytesIO(data)), reject_old_mc=True))
 for i, layer in enumerate(layers):
     for name, e in layer.items():
         assert ".wh." not in name.rsplit("/", 1)[-1], "layer %d has a whiteout: %s" % (i + 1, name)
@@ -469,7 +476,94 @@ added(layers[3], {script_path: (0o555, script_sha)})
 for name in ("usr/share", "usr/share/doc", "usr/local", "usr/local/bin"):
     assert name in base or name in layers[2] or name in layers[3], name
 PY
+  initializer_oracle "${WORK}/initializer.tar" \
+    || die "${IMAGE} is not the reviewed patched base with only the reviewed mc, notices and script."
+  verify_initializer_oracle_regressions
   rm -f "${WORK}/initializer.tar" "${WORK}/base.tar"
+}
+
+initializer_oracle() {
+  python3 "${WORK}/initializer-oracle.py" "$1" "${WORK}/base.tar" "${ROOT}/infrastructure/minio/minio-init.sh" \
+    "${INIT_MC_SHA256}" "${INIT_BASE_MC_SHA256}" "${INIT_BASE_MC_PATHS}" "${INIT_MC_DOCS}" "${INIT_BASE_FS_SHA256}" "${INIT_ROOTFS_FS_SHA256}"
+}
+
+# Load/save only: none of these deliberately altered images is executed. Keep
+# genuine DiffIDs/config hashes so rejection exercises the member oracle, not
+# an unrelated archive-integrity failure. The valid image above is the control
+# that also preserves the base's legitimate hard links between distinct paths.
+verify_initializer_oracle_regressions() {
+  local ref="codemastery-test/minio-init-negative:${RUN_ID}"
+  ! docker image inspect "${ref}" >/dev/null 2>&1 || die "Negative-control tag already exists: ${ref}"
+  ORACLE_NEGATIVE_IMAGE="${ref}"
+  python3 - "${WORK}" "${ref}" "${ROOT}/infrastructure/minio/minio-init.sh" \
+      "${INIT_MC_SHA256}" "${INIT_BASE_MC_SHA256}" "${INIT_BASE_MC_PATHS}" "${INIT_MC_DOCS}" "${INIT_BASE_FS_SHA256}" "${INIT_ROOTFS_FS_SHA256}" <<'PY' \
+    || die "Initializer oracle duplicate-member regression failed."
+import copy, gzip, hashlib, io, json, pathlib, subprocess, sys, tarfile
+work, ref, *oracle_args = sys.argv[1:]
+work = pathlib.Path(work)
+with tarfile.open(work / "initializer.tar") as image:
+    row = json.load(image.extractfile("manifest.json"))[0]
+    config = json.load(image.extractfile(row["Config"]))
+    layers = [image.extractfile(p).read() for p in row["Layers"]]
+layers = [gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b for b in layers]
+with tarfile.open(work / "base.tar") as base:
+    old_mc = base.extractfile("usr/bin/mc").read()
+assert hashlib.sha256(old_mc).hexdigest() == oracle_args[2]
+
+def members(data):
+    with tarfile.open(fileobj=io.BytesIO(data)) as t:
+        return [(copy.copy(m), t.extractfile(m).read() if m.isreg() else None) for m in t]
+
+original = members(layers[0])
+regular = next(m for m, _ in original if m.isreg() and m.name == "usr/bin/bash")
+hard = next(m for m, _ in original if m.islnk())
+for case, target, body, reason in (
+        ("shadowed old mc", regular, old_mc, "tar member still holds the replaced mc"),
+        ("duplicate regular path", regular, b"unapproved content", "duplicate tar member"),
+        ("regular/hard-link collision", hard, b"unapproved content", "duplicate tar member")):
+    duplicate = copy.copy(target)
+    duplicate.type, duplicate.linkname, duplicate.size = tarfile.REGTYPE, "", len(body)
+    # The './' spelling must collide with the original normalized path too.
+    duplicate.name = "./" + duplicate.name
+    changed = io.BytesIO()
+    with tarfile.open(fileobj=changed, mode="w") as t:
+        t.addfile(duplicate, io.BytesIO(body))
+        for m, data in original:
+            t.addfile(m, io.BytesIO(data) if data is not None else None)
+    modified = [changed.getvalue()] + layers[1:]
+    cfg = copy.deepcopy(config)
+    cfg["rootfs"]["diff_ids"] = ["sha256:" + hashlib.sha256(b).hexdigest() for b in modified]
+    cfg_bytes = json.dumps(cfg).encode()
+    cfg_path = "blobs/sha256/" + hashlib.sha256(cfg_bytes).hexdigest()
+    manifest = {"Config": cfg_path, "RepoTags": [ref],
+                "Layers": ["blobs/sha256/" + hashlib.sha256(b).hexdigest() for b in modified]}
+    blobs = {cfg_path: cfg_bytes, "manifest.json": json.dumps([manifest]).encode()}
+    blobs.update(zip(manifest["Layers"], modified))
+    with tarfile.open(work / "negative.tar", "w") as t:
+        for name, data in blobs.items():
+            m = tarfile.TarInfo(name)
+            m.size = len(data)
+            t.addfile(m, io.BytesIO(data))
+    loaded = False
+    try:
+        subprocess.run(["docker", "load", "-i", str(work / "negative.tar")], check=True, stdout=subprocess.DEVNULL)
+        loaded = True
+        subprocess.run(["docker", "save", "-o", str(work / "roundtrip.tar"), ref], check=True)
+        with tarfile.open(work / "roundtrip.tar") as image:
+            saved = json.load(image.extractfile("manifest.json"))[0]
+            data = image.extractfile(saved["Layers"][0]).read()
+        data = gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+        duplicates = [(m, b) for m, b in members(data) if m.name.removeprefix("./").strip("/") == target.name]
+        assert len(duplicates) == 2 and duplicates[0][1] == body, "Docker did not preserve the duplicate-member fixture"
+        result = subprocess.run([sys.executable, str(work / "initializer-oracle.py"),
+                                 str(work / "roundtrip.tar"), str(work / "base.tar"), *oracle_args],
+                                capture_output=True, text=True)
+        assert result.returncode != 0 and reason in result.stderr, (case, result.returncode, result.stderr)
+        print("ok - oracle rejects %s after Docker load/save" % case, flush=True)
+    finally:
+        if loaded:
+            subprocess.run(["docker", "image", "rm", ref], check=True, stdout=subprocess.DEVNULL)
+PY
 }
 
 # Only for an image this suite built: the Corresponding Source archive the same
