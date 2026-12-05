@@ -1922,6 +1922,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             var jdbc = fixture.application.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
             var submissions = fixture.application.getBean(com.codemastery.modules.assessment.application.service.SubmissionService.class);
             UUID assignment = jdbc.queryForObject("SELECT id FROM assignments WHERE course_id=? ORDER BY title COLLATE \"C\" LIMIT 1", UUID.class, PYTHON);
+            String title = jdbc.queryForObject("SELECT title FROM assignments WHERE id=?", String.class, assignment);
             byte[] bytes = Files.readAllBytes(SLIDES);
             var principal = new com.codemastery.modules.auth.infrastructure.security.AuthenticatedUser(
                     final5("user/p1"), com.codemastery.modules.auth.domain.model.Role.LEARNER);
@@ -1948,8 +1949,9 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                 assertEquals(probe.events.stream().map(activity -> expectedActivityId(activity, INSTRUCTOR).toString()).sorted().toList(),
                         jdbc.queryForList("SELECT id::text FROM notifications ORDER BY id", String.class));
                 assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id=? AND notification_type='GRADING' "
-                        + "AND destination_kind='GRADING' AND destination_course_id=? AND destination_resource_id=? AND NOT is_read",
-                        Integer.class, INSTRUCTOR, PYTHON, assignment));
+                        + "AND destination_kind='GRADING' AND destination_course_id=? AND destination_resource_id=? AND NOT is_read AND message=?",
+                        Integer.class, INSTRUCTOR, PYTHON, assignment,
+                        "A submission is ready to grade for \"" + title + "\" in \"Python Fundamentals\"."), "exact grading task payload");
                 var rows = jdbc.queryForList("SELECT * FROM notifications ORDER BY id");
                 var replay = new org.springframework.transaction.support.TransactionTemplate(
                         fixture.application.getBean(org.springframework.transaction.PlatformTransactionManager.class));

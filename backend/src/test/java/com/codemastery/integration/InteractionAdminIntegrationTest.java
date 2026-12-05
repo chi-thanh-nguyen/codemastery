@@ -3423,6 +3423,25 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         private void assertExactlyOneQuizResult(UUID quiz, UUID attempt, String kindLabel) {
             UUID expectedId = UUID.nameUUIDFromBytes(("codemastery/notification/quiz-result/" + attempt)
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            // This fixture's recommendation targets are published. Derive the complete allowed row set
+            // from committed history, independently of the notification listener and its type filter.
+            var expected = new ArrayList<String>();
+            expected.add(expectedId + "|" + learner + "|RESULT");
+            var recommendations = jdbc.queryForList(
+                    "SELECT id,recommendation_type AS type FROM path_recommendations WHERE enrollment_id=? ORDER BY id", enrollment);
+            for (var row : recommendations) if (row.get("type").equals("remedial")) {
+                UUID id = UUID.nameUUIDFromBytes(("codemastery/notification/recommendation/" + row.get("id"))
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                expected.add(id + "|" + learner + "|RECOMMENDATION");
+            }
+            recommendations.stream().filter(row -> row.get("type").equals("skip")).findFirst().ifPresent(row -> {
+                UUID id = UUID.nameUUIDFromBytes(("codemastery/notification/test-out/" + row.get("id"))
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                expected.add(id + "|" + learner + "|RECOMMENDATION");
+            });
+            assertEquals(expected.stream().sorted().toList(), jdbc.queryForList(
+                    "SELECT id||'|'||user_id||'|'||coalesce(notification_type,'untyped') FROM notifications ORDER BY id",
+                    String.class), "complete quiz notification row set");
             assertEquals(List.of(expectedId + "|" + learner + "|QUIZ_RESULT|" + course + "|" + attempt + "|" + quiz
                             + "|false|Your " + kindLabel + " result in \"IN15 Course\" is ready (attempt 1)."),
                     jdbc.queryForList("SELECT id||'|'||user_id||'|'||destination_kind||'|'||destination_course_id||'|'"

@@ -1033,7 +1033,10 @@ integration tests retain their catalogue, rollback and concurrency responsibilit
 subscription through actual publication and file-submission/replacement producers,
 with real MinIO, rollback silence and after-commit INSERT-failure isolation. Observe
 actual events through the unchanged publisher, independently derive notification
-IDs and verify that explicit redelivery preserves committed rows. Rollback controls
+IDs and verify that explicit redelivery preserves committed rows. Quiz-result checks
+compare the complete notification row set, including only recommendations derived
+independently from committed history; type filters must not conceal extra or untyped
+rows. Submission-task checks retain the exact message. Rollback controls
 must reach their intended boundary: pending publication plus the exact injected
 exception, or a deferred-trigger sequence witness after the replacement and event
 publication. An arbitrary earlier failure is not rollback evidence. These checks
