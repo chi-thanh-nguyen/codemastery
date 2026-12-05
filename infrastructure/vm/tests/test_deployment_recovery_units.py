@@ -7,6 +7,7 @@ they are skipped, and say so, when only LibreSSL is available.
 """
 import base64
 import copy
+from contextlib import ExitStack
 import datetime
 import hashlib
 import http.server
@@ -21,6 +22,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 from types import SimpleNamespace
@@ -852,6 +854,46 @@ class ManualReadiness(unittest.TestCase):
                 now = datetime.datetime(2026, 12, 5, hour, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=delay)
                 ops.check_shutdown_window({"shutdown_utc": "00:00"}, "capture", now)
 
+    def test_prepare_and_deploy_recheck_shutdown_after_slow_preflight_before_mutation(self):
+        for operation in (ops.op_prepare, ops.op_deploy):
+            with self.subTest(operation=operation.__name__), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                cfg = {'shutdown_utc': '00:00', 'tar_mode': 'gnu-tar', 'stop_timeout': 30,
+                       'env_file': '/private/runtime.env', 'origin': 'https://codemastery.app', 'wait_timeout': 60}
+                clock = [datetime.datetime(2026, 12, 5, 21, 59, tzinfo=datetime.timezone.utc)]
+                release_dir = os.path.join(directory, 'releases', 'v1.0.0')
+                os.makedirs(release_dir)
+                archive = os.path.join(release_dir, 'images.tar')
+                with open(archive, 'wb') as handle: handle.write(b'synthetic archive')
+                release = {'version': 'v1.0.0', 'source_revision': 'a' * 40,
+                           'archive': {'name': 'images.tar', 'sha256': ops.sha256(archive)},
+                           'candidate': {'run': {'url': 'https://github.com/fixture/actions/runs/1'}}}
+                def slow_preflight(*args):
+                    clock[0] = clock[0].replace(hour=22, minute=1)
+                    return {'blockers': [], 'existing_state': True, 'preflight': 'PASS', 'image_store': 'graphdriver'}
+                for name, value in (('STATE', directory), ('config', mock.Mock(return_value=cfg)),
+                                    ('utc_now', mock.Mock(side_effect=lambda: clock[0])),
+                                    ('new_log', mock.Mock(return_value=os.path.join(directory, 'operation.log'))),
+                                    ('Lock', mock.MagicMock()), ('stage_release', mock.Mock(return_value=(release, release_dir))),
+                                    ('read_release', mock.Mock(return_value=release)),
+                                    ('install_source', mock.Mock(return_value=('/source', 'ready'))),
+                                    ('evaluate', mock.Mock(side_effect=slow_preflight)),
+                                    ('pg_container', mock.Mock(return_value=(None, {}))),
+                                    ('recovery_gate', mock.Mock(return_value={'problems': [], 'set_id': 'fixture', 't_cut': 'fixture'})),
+                                    ('expected_images', mock.Mock(return_value={})),
+                                    ('decode_context', mock.Mock(return_value={k: 'authority' for k in
+                                        ('authorization', 'public_exposure_authorization', 'packet_filter_verification')})),
+                                    ('record', mock.Mock()), ('emit', mock.Mock())):
+                    stack.enter_context(mock.patch.object(ops, name, value))
+                capture = stack.enter_context(mock.patch.object(recovery, 'capture'))
+                write = stack.enter_context(mock.patch.object(ops, 'write_private'))
+                deploy = stack.enter_context(mock.patch.object(ops, 'run_logged'))
+                args = SimpleNamespace(version='v1.0.0', release_json_sha256='ab' * 32, context='fixture',
+                                       recovery_set='fixture', recovery_manifest_sha256='cd' * 32)
+                with self.assertRaises(recovery.RecoveryError): operation(args)
+                capture.assert_not_called()
+                write.assert_not_called()
+                deploy.assert_not_called()
+
     def test_shutdown_window_preserves_existing_cost_policy(self):
         at = datetime.datetime(2026, 12, 5, 22, 0, tzinfo=datetime.timezone.utc)
         with self.assertRaises(rel.Refused): cd.check_window('00:00', 'prepare', at)
@@ -869,6 +911,13 @@ class ManualReadiness(unittest.TestCase):
         for value in (1, 3600, "1800"):
             self.assertEqual(int(value), cd.ack_wait_seconds(value))
         with self.assertRaises(rel.Refused): cd.ack_wait_seconds(True)
+        for deadline in (None, 'bad', 'nan', 'inf', '0', '1'):
+            env = {'RECOVERY_ACK_WAIT_SECONDS': '1800'}
+            if deadline is not None: env['DEPLOYMENT_JOB_DEADLINE'] = deadline
+            with self.subTest(deadline=deadline), mock.patch.dict(os.environ, env, clear=True), \
+                 mock.patch.object(cd, 'check_window') as window, mock.patch('sys.stderr', new_callable=io.StringIO):
+                self.assertEqual(2, cd.main(['window', '--operation', 'prepare']))
+                window.assert_not_called()
 
     def test_timer_enable_replaces_bootstrap_schedule_and_restarts_active_timer(self):
         unit = "codemastery-capture.timer"
@@ -908,8 +957,64 @@ class ManualReadiness(unittest.TestCase):
         with self.assertRaises(rel.Refused): cd.acknowledgement(bad, result)
         status['staged_sets'][0]['restore_qualified'] = False
         ticks = iter([0, 1, 2])
-        self.assertFalse(cd.wait_for_ack(result, 2, lambda: status, clock=lambda: next(ticks), sleep=lambda _: None))
-        self.assertIn('remains held', result['blockers'][0])
+        self.assertFalse(cd.wait_for_ack(result, 2, lambda _: status, clock=lambda: next(ticks), sleep=lambda _: None))
+        self.assertIn('remains held', result['blockers'][0].lower())
+
+    def test_receipt_poll_reserves_cleanup_after_a_slow_prepare(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        status = {'hold': dict(capture), 'staged_sets': [dict(capture, restore_qualified=False)]}
+        for start in (6500, 6700):
+            clock = [float(start)]
+            reads = []
+            def read_status(timeout):
+                reads.append(timeout)
+                self.assertLessEqual(clock[0] + timeout, 6600)
+                return status
+            result = {'capture': copy.deepcopy(capture)}
+            self.assertFalse(cd.wait_for_ack(result, 1800, read_status, clock=lambda: clock[0],
+                sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds), job_deadline=7200))
+            self.assertEqual(float(max(start, 6600)), clock[0])
+            self.assertEqual(start < 6600, bool(reads))
+            self.assertEqual(capture, result['capture'])
+            self.assertFalse(result['recovery_receipt']['ready'])
+            self.assertIn('cleanup', result['blockers'][0])
+
+    def test_receipt_poll_accepts_full_ack_only_before_the_remaining_deadline(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        status = {'hold': dict(capture), 'staged_sets': [dict(capture, restore_qualified=True,
+            acknowledged='VERIFIED_INDEPENDENT_AZURE+RESTORE_TESTED')]}
+        result = {'capture': capture}
+        read = mock.Mock(return_value=status)
+        self.assertTrue(cd.wait_for_ack(result, 1800, read, clock=lambda: 6599, job_deadline=7200))
+        read.assert_called_once_with(1)
+        clock = [6599.0]
+        def late_status(timeout):
+            clock[0] += 2
+            return status
+        result = {'capture': capture}
+        self.assertFalse(cd.wait_for_ack(result, 1800, late_status, clock=lambda: clock[0], job_deadline=7200))
+        self.assertFalse(result['recovery_receipt']['ready'])
+
+    def test_receipt_status_timeout_retains_hold_without_claiming_ack(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        clock = [6500.0]
+        def timeout(seconds):
+            clock[0] += seconds
+            raise subprocess.TimeoutExpired('read-only status', seconds)
+        result = {'capture': capture}
+        self.assertFalse(cd.wait_for_ack(result, 1800, timeout, clock=lambda: clock[0], job_deadline=7200))
+        self.assertLessEqual(clock[0], 6600)
+        self.assertEqual(capture, result['capture'])
+        self.assertFalse(result['recovery_receipt']['ready'])
+
+    def test_status_timeout_also_terminates_descendants_holding_output_pipes(self):
+        popen = subprocess.Popen
+        def slow_transport(command, **kwargs):
+            return popen(['/bin/sh', '-c', 'sleep 3 & wait'], **kwargs)
+        start = time.monotonic()
+        with mock.patch.object(cd.subprocess, 'Popen', side_effect=slow_transport):
+            with self.assertRaises(subprocess.TimeoutExpired): cd.read_recovery_status(0.1)
+        self.assertLess(time.monotonic() - start, 2)
 
     def test_attested_upload_input_is_checked_before_staging_mutations(self):
         args = ops.preflight_args({'env_file': '/private/runtime.env', 'origin': 'https://codemastery.app'}, '/source',

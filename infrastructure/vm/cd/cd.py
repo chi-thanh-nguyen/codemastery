@@ -21,8 +21,10 @@ import datetime
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import re
+import signal
 import socket
 import ssl
 import subprocess
@@ -43,6 +45,7 @@ SET_ID = re.compile(r"^CMRS-[0-9]{8}T[0-9]{6}Z-pre-update-[0-9a-f]{8}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 PUBLIC_PORTS = (22, 80, 443, 5432, 8080, 9000, 9001)
 ALLOWED_OPEN = (22, 443)
+CLEANUP_RESERVE_SECONDS = 600
 VM_NIC_ID = "/subscriptions/72a2b9e9-4347-4912-8c1e-7e927f79ef61/resourceGroups/rg-codemastery/providers/Microsoft.Network/networkInterfaces/vm-codemastery774"
 
 
@@ -245,26 +248,66 @@ def ack_wait_seconds(value):
     return int(value)
 
 
-def wait_for_ack(result, seconds, read_status, clock=time.monotonic, sleep=time.sleep):
-    seconds = ack_wait_seconds(seconds)
-    deadline = clock() + seconds
-    while True:
+def receipt_cleanup_deadline(job_deadline):
+    try:
+        deadline = float(job_deadline)
+    except (TypeError, ValueError):
+        refuse("the deployment job needs its monotonic deadline")
+    if not math.isfinite(deadline) or deadline <= 0:
+        refuse("the deployment job needs a finite positive deadline")
+    return deadline - CLEANUP_RESERVE_SECONDS
+
+
+def read_recovery_status(timeout):
+    command = ["bash", os.path.join(os.path.dirname(__file__), "vm-transport.sh"), "ops", "status"]
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        stdout, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # Killing only bash leaves SSH/authentication children holding the pipes.
         try:
-            receipt = acknowledgement(read_status(), result)
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()
+        raise
+    if proc.returncode:
+        refuse("recovery status could not be authenticated; application remains held")
+    return json.loads(stdout)
+
+
+def wait_for_ack(result, seconds, read_status, clock=time.monotonic, sleep=time.sleep, job_deadline=None):
+    seconds = ack_wait_seconds(seconds)
+    now = clock()
+    deadline = now + seconds
+    cleanup_limited = False
+    if job_deadline is not None:
+        cleanup = receipt_cleanup_deadline(job_deadline)
+        cleanup_limited = cleanup < deadline
+        deadline = min(deadline, cleanup)
+    result["recovery_receipt"] = {"ready": False}
+    while now < deadline:
+        try:
+            receipt = acknowledgement(read_status(min(45, deadline - now)), result)
         except (rel.Refused, ValueError, subprocess.TimeoutExpired, OSError):
             result["recovery_receipt"] = {"ready": False}
             result["blockers"] = list(result.get("blockers") or []) + [
                 "Recovery status is unavailable or invalid; application remains held. Inspect publisher and VM status."]
             return False
+        now = clock()
+        if now >= deadline:
+            break
         result["recovery_receipt"] = receipt
         if receipt["ready"]:
             return True
-        remaining = deadline - clock()
-        if remaining <= 0:
-            result["blockers"] = list(result.get("blockers") or []) + [
-                "Recovery acknowledgement timed out; application remains held. Inspect publisher or approve resume before any deployment attempt."]
-            return False
+        remaining = deadline - now
         sleep(min(5, remaining))
+        now = clock()
+    reason = ("Recovery receipt polling stopped to reserve SSH network-gate cleanup time."
+              if cleanup_limited else "Recovery acknowledgement timed out.")
+    result["blockers"] = list(result.get("blockers") or []) + [
+        reason + " Application remains held. Inspect publisher or approve resume before any deployment attempt."]
+    return False
 
 
 def external_checks(origin, address, ports=PUBLIC_PORTS, timeout=8):
@@ -424,25 +467,22 @@ def main(argv=None):
     s = sub.add_parser("wait-ack")
     s.add_argument("--result", required=True)
     s.add_argument("--seconds", required=True, type=int)
+    s.add_argument("--job-deadline", type=float)
     a = p.parse_args(argv)
     try:
         if a.cmd == "window":
             receipt_wait = os.environ.get("RECOVERY_ACK_WAIT_SECONDS", "")
             if a.operation == "prepare" and receipt_wait:
                 ack_wait_seconds(receipt_wait)
+                if receipt_cleanup_deadline(os.environ.get("DEPLOYMENT_JOB_DEADLINE")) <= time.monotonic():
+                    refuse("insufficient job time for receipt polling and SSH gate cleanup; do not prepare")
             check_window(os.environ.get("VM_SHUTDOWN_UTC", ""), a.operation)
             print("Maintenance window check passed.")
         elif a.cmd == "wait-ack":
             result = rel.load_json(a.result, "prepare result")
             if result.get("result") == "READY_FRESH":
                 return 0
-            def read_status():
-                command = ["bash", os.path.join(os.path.dirname(__file__), "vm-transport.sh"), "ops", "status"]
-                run = subprocess.run(command, capture_output=True, timeout=45)
-                if run.returncode:
-                    refuse("recovery status could not be authenticated; application remains held")
-                return json.loads(run.stdout)
-            ready = wait_for_ack(result, a.seconds, read_status)
+            ready = wait_for_ack(result, a.seconds, read_recovery_status, job_deadline=a.job_deadline)
             rel.write_json(a.result, result)
             return 0 if ready else 3
         elif a.cmd == "nsg-check":

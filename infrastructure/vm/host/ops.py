@@ -706,6 +706,7 @@ def op_prepare(args):
             report["result"] = "HOLD_EXISTS"
             report["hold"] = load_json(hold_path(), "hold")
             return emit(report, 3)
+        check_shutdown_window(cfg, "prepare")
         report["capture"] = recovery.capture("pre-update", True, backup_root=state("backup"),
                                              recipient_cert=RECIPIENT_CERT, producer_key=PRODUCER_KEY,
                                              project=PROJECT, tar_mode=cfg["tar_mode"],
@@ -783,6 +784,7 @@ def op_deploy(args):
             argv += ["--recovery-artifact-verified", "--schema-image-compatibility-verified",
                      "--persistent-state-preserved", "--update-authorization",
                      "%s; recovery point %s (cut %s)" % (ctx["authorization"], gate["set_id"], gate["t_cut"])]
+        check_shutdown_window(cfg, "deploy")
         log("running deploy.sh all from %s (output in %s)" % (source_dir, log_path))
         if gate:
             hold = load_json(hold_path(), "hold")

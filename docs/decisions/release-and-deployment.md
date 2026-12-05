@@ -1685,8 +1685,10 @@ capture service timeout is one hour). Persistent timers
 run one missed invocation at boot; no always-on or RPO guarantee follows.
 `prepare`/`deploy` refuse a window with 120 minutes or less remaining. The VM also enforces its operator-recorded
 `ops.conf.shutdown_utc` before capture/prepare/deploy, covering local operator
-calls and persistent capture after a late boot. Refusal occurs before the operation
-lock or any writer stop. A refused/missed capture creates no recovery success;
+calls and persistent capture after a late boot. The initial check precedes the
+operation lock; prepare/deploy recheck after staging/preflight, before capture or
+the deployment attempt can stop writers or release a hold's database fence.
+A refused/missed capture creates no recovery success;
 point age and service journals still need monitoring. This is not an uptime or
 recovery-objective guarantee.
 `RECOVERY_ACK_WAIT_SECONDS` optionally polls authenticated status for 1–3600 seconds,

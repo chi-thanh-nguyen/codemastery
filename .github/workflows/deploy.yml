@@ -140,6 +140,9 @@ jobs:
       attestations: read     # gh attestation verify
       id-token: write        # per-command SSH authorization and optional Azure NSG gate
     steps:
+      - name: Record the deployment job deadline
+        shell: bash
+        run: echo "DEPLOYMENT_JOB_DEADLINE=$(python3 -c 'import time; print(time.monotonic() + 120 * 60)')" >> "$GITHUB_ENV"
       - name: Require the main branch
         if: github.ref != 'refs/heads/main'
         run: |
@@ -232,20 +235,12 @@ jobs:
           bash infrastructure/vm/cd/vm-transport.sh check
           bash infrastructure/vm/cd/deploy-release.sh "${args[@]}" > /dev/null
           if [[ "$op" == prepare && -n "$RECOVERY_ACK_WAIT_SECONDS" ]]; then
-            python3 infrastructure/vm/cd/cd.py wait-ack --result "$RUNNER_TEMP/result.json" --seconds "$RECOVERY_ACK_WAIT_SECONDS"
+            python3 infrastructure/vm/cd/cd.py wait-ack --result "$RUNNER_TEMP/result.json" \
+              --seconds "$RECOVERY_ACK_WAIT_SECONDS" --job-deadline "$DEPLOYMENT_JOB_DEADLINE"
           fi
-      - name: Check the VM from outside (after)
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: python3 infrastructure/vm/cd/cd.py external --output "$RUNNER_TEMP/external-after.json" >/dev/null || true
-      - name: Report
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          python3 infrastructure/vm/cd/cd.py report --dispatch "$RUNNER_TEMP/dispatch.json" --result "$RUNNER_TEMP/result.json" \
-            --external "$RUNNER_TEMP/external-after.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Close the temporary SSH network gate
         if: always() && vars.NSG_NAME != ''
+        timeout-minutes: 5
         shell: bash
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
@@ -260,3 +255,15 @@ jobs:
         if: always()
         shell: bash
         run: rm -f "$RUNNER_TEMP/cm-deploy-key"
+      - name: Check the VM from outside (after)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        shell: bash
+        run: python3 infrastructure/vm/cd/cd.py external --output "$RUNNER_TEMP/external-after.json" >/dev/null || true
+      - name: Report
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          python3 infrastructure/vm/cd/cd.py report --dispatch "$RUNNER_TEMP/dispatch.json" --result "$RUNNER_TEMP/result.json" \
+            --external "$RUNNER_TEMP/external-after.json" | tee -a "$GITHUB_STEP_SUMMARY"
