@@ -23,7 +23,7 @@
 # Qualification: infrastructure/minio/test-minio-init.sh (see docs/deployment.md).
 
 # --------------------------------------------------------------------- source
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS mc-source
+FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS mc-source
 ARG TARGETOS TARGETARCH
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOFLAGS=-mod=mod
 WORKDIR /src/mc
@@ -75,7 +75,7 @@ RUN set -eu; \
         'build that fetched this source, wrote this archive, builds mc from it and' \
         'installs it in the initializer image.' \
         '' \
-        'Build (Go 1.27.3: golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9,' \
+        'Build (Go 1.27.4: golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34,' \
         'linux/amd64), offline:' \
         '  cd mc' \
         '  CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOSUMDB=off \' \
@@ -96,7 +96,7 @@ COPY --from=mc-source /out/mc-source.tar.gz /
 # ships one (colorjson and filepath carry Go's BSD licence in their file
 # headers), the archive README, the binary's embedded module list (BUILDINFO) and
 # SOURCE, which names the exact archive (SHA-256) the binary was built from.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS mc-build
+FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS mc-build
 ARG TARGETOS TARGETARCH
 COPY --from=mc-source /out/mc-source.tar.gz /tmp/
 RUN --network=none set -eu; \
@@ -139,10 +139,17 @@ RUN --network=none set -eu; \
 FROM cgr.dev/chainguard/minio-client@sha256:3b67177c0e12f44f646a5cf21b20fc5a79dd2d7a6b4db632b436f0b9e2e46717 AS base
 
 # The pinned base filesystem without Chainguard's mc binary and its package
-# records; every other apk database entry is kept unchanged.
+# records. Install only the pinned same-ABI crypto/libc security repairs using
+# the base's Chainguard repository/signing keys; keep the other base packages.
 FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS rootfs
 COPY --from=base / /rootfs/
 RUN set -eu; \
+    apk --root /rootfs --no-cache --no-scripts --repositories-file /dev/null \
+        --repository https://apk.cgr.dev/chainguard \
+        add openssl-4.0-libcrypto=4.0.4-r0 glibc-2.44=2.44-r30 \
+        glibc-2.44-locale-posix=2.44-r30 ld-linux-2.44=2.44-r30; \
+    # The transaction log contains wall-clock timestamps, not runtime state. \
+    rm /rootfs/var/log/apk.log; \
     rm /rootfs/usr/bin/mc /rootfs/var/lib/db/sbom/mc-0.20250813.083541-r27.spdx.json; \
     awk 'BEGIN { RS = ""; ORS = "\n\n" } $0 !~ /(^|\n)P:mc\n/' /rootfs/usr/lib/apk/db/installed > /tmp/installed; \
     cat /tmp/installed > /rootfs/usr/lib/apk/db/installed

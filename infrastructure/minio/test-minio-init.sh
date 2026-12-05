@@ -45,11 +45,16 @@ INIT_BASE_IMAGE='cgr.dev/chainguard/minio-client@sha256:3b67177c0e12f44f646a5cf2
 # entry's path, type, mode, owner, link target and content hash, in path order),
 # independent of the image store and of layer timestamps.
 INIT_BASE_FS_SHA256='8ce62ec8dad58f70239e9b2ea715339bd347087b2f5c12cf4c54180d6e68dab5'
+# Same inventory encoding after the four pinned crypto/libc repairs, removal of
+# mc and its package records, and removal of the timestamped apk transaction log.
+# Every other path was compared with the base; this binds all resulting files,
+# owners, modes, links and package/SBOM records, not just package version strings.
+INIT_ROOTFS_FS_SHA256='840bebed97d809cadff26e3d24ca38c48c6d5d5b9f59053a4b925022b64b2ca0'
 # The base's replaced mc (package 0.20250813.083541-r27): no layer may contain it.
 INIT_BASE_MC_SHA256='8842390a4419ff18ec9c43aa71b41beb69030ea56df4f449c03b9623af0bc34a'
 INIT_BASE_MC_PATHS='usr/bin/mc var/lib/db/sbom/mc-0.20250813.083541-r27.spdx.json'
 # Build-stage images of infrastructure/minio/Dockerfile, selected only by digest.
-INIT_GO_IMAGE='golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9'
+INIT_GO_IMAGE='golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34'
 INIT_ROOTFS_TOOL_IMAGE='alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a'
 # The project-built linux/amd64 mc and the files the build derives from it and
 # from its Corresponding Source archive (mc-source-archive target). The build is
@@ -57,15 +62,15 @@ INIT_ROOTFS_TOOL_IMAGE='alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5a
 # changes them. The archive holds infrastructure/minio/Dockerfile and SOURCE names
 # the archive's SHA-256, so any Dockerfile edit changes the archive, SOURCE and
 # README hashes, while the mc hash changes only with what is compiled.
-INIT_MC_SHA256='025691d43adb653c6ce34723c76450153f2c024bfa232edaca6906fe3e221809'
-INIT_MC_SOURCE_SHA256='a42400d4703c265258952b44bfd997a53dcca55bf47b691f48a1f2f483e98b50'
-INIT_MC_DOCS='44ab3614640388cb516de279d50712ed4bee04dc7fe96b983fef5283629c6340 BUILDINFO
+INIT_MC_SHA256='f211cf44386501fe16c9c762ecaef9bda406ff248e6fb6ce665a0a17691f4dbf'
+INIT_MC_SOURCE_SHA256='393a33c679a32af773ba1715e9cd5464f735092778d0ddb32a6bc8d3c26329eb'
+INIT_MC_DOCS='acfcf988e0d8050b207614ab3b98a9d547f9e540c8dbd8f0e25f77b227e0221a BUILDINFO
 4ead58181c478e2f449d5778165684f4fceb1e7b8b3ee150051c8e7adfe4f337 CREDITS
 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0 LICENSE
 56635f1740e8c33231e76ba8fbe098e7e9cc95d28b7b4abb98fed6270405810e NOTICE
-51677c6c845b9d77a93f9fb437122470167178400dd44446f86f0a546e20435d README
-50a5fa59ecfcc4c1dabd46742c09b545757fc63b6cf73344c8de383b1e48aa73 SOURCE
-d7634df3afa9d85da2f53f3df092fa4afd8777b21136303d0700105b62e918f7 THIRD_PARTY_NOTICES'
+6f78969a913fed18cb8599d2e421b0fbd09d3c939230e93856824478ae510e48 README
+7d6f5bff660b6ca939436ccddbec1b207a8efa37c0ebe1a299a6c6d94c31d34a SOURCE
+08f1c5ad40af1d59ae15c5f72bc1c26742b5e6b31ac0e22750b226e5552b9c04 THIRD_PARTY_NOTICES'
 # DP01 release-server candidate: Chainguard's build of the chainguard-forks/minio
 # fork, selected only by this immutable index digest (docs/deployment.md).
 CHAINGUARD_SERVER_IMAGE='cgr.dev/chainguard/minio@sha256:3b6e40c30ecd5cea627e382ff0b82ca841f58c52294578787043ee80c8ef7c82'
@@ -368,9 +373,9 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as t:
 # trusted identity. Package metadata, Dockerfile text and layer counts are not
 # proof. Every layer is re-hashed and read: none may hold a whiteout or the
 # replaced mc. The first layer is the pinned base's filesystem, entry for entry
-# (type, owner, mode, link target, content), without its mc files and apk
-# record; the others hold only the project-built mc, its notices and the
-# reviewed script, each with its exact content.
+# (type, owner, mode, link target, content), with only the pinned crypto/libc
+# repairs and without its mc files and apk record; the others hold only mc,
+# its notices and the reviewed script, each with its exact content.
 verify_initializer_artifact() {
   [[ "${PLATFORM}" == linux/amd64 ]] \
     || die "Initializer artifact identity is recorded for linux/amd64 only, not ${PLATFORM}."
@@ -381,16 +386,15 @@ verify_initializer_artifact() {
   docker rm "${cid}" >/dev/null
   docker save -o "${WORK}/initializer.tar" "${IMAGE}" || die "Cannot export ${IMAGE} for verification."
   python3 - "${WORK}/initializer.tar" "${WORK}/base.tar" "${ROOT}/infrastructure/minio/minio-init.sh" \
-      "${INIT_MC_SHA256}" "${INIT_BASE_MC_SHA256}" "${INIT_BASE_MC_PATHS}" "${INIT_MC_DOCS}" "${INIT_BASE_FS_SHA256}" <<'PY' \
-    || die "${IMAGE} is not the pinned base filesystem with only the reviewed mc, notices and script."
+      "${INIT_MC_SHA256}" "${INIT_BASE_MC_SHA256}" "${INIT_BASE_MC_PATHS}" "${INIT_MC_DOCS}" "${INIT_BASE_FS_SHA256}" "${INIT_ROOTFS_FS_SHA256}" <<'PY' \
+    || die "${IMAGE} is not the reviewed patched base with only the reviewed mc, notices and script."
 import gzip, hashlib, io, json, sys, tarfile
-archive, base_export, script, mc_sha, old_mc_sha, removed, docs, base_fs = sys.argv[1:9]
+archive, base_export, script, mc_sha, old_mc_sha, removed, docs, base_fs, patched_fs = sys.argv[1:10]
 removed = set(removed.split())
 docs = {"usr/share/doc/mc/" + name: sha for sha, name in (l.split() for l in docs.splitlines())}
 with open(script, "rb") as f:
     script_sha = hashlib.sha256(f.read()).hexdigest()
 script_path = "usr/local/bin/codemastery-minio-init"
-apk_db = "usr/lib/apk/db/installed"
 runtime = {".dockerenv", "dev", "proc", "sys", "etc/hostname", "etc/hosts", "etc/mtab", "etc/resolv.conf"}
 
 def entries(t):  # name -> (kind, mode, uid, gid, symlink target, sha256)
@@ -434,13 +438,6 @@ digest = hashlib.sha256(json.dumps(sorted(base.items())).encode()).hexdigest()
 assert digest == base_fs, "the pinned base filesystem is not the reviewed one: %s" % digest
 assert base["usr/bin/mc"][5] == old_mc_sha, "the pinned base is not the reviewed mc image"
 assert removed <= set(base), sorted(removed - set(base))
-# The base apk database without the mc stanza, as the Dockerfile's awk writes it.
-with tarfile.open(base_export) as t:
-    stanzas = t.extractfile(apk_db).read().decode().split("\n\n")
-kept = [x for x in stanzas if x.strip() and "\nP:mc\n" not in "\n" + x + "\n"]
-assert len(kept) == len([x for x in stanzas if x.strip()]) - 1, "expected exactly one mc package record"
-expected_db = hashlib.sha256(("\n\n".join(kept) + "\n\n").encode()).hexdigest()
-
 rootfs = {k: v for k, v in layers[0].items() if k and k not in runtime and not k.startswith("dev/")}
 # The base's baselayout ships these; a container export shows the runtime's instead.
 special = {k: v for k, v in layers[0].items() if k in runtime or k.startswith("dev/")}
@@ -451,12 +448,8 @@ assert special == {
     "etc/hosts": ("f", 0o644, 0, 0, "", "e3998dbe02b51dada33de87ae43d18a93ab6915b9e34f5a751bf2b9b25a55492"),
     "etc/mtab": ("l", 0o777, 0, 0, "/proc/mounts", None),
     "proc": ("d", 0o555, 0, 0, "", None), "sys": ("d", 0o755, 0, 0, "", None)}, special
-expected = {k: v for k, v in base.items() if k not in removed}
-expected[apk_db] = expected[apk_db][:5] + (expected_db,)
-missing, extra = sorted(set(expected) - set(rootfs)), sorted(set(rootfs) - set(expected))
-assert not missing and not extra, "first layer differs from the base: missing %s, extra %s" % (missing[:5], extra[:5])
-changed = sorted(k for k in expected if expected[k] != rootfs[k])
-assert not changed, "first layer differs from the base at %s: %s != %s" % (changed[0], rootfs[changed[0]], expected[changed[0]])
+digest = hashlib.sha256(json.dumps(sorted(rootfs.items())).encode()).hexdigest()
+assert digest == patched_fs, "first layer differs from the reviewed patched filesystem: %s" % digest
 
 def added(layer, files):  # exact files plus root-owned, non-writable parent directories
     names = {k for k in layer if k}
@@ -623,7 +616,7 @@ cfg="$(docker image inspect --format '{{.Config.User}}|{{json .Config.Entrypoint
 expect_eq "image configuration" "${cfg}" \
   '65532:65532|["/usr/local/bin/codemastery-minio-init"]|null|["PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/bin","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"]|null|null|null|'"${PLATFORM}"
 verify_initializer_artifact
-pass "non-root user, own entrypoint, no command, secrets, ports, volumes or healthcheck; the pinned base filesystem without its mc, plus only the reproducible mc, its notices and the reviewed script; no layer holds the replaced mc"
+pass "non-root user, own entrypoint, no command, secrets, ports, volumes or healthcheck; exact patched base without its mc, plus only the reproducible mc, its notices and the reviewed script; no layer holds the replaced mc"
 if [[ -n "${BUILT_HERE:-}" ]]; then
   verify_initializer_source
   pass "the build's mc Corresponding Source archive is the recorded one and holds the mc tree, its licence, the module zips, build instructions and this Dockerfile"
