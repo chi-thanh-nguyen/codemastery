@@ -258,6 +258,26 @@ def receipt_cleanup_deadline(job_deadline):
     return deadline - CLEANUP_RESERVE_SECONDS
 
 
+def run_operation(command, job_deadline):
+    """Bound the complete runner operation, including Prepare, before gate cleanup."""
+    deadline = receipt_cleanup_deadline(job_deadline)
+    if deadline <= time.monotonic():
+        refuse("insufficient job time for the operation and SSH gate cleanup; nothing was started")
+    proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True)
+    try:
+        return proc.wait(timeout=max(0, deadline - time.monotonic()))
+    except BaseException as exc:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+        if isinstance(exc, subprocess.TimeoutExpired):
+            refuse("operation stopped to reserve SSH network-gate cleanup time; remote outcome is unknown. "
+                   "Inspect capture/hold/deployment state through the operator path; do not retry or resume automatically")
+        raise
+
+
 def read_recovery_status(timeout):
     command = ["bash", os.path.join(os.path.dirname(__file__), "vm-transport.sh"), "ops", "status"]
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
@@ -468,9 +488,17 @@ def main(argv=None):
     s.add_argument("--result", required=True)
     s.add_argument("--seconds", required=True, type=int)
     s.add_argument("--job-deadline", type=float)
+    s = sub.add_parser("run-operation")
+    s.add_argument("--job-deadline", required=True, type=float)
+    s.add_argument("command", nargs=argparse.REMAINDER)
     a = p.parse_args(argv)
     try:
-        if a.cmd == "window":
+        if a.cmd == "run-operation":
+            command = a.command[1:] if a.command[:1] == ["--"] else a.command
+            if not command:
+                refuse("run-operation needs a command")
+            return run_operation(command, a.job_deadline)
+        elif a.cmd == "window":
             receipt_wait = os.environ.get("RECOVERY_ACK_WAIT_SECONDS", "")
             if a.operation == "prepare" and receipt_wait:
                 ack_wait_seconds(receipt_wait)

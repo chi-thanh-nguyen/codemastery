@@ -16,11 +16,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import ssl
 import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import threading
 import time
 import unittest
@@ -864,6 +866,10 @@ class ManualReadiness(unittest.TestCase):
                 os.makedirs(release_dir)
                 archive = os.path.join(release_dir, 'images.tar')
                 with open(archive, 'wb') as handle: handle.write(b'synthetic archive')
+                if operation == ops.op_deploy:
+                    os.makedirs(os.path.join(directory, 'backup'))
+                    with open(os.path.join(directory, 'backup', 'hold.json'), 'w') as handle:
+                        json.dump({'postgres': 'fixture-postgres', 'restart_policies': {}}, handle)
                 release = {'version': 'v1.0.0', 'source_revision': 'a' * 40,
                            'archive': {'name': 'images.tar', 'sha256': ops.sha256(archive)},
                            'candidate': {'run': {'url': 'https://github.com/fixture/actions/runs/1'}}}
@@ -887,12 +893,80 @@ class ManualReadiness(unittest.TestCase):
                 capture = stack.enter_context(mock.patch.object(recovery, 'capture'))
                 write = stack.enter_context(mock.patch.object(ops, 'write_private'))
                 deploy = stack.enter_context(mock.patch.object(ops, 'run_logged'))
+                fence = stack.enter_context(mock.patch.object(recovery, 'pg_fence',
+                    side_effect=AssertionError('cutoff crossing reached database fence release')))
+                policies = stack.enter_context(mock.patch.object(recovery, 'restore_policies'))
                 args = SimpleNamespace(version='v1.0.0', release_json_sha256='ab' * 32, context='fixture',
                                        recovery_set='fixture', recovery_manifest_sha256='cd' * 32)
-                with self.assertRaises(recovery.RecoveryError): operation(args)
+                with self.assertRaisesRegex(recovery.RecoveryError, 'needs more than two hours before the recorded VM shutdown'):
+                    operation(args)
                 capture.assert_not_called()
                 write.assert_not_called()
                 deploy.assert_not_called()
+                fence.assert_not_called()
+                policies.assert_not_called()
+
+    def test_operation_budget_refuses_expired_or_invalid_deadlines_before_start(self):
+        for deadline in (None, 'bad', float('nan'), float('inf'), 0, time.monotonic() + 599):
+            with self.subTest(deadline=deadline), mock.patch.object(cd.subprocess, 'Popen') as start:
+                with self.assertRaises(rel.Refused): cd.run_operation(['unused'], deadline)
+                start.assert_not_called()
+
+    def test_operation_budget_preserves_command_exit_status(self):
+        for status in (0, 7):
+            self.assertEqual(status, cd.run_operation([sys.executable, '-c', 'import sys; sys.exit(%d)' % status],
+                                                    time.monotonic() + 610))
+
+    def test_workflow_operation_budget_stops_slow_transport_or_prepare_and_allows_cleanup(self):
+        with open(os.path.join(ROOT, '.github/workflows/deploy.yml')) as handle: workflow = handle.read()
+        def step(name):
+            section = workflow.split('      - name: ' + name + '\n', 1)[1].split('\n      - name:', 1)[0]
+            if '        run: |\n' in section:
+                return textwrap.dedent(section.split('        run: |\n', 1)[1])
+            return section.split('        run: ', 1)[1].splitlines()[0]
+        operation = step('Run the operation over SSH')
+        cleanup = step('Close the temporary SSH network gate')
+        self.assertIn("if: always() && vars.NSG_NAME != ''", workflow)
+        self.assertLess(workflow.index('name: Close the temporary SSH network gate'),
+                        workflow.index('name: Check the VM from outside (after)'))
+        for slow in ('transport', 'prepare'):
+            with self.subTest(slow=slow), tempfile.TemporaryDirectory() as directory:
+                for relative in ('infrastructure/vm/cd/cd.py', 'infrastructure/release/release.py'):
+                    target = os.path.join(directory, relative)
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    shutil.copyfile(os.path.join(ROOT, relative), target)
+                # Synthetic SSH boundary only; the workflow body and watchdog are real.
+                # The background child inherits output pipes, exposing incomplete group cleanup.
+                slow_command = 'printf "started\\n" >> "$RUNNER_TEMP/started"\n' \
+                               'printf "held" > "$RUNNER_TEMP/hold"\nsleep 3 & wait\n'
+                scripts = {'vm-transport.sh': slow_command if slow == 'transport' else ':\n',
+                           'deploy-release.sh': '[[ "$1" == --operation && "$2" == prepare ]] || exit 9\n' + slow_command,
+                           'nsg-gate.sh': 'printf "closed" > "$RUNNER_TEMP/cleanup"\n'}
+                for name, body in scripts.items():
+                    with open(os.path.join(directory, 'infrastructure/vm/cd', name), 'w') as handle:
+                        handle.write('#!/bin/bash\n' + body)
+                with open(os.path.join(directory, 'dispatch.json'), 'w') as handle:
+                    json.dump({'request': {'operation': 'prepare', 'version': 'v1.0.0',
+                                          'recovery_set': '', 'recovery_manifest_sha256': ''}}, handle)
+                env = dict(os.environ, RUNNER_TEMP=directory, RECOVERY_ACK_WAIT_SECONDS='1800',
+                           DEPLOYMENT_JOB_DEADLINE=str(time.monotonic() + cd.CLEANUP_RESERVE_SECONDS + 0.6))
+                start = time.monotonic()
+                proc = subprocess.Popen(['bash', '-c', operation], cwd=directory, env=env,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+                try:
+                    stdout, stderr = proc.communicate(timeout=2)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.communicate()
+                    self.fail('operation consumed the cleanup reserve before returning')
+                self.assertEqual(2, proc.returncode, (stdout, stderr))
+                self.assertIn(b'remote outcome is unknown', stderr)
+                self.assertLess(time.monotonic() - start, 2)
+                with open(os.path.join(directory, 'started')) as handle: self.assertEqual(['started'], handle.read().splitlines())
+                # No mutation replay or automatic resume: the synthetic hold survives.
+                with open(os.path.join(directory, 'hold')) as handle: self.assertEqual('held', handle.read())
+                subprocess.run(['bash', '-e', '-c', cleanup], cwd=directory, env=env, check=True)
+                with open(os.path.join(directory, 'cleanup')) as handle: self.assertEqual('closed', handle.read())
 
     def test_shutdown_window_preserves_existing_cost_policy(self):
         at = datetime.datetime(2026, 12, 5, 22, 0, tzinfo=datetime.timezone.utc)

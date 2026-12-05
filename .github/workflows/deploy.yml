@@ -232,8 +232,11 @@ jobs:
           [[ "$version" == - ]] || args+=(--version "$version")
           [[ "$rset" == - ]] || args+=(--recovery-set "$rset" --recovery-manifest-sha256 "$rsha")
           [[ "$op" != deploy ]] || args+=(--context-file "$RUNNER_TEMP/context.json")
-          bash infrastructure/vm/cd/vm-transport.sh check
-          bash infrastructure/vm/cd/deploy-release.sh "${args[@]}" > /dev/null
+          python3 infrastructure/vm/cd/cd.py run-operation --job-deadline "$DEPLOYMENT_JOB_DEADLINE" -- \
+            bash -euo pipefail -c '
+              bash infrastructure/vm/cd/vm-transport.sh check
+              bash infrastructure/vm/cd/deploy-release.sh "$@" > /dev/null
+            ' _ "${args[@]}"
           if [[ "$op" == prepare && -n "$RECOVERY_ACK_WAIT_SECONDS" ]]; then
             python3 infrastructure/vm/cd/cd.py wait-ack --result "$RUNNER_TEMP/result.json" \
               --seconds "$RECOVERY_ACK_WAIT_SECONDS" --job-deadline "$DEPLOYMENT_JOB_DEADLINE"

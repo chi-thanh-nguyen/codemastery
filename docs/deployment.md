@@ -50,10 +50,13 @@ allows. The role boundary and immutable OIDC subject are owned by
 `ops.conf.shutdown_utc` must match it. Runner and VM guards refuse state-changing
 capture/prepare/deploy within two hours of shutdown, including persistent capture
 after boot. `RECOVERY_ACK_WAIT_SECONDS=1800` bounds prepare's optional full-receipt
-wait; polling reserves the job's final ten minutes for cleanup and bounds each
-status request by the remaining polling window. The workflow closes the NSG gate
-before its outside scan/report. Timeout retains the hold; runner loss still needs
-operator cleanup. [Recovery](recovery.md) owns timer/publisher setup and failure handling.
+wait. The entire runner SSH operation, including Prepare and polling, stops before
+the job's final ten minutes reserved for cleanup; status requests also fit that
+deadline. The workflow closes the NSG gate before its outside scan/report. An
+operation timeout leaves the remote outcome unknown: inspect capture/hold/deployment
+state through the operator path without automatic retry or resume. Receipt timeout
+retains the hold; runner loss still needs operator cleanup.
+[Recovery](recovery.md) owns timer/publisher setup and failure handling.
 
 Before `prepare`, the Leader must reserve time for capture, qualification and the
 second approval, and assign an operator to cancel an unused hold before 22:00 UTC
