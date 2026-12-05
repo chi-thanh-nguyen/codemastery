@@ -73,6 +73,7 @@ services:
       SPRING_FLYWAY_USER: ${SPRING_FLYWAY_USER:?Set SPRING_FLYWAY_USER for the migrator identity}
       SPRING_FLYWAY_PASSWORD: ${SPRING_FLYWAY_PASSWORD:?Set SPRING_FLYWAY_PASSWORD for the migrator identity}
       SPRING_PROFILES_ACTIVE: prod
+      MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:?Set the reviewed release upload limit in bytes}
       SERVER_FORWARD_HEADERS_STRATEGY: NONE
       JWT_EXPIRATION: PT15M
     read_only: true

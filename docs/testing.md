@@ -11,6 +11,13 @@ Implementation facts were reviewed at
 `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; dated execution records below retain their
 own revisions.
 
+## Manual deployment regressions
+
+CI VM and Release qualify upload/image/environment binding, conditional headers,
+NSG scope/cleanup, shutdown windows, checkout cleanliness and exact full-recovery
+acknowledgement. See [PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349)
+for execution evidence and limits; use current-head CI before integration.
+
 ## Test layers and evidence
 
 | Layer | Entry point | Evidence boundary |

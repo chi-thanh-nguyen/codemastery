@@ -42,6 +42,7 @@ STATE = os.environ.get("CODEMASTERY_STATE_DIR", "/var/lib/codemastery")
 RUN_DIR = os.environ.get("CODEMASTERY_RUN_DIR", "/run/codemastery")
 SOURCE_ROOT = os.environ.get("CODEMASTERY_SOURCE_ROOT", "/opt/codemastery/releases")
 FREEZE = "/etc/codemastery/freeze"
+SYSTEMD_DIR = "/etc/systemd/system"
 # Test harness overrides only: sudo's env_reset removes them from every real invocation.
 PROJECT = os.environ.get("CODEMASTERY_PROJECT", "codemastery")
 RECIPIENT_CERT = os.environ.get("CODEMASTERY_RECIPIENT_CERT", recovery.VM_RECIPIENT_CERT)
@@ -86,6 +87,22 @@ def config():
     cap.update(cfg.get("capacity") or {})
     cfg["capacity"] = cap
     return cfg
+
+
+def check_shutdown_window(cfg, operation, now=None):
+    """Also guard operator/persistent-timer paths before any writer is stopped."""
+    shutdown = cfg.get("shutdown_utc")
+    if shutdown is None:
+        return  # Existing installations without an operator-recorded schedule.
+    if not isinstance(shutdown, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", shutdown):
+        refuse("shutdown_utc must be an explicit HH:MM UTC time")
+    now = now or utc_now()
+    hour, minute = map(int, shutdown.split(":"))
+    end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if end < now:
+        end += datetime.timedelta(days=1)
+    if (end - now).total_seconds() <= 7200:
+        refuse("%s needs more than two hours before the recorded VM shutdown; this operation did not stop writers" % operation)
 
 
 class Lock(object):
@@ -508,9 +525,16 @@ def deploy_sh(source_dir):
     return os.path.join(source_dir, "infrastructure", "vm", "deploy.sh")
 
 
-def preflight_args(cfg, source_dir):
-    return ["bash", deploy_sh(source_dir), "preflight", "--env-file", cfg["env_file"], "--origin", cfg["origin"],
+def preflight_args(cfg, source_dir, release=None):
+    args = ["bash", deploy_sh(source_dir), "preflight", "--env-file", cfg["env_file"], "--origin", cfg["origin"],
             "--compose-override", os.path.join(source_dir, "infrastructure", "vm", "docker-compose.vm.yml")]
+    limit = ((release or {}).get("compatibility") or {}).get("upload_max_bytes")
+    if limit is not None:
+        require_limit = str(limit)
+        if type(limit) is not int or not 1 <= limit <= 2147483647:
+            refuse("release upload_max_bytes is malformed")
+        args += ["--expected-upload-size-bytes", require_limit]
+    return args
 
 
 def run_logged(argv, log_path, timeout=None):
@@ -532,7 +556,7 @@ def tail(path, n=40):
 def evaluate(cfg, release, release_dir, source_dir, log_path):
     """All read-only gates: deploy.sh preflight, image store, compatibility, volumes, capacity."""
     report = {"version": release["version"], "source_revision": release["source_revision"]}
-    rc = run_logged(preflight_args(cfg, source_dir), log_path, timeout=600)
+    rc = run_logged(preflight_args(cfg, source_dir, release), log_path, timeout=600)
     report["preflight"] = "PASS" if rc == 0 else "FAIL"
     report["image_store"] = image_store()
     with open(deploy_sh(source_dir)) as f:
@@ -661,6 +685,7 @@ def op_plan(args):
 
 def op_prepare(args):
     cfg = config()
+    check_shutdown_window(cfg, "prepare")
     log_path = new_log("prepare")
     with Lock("prepare"):
         release, release_dir = stage_release(args.version, args.release_json_sha256, full=True)
@@ -681,6 +706,7 @@ def op_prepare(args):
             report["result"] = "HOLD_EXISTS"
             report["hold"] = load_json(hold_path(), "hold")
             return emit(report, 3)
+        check_shutdown_window(cfg, "prepare")
         report["capture"] = recovery.capture("pre-update", True, backup_root=state("backup"),
                                              recipient_cert=RECIPIENT_CERT, producer_key=PRODUCER_KEY,
                                              project=PROJECT, tar_mode=cfg["tar_mode"],
@@ -716,6 +742,7 @@ def decode_context(blob):
 
 def op_deploy(args):
     cfg = config()
+    check_shutdown_window(cfg, "deploy")
     ctx = decode_context(args.context)
     log_path = new_log("deploy")
     with Lock("deploy"):
@@ -757,6 +784,7 @@ def op_deploy(args):
             argv += ["--recovery-artifact-verified", "--schema-image-compatibility-verified",
                      "--persistent-state-preserved", "--update-authorization",
                      "%s; recovery point %s (cut %s)" % (ctx["authorization"], gate["set_id"], gate["t_cut"])]
+        check_shutdown_window(cfg, "deploy")
         log("running deploy.sh all from %s (output in %s)" % (source_dir, log_path))
         if gate:
             hold = load_json(hold_path(), "hold")
@@ -942,6 +970,7 @@ def op_resume(args):
 
 def op_capture(args):
     cfg = config()
+    check_shutdown_window(cfg, "capture")
     with Lock("capture"):
         result = recovery.capture(args.kind, False, backup_root=state("backup"), recipient_cert=RECIPIENT_CERT,
                                   producer_key=PRODUCER_KEY, project=PROJECT, tar_mode=cfg["tar_mode"],
@@ -963,6 +992,8 @@ def op_status(args):
            "hold": load_json(hold_path(), "hold") if os.path.isfile(hold_path()) else None,
            "current_deployment": last_deployment(),
            "staged_sets": [{"set_id": s["set_id"], "complete": s["complete"],
+                            "manifest_sha256": s["manifest_sha256"],
+                            "restore_qualified": recovery.restore_qualified((s["acknowledged"] or {}).get("restore_test")),
                             "acknowledged": (s["acknowledged"] or {}).get("level")} for s in staged],
            "newest_acknowledged_point": {"state": age_state, "age_hours": hours and round(hours, 2)},
            "last_capture": (load_json(state("backup", "status.json"), "capture status")
@@ -1145,11 +1176,29 @@ def op_timers(args):
     if args.action == "status":
         r = run(["systemctl", "list-timers", "--all", "--no-pager"] + list(units), check=False)
         return emit({"operation": "timers", "status": r.stdout.decode("utf-8", "replace").splitlines()})
-    verb = ["enable", "--now"] if args.action == "enable" else ["disable", "--now"]
-    for unit in (args.unit,) if args.unit else units:
+    selected = (args.unit,) if args.unit else units
+    for unit in selected:
         if unit not in units:
             refuse("unknown timer")
-        run(["systemctl"] + verb + [unit])
+    if args.action == "enable":
+        if "codemastery-capture.timer" in selected:
+            shutdown = config().get("shutdown_utc")
+            if not isinstance(shutdown, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", shutdown):
+                refuse("record the effective Azure shutdown_utc in ops.conf before enabling capture")
+        # install-tooling changes the immutable tree, not bootstrap's unit copies.
+        # Refresh both files before restarting an already-active timer as well.
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "systemd")
+        for unit in selected:
+            for name in (unit, unit.replace(".timer", ".service")):
+                with open(os.path.join(source, name), "rb") as handle:
+                    write_private(os.path.join(SYSTEMD_DIR, name), handle.read(), 0o644)
+        run(["systemctl", "daemon-reload"])
+        for unit in selected:
+            run(["systemctl", "enable", unit])
+            run(["systemctl", "restart", unit])
+    else:
+        for unit in selected:
+            run(["systemctl", "disable", "--now", unit])
     return emit({"operation": "timers", "result": args.action})
 
 

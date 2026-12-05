@@ -7,9 +7,9 @@ custody, qualification, retention and the choice between rollback and restore.
 [Runtime and storage decisions](decisions/runtime-and-storage.md) and
 [release and deployment decisions](decisions/release-and-deployment.md) own ADR009
 r2 and ADR017's scoped refinements. [Deployment](deployment.md) owns updates and
-holds; [Release](release.md) owns immutable artifacts. These procedures describe
-source at `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; they do not establish actual
-capture/restore execution, measured recovery objectives or operational acceptance.
+holds; [Release](release.md) owns immutable artifacts. Procedures describe repository
+tooling; execution, measured recovery objectives and operational acceptance require
+their own evidence.
 
 ## Prerequisites and authorization boundaries
 
@@ -34,6 +34,41 @@ Once the migration has committed, including interrupted V010/V011 states, restor
 service with a compatible forward release or an explicitly authorized coordinated
 restore of that point. Do not remove columns, change migration history or relax the
 schema/privilege gate to make an image rollback pass.
+
+## Scheduled publication and cloud configuration
+
+Use a clean committed tooling checkout for the per-user publisher LaunchAgent;
+render its template with the actual checkout/home and include Docker Desktop's
+`/usr/local/bin` in `PATH`. Keep the workstation awake, unlocked, network-admitted
+and its Entra login valid. Inspect `ledger/publisher.log`, launchd's last exit code
+and `recovery.py status`; an invocation interval of 900 seconds is not a recovery
+guarantee. Keychain/token/restore failures must not advance acknowledgement.
+
+The approved cloud target is private `cmrecovery1391772534/recovery`, East Asia,
+Hot/Standard_LRS. In private `config.json`, set `azure.account` and `azure.container`;
+use Entra data access scoped to the container, HTTPS/TLS 1.2+, shared-key/public
+access disabled and network default deny except the current operator IP. Store
+only ciphertext, signed manifest and completion marker there. Preserve independent
+workstation custody; the VM deployment identity has no storage permission.
+
+The [Leader-approved target](decisions/release-and-deployment.md#delegated-readiness-hardening--5-december-2026)
+is USD 1/month. Resource-filtered budget
+`codemastery-recovery-monthly` tracks that amount through 1 December 2027 without
+notifications or a hard spending cap. Review Cost Management usage and renew the
+budget before expiry; obtain approval before increasing cost or retention scope.
+
+After full independent/cloud restore receipt and the staging TLS challenge pass,
+enable the respective VM timers. `timers enable` refreshes their service/timer files
+from installed tooling and restarts the selected timer. Before enabling capture,
+verify Azure's effective shutdown and record it in `ops.conf.shutdown_utc`; a missing
+or malformed value is refused. Capture retains eight hours at 05:00/13:00/21:00
+UTC, avoiding the existing 00:00 shutdown; TLS checks run at 03:30 UTC. Keep
+`ops.conf.shutdown_utc` synchronized with Azure: the VM refuses capture/prepare/
+deploy within two hours of shutdown, including a late persistent invocation.
+Monitor skipped/failed services and qualified point age after boot. Do not infer
+RPO/RTO acceptance or offline-key custody from timer enablement. Current execution
+evidence and limits are in [PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349)
+and the private ledger; do not copy set inventories into this runbook.
 
 ## Operational workflow
 

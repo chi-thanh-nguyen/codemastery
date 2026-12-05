@@ -7,19 +7,25 @@ they are skipped, and say so, when only LibreSSL is available.
 """
 import base64
 import copy
+from contextlib import ExitStack
 import datetime
 import hashlib
 import http.server
 import io
+import inspect
 import json
 import os
+import re
 import shutil
+import signal
 import ssl
 import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import threading
+import time
 import unittest
 from unittest import mock
 from types import SimpleNamespace
@@ -508,7 +514,7 @@ class VerificationRegression(unittest.TestCase):
                 os.chmod(path, 0o700)
             env = dict(os.environ, PATH=d + ":" + os.environ["PATH"], AZURE_CLIENT_ID="synthetic", AZURE_TENANT_ID="synthetic",
                        AZURE_SUBSCRIPTION_ID="synthetic", NSG_RESOURCE_GROUP="fixture", NSG_NAME="fixture",
-                       NSG_RULE_PRIORITY="100", GITHUB_RUN_ID="77", ACTIONS_ID_TOKEN_REQUEST_URL="https://fixture.invalid/?x=1",
+                       NSG_RULE_PRIORITY="100", NSG_DESTINATION_PREFIX="172.16.0.4/32", GITHUB_RUN_ID="77", ACTIONS_ID_TOKEN_REQUEST_URL="https://fixture.invalid/?x=1",
                        ACTIONS_ID_TOKEN_REQUEST_TOKEN="synthetic", TEST_LOOKUP_FAILURE="yes")
             command = ["bash", os.path.join(ROOT, "infrastructure/vm/cd/nsg-gate.sh"), "close"]
             result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -767,6 +773,568 @@ def now():
 def pt(set_id_time, kind="scheduled"):
     ts = datetime.datetime.strptime(set_id_time, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc)
     return {"set_id": "CMRS-%s-%s-00000000" % (set_id_time, kind), "t_cut": recovery.iso(ts), "kind": kind}
+
+
+class ManualReadiness(unittest.TestCase):
+    def test_mc_recovery_uses_the_initializer_shell_and_keeps_credentials_on_stdin(self):
+        docker = mock.Mock()
+        recovery.mc_read(docker, "captured-mc-image", "private-net", "http://minio:9000",
+                         ("synthetic-user", "synthetic-password"), "ls", "cm")
+        args, kwargs = docker.run.call_args
+        self.assertEqual("/bin/bash", args[args.index("--entrypoint") + 1])
+        self.assertNotIn("synthetic-password", " ".join(args))
+        self.assertIn(b"synthetic-password", kwargs["data"])
+
+    def test_cd_cli_does_not_dirty_a_clean_tooling_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for relative in ("infrastructure/vm/cd/cd.py", "infrastructure/release/release.py"):
+                target = os.path.join(directory, relative)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copyfile(os.path.join(ROOT, relative), target)
+            result = subprocess.run([sys.executable, os.path.join(directory, "infrastructure/vm/cd/cd.py"), "--help"],
+                                    capture_output=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertFalse(any("__pycache__" in dirs for _, dirs, _ in os.walk(directory)))
+
+    def test_verify_summary_retains_flat_vm_evidence(self):
+        result = {"operation": "verify", "result": "VERIFIED", "version": "v1.0.0",
+                  "infrastructure": {"containers": {"backend": {}}, "flyway": {"state": "CURRENT", "applied": 13}},
+                  "readiness": "UP", "tls": {"match": True}, "feature_behavior": "NOT_VERIFIED", "problems": []}
+        report = cd.render_report(None, result, None)
+        for text in ("Runtime readiness: `UP`", "Local TLS readback: `True`", "CURRENT", "NOT_VERIFIED"):
+            self.assertIn(text, report)
+        result["log_tail"] = ["private-diagnostic-marker"]
+        self.assertNotIn("private-diagnostic-marker", cd.render_report(None, result, None))
+
+    def test_nsg_scope_collision_and_exact_readback(self):
+        nsg = {"id": cd.VM_NIC_ID.rsplit('/providers/', 1)[0] + '/providers/Microsoft.Network/networkSecurityGroups/vm-codemastery-nsg',
+               "networkInterfaces": [{"id": cd.VM_NIC_ID}], "subnets": [], "securityRules": []}
+        args = ('77', 200, '8.8.8.8/32', '172.16.0.4/32')
+        cd.check_nsg(nsg, *args)
+        rule = {"name": "cm-deploy-run-77", "priority": 200, "direction": "Inbound", "access": "Allow", "protocol": "Tcp",
+                "sourceAddressPrefix": '8.8.8.8/32', "destinationAddressPrefix": '172.16.0.4/32',
+                "sourcePortRange": '*', "destinationPortRange": '22'}
+        nsg['securityRules'] = [rule]
+        with self.assertRaises(rel.Refused): cd.check_nsg(nsg, *args)
+        cd.check_nsg(nsg, *args, opened=True)
+        cases = [("sourceAddressPrefix", '0.0.0.0/0'), ("destinationAddressPrefix", '*'), ("destinationPortRange", '*'),
+                 ("priority", 201), ("access", 'Deny'), ("protocol", '*')]
+        for key, value in cases:
+            bad = copy.deepcopy(nsg); bad['securityRules'][0][key] = value
+            with self.subTest(key=key), self.assertRaises(rel.Refused): cd.check_nsg(bad, *args, opened=True)
+        for change in ({'networkInterfaces': []}, {'networkInterfaces': [{'id': cd.VM_NIC_ID}, {'id': 'other'}]},
+                       {'subnets': [{'id': 'shared'}]}, {'securityRules': [dict(rule, name='another-run')]}):
+            bad = dict(nsg, **change)
+            with self.assertRaises(rel.Refused): cd.check_nsg(bad, *args, opened=True)
+        for source in ('999.1.1.1/32', '10.1.1.1/32', '8.8.8.8/24'):
+            with self.assertRaises(rel.Refused): cd.check_nsg(nsg, '77', 200, source, '172.16.0.4/32', True)
+
+    def test_host_shutdown_guard_blocks_missed_timer_and_operator_paths_before_lock(self):
+        at = datetime.datetime(2026, 12, 5, 23, 50, tzinfo=datetime.timezone.utc)
+        for operation in ("capture", "prepare", "deploy"):
+            with self.assertRaises(recovery.RecoveryError):
+                ops.check_shutdown_window({"shutdown_utc": "00:00"}, operation, at)
+        ops.check_shutdown_window({"shutdown_utc": "00:00"}, "capture", at.replace(hour=21))
+        for bad in ("", "24:00", "00:99", True):
+            with self.assertRaises(recovery.RecoveryError):
+                ops.check_shutdown_window({"shutdown_utc": bad}, "capture", at)
+        for operation in (ops.op_capture, ops.op_prepare, ops.op_deploy):
+            with mock.patch.object(ops, "config", return_value={}), \
+                 mock.patch.object(ops, "check_shutdown_window", side_effect=recovery.RecoveryError("outside window")), \
+                 mock.patch.object(ops, "Lock") as lock:
+                with self.assertRaises(recovery.RecoveryError): operation(SimpleNamespace())
+                lock.assert_not_called()
+
+    def test_every_capture_slot_and_accuracy_margin_fit_the_host_shutdown_guard(self):
+        timer = os.path.join(ROOT, "infrastructure/vm/host/systemd/codemastery-capture.timer")
+        with open(timer) as handle: text = handle.read()
+        slots = re.search(r"OnCalendar=\*-\*-\* ([0-9,]+):00:00 UTC", text).group(1)
+        hours = [int(h) for h in slots.split(",")]
+        self.assertEqual([8, 8, 8], [(hours[(i + 1) % 3] - h) % 24 for i, h in enumerate(hours)])
+        self.assertIn("AccuracySec=1min", text)
+        for hour in hours:
+            for delay in (0, 60):
+                now = datetime.datetime(2026, 12, 5, hour, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=delay)
+                ops.check_shutdown_window({"shutdown_utc": "00:00"}, "capture", now)
+
+    def test_prepare_and_deploy_recheck_shutdown_after_slow_preflight_before_mutation(self):
+        for operation in (ops.op_prepare, ops.op_deploy):
+            with self.subTest(operation=operation.__name__), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                cfg = {'shutdown_utc': '00:00', 'tar_mode': 'gnu-tar', 'stop_timeout': 30,
+                       'env_file': '/private/runtime.env', 'origin': 'https://codemastery.app', 'wait_timeout': 60}
+                clock = [datetime.datetime(2026, 12, 5, 21, 59, tzinfo=datetime.timezone.utc)]
+                release_dir = os.path.join(directory, 'releases', 'v1.0.0')
+                os.makedirs(release_dir)
+                archive = os.path.join(release_dir, 'images.tar')
+                with open(archive, 'wb') as handle: handle.write(b'synthetic archive')
+                if operation == ops.op_deploy:
+                    os.makedirs(os.path.join(directory, 'backup'))
+                    with open(os.path.join(directory, 'backup', 'hold.json'), 'w') as handle:
+                        json.dump({'postgres': 'fixture-postgres', 'restart_policies': {}}, handle)
+                release = {'version': 'v1.0.0', 'source_revision': 'a' * 40,
+                           'archive': {'name': 'images.tar', 'sha256': ops.sha256(archive)},
+                           'candidate': {'run': {'url': 'https://github.com/fixture/actions/runs/1'}}}
+                def slow_preflight(*args):
+                    clock[0] = clock[0].replace(hour=22, minute=1)
+                    return {'blockers': [], 'existing_state': True, 'preflight': 'PASS', 'image_store': 'graphdriver'}
+                for name, value in (('STATE', directory), ('config', mock.Mock(return_value=cfg)),
+                                    ('utc_now', mock.Mock(side_effect=lambda: clock[0])),
+                                    ('new_log', mock.Mock(return_value=os.path.join(directory, 'operation.log'))),
+                                    ('Lock', mock.MagicMock()), ('stage_release', mock.Mock(return_value=(release, release_dir))),
+                                    ('read_release', mock.Mock(return_value=release)),
+                                    ('install_source', mock.Mock(return_value=('/source', 'ready'))),
+                                    ('evaluate', mock.Mock(side_effect=slow_preflight)),
+                                    ('pg_container', mock.Mock(return_value=(None, {}))),
+                                    ('recovery_gate', mock.Mock(return_value={'problems': [], 'set_id': 'fixture', 't_cut': 'fixture'})),
+                                    ('expected_images', mock.Mock(return_value={})),
+                                    ('decode_context', mock.Mock(return_value={k: 'authority' for k in
+                                        ('authorization', 'public_exposure_authorization', 'packet_filter_verification')})),
+                                    ('record', mock.Mock()), ('emit', mock.Mock())):
+                    stack.enter_context(mock.patch.object(ops, name, value))
+                capture = stack.enter_context(mock.patch.object(recovery, 'capture'))
+                write = stack.enter_context(mock.patch.object(ops, 'write_private'))
+                deploy = stack.enter_context(mock.patch.object(ops, 'run_logged'))
+                fence = stack.enter_context(mock.patch.object(recovery, 'pg_fence',
+                    side_effect=AssertionError('cutoff crossing reached database fence release')))
+                policies = stack.enter_context(mock.patch.object(recovery, 'restore_policies'))
+                args = SimpleNamespace(version='v1.0.0', release_json_sha256='ab' * 32, context='fixture',
+                                       recovery_set='fixture', recovery_manifest_sha256='cd' * 32)
+                with self.assertRaisesRegex(recovery.RecoveryError, 'needs more than two hours before the recorded VM shutdown'):
+                    operation(args)
+                capture.assert_not_called()
+                write.assert_not_called()
+                deploy.assert_not_called()
+                fence.assert_not_called()
+                policies.assert_not_called()
+
+    def test_operation_budget_refuses_expired_or_invalid_deadlines_before_start(self):
+        for deadline in (None, 'bad', float('nan'), float('inf'), 0, time.monotonic() + 599):
+            with self.subTest(deadline=deadline), mock.patch.object(cd.subprocess, 'Popen') as start:
+                with self.assertRaises(rel.Refused): cd.run_operation(['unused'], deadline)
+                start.assert_not_called()
+
+    def test_operation_budget_preserves_command_exit_status(self):
+        for status in (0, 7):
+            self.assertEqual(status, cd.run_operation([sys.executable, '-c', 'import sys; sys.exit(%d)' % status],
+                                                    time.monotonic() + 610))
+
+    def test_workflow_operation_budget_stops_slow_transport_or_prepare_and_allows_cleanup(self):
+        with open(os.path.join(ROOT, '.github/workflows/deploy.yml')) as handle: workflow = handle.read()
+        def step(name):
+            section = workflow.split('      - name: ' + name + '\n', 1)[1].split('\n      - name:', 1)[0]
+            if '        run: |\n' in section:
+                return textwrap.dedent(section.split('        run: |\n', 1)[1])
+            return section.split('        run: ', 1)[1].splitlines()[0]
+        operation = step('Run the operation over SSH')
+        cleanup = step('Close the temporary SSH network gate')
+        self.assertIn("if: always() && vars.NSG_NAME != ''", workflow)
+        self.assertLess(workflow.index('name: Close the temporary SSH network gate'),
+                        workflow.index('name: Check the VM from outside (after)'))
+        for slow in ('transport', 'prepare'):
+            with self.subTest(slow=slow), tempfile.TemporaryDirectory() as directory:
+                for relative in ('infrastructure/vm/cd/cd.py', 'infrastructure/release/release.py'):
+                    target = os.path.join(directory, relative)
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    shutil.copyfile(os.path.join(ROOT, relative), target)
+                # Synthetic SSH boundary only; the workflow body and watchdog are real.
+                # The background child inherits output pipes, exposing incomplete group cleanup.
+                slow_command = 'printf "started\\n" >> "$RUNNER_TEMP/started"\n' \
+                               'printf "held" > "$RUNNER_TEMP/hold"\nsleep 3 & wait\n'
+                scripts = {'vm-transport.sh': slow_command if slow == 'transport' else ':\n',
+                           'deploy-release.sh': '[[ "$1" == --operation && "$2" == prepare ]] || exit 9\n' + slow_command,
+                           'nsg-gate.sh': 'printf "closed" > "$RUNNER_TEMP/cleanup"\n'}
+                for name, body in scripts.items():
+                    with open(os.path.join(directory, 'infrastructure/vm/cd', name), 'w') as handle:
+                        handle.write('#!/bin/bash\n' + body)
+                with open(os.path.join(directory, 'dispatch.json'), 'w') as handle:
+                    json.dump({'request': {'operation': 'prepare', 'version': 'v1.0.0',
+                                          'recovery_set': '', 'recovery_manifest_sha256': ''}}, handle)
+                env = dict(os.environ, RUNNER_TEMP=directory, RECOVERY_ACK_WAIT_SECONDS='1800',
+                           DEPLOYMENT_JOB_DEADLINE=str(time.monotonic() + cd.CLEANUP_RESERVE_SECONDS + 0.6))
+                start = time.monotonic()
+                proc = subprocess.Popen(['bash', '-c', operation], cwd=directory, env=env,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+                try:
+                    stdout, stderr = proc.communicate(timeout=2)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.communicate()
+                    self.fail('operation consumed the cleanup reserve before returning')
+                self.assertEqual(2, proc.returncode, (stdout, stderr))
+                self.assertIn(b'remote outcome is unknown', stderr)
+                self.assertLess(time.monotonic() - start, 2)
+                with open(os.path.join(directory, 'started')) as handle: self.assertEqual(['started'], handle.read().splitlines())
+                # No mutation replay or automatic resume: the synthetic hold survives.
+                with open(os.path.join(directory, 'hold')) as handle: self.assertEqual('held', handle.read())
+                subprocess.run(['bash', '-e', '-c', cleanup], cwd=directory, env=env, check=True)
+                with open(os.path.join(directory, 'cleanup')) as handle: self.assertEqual('closed', handle.read())
+
+    def test_workflow_cancellation_reaps_ssh_groups_before_cleanup_without_replay(self):
+        with open(os.path.join(ROOT, '.github/workflows/deploy.yml')) as handle: workflow = handle.read()
+        def step(name):
+            section = workflow.split('      - name: ' + name + '\n', 1)[1].split('\n      - name:', 1)[0]
+            if '        run: |\n' in section:
+                return textwrap.dedent(section.split('        run: |\n', 1)[1])
+            return section.split('        run: ', 1)[1].splitlines()[0]
+        for phase in ('transport', 'prepare', 'receipt'):
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                with self.subTest(phase=phase, signum=signum), tempfile.TemporaryDirectory() as directory:
+                    for relative in ('infrastructure/vm/cd/cd.py', 'infrastructure/release/release.py'):
+                        target = os.path.join(directory, relative)
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        shutil.copyfile(os.path.join(ROOT, relative), target)
+                    slow = ('echo "$$" > "$RUNNER_TEMP/active"\n'
+                            'bash -c \'exec 9>"$RUNNER_TEMP/liveness"; printf ready >&9; sleep 20\' &\n'
+                            'wait\nprintf late > "$RUNNER_TEMP/late"\n')
+                    fifo = os.path.join(directory, 'liveness')
+                    os.mkfifo(fifo)
+                    alive = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+                    result = {'capture': {'set_id': 'fixture', 'manifest_sha256': 'ab' * 32}}
+                    scripts = {
+                        'vm-transport.sh': ('if [[ "$1" == check ]]; then\n' +
+                            (slow if phase == 'transport' else ':\n') + '\nelse\n' + slow + '\nfi\n'),
+                        'deploy-release.sh': ('printf "prepare\\n" >> "$RUNNER_TEMP/calls"\n'
+                            'printf held > "$RUNNER_TEMP/hold"\n' +
+                            (slow if phase == 'prepare' else
+                             'printf \'%s\' \'' + json.dumps(result) + '\' > "$RUNNER_TEMP/result.json"\n')),
+                        'nsg-gate.sh': 'printf closed > "$RUNNER_TEMP/cleanup"\n'}
+                    for name, body in scripts.items():
+                        with open(os.path.join(directory, 'infrastructure/vm/cd', name), 'w') as handle:
+                            handle.write('#!/bin/bash\n' + body)
+                    with open(os.path.join(directory, 'dispatch.json'), 'w') as handle:
+                        json.dump({'request': {'operation': 'prepare', 'version': 'v1.0.0',
+                                              'recovery_set': '', 'recovery_manifest_sha256': ''}}, handle)
+                    script = os.path.join(directory, 'step.sh')
+                    with open(script, 'w') as handle: handle.write(step('Run the operation over SSH'))
+                    env = dict(os.environ, RUNNER_TEMP=directory, RECOVERY_ACK_WAIT_SECONDS='1800',
+                               DEPLOYMENT_JOB_DEADLINE=str(time.monotonic() + 7200))
+                    proc = subprocess.Popen(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', script],
+                                            cwd=directory, env=env, stdout=subprocess.PIPE,
+                                            stderr=subprocess.PIPE, start_new_session=True)
+                    group = None
+                    try:
+                        active = os.path.join(directory, 'active')
+                        until = time.monotonic() + 5
+                        while not os.path.exists(active) and time.monotonic() < until:
+                            time.sleep(0.01)
+                        self.assertTrue(os.path.exists(active), 'synthetic SSH boundary was not reached')
+                        with open(active) as handle: group = os.getpgid(int(handle.read()))
+                        ready = b''
+                        while not ready and time.monotonic() < until:
+                            try: ready = os.read(alive, 5)
+                            except BlockingIOError: pass
+                            if not ready: time.sleep(0.01)
+                        self.assertEqual(b'ready', ready, 'descendant did not open its liveness pipe')
+                        os.kill(proc.pid, signum)  # The runner signals the entry PID, not its process group.
+                        try:
+                            stdout, stderr = proc.communicate(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            self.fail('cancelled step left a driver/descendant holding its output pipes')
+                        self.assertEqual(128 + signum, proc.returncode, (stdout, stderr))
+                        self.assertIn(b'remote outcome is unknown', stderr)
+                        self.assertIn(b'do not retry or resume automatically', stderr)
+                        until = time.monotonic() + 2
+                        while True:
+                            try: remaining = os.read(alive, 1); break
+                            except BlockingIOError:
+                                if time.monotonic() >= until:
+                                    self.fail('SSH descendant is still alive after cancellation')
+                                time.sleep(0.01)
+                        self.assertEqual(b'', remaining)
+                        self.assertFalse(os.path.exists(os.path.join(directory, 'late')))
+                        if phase != 'transport':
+                            with open(os.path.join(directory, 'calls')) as handle:
+                                self.assertEqual(['prepare'], handle.read().splitlines())
+                            with open(os.path.join(directory, 'hold')) as handle:
+                                self.assertEqual('held', handle.read())
+                        else:
+                            self.assertFalse(os.path.exists(os.path.join(directory, 'calls')))
+                        # The separate liveness pipe also covers captured receipt-status output.
+                        subprocess.run(['bash', '-e', '-c', step('Close the temporary SSH network gate')],
+                                       cwd=directory, env=env, check=True)
+                        with open(os.path.join(directory, 'cleanup')) as handle:
+                            self.assertEqual('closed', handle.read())
+                    finally:
+                        for pid in (group, proc.pid if proc.poll() is None else None):
+                            if pid is not None:
+                                try: os.killpg(pid, signal.SIGKILL)
+                                except ProcessLookupError: pass
+                        proc.communicate()
+                        os.close(alive)
+
+    def test_cancellation_during_spawn_and_cleanup_still_reaps_the_group(self):
+        previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        for signum in previous:
+            with self.subTest(signum=signum):
+                proc = mock.Mock(pid=12345, stdout=None, stderr=None)
+                def start(*args, **kwargs):
+                    signal.raise_signal(signum)
+                    return proc
+                def kill(*args):
+                    signal.raise_signal(signal.SIGINT)
+                    signal.raise_signal(signal.SIGTERM)
+                with mock.patch.object(cd.subprocess, 'Popen', side_effect=start), \
+                     mock.patch.object(cd.os, 'killpg', side_effect=kill) as terminate:
+                    with self.assertRaises(cd.OperationCancelled):
+                        cd.run_operation(['unused'], time.monotonic() + 7200)
+                    terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                    proc.wait.assert_called_once_with()
+                self.assertEqual(previous, {sig: signal.getsignal(sig) for sig in previous})
+
+    def test_receipt_supervision_preserves_fresh_success_and_command_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, 'result.json')
+            with open(path, 'w') as handle: json.dump({'result': 'READY_FRESH'}, handle)
+            args = ['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                    '--receipt-result', path, '--receipt-seconds', '1800', '--', 'unused']
+            with mock.patch.object(cd, 'run_operation', return_value=0), \
+                 mock.patch.object(cd, 'read_recovery_status') as status:
+                self.assertEqual(0, cd.main(args))
+                status.assert_not_called()
+            with mock.patch.object(cd, 'run_operation', return_value=7), \
+                 mock.patch.object(cd, 'wait_for_receipt') as receipt:
+                self.assertEqual(7, cd.main(args))
+                receipt.assert_not_called()
+
+    def test_repeated_signal_at_cleanup_entry_cannot_skip_group_termination(self):
+        source, first_line = inspect.getsourcelines(cd.ssh_process)
+        cleanup_line = first_line + next(i for i, line in enumerate(source) if line.strip() == 'finally:') + 1
+        for first, second in ((signal.SIGINT, signal.SIGTERM), (signal.SIGTERM, signal.SIGINT)):
+            with self.subTest(first=first, second=second):
+                proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'],
+                                        stdin=subprocess.DEVNULL, start_new_session=True)
+                real_wait = proc.wait
+                delivered = []
+                def interrupt_wait(*args, **kwargs):
+                    if kwargs and not delivered:
+                        delivered.append(first)
+                        signal.raise_signal(first)
+                    return real_wait(*args, **kwargs)
+                def trace(frame, event, arg):
+                    if (event == 'line' and frame.f_code is cd.ssh_process.__wrapped__.__code__
+                            and frame.f_lineno >= cleanup_line and delivered == [first]):
+                        delivered.append(second)
+                        signal.raise_signal(second)
+                    return trace
+                previous_trace = sys.gettrace()
+                previous_handlers = {sig: signal.getsignal(sig) for sig in (first, second)}
+                try:
+                    with mock.patch.object(cd.subprocess, 'Popen', return_value=proc), \
+                         mock.patch.object(proc, 'wait', side_effect=interrupt_wait), \
+                         mock.patch.object(cd.os, 'killpg', wraps=os.killpg) as terminate, \
+                         mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                        sys.settrace(trace)
+                        try:
+                            rc = cd.main(['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                                          '--', 'synthetic-ssh'])
+                        finally:
+                            sys.settrace(previous_trace)
+                        self.assertEqual([first, second], delivered)
+                        terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                        self.assertIsNotNone(proc.poll(), 'cleanup returned with the driver still alive')
+                        self.assertEqual(128 + first, rc)
+                        self.assertIn('remote outcome is unknown', stderr.getvalue())
+                finally:
+                    sys.settrace(previous_trace)
+                    for sig, handler in previous_handlers.items(): signal.signal(sig, handler)
+                    try: os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    real_wait(timeout=2)
+
+    def test_first_signal_during_successful_cleanup_prevents_phase_transition(self):
+        capture = {'set_id': 'fixture', 'manifest_sha256': 'ab' * 32}
+        status = {'hold': capture, 'staged_sets': [dict(capture, restore_qualified=True,
+                                                      acknowledged='VERIFIED_INDEPENDENT+RESTORE_TESTED')]}
+        for phase in ('operation', 'receipt'):
+            for boundary in ('kill', 'wait', 'close', 'restore'):
+                for signum in (signal.SIGINT, signal.SIGTERM):
+                    with self.subTest(phase=phase, boundary=boundary, signum=signum), \
+                         tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                        path = os.path.join(directory, 'result.json')
+                        with open(path, 'w') as handle: json.dump({'capture': capture}, handle)
+                        proc = mock.Mock(pid=12345, returncode=0)
+                        proc.communicate.return_value = (json.dumps(status).encode(), b'')
+                        delivered = []
+                        cleaning = []
+                        def cancel(at):
+                            if at == boundary and not delivered:
+                                delivered.append(signum)
+                                signal.raise_signal(signum)
+                        def wait(*args, **kwargs):
+                            if not kwargs: cancel('wait')  # Reaping, after the successful command wait.
+                            return 0
+                        proc.wait.side_effect = wait
+                        proc.stdout.close.side_effect = lambda: cancel('close')
+                        real_signal = signal.signal
+                        def install(sig, handler):
+                            if cleaning: cancel('restore')
+                            return real_signal(sig, handler)
+                        def kill(*args):
+                            cleaning.append(True)
+                            cancel('kill')
+                        stack.enter_context(mock.patch.object(cd.subprocess, 'Popen', return_value=proc))
+                        terminate = stack.enter_context(mock.patch.object(cd.os, 'killpg',
+                                                                          side_effect=kill))
+                        stack.enter_context(mock.patch.object(cd.signal, 'signal', side_effect=install))
+                        write = stack.enter_context(mock.patch.object(cd.rel, 'write_json'))
+                        stderr = stack.enter_context(mock.patch('sys.stderr', new_callable=io.StringIO))
+                        if phase == 'operation':
+                            receipt = stack.enter_context(mock.patch.object(cd, 'wait_for_receipt', return_value=0))
+                        else:
+                            stack.enter_context(mock.patch.object(cd, 'run_operation', return_value=0))
+                        rc = cd.main(['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                                      '--receipt-result', path, '--receipt-seconds', '30', '--', 'synthetic-ssh'])
+                        self.assertEqual([signum], delivered)
+                        self.assertEqual(128 + signum, rc)
+                        terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                        self.assertIn(mock.call(), proc.wait.call_args_list)
+                        proc.stdout.close.assert_called_once_with()
+                        proc.stderr.close.assert_called_once_with()
+                        write.assert_not_called()
+                        if phase == 'operation': receipt.assert_not_called()
+                        self.assertIn('remote outcome is unknown', stderr.getvalue())
+                        self.assertIn('do not retry or resume automatically', stderr.getvalue())
+
+    def test_status_capture_survives_cancellation_poll_intervals(self):
+        popen = subprocess.Popen
+        payload = json.dumps({'hold': {'set_id': 'fixture'}})
+        script = ('import sys,time; sys.stdout.write(sys.argv[1][:10]); sys.stdout.flush(); '
+                  'time.sleep(0.25); sys.stdout.write(sys.argv[1][10:]); sys.stderr.write("x" * 100000)')
+        def status_process(command, **kwargs):
+            return popen([sys.executable, '-c', script, payload], **kwargs)
+        with mock.patch.object(cd.subprocess, 'Popen', side_effect=status_process):
+            self.assertEqual(json.loads(payload), cd.read_recovery_status(2))
+
+    def test_shutdown_window_preserves_existing_cost_policy(self):
+        at = datetime.datetime(2026, 12, 5, 22, 0, tzinfo=datetime.timezone.utc)
+        with self.assertRaises(rel.Refused): cd.check_window('00:00', 'prepare', at)
+        cd.check_window('00:00', 'prepare', at - datetime.timedelta(seconds=1))
+        cd.check_window('00:00', 'verify', at)
+        with self.assertRaises(rel.Refused): cd.check_window('24:00', 'deploy', at)
+        with self.assertRaises(rel.Refused): cd.check_window('22:00', 'deploy', at)
+
+    def test_invalid_receipt_wait_is_refused_before_prepare_can_reach_the_vm(self):
+        for value in ("0", "3601", "bad", "-1", "1.5", " 1800", "+1800"):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"RECOVERY_ACK_WAIT_SECONDS": value}), \
+                 mock.patch.object(cd, "check_window") as window, mock.patch("sys.stderr", new_callable=io.StringIO):
+                self.assertEqual(2, cd.main(["window", "--operation", "prepare"]))
+                window.assert_not_called()
+        for value in (1, 3600, "1800"):
+            self.assertEqual(int(value), cd.ack_wait_seconds(value))
+        with self.assertRaises(rel.Refused): cd.ack_wait_seconds(True)
+        for deadline in (None, 'bad', 'nan', 'inf', '0', '1'):
+            env = {'RECOVERY_ACK_WAIT_SECONDS': '1800'}
+            if deadline is not None: env['DEPLOYMENT_JOB_DEADLINE'] = deadline
+            with self.subTest(deadline=deadline), mock.patch.dict(os.environ, env, clear=True), \
+                 mock.patch.object(cd, 'check_window') as window, mock.patch('sys.stderr', new_callable=io.StringIO):
+                self.assertEqual(2, cd.main(['window', '--operation', 'prepare']))
+                window.assert_not_called()
+
+    def test_timer_enable_replaces_bootstrap_schedule_and_restarts_active_timer(self):
+        unit = "codemastery-capture.timer"
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(ops, "SYSTEMD_DIR", directory), \
+             mock.patch.object(ops, "config", return_value={"shutdown_utc": "00:00"}), \
+             mock.patch.object(ops, "run") as run, mock.patch("sys.stdout", new_callable=io.StringIO):
+            with open(os.path.join(directory, unit), "w") as handle:
+                handle.write("OnCalendar=*-*-* 00,08,16:00:00 UTC\n")
+            ops.op_timers(SimpleNamespace(action="enable", unit=unit))
+            with open(os.path.join(directory, unit)) as handle:
+                self.assertIn("05,13,21:00:00 UTC", handle.read())
+            self.assertTrue(os.path.isfile(os.path.join(directory, "codemastery-capture.service")))
+            self.assertFalse(os.path.exists(os.path.join(directory, "codemastery-tls-renew.timer")))
+            self.assertEqual([mock.call(["systemctl", "daemon-reload"]),
+                              mock.call(["systemctl", "enable", unit]),
+                              mock.call(["systemctl", "restart", unit])], run.call_args_list)
+        for cfg in ({}, {"shutdown_utc": "24:00"}):
+            with mock.patch.object(ops, "config", return_value=cfg), mock.patch.object(ops, "run") as run, \
+                 mock.patch.object(ops, "write_private") as write:
+                with self.assertRaises(recovery.RecoveryError):
+                    ops.op_timers(SimpleNamespace(action="enable", unit=unit))
+                run.assert_not_called()
+                write.assert_not_called()
+
+    def test_ack_wait_never_treats_pg_only_or_suffix_as_full_restore(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        result = {'capture': capture}
+        status = {'hold': dict(capture), 'staged_sets': [dict(capture, acknowledged='VERIFIED_INDEPENDENT+PG_RESTORE_TESTED', restore_qualified=False)]}
+        self.assertFalse(cd.acknowledgement(status, result)['ready'])
+        status['staged_sets'][0]['acknowledged'] = 'VERIFIED_INDEPENDENT+RESTORE_TESTED'
+        self.assertFalse(cd.acknowledgement(status, result)['ready'])
+        status['staged_sets'][0]['restore_qualified'] = True
+        self.assertTrue(cd.acknowledgement(status, result)['ready'])
+        bad = copy.deepcopy(status); bad['hold']['deployment_attempt'] = 'attempted'
+        with self.assertRaises(rel.Refused): cd.acknowledgement(bad, result)
+        bad = copy.deepcopy(status); bad['staged_sets'][0]['manifest_sha256'] = 'cd' * 32
+        with self.assertRaises(rel.Refused): cd.acknowledgement(bad, result)
+        status['staged_sets'][0]['restore_qualified'] = False
+        ticks = iter([0, 1, 2])
+        self.assertFalse(cd.wait_for_ack(result, 2, lambda _: status, clock=lambda: next(ticks), sleep=lambda _: None))
+        self.assertIn('remains held', result['blockers'][0].lower())
+
+    def test_receipt_poll_reserves_cleanup_after_a_slow_prepare(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        status = {'hold': dict(capture), 'staged_sets': [dict(capture, restore_qualified=False)]}
+        for start in (6500, 6700):
+            clock = [float(start)]
+            reads = []
+            def read_status(timeout):
+                reads.append(timeout)
+                self.assertLessEqual(clock[0] + timeout, 6600)
+                return status
+            result = {'capture': copy.deepcopy(capture)}
+            self.assertFalse(cd.wait_for_ack(result, 1800, read_status, clock=lambda: clock[0],
+                sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds), job_deadline=7200))
+            self.assertEqual(float(max(start, 6600)), clock[0])
+            self.assertEqual(start < 6600, bool(reads))
+            self.assertEqual(capture, result['capture'])
+            self.assertFalse(result['recovery_receipt']['ready'])
+            self.assertIn('cleanup', result['blockers'][0])
+
+    def test_receipt_poll_accepts_full_ack_only_before_the_remaining_deadline(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        status = {'hold': dict(capture), 'staged_sets': [dict(capture, restore_qualified=True,
+            acknowledged='VERIFIED_INDEPENDENT_AZURE+RESTORE_TESTED')]}
+        result = {'capture': capture}
+        read = mock.Mock(return_value=status)
+        self.assertTrue(cd.wait_for_ack(result, 1800, read, clock=lambda: 6599, job_deadline=7200))
+        read.assert_called_once_with(1)
+        clock = [6599.0]
+        def late_status(timeout):
+            clock[0] += 2
+            return status
+        result = {'capture': capture}
+        self.assertFalse(cd.wait_for_ack(result, 1800, late_status, clock=lambda: clock[0], job_deadline=7200))
+        self.assertFalse(result['recovery_receipt']['ready'])
+
+    def test_receipt_status_timeout_retains_hold_without_claiming_ack(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        clock = [6500.0]
+        def timeout(seconds):
+            clock[0] += seconds
+            raise subprocess.TimeoutExpired('read-only status', seconds)
+        result = {'capture': capture}
+        self.assertFalse(cd.wait_for_ack(result, 1800, timeout, clock=lambda: clock[0], job_deadline=7200))
+        self.assertLessEqual(clock[0], 6600)
+        self.assertEqual(capture, result['capture'])
+        self.assertFalse(result['recovery_receipt']['ready'])
+
+    def test_status_timeout_also_terminates_descendants_holding_output_pipes(self):
+        popen = subprocess.Popen
+        def slow_transport(command, **kwargs):
+            return popen(['/bin/sh', '-c', 'sleep 3 & wait'], **kwargs)
+        start = time.monotonic()
+        with mock.patch.object(cd.subprocess, 'Popen', side_effect=slow_transport):
+            with self.assertRaises(subprocess.TimeoutExpired): cd.read_recovery_status(0.1)
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_attested_upload_input_is_checked_before_staging_mutations(self):
+        args = ops.preflight_args({'env_file': '/private/runtime.env', 'origin': 'https://codemastery.app'}, '/source',
+                                  {'compatibility': {'upload_max_bytes': 20971520}})
+        self.assertEqual(args[-2:], ['--expected-upload-size-bytes', '20971520'])
+        for value in (True, 0, -1, 2147483648, '20971520'):
+            with self.assertRaises(recovery.RecoveryError):
+                ops.preflight_args({'env_file': '/env', 'origin': 'https://codemastery.app'}, '/src',
+                                   {'compatibility': {'upload_max_bytes': value}})
 
 
 class Retention(unittest.TestCase):

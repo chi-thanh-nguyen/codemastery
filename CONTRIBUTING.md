@@ -298,7 +298,7 @@ Leader. Do not count a self-review or a merge-authority bypass as approval.
 
 The active [main-quality-gates](https://github.com/chi-thanh-nguyen/codemastery/rules/24102200)
 and [main-merge-authority](https://github.com/chi-thanh-nguyen/codemastery/rules/25288301)
-rulesets were checked on 24 November 2026. Before merge, verify the live rules and
+rulesets were checked on 5 December 2026. Before merge, verify the live rules and
 checks again. They currently require:
 
 - A pull request, one approving review and CODEOWNER review where applicable,
@@ -308,7 +308,7 @@ checks again. They currently require:
   `Backend`, `Frontend`, `E2E`, `CodeQL`, `VM deployment PostgreSQL and containment tests`,
   `VM deployment containerd image store`, `VM deployment script`,
   `VM runtime privileges with the real backend`, `VM HTTPS ingress` and
-  `VM MinIO initializer qualification`.
+  `VM MinIO initializer qualification` and `VM continuous deployment and recovery`.
 - CodeQL scanning with the configured high-or-higher security alert and
   errors-and-warnings thresholds. Branch creation/deletion and force pushes are
   restricted on `main`; the separate update rule reserves integration to its

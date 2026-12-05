@@ -749,6 +749,13 @@ def migration_inventory(directory):
     return sorted(items, key=lambda x: x["version"])
 
 
+def upload_limit(value):
+    """Canonical non-secret release input; Spring interprets a bare number as bytes."""
+    if not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", value) or int(value) > 2147483647:
+        refuse("MAX_UPLOAD_SIZE must be explicit bytes in 1..2147483647")
+    return int(value)
+
+
 def migration_compatibility(current, baseline):
     """A baseline migration must exist unchanged; new ones must be strictly newer."""
     by_file = {m["file"]: m for m in current}
@@ -1792,9 +1799,21 @@ def cmd_summary(a):
                     "| Field | Value |", "| --- | --- |",
                     "| Source revision | `%s` |" % m["source_revision"],
                     "| Public origin | `%s` |" % m["public_origin"],
+                    "| Upload request/file cap (bytes) | `%s` |" % (m.get("compatibility") or {}).get("upload_max_bytes", "legacy package: not recorded"),
                     "| Archive | `%s` |" % m["archive"]["name"],
                     "| Archive SHA-256 | `%s` |" % m["archive"]["sha256"],
                     "| Manifest SHA-256 | `%s` |" % sha256_file(path)]
+            if sub == "candidate":
+                tag = "candidate-%s-%s-%s" % (m["source_revision"][:12], m["run"]["id"], m["run"]["attempt"])
+                findings = (m.get("security") or {}).get("findings") or []
+                out += ["| Candidate tag | `%s` |" % tag,
+                        "| Findings to bind (all severities) | `%d` |" % len(findings), "",
+                        "Next: request promotion/admission in **Release / main** only after reviewing the complete candidate.", "",
+                        "| Admission input | Exact value |", "| --- | --- |",
+                        "| stage | `promote` |", "| candidate | `%s` |" % tag,
+                        "| candidate_manifest_sha256 | `%s` |" % sha256_file(path),
+                        "| accepted_findings | `%d` |" % len(findings), "",
+                        "Supply the separately authorized rationale; this summary grants no admission."]
             if m.get("admission"):
                 adm = m["admission"]
                 out.append("| Admission | `%s`: approved by %s at %s in run %s |" % (
@@ -1847,6 +1866,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="release.py", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="command")
     sub.required = True
+
+    s = sub.add_parser("upload-limit")
+    s.add_argument("value")
+    s.set_defaults(func=lambda a: print(upload_limit(a.value)))
 
     s = sub.add_parser("archive-identities")
     s.add_argument("archive")

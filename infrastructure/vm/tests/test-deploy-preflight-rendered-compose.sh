@@ -89,6 +89,11 @@ if ! output="$(preflight 2>&1)" || [[ "$output" != *"PREFLIGHT OK"* ]]; then
   exit 1
 fi
 printf '%s\n' "$output" | grep 'HOST_PLATFORM'
+if output="$(preflight --expected-upload-size-bytes 1048576 2>&1)"; then
+  echo 'Preflight accepted a runtime/image upload mismatch.' >&2; exit 1
+fi
+[[ "$output" == *'match the attested release'* ]] || { printf '%s\n' "$output"; exit 1; }
+if ! output="$(preflight --expected-upload-size-bytes 2097152 2>&1)"; then printf '%s\n' "$output"; exit 1; fi
 # AD08: accept only its approved timeout keys, and prove defaults and explicit inputs reach the backend.
 assert_settings_budgets() {
   docker compose --project-name codemastery --env-file "$work/env/.env" \

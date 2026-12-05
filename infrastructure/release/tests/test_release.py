@@ -120,6 +120,7 @@ class SmokeEnvironmentTests(unittest.TestCase):
             self.assertEqual(len(lines), len(values), "duplicate generated keys")
             self.assertEqual([values.get(key) for key in keys], ["false", "1000", "2", "false", "1000", "90", "2"])
             self.assertEqual(values["CORS_ALLOWED_ORIGINS"], origin)
+            self.assertEqual(values["MAX_UPLOAD_SIZE"], "2097152")
             self.assertEqual(os.stat(target).st_mode & 0o777, 0o600)
 
     def test_smoke_retains_host_refusal(self):
@@ -132,6 +133,14 @@ class SmokeEnvironmentTests(unittest.TestCase):
                                 env=env, capture_output=True, text=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("only on a disposable GitHub-hosted runner", result.stderr)
+
+
+class UploadLimitTests(unittest.TestCase):
+    def test_explicit_bytes_and_bounds(self):
+        for value in ('1', '20971520', '2147483647'):
+            self.assertEqual(release.upload_limit(value), int(value))
+        for value in ('', '0', '-1', '20MB', '01', '2147483648', '1\n', '1;echo x', True, 1, None):
+            with self.subTest(value=value), self.assertRaises(release.Refused): release.upload_limit(value)
 
 
 class ArchiveIdentityTests(unittest.TestCase):
@@ -2331,6 +2340,49 @@ build_image() { quiet_build "$@"; }
                             self.assertNotIn("--cache-from", args)
 
 
+class IngressQualificationTests(unittest.TestCase):
+    def test_source_suite_cannot_replace_the_current_tooling_gate(self):
+        release_sh = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "release.sh"))
+        with tempfile.TemporaryDirectory() as directory:
+            source, tooling = (os.path.join(directory, x) for x in ("source", "tooling"))
+            for root in (source, tooling):
+                os.makedirs(os.path.join(root, "infrastructure/vm/tests"))
+            relative = "infrastructure/vm/tests/test-ingress-stub-backend.sh"
+            put(os.path.join(source, relative), '#!/bin/bash\n: > "$SOURCE_MARKER"\nexit 0\n')
+            put(os.path.join(tooling, relative),
+                '#!/bin/bash\nprintf "%s|%s" "$EXPECTED_UPLOAD_SIZE_BYTES" "$FRONTEND_RELEASE_IMAGE" > "$TOOLING_MARKER"\nexit "$GATE_STATUS"\n')
+            for status in (0, 63):
+                env = dict(os.environ, MAX_UPLOAD_SIZE="20971520", GATE_STATUS=str(status),
+                           SOURCE_MARKER=os.path.join(directory, "source-ran"),
+                           TOOLING_MARKER=os.path.join(directory, "tooling-ran"))
+                result = subprocess.run(["bash", "-c", 'source "$1"; quiet_build() { :; }; ingress_contract "$2" "$3" "$4" "$5"',
+                                         "_", release_sh, source, tooling, REV, "https://codemastery.app"],
+                                        env=env, capture_output=True, text=True)
+                self.assertEqual(status, result.returncode, result.stderr)
+                self.assertFalse(os.path.exists(env["SOURCE_MARKER"]))
+                with open(env["TOOLING_MARKER"]) as handle:
+                    self.assertEqual("20971520|codemastery-candidate/frontend:" + REV[:12], handle.read())
+
+    def test_legacy_and_mismatched_images_refuse_before_creating_fixture_resources(self):
+        script = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "vm", "tests", "test-ingress-stub-backend.sh"))
+        with tempfile.TemporaryDirectory() as directory:
+            docker = os.path.join(directory, "docker")
+            put(docker, '#!/bin/sh\nprintf "%s\\n" "$*" >> "$DOCKER_CALL_LOG"\nprintf "%s" "$TEST_IMAGE_LIMIT"\n')
+            os.chmod(docker, 0o755)
+            for label, declared in (("", "20971520"), ("1048576", "20971520"), ("20971520", "2097152")):
+                log = os.path.join(directory, "docker-calls")
+                put(log, "")
+                env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
+                           TEST_IMAGE_LIMIT=label, EXPECTED_UPLOAD_SIZE_BYTES=declared, DOCKER_CALL_LOG=log,
+                           FRONTEND_RELEASE_IMAGE="archived-frontend", FRONTEND_LOCAL_IMAGE="unused-fixture")
+                result = subprocess.run(["bash", script], env=env, capture_output=True, text=True)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertIn("image upload label is missing or differs", result.stderr)
+                with open(log) as handle: calls = handle.read().splitlines()
+                self.assertEqual(1, len(calls))
+                self.assertTrue(calls[0].startswith("image inspect "))
+
+
 class DraftVersionTests(unittest.TestCase):
     """release.sh version-unused against a stub gh: a used release version is refused before admission."""
 
@@ -2352,6 +2404,20 @@ class DraftVersionTests(unittest.TestCase):
         self.assertNotEqual(self.run_probe("0", "", fail=True).returncode, 0)  # an API error never reads as unused
 
 class CliTests(unittest.TestCase):
+    def test_candidate_summary_copies_the_real_promote_inputs_and_counts_every_severity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = os.path.join(directory, "candidate")
+            os.makedirs(package)
+            manifest = candidate_manifest()
+            path = os.path.join(package, "release-candidate.json")
+            dump(manifest, path)
+            result = subprocess.run([sys.executable, release.__file__, "summary", directory, "CANDIDATE"],
+                                    capture_output=True, text=True, check=True)
+            for expected in ("candidate-aaaaaaaaaaaa-45091629955-1", "| stage | `promote` |",
+                             "| accepted_findings | `2` |", release.sha256_file(path)):
+                self.assertIn(expected, result.stdout)
+            self.assertNotIn("manifest present but unreadable", result.stdout)
+
     def test_refusal_exit_code_and_no_traceback(self):
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "release.py")
         with tempfile.TemporaryDirectory() as d:
