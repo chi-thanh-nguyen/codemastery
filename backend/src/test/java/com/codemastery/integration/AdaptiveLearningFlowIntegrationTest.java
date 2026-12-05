@@ -4332,7 +4332,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             assertStates(user, p2.expected().masteryBySkill());
             System.out.println("CT36 M08 PASS (only S01-S10 initialized)");
             var simulation = p2.learningGainSimulation().orElseThrow();
-            List<Map<String,Object>> unchangedRows = jdbc.queryForList("SELECT * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", user, simulation.skillId());
+            List<Map<String,Object>> unchangedRows = jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", user, simulation.skillId());
             Map<UUID,String> before = new HashMap<>(masteryRows(user));
             var pre = submit(user, simulation.quizId(), q -> false); // M02, all incorrect 0/6
             assertEquals(new BigDecimal("0.00"), pre.scorePercentage());
@@ -4346,7 +4346,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             assertEquals("mastered", masteryRows(user).get(simulation.skillId()));
             var after = new HashMap<>(masteryRows(user)); after.remove(simulation.skillId());
             assertEquals(before, after, "Practice writes exactly its assessed skill");
-            assertEquals(unchangedRows, jdbc.queryForList("SELECT * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", user, simulation.skillId()));
+            assertEquals(unchangedRows, jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", user, simulation.skillId()));
             var finalHistory = committedHistory(p2.enrollmentId());
             assertEquals(9, finalHistory.size(), "Placement run plus one new continue; manual completion does not rewrite history");
             assertEquals(RecommendationType.CONTINUE, finalHistory.getFirst().recommendationType());
@@ -4382,16 +4382,16 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 assertEquals(k == 2 ? "weak" : "learning", masteryRows(user).get(topology.skills().get(1).id()));
             }
             System.out.println("CT36 M09 PASS k=3; N/A=none for recorded policy");
-            // M10: real bank mutation, no new Attempt; preserve IDs, timestamps and states exactly.
-            List<Map<String,Object>> snapshot = jdbc.queryForList("SELECT * FROM public.learner_skill_masteries WHERE user_id=? ORDER BY skill_id", user);
+            // M10: real bank mutation, no new Attempt; preserve physical row versions, IDs and states exactly.
+            List<Map<String,Object>> snapshot = jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? ORDER BY skill_id", user);
             int attemptsBefore = jdbc.queryForObject("SELECT count(*) FROM public.attempts WHERE user_id=?", Integer.class, user);
             int bankBefore = jdbc.queryForObject("SELECT count(*) FROM public.questions WHERE skill_id=?", Integer.class, skill);
             as(instructor, Role.INSTRUCTOR, () -> questionBank.create(course, new QuestionInput(skill,
                     "QA05 extra unused question", "true_false", "easy", List.of("True", "False"), List.of(true, false))));
             assertEquals(bankBefore + 1, jdbc.queryForObject("SELECT count(*) FROM public.questions WHERE skill_id=?", Integer.class, skill));
-            assertEquals(snapshot, jdbc.queryForList("SELECT * FROM public.learner_skill_masteries WHERE user_id=? ORDER BY skill_id", user));
+            assertEquals(snapshot, jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? ORDER BY skill_id", user));
             assertEquals(attemptsBefore, jdbc.queryForObject("SELECT count(*) FROM public.attempts WHERE user_id=?", Integer.class, user));
-            System.out.println("CT36 M10 PASS (question added, no submission, byte-for-byte row values retained)");
+            System.out.println("CT36 M10 PASS (question added, no submission, row values and MVCC versions retained)");
         }
 
         @Test void qa05M07PreservesEveryUnassessedRowAndUnknownAbsence() {
@@ -4403,12 +4403,12 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             assertEquals(Map.of(topology.skills().get(10).id(), "learning", topology.skills().get(11).id(), "mastered",
                     topology.skills().get(12).id(), "weak"), masteryRows(learner));
             UUID assessed = topology.skills().getFirst().id();
-            var before = jdbc.queryForList("SELECT * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", learner, assessed);
+            var before = jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", learner, assessed);
             submit(learner, practice(1), q -> false);
-            assertEquals(before, jdbc.queryForList("SELECT * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", learner, assessed));
+            assertEquals(before, jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", learner, assessed));
             assertEquals(4, masteryRows(learner).size(), "All sixteen absent/Unknown rows stay absent");
             assertEquals("weak", masteryRows(learner).get(assessed));
-            System.out.println("CT36 M07 PASS Learning/Mastered/Weak rows including identity and timestamps retained; Unknown absence preserved");
+            System.out.println("CT36 M07 PASS Learning/Mastered/Weak rows including identity and MVCC versions retained; Unknown absence preserved");
         }
 
         private com.codemastery.modules.assessment.application.service.AttemptService at(Instant now) {
