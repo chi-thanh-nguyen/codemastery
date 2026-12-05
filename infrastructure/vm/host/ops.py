@@ -42,6 +42,7 @@ STATE = os.environ.get("CODEMASTERY_STATE_DIR", "/var/lib/codemastery")
 RUN_DIR = os.environ.get("CODEMASTERY_RUN_DIR", "/run/codemastery")
 SOURCE_ROOT = os.environ.get("CODEMASTERY_SOURCE_ROOT", "/opt/codemastery/releases")
 FREEZE = "/etc/codemastery/freeze"
+SYSTEMD_DIR = "/etc/systemd/system"
 # Test harness overrides only: sudo's env_reset removes them from every real invocation.
 PROJECT = os.environ.get("CODEMASTERY_PROJECT", "codemastery")
 RECIPIENT_CERT = os.environ.get("CODEMASTERY_RECIPIENT_CERT", recovery.VM_RECIPIENT_CERT)
@@ -1173,11 +1174,29 @@ def op_timers(args):
     if args.action == "status":
         r = run(["systemctl", "list-timers", "--all", "--no-pager"] + list(units), check=False)
         return emit({"operation": "timers", "status": r.stdout.decode("utf-8", "replace").splitlines()})
-    verb = ["enable", "--now"] if args.action == "enable" else ["disable", "--now"]
-    for unit in (args.unit,) if args.unit else units:
+    selected = (args.unit,) if args.unit else units
+    for unit in selected:
         if unit not in units:
             refuse("unknown timer")
-        run(["systemctl"] + verb + [unit])
+    if args.action == "enable":
+        if "codemastery-capture.timer" in selected:
+            shutdown = config().get("shutdown_utc")
+            if not isinstance(shutdown, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", shutdown):
+                refuse("record the effective Azure shutdown_utc in ops.conf before enabling capture")
+        # install-tooling changes the immutable tree, not bootstrap's unit copies.
+        # Refresh both files before restarting an already-active timer as well.
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "systemd")
+        for unit in selected:
+            for name in (unit, unit.replace(".timer", ".service")):
+                with open(os.path.join(source, name), "rb") as handle:
+                    write_private(os.path.join(SYSTEMD_DIR, name), handle.read(), 0o644)
+        run(["systemctl", "daemon-reload"])
+        for unit in selected:
+            run(["systemctl", "enable", unit])
+            run(["systemctl", "restart", unit])
+    else:
+        for unit in selected:
+            run(["systemctl", "disable", "--now", unit])
     return emit({"operation": "timers", "result": args.action})
 
 

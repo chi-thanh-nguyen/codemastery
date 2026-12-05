@@ -58,7 +58,10 @@ notifications or a hard spending cap. Review Cost Management usage and renew the
 budget before expiry; obtain approval before increasing cost or retention scope.
 
 After full independent/cloud restore receipt and the staging TLS challenge pass,
-enable the respective VM timers. Capture retains eight hours at 05:00/13:00/21:00
+enable the respective VM timers. `timers enable` refreshes their service/timer files
+from installed tooling and restarts the selected timer. Before enabling capture,
+verify Azure's effective shutdown and record it in `ops.conf.shutdown_utc`; a missing
+or malformed value is refused. Capture retains eight hours at 05:00/13:00/21:00
 UTC, avoiding the existing 00:00 shutdown; TLS checks run at 03:30 UTC. Keep
 `ops.conf.shutdown_utc` synchronized with Azure: the VM refuses capture/prepare/
 deploy within two hours of shutdown, including a late persistent invocation.

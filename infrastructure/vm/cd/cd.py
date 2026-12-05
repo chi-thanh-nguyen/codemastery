@@ -239,9 +239,14 @@ def acknowledgement(status, result):
             "ready": point.get("restore_qualified") is True and level.endswith("+RESTORE_TESTED")}
 
 
-def wait_for_ack(result, seconds, read_status, clock=time.monotonic, sleep=time.sleep):
-    if type(seconds) is not int or not 1 <= seconds <= 3600:
+def ack_wait_seconds(value):
+    if type(value) not in (int, str) or not re.fullmatch(r"[1-9][0-9]{0,3}", str(value)) or not 1 <= int(value) <= 3600:
         refuse("RECOVERY_ACK_WAIT_SECONDS must be an integer in 1..3600")
+    return int(value)
+
+
+def wait_for_ack(result, seconds, read_status, clock=time.monotonic, sleep=time.sleep):
+    seconds = ack_wait_seconds(seconds)
     deadline = clock() + seconds
     while True:
         try:
@@ -422,6 +427,9 @@ def main(argv=None):
     a = p.parse_args(argv)
     try:
         if a.cmd == "window":
+            receipt_wait = os.environ.get("RECOVERY_ACK_WAIT_SECONDS", "")
+            if a.operation == "prepare" and receipt_wait:
+                ack_wait_seconds(receipt_wait)
             check_window(os.environ.get("VM_SHUTDOWN_UTC", ""), a.operation)
             print("Maintenance window check passed.")
         elif a.cmd == "wait-ack":

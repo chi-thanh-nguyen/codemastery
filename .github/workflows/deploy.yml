@@ -184,6 +184,7 @@ jobs:
         shell: bash
         env:
           VM_SHUTDOWN_UTC: ${{ vars.VM_SHUTDOWN_UTC }}
+          RECOVERY_ACK_WAIT_SECONDS: ${{ vars.RECOVERY_ACK_WAIT_SECONDS }}
           OPERATION: ${{ inputs.operation }}
         run: python3 infrastructure/vm/cd/cd.py window --operation "$OPERATION"
       - name: Open the temporary SSH network gate (optional)

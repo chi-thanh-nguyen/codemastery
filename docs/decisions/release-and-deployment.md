@@ -1822,7 +1822,8 @@ home without installing: the qualification ADR009 requires before enabling the t
 
 ### D12 — Scheduling and monitoring
 
-systemd `codemastery-capture.timer` (00:00/08:00/16:00 UTC, `Persistent=true`, no catch-up
+systemd `codemastery-capture.timer` (05:00/13:00/21:00 UTC under the delegated readiness
+hardening above, `Persistent=true`, no catch-up
 burst) and `codemastery-tls-renew.timer` (03:30 UTC) are installed **disabled**;
 `codemastery-ops timers enable` after qualification. Failures and lock contention are
 journal entries and `status.json`; `codemastery-ops status` and `recovery.py status`

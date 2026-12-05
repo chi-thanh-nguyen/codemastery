@@ -860,6 +860,39 @@ class ManualReadiness(unittest.TestCase):
         with self.assertRaises(rel.Refused): cd.check_window('24:00', 'deploy', at)
         with self.assertRaises(rel.Refused): cd.check_window('22:00', 'deploy', at)
 
+    def test_invalid_receipt_wait_is_refused_before_prepare_can_reach_the_vm(self):
+        for value in ("0", "3601", "bad", "-1", "1.5", " 1800", "+1800"):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"RECOVERY_ACK_WAIT_SECONDS": value}), \
+                 mock.patch.object(cd, "check_window") as window, mock.patch("sys.stderr", new_callable=io.StringIO):
+                self.assertEqual(2, cd.main(["window", "--operation", "prepare"]))
+                window.assert_not_called()
+        for value in (1, 3600, "1800"):
+            self.assertEqual(int(value), cd.ack_wait_seconds(value))
+        with self.assertRaises(rel.Refused): cd.ack_wait_seconds(True)
+
+    def test_timer_enable_replaces_bootstrap_schedule_and_restarts_active_timer(self):
+        unit = "codemastery-capture.timer"
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(ops, "SYSTEMD_DIR", directory), \
+             mock.patch.object(ops, "config", return_value={"shutdown_utc": "00:00"}), \
+             mock.patch.object(ops, "run") as run, mock.patch("sys.stdout", new_callable=io.StringIO):
+            with open(os.path.join(directory, unit), "w") as handle:
+                handle.write("OnCalendar=*-*-* 00,08,16:00:00 UTC\n")
+            ops.op_timers(SimpleNamespace(action="enable", unit=unit))
+            with open(os.path.join(directory, unit)) as handle:
+                self.assertIn("05,13,21:00:00 UTC", handle.read())
+            self.assertTrue(os.path.isfile(os.path.join(directory, "codemastery-capture.service")))
+            self.assertFalse(os.path.exists(os.path.join(directory, "codemastery-tls-renew.timer")))
+            self.assertEqual([mock.call(["systemctl", "daemon-reload"]),
+                              mock.call(["systemctl", "enable", unit]),
+                              mock.call(["systemctl", "restart", unit])], run.call_args_list)
+        for cfg in ({}, {"shutdown_utc": "24:00"}):
+            with mock.patch.object(ops, "config", return_value=cfg), mock.patch.object(ops, "run") as run, \
+                 mock.patch.object(ops, "write_private") as write:
+                with self.assertRaises(recovery.RecoveryError):
+                    ops.op_timers(SimpleNamespace(action="enable", unit=unit))
+                run.assert_not_called()
+                write.assert_not_called()
+
     def test_ack_wait_never_treats_pg_only_or_suffix_as_full_restore(self):
         capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
         result = {'capture': capture}

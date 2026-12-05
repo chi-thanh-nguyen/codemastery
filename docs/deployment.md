@@ -53,6 +53,13 @@ after boot. `RECOVERY_ACK_WAIT_SECONDS=1800` bounds prepare's optional full-rece
 wait; timeout leaves the hold intact. [Recovery](recovery.md) owns timer/publisher
 setup and failure handling.
 
+Before `prepare`, the Leader must reserve time for capture, qualification and the
+second approval, and assign an operator to cancel an unused hold before 22:00 UTC
+if deployment cannot finish in the permitted window. Do not prepare without that
+coverage. While receipt polling occupies workflow concurrency, use the separately
+authorized operator SSH `ops resume` path for emergency cancellation; Resume is
+valid only before any deployment attempt and while the held containers remain.
+
 The root-owned runtime file and repository `MAX_UPLOAD_SIZE` use `20971520` bytes;
 [CT09.config](decisions/runtime-and-storage.md#delegated-production-upload-selection--5-december-2026)
 owns the selection and framing rule. The Leader selected both schedulers disabled and delegated their dormant inputs:
