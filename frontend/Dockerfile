@@ -22,6 +22,7 @@ RUN VITE_API_BASE_URL=/api npm run build
 # input (https://hostname, as passed to deploy.sh --origin); it has no default.
 FROM node:22.23.3-bookworm-slim@sha256:3ed98443660ff48413b5af19ecefce3b9d50845a901a43420d47cc63a9fddbe9 AS release-config
 ARG PUBLIC_ORIGIN
+ARG MAX_UPLOAD_SIZE
 COPY <<'NGINX' /render/default.conf
 # HTTPS ingress for the single approved origin (CT17 P1/P7, B2/B3).
 
@@ -64,9 +65,14 @@ server {
     proxy_set_header Authorization                  $http_authorization;
     proxy_set_header Accept                         $http_accept;
     proxy_set_header Content-Type                   $content_type;
+    proxy_set_header If-Match                       $http_if_match;
+    proxy_set_header If-None-Match                  $http_if_none_match;
     proxy_set_header Origin                         $http_origin;
     proxy_set_header Access-Control-Request-Method  $http_access_control_request_method;
     proxy_set_header Access-Control-Request-Headers $http_access_control_request_headers;
+
+    # Same total multipart request ceiling as Spring; the body includes framing.
+    client_max_body_size @MAX_UPLOAD_SIZE@;
 
     # REST: exact /api and the /api/ subtree, before any SPA fallback. With no
     # URI part, proxy_pass forwards the original path and query unchanged, and
@@ -177,7 +183,10 @@ RUN set -eu; \
     host="${origin#https://}"; \
     if printf '%s\n' "${host}" | grep -Eqx '[0-9.]+'; then echo 'PUBLIC_ORIGIN must be a hostname, not an IP address.' >&2; exit 1; fi; \
     case "${host}" in (*localhost*) echo 'PUBLIC_ORIGIN must not be localhost.' >&2; exit 1 ;; esac; \
-    sed -i "s/@PUBLIC_HOST@/${host}/g" /render/default.conf /render/healthcheck; \
+    printf '%s\n' "${MAX_UPLOAD_SIZE:-}" | grep -Eqx '[1-9][0-9]{0,9}' \
+      && [ "${MAX_UPLOAD_SIZE}" -le 2147483647 ] \
+      || { echo 'MAX_UPLOAD_SIZE must be explicit bytes in 1..2147483647.' >&2; exit 1; }; \
+    sed -i "s/@PUBLIC_HOST@/${host}/g; s/@MAX_UPLOAD_SIZE@/${MAX_UPLOAD_SIZE}/g" /render/default.conf /render/healthcheck; \
     ! grep -q '@PUBLIC_HOST@' /render/default.conf /render/healthcheck
 
 # The non-slim variant of the same Nginx image supplies curl, which can probe
@@ -216,6 +225,8 @@ RUN set -eu; \
 # writes /var/cache/nginx and /tmp, which stay as the base sets them. The
 # base's non-root UID 101 is then restored.
 FROM nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS release
+ARG MAX_UPLOAD_SIZE
+LABEL com.codemastery.max-upload-size-bytes="${MAX_UPLOAD_SIZE}"
 
 USER root
 RUN set -eu; \

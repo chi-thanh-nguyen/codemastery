@@ -441,11 +441,28 @@ Reuse the existing names only; no new variable is introduced:
   frontend receives no storage setting.
 - **Production values.** Endpoint, bucket, region, credentials and the upload
   limit for the VM come from CP-033 r2 custody and operator records. The ingress
-  proxy body limit (currently the 1 MB default, see deployment) must be raised to
-  at least the configured limit plus framing before an upload is exposed; that is
-  a deployment change outside this record. Spooled multipart parts use the
+  proxy body limit must be explicitly configured before an upload is exposed.
+  The original instruction to allow the file limit plus framing is refined by
+  the delegated single-cap selection below; the backend already applies the same
+  limit to the whole multipart request. Spooled multipart parts use the
   backend's temporary storage (tmpfs under the release restrictions), so the memory
   budget gate recorded in deployment also applies.
+
+
+### Delegated production upload selection — 5 December 2026
+
+The Leader authorized the CI/CD readiness implementation and delegated the upload
+selection in the current Codex chat. Select **20971520 bytes (20 MiB)** for future
+releases, preserving the existing local fallback's magnitude. Release manifests,
+frontend image labels, Nginx, Compose and VM preflight bind the same explicit
+canonical byte value; conflicting values refuse deployment.
+
+This refines only the earlier proxy-plus-framing instruction: Nginx caps the whole
+request at Spring's existing request cap. Framing counts toward it, so a 20 MiB
+file is not promised to fit; CT09's existing 413 behavior is unchanged. Concurrent
+workload/tmpfs qualification, admission and separate deployment authority remain
+required. [PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349) records
+the rationale and verification; no change to the running release is implied.
 
 <a id="adr010-7-ct09interface"></a>
 

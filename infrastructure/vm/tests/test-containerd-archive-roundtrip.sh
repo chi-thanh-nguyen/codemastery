@@ -22,8 +22,8 @@ mapfile -t registry < <(sed -n 's/^    image: //p' infrastructure/docker-compose
 [[ ${#registry[@]} -eq 2 ]] || { echo "Unexpected base Compose image list." >&2; exit 1; }
 for ref in "${registry[@]}"; do docker pull -q "$ref" >/dev/null; done
 printf 'fixture\n' > "$work/payload"
-printf 'FROM scratch\nCOPY payload /payload\nCMD ["/payload"]\n' > "$work/backend.Dockerfile"
-printf 'FROM scratch\nCOPY payload /payload\nHEALTHCHECK CMD ["/payload"]\nCMD ["/payload"]\n' > "$work/frontend.Dockerfile"
+printf 'FROM scratch\nCOPY payload /payload\nENV MAX_UPLOAD_SIZE=2097152\nCMD ["/payload"]\n' > "$work/backend.Dockerfile"
+printf 'FROM scratch\nCOPY payload /payload\nHEALTHCHECK CMD ["/payload"]\nLABEL com.codemastery.max-upload-size-bytes="2097152"\nCMD ["/payload"]\n' > "$work/frontend.Dockerfile"
 for service in backend frontend; do
   docker build -q --platform linux/amd64 -f "$work/$service.Dockerfile" -t "$prefix/$service:r1" "$work" >/dev/null
 done
@@ -102,7 +102,7 @@ bash -c '
   services=(postgres minio minio-init backend frontend)
   detect_image_store
   [[ "$IMAGE_STORE" == containerd ]] || { echo "Expected the containerd image store." >&2; exit 1; }
-  COMPOSE_MODEL="$(python3 -c "import json,sys; s=sys.argv[1:]; print(json.dumps({\"services\": {s[i]: {\"image\": s[i+1]} for i in range(0, len(s), 2)}}))" \
+  COMPOSE_MODEL="$(python3 -c "import json,sys; s=sys.argv[1:]; print(json.dumps({\"services\": {s[i]: {\"image\": s[i+1], **({\"environment\": {\"MAX_UPLOAD_SIZE\": \"2097152\"}} if s[i] == \"backend\" else {})} for i in range(0, len(s), 2)}}))" \
     postgres "${refs[0]}" minio "${refs[1]}" minio-init "${refs[2]}" backend "${refs[3]}" frontend "${refs[4]}")"
   RELEASE_IMAGES="$(printf "%s\n" "${refs[@]}")"
   current_ids() { local ref; for ref in "${refs[@]}"; do printf "%s=%s\n" "$ref" "$(docker image inspect --format "{{.Id}}" "$ref")"; done; }

@@ -200,10 +200,13 @@ os.unlink(W + '/vm/backup/capture-intent.json')"
 pass "abrupt interruption leaves durable intent and restart disabled; explicit reconciliation succeeds"
 
 echo "== operations lock contention (ops.py)"
+# This disposable host has no Azure schedule. Keep the guard explicit and well
+# outside its cutoff so this fixture still tests lock contention and capture.
+fixture_shutdown="$("${PY}" -I -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=12)).strftime("%H:%M"))')"
 cat > "${work}/ops.conf" <<JSON
 {"origin": "https://codemastery.app", "env_file": "/nonexistent", "wait_timeout": 60, "stop_timeout": 20,
  "tls_dir": "/nonexistent", "tls_backup_root": "/nonexistent", "acme_home": "/nonexistent", "acme_domain": "codemastery.app",
- "tar_mode": "${TAR_MODE}", "capacity": {}}
+ "tar_mode": "${TAR_MODE}", "capacity": {}, "shutdown_utc": "${fixture_shutdown}"}
 JSON
 export CODEMASTERY_OPS_CONF="${work}/ops.conf" CODEMASTERY_STATE_DIR="${work}/vm" CODEMASTERY_RUN_DIR="${work}/run" \
        CODEMASTERY_PROJECT="${project}" CODEMASTERY_RECIPIENT_CERT="${work}/keys/recipient.crt" CODEMASTERY_PRODUCER_KEY="${work}/keys/producer.key"
