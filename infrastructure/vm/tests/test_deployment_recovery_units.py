@@ -508,7 +508,7 @@ class VerificationRegression(unittest.TestCase):
                 os.chmod(path, 0o700)
             env = dict(os.environ, PATH=d + ":" + os.environ["PATH"], AZURE_CLIENT_ID="synthetic", AZURE_TENANT_ID="synthetic",
                        AZURE_SUBSCRIPTION_ID="synthetic", NSG_RESOURCE_GROUP="fixture", NSG_NAME="fixture",
-                       NSG_RULE_PRIORITY="100", GITHUB_RUN_ID="77", ACTIONS_ID_TOKEN_REQUEST_URL="https://fixture.invalid/?x=1",
+                       NSG_RULE_PRIORITY="100", NSG_DESTINATION_PREFIX="172.16.0.4/32", GITHUB_RUN_ID="77", ACTIONS_ID_TOKEN_REQUEST_URL="https://fixture.invalid/?x=1",
                        ACTIONS_ID_TOKEN_REQUEST_TOKEN="synthetic", TEST_LOOKUP_FAILURE="yes")
             command = ["bash", os.path.join(ROOT, "infrastructure/vm/cd/nsg-gate.sh"), "close"]
             result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -767,6 +767,96 @@ def now():
 def pt(set_id_time, kind="scheduled"):
     ts = datetime.datetime.strptime(set_id_time, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc)
     return {"set_id": "CMRS-%s-%s-00000000" % (set_id_time, kind), "t_cut": recovery.iso(ts), "kind": kind}
+
+
+class ManualReadiness(unittest.TestCase):
+    def test_mc_recovery_uses_the_initializer_shell_and_keeps_credentials_on_stdin(self):
+        docker = mock.Mock()
+        recovery.mc_read(docker, "captured-mc-image", "private-net", "http://minio:9000",
+                         ("synthetic-user", "synthetic-password"), "ls", "cm")
+        args, kwargs = docker.run.call_args
+        self.assertEqual("/bin/bash", args[args.index("--entrypoint") + 1])
+        self.assertNotIn("synthetic-password", " ".join(args))
+        self.assertIn(b"synthetic-password", kwargs["data"])
+
+    def test_cd_cli_does_not_dirty_a_clean_tooling_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for relative in ("infrastructure/vm/cd/cd.py", "infrastructure/release/release.py"):
+                target = os.path.join(directory, relative)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copyfile(os.path.join(ROOT, relative), target)
+            result = subprocess.run([sys.executable, os.path.join(directory, "infrastructure/vm/cd/cd.py"), "--help"],
+                                    capture_output=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertFalse(any("__pycache__" in dirs for _, dirs, _ in os.walk(directory)))
+
+    def test_verify_summary_retains_flat_vm_evidence(self):
+        result = {"operation": "verify", "result": "VERIFIED", "version": "v1.0.0",
+                  "infrastructure": {"containers": {"backend": {}}, "flyway": {"state": "CURRENT", "applied": 13}},
+                  "readiness": "UP", "tls": {"match": True}, "feature_behavior": "NOT_VERIFIED", "problems": []}
+        report = cd.render_report(None, result, None)
+        for text in ("Runtime readiness: `UP`", "Local TLS readback: `True`", "CURRENT", "NOT_VERIFIED"):
+            self.assertIn(text, report)
+        result["log_tail"] = ["private-diagnostic-marker"]
+        self.assertNotIn("private-diagnostic-marker", cd.render_report(None, result, None))
+
+    def test_nsg_scope_collision_and_exact_readback(self):
+        nsg = {"id": cd.VM_NIC_ID.rsplit('/providers/', 1)[0] + '/providers/Microsoft.Network/networkSecurityGroups/vm-codemastery-nsg',
+               "networkInterfaces": [{"id": cd.VM_NIC_ID}], "subnets": [], "securityRules": []}
+        args = ('77', 200, '8.8.8.8/32', '172.16.0.4/32')
+        cd.check_nsg(nsg, *args)
+        rule = {"name": "cm-deploy-run-77", "priority": 200, "direction": "Inbound", "access": "Allow", "protocol": "Tcp",
+                "sourceAddressPrefix": '8.8.8.8/32', "destinationAddressPrefix": '172.16.0.4/32',
+                "sourcePortRange": '*', "destinationPortRange": '22'}
+        nsg['securityRules'] = [rule]
+        with self.assertRaises(rel.Refused): cd.check_nsg(nsg, *args)
+        cd.check_nsg(nsg, *args, opened=True)
+        cases = [("sourceAddressPrefix", '0.0.0.0/0'), ("destinationAddressPrefix", '*'), ("destinationPortRange", '*'),
+                 ("priority", 201), ("access", 'Deny'), ("protocol", '*')]
+        for key, value in cases:
+            bad = copy.deepcopy(nsg); bad['securityRules'][0][key] = value
+            with self.subTest(key=key), self.assertRaises(rel.Refused): cd.check_nsg(bad, *args, opened=True)
+        for change in ({'networkInterfaces': []}, {'networkInterfaces': [{'id': cd.VM_NIC_ID}, {'id': 'other'}]},
+                       {'subnets': [{'id': 'shared'}]}, {'securityRules': [dict(rule, name='another-run')]}):
+            bad = dict(nsg, **change)
+            with self.assertRaises(rel.Refused): cd.check_nsg(bad, *args, opened=True)
+        for source in ('999.1.1.1/32', '10.1.1.1/32', '8.8.8.8/24'):
+            with self.assertRaises(rel.Refused): cd.check_nsg(nsg, '77', 200, source, '172.16.0.4/32', True)
+
+    def test_shutdown_window_preserves_existing_cost_policy(self):
+        at = datetime.datetime(2026, 12, 5, 22, 0, tzinfo=datetime.timezone.utc)
+        with self.assertRaises(rel.Refused): cd.check_window('00:00', 'prepare', at)
+        cd.check_window('00:00', 'prepare', at - datetime.timedelta(seconds=1))
+        cd.check_window('00:00', 'verify', at)
+        with self.assertRaises(rel.Refused): cd.check_window('24:00', 'deploy', at)
+        with self.assertRaises(rel.Refused): cd.check_window('22:00', 'deploy', at)
+
+    def test_ack_wait_never_treats_pg_only_or_suffix_as_full_restore(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        result = {'capture': capture}
+        status = {'hold': dict(capture), 'staged_sets': [dict(capture, acknowledged='VERIFIED_INDEPENDENT+PG_RESTORE_TESTED', restore_qualified=False)]}
+        self.assertFalse(cd.acknowledgement(status, result)['ready'])
+        status['staged_sets'][0]['acknowledged'] = 'VERIFIED_INDEPENDENT+RESTORE_TESTED'
+        self.assertFalse(cd.acknowledgement(status, result)['ready'])
+        status['staged_sets'][0]['restore_qualified'] = True
+        self.assertTrue(cd.acknowledgement(status, result)['ready'])
+        bad = copy.deepcopy(status); bad['hold']['deployment_attempt'] = 'attempted'
+        with self.assertRaises(rel.Refused): cd.acknowledgement(bad, result)
+        bad = copy.deepcopy(status); bad['staged_sets'][0]['manifest_sha256'] = 'cd' * 32
+        with self.assertRaises(rel.Refused): cd.acknowledgement(bad, result)
+        status['staged_sets'][0]['restore_qualified'] = False
+        ticks = iter([0, 1, 2])
+        self.assertFalse(cd.wait_for_ack(result, 2, lambda: status, clock=lambda: next(ticks), sleep=lambda _: None))
+        self.assertIn('remains held', result['blockers'][0])
+
+    def test_attested_upload_input_is_checked_before_staging_mutations(self):
+        args = ops.preflight_args({'env_file': '/private/runtime.env', 'origin': 'https://codemastery.app'}, '/source',
+                                  {'compatibility': {'upload_max_bytes': 20971520}})
+        self.assertEqual(args[-2:], ['--expected-upload-size-bytes', '20971520'])
+        for value in (True, 0, -1, 2147483648, '20971520'):
+            with self.assertRaises(recovery.RecoveryError):
+                ops.preflight_args({'env_file': '/env', 'origin': 'https://codemastery.app'}, '/src',
+                                   {'compatibility': {'upload_max_bytes': value}})
 
 
 class Retention(unittest.TestCase):

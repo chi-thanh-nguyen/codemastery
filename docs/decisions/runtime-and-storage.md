@@ -441,11 +441,33 @@ Reuse the existing names only; no new variable is introduced:
   frontend receives no storage setting.
 - **Production values.** Endpoint, bucket, region, credentials and the upload
   limit for the VM come from CP-033 r2 custody and operator records. The ingress
-  proxy body limit (currently the 1 MB default, see deployment) must be raised to
-  at least the configured limit plus framing before an upload is exposed; that is
-  a deployment change outside this record. Spooled multipart parts use the
+  proxy body limit must be explicitly configured before an upload is exposed.
+  The original instruction to allow the file limit plus framing is refined by
+  the delegated single-cap selection below; the backend already applies the same
+  limit to the whole multipart request. Spooled multipart parts use the
   backend's temporary storage (tmpfs under the release restrictions), so the memory
   budget gate recorded in deployment also applies.
+
+
+### Delegated production upload selection — 5 December 2026
+
+The Project Leader authorized implementation of the comprehensive CI/CD and Azure
+readiness audit in the current Codex chat, including necessary operational choices,
+and explicitly delegated selection of the upload value. The selected future-release
+value is **20971520 bytes (20 MiB)**. It preserves the magnitude of the current
+`20MB` local fallback, is modest relative to the measured 8 GiB VM, and adds no new upload feature or storage policy.
+
+Release builds accept canonical positive decimal bytes only, record the value in
+`compatibility.upload_max_bytes` and the frontend image label, and bind Nginx's
+whole-body cap and both Spring multipart caps to that exact value. VM preflight
+rejects a conflicting runtime value/image label. This narrowly refines the earlier
+proxy-plus-framing instruction: a total request above the backend's own cap is
+rejected at ingress instead of admitting additional buffering. Multipart framing
+counts toward the request cap; a 20 MiB file is therefore not promised to fit.
+This does not alter the existing CT09 413 rule or public API. The local fallback
+remains local; image qualification, concurrent workload/tmpfs evidence, admission
+and separately authorized deployment remain required before claiming production
+upload readiness. No change to the running rc.2 is implied.
 
 <a id="adr010-7-ct09interface"></a>
 

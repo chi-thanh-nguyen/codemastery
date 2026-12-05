@@ -554,7 +554,7 @@ def mc_read(docker, image, network, endpoint, credentials, *args, ok_fail=False)
     authority = urllib.parse.quote(user, safe="") + ":" + urllib.parse.quote(secret, safe="")
     host = endpoint.replace("://", "://" + authority + "@", 1)
     return docker.run("run", "--rm", "-i", "--pull", "never", "--network", network, "--read-only",
-                      "--tmpfs", "/tmp:rw,mode=1777", "--entrypoint", "/bin/sh", image, "-c",
+                      "--tmpfs", "/tmp:rw,mode=1777", "--entrypoint", "/bin/bash", image, "-c",
                       'IFS= read -r MC_HOST_cm; export MC_HOST_cm MC_CONFIG_DIR=/tmp/mc; exec mc "$@"', "mc", *args,
                       data=(host + "\n").encode("utf-8"), ok_fail=ok_fail)
 
@@ -564,7 +564,7 @@ def mc_payload_hash(docker, image, network, endpoint, credentials, *args):
     host = endpoint.replace("://", "://" + urllib.parse.quote(user, safe="") + ":" +
                             urllib.parse.quote(secret, safe="") + "@", 1)
     argv = [docker.binary, "run", "--rm", "-i", "--pull", "never", "--network", network, "--read-only",
-            "--tmpfs", "/tmp:rw,mode=1777", "--entrypoint", "/bin/sh", image, "-c",
+            "--tmpfs", "/tmp:rw,mode=1777", "--entrypoint", "/bin/bash", image, "-c",
             'IFS= read -r MC_HOST_cm; export MC_HOST_cm MC_CONFIG_DIR=/tmp/mc; exec mc "$@"', "mc"] + list(args)
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:

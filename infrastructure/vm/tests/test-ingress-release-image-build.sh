@@ -17,6 +17,7 @@ build_image() {
   rm -f "$log"
 }
 build_image --target release --build-arg PUBLIC_ORIGIN=https://ingress.codemastery.test \
+  --build-arg MAX_UPLOAD_SIZE=2097152 \
   -t "$FRONTEND_RELEASE_IMAGE" frontend
 build_image -t "$FRONTEND_LOCAL_IMAGE" frontend
 if [[ -n "${CODEMASTERY_MAVEN_LAYER_CACHE:-}" ]]; then
@@ -77,3 +78,10 @@ for origin in http://ingress.codemastery.test https://ingress.codemastery.test/ 
 done
 reject_origin 'not an IP address' --build-arg PUBLIC_ORIGIN=https://203.0.113.10
 reject_origin 'must not be localhost' --build-arg PUBLIC_ORIGIN=https://localhost.codemastery.test
+for size in '' 0 -1 20MB 0001 2147483648 '1;echo unsafe'; do
+  if output="$(docker build --progress=plain --target release-config \
+      --build-arg PUBLIC_ORIGIN=https://ingress.codemastery.test --build-arg "MAX_UPLOAD_SIZE=$size" frontend 2>&1)"; then
+    echo "Release accepted invalid upload size: $size" >&2; exit 1
+  fi
+  [[ "$output" == *'MAX_UPLOAD_SIZE must be explicit bytes'* ]] || { printf '%s\n' "$output" | tail -8; exit 1; }
+done

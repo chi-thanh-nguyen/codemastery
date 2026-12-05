@@ -508,9 +508,16 @@ def deploy_sh(source_dir):
     return os.path.join(source_dir, "infrastructure", "vm", "deploy.sh")
 
 
-def preflight_args(cfg, source_dir):
-    return ["bash", deploy_sh(source_dir), "preflight", "--env-file", cfg["env_file"], "--origin", cfg["origin"],
+def preflight_args(cfg, source_dir, release=None):
+    args = ["bash", deploy_sh(source_dir), "preflight", "--env-file", cfg["env_file"], "--origin", cfg["origin"],
             "--compose-override", os.path.join(source_dir, "infrastructure", "vm", "docker-compose.vm.yml")]
+    limit = ((release or {}).get("compatibility") or {}).get("upload_max_bytes")
+    if limit is not None:
+        require_limit = str(limit)
+        if type(limit) is not int or not 1 <= limit <= 2147483647:
+            refuse("release upload_max_bytes is malformed")
+        args += ["--expected-upload-size-bytes", require_limit]
+    return args
 
 
 def run_logged(argv, log_path, timeout=None):
@@ -532,7 +539,7 @@ def tail(path, n=40):
 def evaluate(cfg, release, release_dir, source_dir, log_path):
     """All read-only gates: deploy.sh preflight, image store, compatibility, volumes, capacity."""
     report = {"version": release["version"], "source_revision": release["source_revision"]}
-    rc = run_logged(preflight_args(cfg, source_dir), log_path, timeout=600)
+    rc = run_logged(preflight_args(cfg, source_dir, release), log_path, timeout=600)
     report["preflight"] = "PASS" if rc == 0 else "FAIL"
     report["image_store"] = image_store()
     with open(deploy_sh(source_dir)) as f:
@@ -963,6 +970,8 @@ def op_status(args):
            "hold": load_json(hold_path(), "hold") if os.path.isfile(hold_path()) else None,
            "current_deployment": last_deployment(),
            "staged_sets": [{"set_id": s["set_id"], "complete": s["complete"],
+                            "manifest_sha256": s["manifest_sha256"],
+                            "restore_qualified": recovery.restore_qualified((s["acknowledged"] or {}).get("restore_test")),
                             "acknowledged": (s["acknowledged"] or {}).get("level")} for s in staged],
            "newest_acknowledged_point": {"state": age_state, "age_hours": hours and round(hours, 2)},
            "last_capture": (load_json(state("backup", "status.json"), "capture status")

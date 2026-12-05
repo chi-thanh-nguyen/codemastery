@@ -70,6 +70,7 @@ refuse_release_names() {
 build() {
   local source="$1" out="$2" revision="$3" origin="$4" service ref sha expected cid
   require_revision "$revision"
+  python3 "$RELEASE_PY" upload-limit "${MAX_UPLOAD_SIZE:-}" >/dev/null
   [[ "$(git -C "$source" rev-parse HEAD)" == "$revision" ]] || fail "SOURCE is not checked out at the requested revision."
   [[ -z "$(git -C "$source" status --porcelain)" ]] || fail "SOURCE has uncommitted changes."
   [[ "$(uname -m)" == x86_64 ]] || log "Build host is $(uname -m); images are still built for linux/amd64."
@@ -86,7 +87,7 @@ build() {
   else
     quiet_build backend --platform linux/amd64 -t "$(candidate_ref backend "$revision")" "$source/backend"
   fi
-  quiet_build frontend --platform linux/amd64 --target release --build-arg "PUBLIC_ORIGIN=${origin}" \
+  quiet_build frontend --platform linux/amd64 --target release --build-arg "PUBLIC_ORIGIN=${origin}" --build-arg "MAX_UPLOAD_SIZE=${MAX_UPLOAD_SIZE}" \
     -t "$(candidate_ref frontend "$revision")" "$source/frontend"
   quiet_build postgres --platform linux/amd64 -t "$(candidate_ref postgres "$revision")" "$source/infrastructure/postgres"
   quiet_build minio-init --platform linux/amd64 -t "$(candidate_ref minio-init "$revision")" "$source/infrastructure/minio"
@@ -197,6 +198,12 @@ qualify() {
 
   hardening "$(candidate_ref frontend "$revision")" "$(candidate_ref backend "$revision")" "$(candidate_ref minio "$revision")" "$origin"
   record Q05-image-hardening "Frontend UID 101 with root-owned read-only Nginx configuration and the baked origin; no setuid/setgid file in backend, frontend or MinIO server" "release.sh"
+  local ingress_fixture="codemastery-qualification/ingress-local:${revision:0:12}"
+  quiet_build ingress-fixture --platform linux/amd64 --target runtime -t "$ingress_fixture" "$source/frontend"
+  FRONTEND_RELEASE_IMAGE="$(candidate_ref frontend "$revision")" \
+    FRONTEND_LOCAL_IMAGE="$ingress_fixture" INGRESS_TEST_HOST="${origin#https://}" \
+    bash "$source/infrastructure/vm/tests/test-ingress-stub-backend.sh"
+  record Q06-ingress-contract "Exact release ingress preserves conditional headers and the explicit multipart request limit" "infrastructure/vm/tests/test-ingress-stub-backend.sh"
 
   printf '%s\n' "${entries[@]}" | python3 -c 'import json,sys; json.dump([json.loads(l) for l in sys.stdin if l.strip()], open(sys.argv[1], "w"), indent=2)' "$results"
   log "Qualification of the exact candidates passed (${#entries[@]} checks)."
@@ -319,7 +326,7 @@ PY
 # Synthetic smoke inputs only. Shared with isolated generator/preflight regressions.
 # The subshell confines umask and the credential helper to this generation step.
 write_smoke_env() (
-  local origin="$1" destination="$2"
+  local origin="$1" destination="$2" upload_size="${3:-2097152}"
   umask 077
   secret() { openssl rand -hex 16; }
   {
@@ -329,6 +336,7 @@ write_smoke_env() (
     printf 'MINIO_ROOT_USER=smoke-root\nMINIO_ROOT_PASSWORD=%s\nSTORAGE_ACCESS_KEY=smoke-app\nSTORAGE_SECRET_KEY=%s\n' "$(secret)" "$(secret)"
     printf 'APP_QUIZ_AUTO_SUBMIT_ENABLED=false\nAPP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000\nAPP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2\nAPP_DEADLINE_REMINDER_ENABLED=false\nAPP_DEADLINE_REMINDER_DELAY_MS=1000\nAPP_DEADLINE_REMINDER_LEAD_MINUTES=90\nAPP_DEADLINE_REMINDER_BATCH_SIZE=2\n'
     printf 'JWT_SECRET=%s\nCORS_ALLOWED_ORIGINS=%s\n' "$(openssl rand -hex 32)" "$origin"
+    printf 'MAX_UPLOAD_SIZE=%s\n' "$upload_size"
   } > "$destination"
 )
 
@@ -364,7 +372,7 @@ smoke() {
   sudo install -m 400 -o 101 -g 101 "$work/privkey.pem" "$tls/privkey.pem"
   sudo install -m 644 -o root -g root "$work/fullchain.pem" "$tls/fullchain.pem"
   rm -f "$work/privkey.pem"
-  write_smoke_env "$origin" "$work/env"
+  write_smoke_env "$origin" "$work/env" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("compatibility", {}).get("upload_max_bytes", 2097152))' "$manifest")"
   sudo install -d -m 700 -o root -g root "$env_dir"
   sudo install -m 600 -o root -g root "$work/env" "$env_dir/.env"
   rm -f "$work/env"
@@ -490,6 +498,7 @@ ctx.update({
                   "equals_suite_record": True, "named_by_image_source_file": True,
                   "licence": "AGPL-3.0-or-later (modified MinIO Client); keep with any conveyed copy of the initializer image"},
     "compatibility": {"deploy_sh_sha256": sha("infrastructure/vm/deploy.sh"),
+                      "upload_max_bytes": int(os.environ["MAX_UPLOAD_SIZE"]),
                       "compose_base_sha256": sha("infrastructure/docker-compose.yml"),
                       "compose_override_sha256": sha("infrastructure/vm/docker-compose.vm.yml"),
                       "release_names": {s: "codemastery.invalid/%s:release" % s for s in services}},

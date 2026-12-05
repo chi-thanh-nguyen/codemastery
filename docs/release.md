@@ -27,6 +27,23 @@ following this document's maintenance history.
   modified AGPL `mc` Corresponding Source with its archive; do not imply MinIO
   server legal clearance from functional qualification or Console disablement.
 
+## Explicit upload configuration and handoff
+
+For future candidates, repository variable `MAX_UPLOAD_SIZE` must contain canonical
+positive bytes; the delegated selection is `20971520` (20 MiB; CT09.config).
+Candidate builds bake it into Nginx and an image label, record it in the manifest,
+and run conditional-header/body-boundary regressions against the archived frontend.
+The local HTTP image built for the stub fixture is never packaged as a release.
+Promotion smoke uses the admitted manifest value, not a later variable setting.
+VM runtime/preflight must match the same bytes. Existing legacy packages retain
+their own verifiers and are not retroactively qualified for the new upload path.
+
+The candidate summary supplies its exact draft tag, manifest SHA-256 and total
+finding count across **all** severities for `stage=promote`. The Leader must review
+the complete findings, choose the version and make the separate admission decision;
+`accept_critical_or_high` remains false unless explicitly authorized. Neither the
+summary nor this implementation accepts risk, publishes a draft or deploys it.
+
 ## Operational workflow
 
 ### Build and qualify a candidate

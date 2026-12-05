@@ -19,14 +19,18 @@ import argparse
 import base64
 import datetime
 import hashlib
+import ipaddress
 import json
 import os
 import re
 import socket
 import ssl
+import subprocess
 import sys
+import time
 import urllib.request
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "release"))
 import release as rel  # noqa: E402
 
@@ -39,6 +43,47 @@ SET_ID = re.compile(r"^CMRS-[0-9]{8}T[0-9]{6}Z-pre-update-[0-9a-f]{8}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 PUBLIC_PORTS = (22, 80, 443, 5432, 8080, 9000, 9001)
 ALLOWED_OPEN = (22, 443)
+VM_NIC_ID = "/subscriptions/72a2b9e9-4347-4912-8c1e-7e927f79ef61/resourceGroups/rg-codemastery/providers/Microsoft.Network/networkInterfaces/vm-codemastery774"
+
+
+def check_nsg(nsg, run_id, priority, source, destination, opened=False):
+    """Refuse shared attachments/collisions; verify the exact rule after creation."""
+    try:
+        src, dst = ipaddress.IPv4Network(source, strict=True), ipaddress.IPv4Network(destination, strict=True)
+        if src.prefixlen != 32 or not src.network_address.is_global or str(dst) != "172.16.0.4/32":
+            refuse("the NSG gate needs a public runner /32 and the approved VM destination /32")
+    except ValueError:
+        refuse("malformed NSG gate IPv4 /32")
+    if not isinstance(nsg, dict) or str(nsg.get("id", "")).lower() != VM_NIC_ID.rsplit("/providers/", 1)[0].lower() + "/providers/microsoft.network/networksecuritygroups/vm-codemastery-nsg":
+        refuse("the NSG is not the approved CodeMastery NSG")
+    nics = [str(x.get("id", "")).lower() for x in nsg.get("networkInterfaces") or []]
+    if nics != [VM_NIC_ID.lower()] or nsg.get("subnets"):
+        refuse("the NSG must be attached only to the approved VM NIC")
+    if not rel.RUN_ID.fullmatch(str(run_id)) or type(priority) is not int or not 100 <= priority <= 4096:
+        refuse("malformed NSG run or priority")
+    name = "cm-deploy-run-" + str(run_id)
+    rules = nsg.get("securityRules")
+    if not isinstance(rules, list):
+        refuse("NSG security rules are missing")
+    own = [r for r in rules if r.get("name") == name]
+    if any(r.get("priority") == priority and r.get("name") != name for r in rules):
+        refuse("NSG_RULE_PRIORITY is occupied; do not overwrite another run or rule")
+    if not opened:
+        if own:
+            refuse("this run already has an NSG rule; inspect and clean it before a new dispatch")
+        return
+    def prefix(rule, key):
+        values = rule.get(key + "es") or []
+        return values[0] if len(values) == 1 else rule.get(key) if not values else None
+    if len(own) != 1:
+        refuse("the temporary SSH rule was not read back exactly once")
+    r = own[0]
+    if (r.get("priority") != priority or str(r.get("direction", "")).lower() != "inbound"
+            or str(r.get("access", "")).lower() != "allow" or str(r.get("protocol", "")).lower() != "tcp"
+            or prefix(r, "sourceAddressPrefix") != source or prefix(r, "destinationAddressPrefix") != destination
+            or r.get("sourcePortRange") != "*" or r.get("destinationPortRange") != "22"
+            or r.get("sourcePortRanges") or r.get("destinationPortRanges")):
+        refuse("temporary SSH rule readback differs from the authorized /32 TCP22 rule")
 
 
 def refuse(message):
@@ -162,6 +207,61 @@ def build_context(dispatch, approval, exposure, packet_filter, external=None):
     return ctx, base64.urlsafe_b64encode(json.dumps(ctx, sort_keys=True).encode("utf-8")).decode("ascii").rstrip("=")
 
 
+def check_window(shutdown, operation, now=None):
+    """Retain the existing shutdown policy and reserve the 120-minute job bound."""
+    if not shutdown or operation not in ("prepare", "deploy"):
+        return
+    if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", shutdown):
+        refuse("VM_SHUTDOWN_UTC must be HH:MM UTC")
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    hour, minute = map(int, shutdown.split(":"))
+    end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if end < now:
+        end += datetime.timedelta(days=1)
+    if (end - now).total_seconds() <= 120 * 60:
+        refuse("VM shutdown is within the 120-minute job budget; choose an earlier maintenance window")
+
+
+def acknowledgement(status, result):
+    capture = result.get("capture")
+    if not isinstance(capture, dict):
+        refuse("prepare has no held recovery point")
+    identity = (capture.get("set_id"), capture.get("manifest_sha256"))
+    hold = status.get("hold") or {}
+    if (hold.get("set_id"), hold.get("manifest_sha256")) != identity or hold.get("deployment_attempt"):
+        refuse("the held point changed or deployment was attempted; do not continue automatically")
+    points = [p for p in status.get("staged_sets") or [] if p.get("set_id") == identity[0]]
+    if len(points) != 1 or points[0].get("manifest_sha256") != identity[1]:
+        refuse("the staged point does not match prepare")
+    point = points[0]
+    level = point.get("acknowledged") or ""
+    return {"set_id": identity[0], "manifest_sha256": identity[1], "level": level,
+            "ready": point.get("restore_qualified") is True and level.endswith("+RESTORE_TESTED")}
+
+
+def wait_for_ack(result, seconds, read_status, clock=time.monotonic, sleep=time.sleep):
+    if type(seconds) is not int or not 1 <= seconds <= 3600:
+        refuse("RECOVERY_ACK_WAIT_SECONDS must be an integer in 1..3600")
+    deadline = clock() + seconds
+    while True:
+        try:
+            receipt = acknowledgement(read_status(), result)
+        except (rel.Refused, ValueError, subprocess.TimeoutExpired, OSError):
+            result["recovery_receipt"] = {"ready": False}
+            result["blockers"] = list(result.get("blockers") or []) + [
+                "Recovery status is unavailable or invalid; application remains held. Inspect publisher and VM status."]
+            return False
+        result["recovery_receipt"] = receipt
+        if receipt["ready"]:
+            return True
+        remaining = deadline - clock()
+        if remaining <= 0:
+            result["blockers"] = list(result.get("blockers") or []) + [
+                "Recovery acknowledgement timed out; application remains held. Inspect publisher or approve resume before any deployment attempt."]
+            return False
+        sleep(min(5, remaining))
+
+
 def external_checks(origin, address, ports=PUBLIC_PORTS, timeout=8):
     """Evidence from outside the VM's network; it says nothing about features."""
     host = origin[len("https://"):]
@@ -244,6 +344,8 @@ def render_report(dispatch, result, external):
             lines.append("- Recovery gate: point `%s`, acknowledged `%s`" % (
                 gate.get("set_id"), (gate.get("ack") or {}).get("level")))
         ver = result.get("verification")
+        if ver is None and result.get("operation") == "verify" and "infrastructure" in result:
+            ver = result
         if ver:
             lines += ["", "### Verification (kept separate)", "",
                       "- Infrastructure: %d container checks, Flyway `%s`" % (
@@ -259,8 +361,16 @@ def render_report(dispatch, result, external):
             if result.get("reason"):
                 lines.append("- %s" % result["reason"])
         if result.get("log_tail"):
-            lines += ["", "<details><summary>VM log tail</summary>", "", "```text"] + result["log_tail"] + \
-                     ["```", "</details>"]
+            lines += ["", "Private VM diagnostics are retained on the VM; inspect them through the operator channel."]
+        if isinstance(cap_set, dict):
+            receipt = result.get("recovery_receipt") or {}
+            lines += ["", "### Next operation", "", "| Input | Value |", "| --- | --- |",
+                      "| Workflow / branch | `Deploy` / `main` |", "| operation | `deploy` |",
+                      "| version | `%s` |" % result.get("version"),
+                      "| recovery_set | `%s` |" % cap_set.get("set_id"),
+                      "| recovery_manifest_sha256 | `%s` |" % cap_set.get("manifest_sha256"),
+                      "| Full independent restore acknowledgement | `%s` |" % receipt.get("ready", False),
+                      "", "Approve deploy only after this exact point has a full qualified acknowledgement."]
     if external:
         lines += ["", "### External checks (from the GitHub runner)", "",
                   "- TLS: `%s`" % json.dumps(external.get("tls")), "- GET /: `%s`" % external.get("https_root_status"),
@@ -297,9 +407,40 @@ def main(argv=None):
     s.add_argument("--dispatch")
     s.add_argument("--result")
     s.add_argument("--external")
+    s = sub.add_parser("nsg-check")
+    s.add_argument("--nsg", required=True)
+    s.add_argument("--run", required=True)
+    s.add_argument("--priority", required=True, type=int)
+    s.add_argument("--source", required=True)
+    s.add_argument("--destination", required=True)
+    s.add_argument("--opened", action="store_true")
+    s = sub.add_parser("window")
+    s.add_argument("--operation", required=True)
+    s = sub.add_parser("wait-ack")
+    s.add_argument("--result", required=True)
+    s.add_argument("--seconds", required=True, type=int)
     a = p.parse_args(argv)
     try:
-        if a.cmd == "authenticate":
+        if a.cmd == "window":
+            check_window(os.environ.get("VM_SHUTDOWN_UTC", ""), a.operation)
+            print("Maintenance window check passed.")
+        elif a.cmd == "wait-ack":
+            result = rel.load_json(a.result, "prepare result")
+            if result.get("result") == "READY_FRESH":
+                return 0
+            def read_status():
+                command = ["bash", os.path.join(os.path.dirname(__file__), "vm-transport.sh"), "ops", "status"]
+                run = subprocess.run(command, capture_output=True, timeout=45)
+                if run.returncode:
+                    refuse("recovery status could not be authenticated; application remains held")
+                return json.loads(run.stdout)
+            ready = wait_for_ack(result, a.seconds, read_status)
+            rel.write_json(a.result, result)
+            return 0 if ready else 3
+        elif a.cmd == "nsg-check":
+            check_nsg(rel.load_json(a.nsg, "NSG"), a.run, a.priority, a.source, a.destination, a.opened)
+            print("NSG scope and temporary-rule checks passed.")
+        elif a.cmd == "authenticate":
             out = authenticate(rel.runner_env(), rel.load_json(a.event, "event"), rel.load_json(a.run_record, "run record"))
             rel.write_json(a.output, out)
             r = out["request"]

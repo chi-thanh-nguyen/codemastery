@@ -56,6 +56,11 @@ on:
 permissions:
   contents: read
 
+# cd.py imports release.py before deploy-release.sh proves the checkout clean.
+# Generated Python bytecode must not turn an authenticated checkout into a dirty one.
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+
 concurrency:
   # One state-changing deployment at a time, never cancelled (the VM also holds a lock).
   group: ${{ github.event_name == 'pull_request' && format('deploy-tooling-{0}', github.event.pull_request.number) || 'production-deployment' }}
@@ -67,7 +72,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Check script syntax and run the deployment tooling unit tests
@@ -94,7 +99,7 @@ jobs:
         run: |
           echo "Deployments run only from main." >&2
           exit 1
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Authenticate the dispatching account and show the request
@@ -140,7 +145,7 @@ jobs:
         run: |
           echo "Deployments run only from main." >&2
           exit 1
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -174,6 +179,13 @@ jobs:
           printf '%s\n' "$VM_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/cm-deploy-key"
           ssh-keygen -y -f "$RUNNER_TEMP/cm-deploy-key" | grep -q '^ssh-ed25519 ' \
             || { echo "VM_SSH_PRIVATE_KEY is not an unencrypted ED25519 key." >&2; exit 1; }
+          ssh-keygen -y -f "$RUNNER_TEMP/cm-deploy-key" | ssh-keygen -lf -
+      - name: Check the maintenance window
+        shell: bash
+        env:
+          VM_SHUTDOWN_UTC: ${{ vars.VM_SHUTDOWN_UTC }}
+          OPERATION: ${{ inputs.operation }}
+        run: python3 infrastructure/vm/cd/cd.py window --operation "$OPERATION"
       - name: Open the temporary SSH network gate (optional)
         if: vars.NSG_NAME != ''
         shell: bash
@@ -184,6 +196,7 @@ jobs:
           NSG_RESOURCE_GROUP: ${{ vars.NSG_RESOURCE_GROUP }}
           NSG_NAME: ${{ vars.NSG_NAME }}
           NSG_RULE_PRIORITY: ${{ vars.NSG_RULE_PRIORITY }}
+          NSG_DESTINATION_PREFIX: ${{ vars.NSG_DESTINATION_PREFIX }}
         run: bash infrastructure/vm/cd/nsg-gate.sh open
       - name: Check the VM from outside (before)
         shell: bash
@@ -207,6 +220,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VM_SSH_IDENTITY: ${{ runner.temp }}/cm-deploy-key
           VM_SSH_USER: cmdeploy
+          RECOVERY_ACK_WAIT_SECONDS: ${{ vars.RECOVERY_ACK_WAIT_SECONDS }}
         run: |
           set -euo pipefail
           read -r op version rset rsha < <(python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["request"]; print(r["operation"], r["version"] or "-", r["recovery_set"] or "-", r["recovery_manifest_sha256"] or "-")' "$RUNNER_TEMP/dispatch.json")
@@ -216,6 +230,9 @@ jobs:
           [[ "$op" != deploy ]] || args+=(--context-file "$RUNNER_TEMP/context.json")
           bash infrastructure/vm/cd/vm-transport.sh check
           bash infrastructure/vm/cd/deploy-release.sh "${args[@]}" > /dev/null
+          if [[ "$op" == prepare && -n "$RECOVERY_ACK_WAIT_SECONDS" ]]; then
+            python3 infrastructure/vm/cd/cd.py wait-ack --result "$RUNNER_TEMP/result.json" --seconds "$RECOVERY_ACK_WAIT_SECONDS"
+          fi
       - name: Check the VM from outside (after)
         if: ${{ !cancelled() }}
         shell: bash
@@ -236,6 +253,7 @@ jobs:
           NSG_RESOURCE_GROUP: ${{ vars.NSG_RESOURCE_GROUP }}
           NSG_NAME: ${{ vars.NSG_NAME }}
           NSG_RULE_PRIORITY: ${{ vars.NSG_RULE_PRIORITY }}
+          NSG_DESTINATION_PREFIX: ${{ vars.NSG_DESTINATION_PREFIX }}
         run: bash infrastructure/vm/cd/nsg-gate.sh close
       - name: Remove the deployment identity
         if: always()

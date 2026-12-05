@@ -1652,6 +1652,35 @@ role limited to the NSG's security rules — a Leader-reserved permission (secti
 Without it, the workflow stops at the genuine network/authentication gate and the local
 operator path (D9) remains.
 
+#### Delegated readiness hardening — 5 December 2026
+
+The Project Leader authorized this audit implementation in the current Codex chat,
+including Azure/VM/workstation configuration and necessary technical adjustments.
+This grants no merge, security-risk acceptance or new production-release deployment.
+
+The NSG identity uses the verified immutable OIDC subject
+`repo:chi-thanh-nguyen@212181152/codemastery@1391772534:environment:production`,
+issuer `https://token.actions.githubusercontent.com` and audience
+`api://AzureADTokenExchange`. Its custom role grants NSG read and security-rule
+read/write/delete at this VM's NSG only. Rule writes still cover all rules in that
+NSG; no claim of narrower rule-name isolation or risk acceptance is made. The gate
+verifies the single approved NIC attachment, refuses priority/name collisions,
+restricts destination to `172.16.0.4/32` and reads back its exact runner `/32` TCP22
+rule. Cleanup verifies absence. A hard runner termination still requires operator
+inspection/removal of only the abandoned run rule.
+
+PF-1 is addressed by a `VirtualNetwork` TCP22 deny after the operator/runner allows,
+rather than accepting that internal SSH path. The existing 00:00 UTC daily shutdown
+is retained to preserve cost policy. `prepare`/`deploy` refuse a window with 120
+minutes or less remaining; this is not an uptime or recovery-objective guarantee.
+`RECOVERY_ACK_WAIT_SECONDS` optionally polls authenticated status for 1–3600 seconds,
+binds the exact hold/set/manifest and requires the full four-PASS restore receipt
+behind `+RESTORE_TESTED`. Invalid status, transport failure or timeout retains the
+hold and blocks deployment; it never acknowledges or replays deployment. Both
+protected dispatches/approvals remain separate. The operator may install a committed
+immutable tooling tree to repair recovery without replacing application images;
+that is operational setup, not application-release acceptance or independent review.
+
 <a id="adr017-d4--operations-and-gates"></a>
 
 ### D4 — Operations and gates
