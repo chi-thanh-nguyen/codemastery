@@ -42,7 +42,8 @@ Use `production` variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
 `AZURE_SUBSCRIPTION_ID`, `NSG_RESOURCE_GROUP`, `NSG_NAME`, `NSG_RULE_PRIORITY`
 and `NSG_DESTINATION_PREFIX` for the optional NSG gate. Keep the destination at
 this VM's private `/32`; revalidate NIC attachment and the operator's public IP
-before changing rules. Retain the VNet SSH deny after the explicit operator/runner
+before changing rules. Closing an existing run rule does not require the destination
+variable. Retain the VNet SSH deny after the explicit operator/runner
 allows. The role boundary and immutable OIDC subject are owned by
 [ADR017](decisions/release-and-deployment.md#delegated-readiness-hardening--5-december-2026).
 
@@ -74,6 +75,9 @@ each uses
 `DELAY_MS=30000`, `BATCH_SIZE=10`; reminders use `LEAD_MINUTES=60`, with the exact
 `APP_*` names in `.env.example`. These dormant values require feature/workload
 qualification before enablement; preparing the file does not restart containers.
+Deploy revalidates a private runtime-file snapshot before marking an attempt or
+releasing the hold, and uses those same bytes and the admitted upload ceiling for
+execution. Changes to the original runtime file apply to a later operation.
 
 After PF-1 has a verified disposition and human integration of the packet-filter
 evidence is complete, set

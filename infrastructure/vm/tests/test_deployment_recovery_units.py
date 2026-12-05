@@ -505,6 +505,45 @@ class TLSRenewalRegression(unittest.TestCase):
 
 
 class VerificationRegression(unittest.TestCase):
+    def test_nsg_close_without_destination_removes_and_verifies_only_the_run_rule(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scripts = {
+                'curl': '#!/bin/sh\necho \'{"value":"synthetic-oidc"}\'\n',
+                'az': '''#!/bin/sh
+printf '%s\n' "$*" >> "$TEST_CALLS"
+case "$*" in
+  *"rule list"*)
+    if [ -f "$TEST_REMOVED" ]; then echo '[{"name":"other-rule"}]';
+    else echo '[{"name":"cm-deploy-run-77"},{"name":"other-rule"}]'; fi;;
+  *"rule delete"*) touch "$TEST_REMOVED";;
+esac
+'''}
+            for name, script in scripts.items():
+                path = os.path.join(directory, name)
+                with open(path, 'w') as handle: handle.write(script)
+                os.chmod(path, 0o700)
+            calls = os.path.join(directory, 'calls')
+            env = dict(os.environ, PATH=directory + ':' + os.environ['PATH'],
+                       RUNNER_TEMP=directory, AZURE_CLIENT_ID='synthetic', AZURE_TENANT_ID='synthetic',
+                       AZURE_SUBSCRIPTION_ID='synthetic', NSG_RESOURCE_GROUP='fixture', NSG_NAME='fixture',
+                       NSG_RULE_PRIORITY='100', GITHUB_RUN_ID='77',
+                       ACTIONS_ID_TOKEN_REQUEST_URL='https://fixture.invalid/?x=1',
+                       ACTIONS_ID_TOKEN_REQUEST_TOKEN='synthetic', TEST_CALLS=calls,
+                       TEST_REMOVED=os.path.join(directory, 'removed'))
+            env.pop('NSG_DESTINATION_PREFIX', None)
+            command = ['bash', os.path.join(ROOT, 'infrastructure/vm/cd/nsg-gate.sh')]
+            result = subprocess.run(command + ['close'], env=env, capture_output=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            with open(calls) as handle: recorded = handle.read().splitlines()
+            self.assertEqual(2, sum('rule list' in line for line in recorded))
+            self.assertEqual(['network nsg rule delete --resource-group fixture --nsg-name fixture '
+                              '--name cm-deploy-run-77 --output none'],
+                             [line for line in recorded if 'rule delete' in line])
+            result = subprocess.run(command + ['open'], env=env, capture_output=True)
+            self.assertEqual(2, result.returncode)
+            self.assertIn(b'NSG_DESTINATION_PREFIX is not set', result.stderr)
+            with open(calls) as handle: self.assertEqual(recorded, handle.read().splitlines())
+
     def test_nsg_cleanup_does_not_turn_lookup_failure_into_success(self):
         with tempfile.TemporaryDirectory() as d:
             for command, script in (("curl", '#!/bin/sh\necho \'{"value":"synthetic-oidc"}\'\n'),
@@ -835,9 +874,16 @@ class ManualReadiness(unittest.TestCase):
             with self.assertRaises(recovery.RecoveryError):
                 ops.check_shutdown_window({"shutdown_utc": "00:00"}, operation, at)
         ops.check_shutdown_window({"shutdown_utc": "00:00"}, "capture", at.replace(hour=21))
-        for bad in ("", "24:00", "00:99", True):
+        for bad in (None, "", "24:00", "00:99", True):
             with self.assertRaises(recovery.RecoveryError):
                 ops.check_shutdown_window({"shutdown_utc": bad}, "capture", at)
+        with self.assertRaises(recovery.RecoveryError):
+            ops.check_shutdown_window({}, "capture", at)
+        for operation in (ops.op_capture, ops.op_prepare, ops.op_deploy):
+            with mock.patch.object(ops, 'config', return_value={}), mock.patch.object(ops, 'Lock') as lock:
+                with self.assertRaisesRegex(recovery.RecoveryError, 'shutdown_utc must be an explicit'):
+                    operation(SimpleNamespace())
+                lock.assert_not_called()
         for operation in (ops.op_capture, ops.op_prepare, ops.op_deploy):
             with mock.patch.object(ops, "config", return_value={}), \
                  mock.patch.object(ops, "check_shutdown_window", side_effect=recovery.RecoveryError("outside window")), \
@@ -1195,6 +1241,77 @@ class ManualReadiness(unittest.TestCase):
                         self.assertIn('remote outcome is unknown', stderr.getvalue())
                         self.assertIn('do not retry or resume automatically', stderr.getvalue())
 
+    def test_outer_handler_restoration_preserves_first_signal_and_restores_both_handlers(self):
+        for phase in ('operation', 'receipt'):
+            for first, second, placement in ((signal.SIGINT, signal.SIGTERM, 'before'),
+                                              (signal.SIGTERM, signal.SIGINT, 'before'),
+                                              (signal.SIGINT, signal.SIGTERM, 'after'),
+                                              (signal.SIGTERM, signal.SIGINT, 'after')):
+                with self.subTest(phase=phase, first=first, second=second, placement=placement), \
+                     tempfile.TemporaryDirectory() as directory:
+                    proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'],
+                                            start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    real_wait, real_communicate, real_signal = proc.wait, proc.communicate, signal.signal
+                    original = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+                    previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+                    installed, delivered, escaped = [], [], []
+                    # A negative control must fail safely if a restored SIG_DFL
+                    # slot receives the signal; never terminate the test runner.
+                    for sig in original:
+                        real_signal(sig, lambda signum, _frame: escaped.append(signum))
+                    previous = {sig: signal.getsignal(sig) for sig in original}
+                    def install(sig, handler):
+                        installed.append(sig)
+                        # Calls 5/6 restore the inner handlers. Calls 7/8 are the
+                        # outer CLI restoration, which the existing oracle missed.
+                        target = 8 if second == signal.SIGTERM else 7
+                        inject = len(installed) == target
+                        if inject and placement == 'before':
+                            delivered.append(second)
+                            signal.raise_signal(second)
+                        old = real_signal(sig, handler)
+                        if inject and placement == 'after':
+                            delivered.append(second)
+                            signal.raise_signal(second)
+                        return old
+                    def waiting(*args, **kwargs):
+                        if kwargs and not delivered:
+                            delivered.append(first)
+                            signal.raise_signal(first)
+                        return real_wait(*args, **kwargs)
+                    def communicating(*args, **kwargs):
+                        if not delivered:
+                            delivered.append(first)
+                            signal.raise_signal(first)
+                        return real_communicate(*args, **kwargs)
+                    try:
+                        with mock.patch.object(cd.subprocess, 'Popen', return_value=proc), \
+                             mock.patch.object(proc, 'wait', side_effect=waiting), \
+                             mock.patch.object(proc, 'communicate', side_effect=communicating), \
+                             mock.patch.object(cd.signal, 'signal', side_effect=install), \
+                             mock.patch.object(cd.os, 'killpg', wraps=os.killpg) as terminate, \
+                             mock.patch('sys.stderr', new_callable=io.StringIO):
+                            if phase == 'operation':
+                                args = ['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                                        '--', 'synthetic-ssh']
+                            else:
+                                path = os.path.join(directory, 'result.json')
+                                with open(path, 'w') as handle:
+                                    json.dump({'capture': {'set_id': 'fixture', 'manifest_sha256': 'ab' * 32}}, handle)
+                                args = ['wait-ack', '--result', path, '--seconds', '30']
+                            self.assertEqual(128 + first, cd.main(args))
+                        self.assertEqual([first, second], delivered)
+                        terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                        self.assertIsNotNone(proc.poll())
+                        self.assertTrue(proc.stdout.closed and proc.stderr.closed)
+                        self.assertEqual(previous, {sig: signal.getsignal(sig) for sig in previous})
+                        self.assertEqual([], escaped)
+                        self.assertEqual(previous_mask, signal.pthread_sigmask(signal.SIG_BLOCK, []))
+                    finally:
+                        for sig, handler in original.items(): real_signal(sig, handler)
+                        if proc.poll() is None: os.killpg(proc.pid, signal.SIGKILL)
+                        real_wait(timeout=2)
+
     def test_status_capture_survives_cancellation_poll_intervals(self):
         popen = subprocess.Popen
         payload = json.dumps({'hold': {'set_id': 'fixture'}})
@@ -1335,6 +1452,87 @@ class ManualReadiness(unittest.TestCase):
             with self.assertRaises(recovery.RecoveryError):
                 ops.preflight_args({'env_file': '/env', 'origin': 'https://codemastery.app'}, '/src',
                                    {'compatibility': {'upload_max_bytes': value}})
+
+    def test_deploy_pins_revalidated_execution_config_before_releasing_the_hold(self):
+        for change in ('before-snapshot', 'after-snapshot'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                env_path = os.path.join(directory, 'runtime.env')
+                original = b'MAX_UPLOAD_SIZE=20971520\n'
+                with open(env_path, 'wb') as handle: handle.write(original)
+                cfg = {'shutdown_utc': '00:00', 'env_file': env_path, 'origin': 'https://codemastery.app',
+                       'wait_timeout': 60, 'stop_timeout': 30}
+                release_dir = os.path.join(directory, 'releases', 'v1.0.0')
+                os.makedirs(release_dir)
+                archive = os.path.join(release_dir, 'images.tar')
+                with open(archive, 'wb') as handle: handle.write(b'synthetic archive')
+                os.makedirs(os.path.join(directory, 'backup'))
+                os.makedirs(os.path.join(directory, 'deployments'))
+                hold = os.path.join(directory, 'backup', 'hold.json')
+                with open(hold, 'w') as handle:
+                    json.dump({'postgres': 'fixture-postgres', 'restart_policies': {}}, handle)
+                release = {'version': 'v1.0.0', 'source_revision': 'a' * 40,
+                           'archive': {'name': 'images.tar', 'sha256': ops.sha256(archive)},
+                           'compatibility': {'upload_max_bytes': 20971520},
+                           'candidate': {'run': {'url': 'https://fixture.invalid/run/1'}}}
+                def evaluate(*args):
+                    if change == 'before-snapshot':
+                        with open(env_path, 'wb') as handle: handle.write(b'MAX_UPLOAD_SIZE=1\n')
+                    return {'blockers': [], 'existing_state': True, 'preflight': 'PASS', 'image_store': 'graphdriver'}
+                executions, snapshots = [], []
+                def execute(argv, log_path, **kwargs):
+                    self.assertIn('--expected-upload-size-bytes', argv)
+                    self.assertEqual('20971520', argv[argv.index('--expected-upload-size-bytes') + 1])
+                    path = argv[argv.index('--env-file') + 1]
+                    self.assertNotEqual(env_path, path)
+                    with open(path, 'rb') as handle: content = handle.read()
+                    self.assertEqual(0o600, os.stat(path).st_mode & 0o777)
+                    self.assertEqual(0o700, os.stat(os.path.dirname(path)).st_mode & 0o777)
+                    if argv[2] == 'preflight':
+                        snapshots.append(path)
+                        with open(hold) as handle: self.assertNotIn('deployment_attempt', json.load(handle))
+                        if change == 'after-snapshot':
+                            with open(env_path, 'wb') as handle: handle.write(b'MAX_UPLOAD_SIZE=1\n')
+                        return 0 if content == original else 2
+                    self.assertEqual('all', argv[2])
+                    self.assertEqual(snapshots, [path])
+                    self.assertEqual(original, content)
+                    with open(hold) as handle: self.assertIn('deployment_attempt', json.load(handle))
+                    executions.append(argv)
+                    return 0
+                for name, value in (('STATE', directory), ('RUN_DIR', directory),
+                                    ('config', mock.Mock(return_value=cfg)), ('Lock', mock.MagicMock()),
+                                    ('utc_now', mock.Mock(return_value=datetime.datetime(2026, 12, 5, 12, tzinfo=datetime.timezone.utc))),
+                                    ('new_log', mock.Mock(return_value=os.path.join(directory, 'operation.log'))),
+                                    ('read_release', mock.Mock(return_value=release)),
+                                    ('install_source', mock.Mock(return_value=('/source', 'ready'))),
+                                    ('evaluate', mock.Mock(side_effect=evaluate)),
+                                    ('pg_container', mock.Mock(return_value=(None, {}))),
+                                    ('recovery_gate', mock.Mock(return_value={'problems': [], 'set_id': 'fixture', 't_cut': 'fixture'})),
+                                    ('expected_images', mock.Mock(return_value={})),
+                                    ('decode_context', mock.Mock(return_value={k: 'authority' for k in
+                                        ('authorization', 'public_exposure_authorization', 'packet_filter_verification')})),
+                                    ('run_logged', mock.Mock(side_effect=execute)),
+                                    ('verify_state', mock.Mock(return_value={'problems': []})),
+                                    ('record', mock.Mock()), ('emit', mock.Mock(return_value=0))):
+                    stack.enter_context(mock.patch.object(ops, name, value))
+                fence = stack.enter_context(mock.patch.object(recovery, 'pg_fence'))
+                policies = stack.enter_context(mock.patch.object(recovery, 'restore_policies'))
+                args = SimpleNamespace(version='v1.0.0', release_json_sha256='ab' * 32, context='fixture',
+                                       recovery_set='fixture', recovery_manifest_sha256='cd' * 32)
+                if change == 'before-snapshot':
+                    with self.assertRaisesRegex(recovery.RecoveryError, 'execution configuration preflight failed'):
+                        ops.op_deploy(args)
+                    fence.assert_not_called()
+                    policies.assert_not_called()
+                    with open(hold) as handle: self.assertNotIn('deployment_attempt', json.load(handle))
+                    self.assertFalse(executions)
+                else:
+                    self.assertEqual(0, ops.op_deploy(args))
+                    fence.assert_called_once()
+                    policies.assert_called_once()
+                    self.assertEqual(1, len(executions))
+                self.assertEqual(1, len(snapshots))
+                self.assertFalse(os.path.exists(snapshots[0]))
 
 
 class Retention(unittest.TestCase):

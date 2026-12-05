@@ -264,25 +264,53 @@ class OperationCancelled(BaseException):
         self.signum = signum
 
 
-def cancel_operation(signum, _frame):
-    raise OperationCancelled(signum)
-
-
 @contextmanager
-def cancellation_signals(handler=cancel_operation):
+def cancellation_signals(handler=None):
+    pending = []
+    restoring = False
+    owns_cancellation = handler is None
+
+    def cancel(signum, _frame):
+        if not pending:
+            pending.append(signum)
+        if not restoring:
+            raise OperationCancelled(pending[0])
+
+    handler = handler or cancel
     previous = {sig: signal.signal(sig, handler) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
-        yield
+        yield pending
+    except OperationCancelled as exc:
+        # SSH ownership may have latched the first signal in its inner handler.
+        if owns_cancellation and not pending:
+            pending.append(exc.signum)
+        raise
     finally:
-        for sig, old in previous.items():
-            signal.signal(sig, old)
+        restoring = True
+        # A signal can target a slot already restored to SIG_DFL. Block both
+        # during outer teardown, then consume newly pending signals before
+        # returning the caller's mask and reporting the latched cancellation.
+        previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, previous) if owns_cancellation else None
+        try:
+            for sig, old in previous.items():
+                signal.signal(sig, old)
+            if owns_cancellation:
+                for sig in signal.sigpending().intersection(set(previous) - previous_mask):
+                    signum = signal.sigwait({sig})
+                    if not pending:
+                        pending.append(signum)
+        finally:
+            if owns_cancellation:
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+        if owns_cancellation and pending:
+            raise OperationCancelled(pending[0])
 
 
 @contextmanager
-def ssh_process(command, **kwargs):
+def ssh_process(command, cancellation=None, **kwargs):
     """Own the group through cancellation, including signals arriving during spawn."""
     proc = None
-    pending = []
+    pending = cancellation if cancellation is not None else []
     cleaned = False
 
     def cancel(signum, _frame):
@@ -333,22 +361,22 @@ def wait_ssh(proc, pending, timeout, capture=False):
                 raise
 
 
-def run_operation(command, job_deadline):
+def run_operation(command, job_deadline, cancellation=None):
     """Bound the complete runner operation, including Prepare, before gate cleanup."""
     deadline = receipt_cleanup_deadline(job_deadline)
     if deadline <= time.monotonic():
         refuse("insufficient job time for the operation and SSH gate cleanup; nothing was started")
     try:
-        with ssh_process(command, stdin=subprocess.DEVNULL) as (proc, pending):
+        with ssh_process(command, cancellation=cancellation, stdin=subprocess.DEVNULL) as (proc, pending):
             return wait_ssh(proc, pending, max(0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         refuse("operation stopped to reserve SSH network-gate cleanup time; remote outcome is unknown. "
                "Inspect capture/hold/deployment state through the operator path; do not retry or resume automatically")
 
 
-def read_recovery_status(timeout):
+def read_recovery_status(timeout, cancellation=None):
     command = ["bash", os.path.join(os.path.dirname(__file__), "vm-transport.sh"), "ops", "status"]
-    with ssh_process(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as (proc, pending):
+    with ssh_process(command, cancellation=cancellation, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as (proc, pending):
         stdout, _ = wait_ssh(proc, pending, timeout, capture=True)
     if proc.returncode:
         refuse("recovery status could not be authenticated; application remains held")
@@ -389,11 +417,12 @@ def wait_for_ack(result, seconds, read_status, clock=time.monotonic, sleep=time.
     return False
 
 
-def wait_for_receipt(path, seconds, job_deadline):
+def wait_for_receipt(path, seconds, job_deadline, cancellation=None):
     result = rel.load_json(path, "prepare result")
     if result.get("result") == "READY_FRESH":
         return 0
-    ready = wait_for_ack(result, seconds, read_recovery_status, job_deadline=job_deadline)
+    ready = wait_for_ack(result, seconds, lambda timeout: read_recovery_status(timeout, cancellation),
+                         job_deadline=job_deadline)
     rel.write_json(path, result)
     return 0 if ready else 3
 
@@ -567,15 +596,15 @@ def main(argv=None):
             command = a.command[1:] if a.command[:1] == ["--"] else a.command
             if not command:
                 refuse("run-operation needs a command")
-            with cancellation_signals():
+            with cancellation_signals() as cancellation:
                 if bool(a.receipt_result) != bool(a.receipt_seconds):
                     refuse("receipt polling needs both a result path and wait seconds")
                 if a.receipt_seconds:
                     ack_wait_seconds(a.receipt_seconds)
-                status = run_operation(command, a.job_deadline)
+                status = run_operation(command, a.job_deadline, cancellation)
                 if status or not a.receipt_result:
                     return status
-                return wait_for_receipt(a.receipt_result, a.receipt_seconds, a.job_deadline)
+                return wait_for_receipt(a.receipt_result, a.receipt_seconds, a.job_deadline, cancellation)
         elif a.cmd == "window":
             receipt_wait = os.environ.get("RECOVERY_ACK_WAIT_SECONDS", "")
             if a.operation == "prepare" and receipt_wait:
@@ -585,8 +614,8 @@ def main(argv=None):
             check_window(os.environ.get("VM_SHUTDOWN_UTC", ""), a.operation)
             print("Maintenance window check passed.")
         elif a.cmd == "wait-ack":
-            with cancellation_signals():
-                return wait_for_receipt(a.result, a.seconds, a.job_deadline)
+            with cancellation_signals() as cancellation:
+                return wait_for_receipt(a.result, a.seconds, a.job_deadline, cancellation)
         elif a.cmd == "nsg-check":
             check_nsg(rel.load_json(a.nsg, "NSG"), a.run, a.priority, a.source, a.destination, a.opened)
             print("NSG scope and temporary-rule checks passed.")

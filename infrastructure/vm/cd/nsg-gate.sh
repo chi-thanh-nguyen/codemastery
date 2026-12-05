@@ -15,15 +15,19 @@
 #     immutable subject repo:chi-thanh-nguyen@212181152/codemastery@1391772534:environment:production)
 #     with networkSecurityGroups/read and securityRules/{read,write,delete}
 #     on this NSG (no VM, storage or role-assignment rights)
-#   NSG_RESOURCE_GROUP, NSG_NAME, NSG_RULE_PRIORITY, NSG_DESTINATION_PREFIX (VM /32)
+#   NSG_RESOURCE_GROUP, NSG_NAME, NSG_RULE_PRIORITY
+#   NSG_DESTINATION_PREFIX (VM /32) is required only to open the gate.
 # Without them the gate is disabled and the job needs an SSH path that already admits it.
 set -Eeuo pipefail
 umask 077
 fail() { printf 'NSG GATE FAILED: %s\n' "$*" >&2; exit 2; }
 action="${1:-}"
-for v in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID NSG_RESOURCE_GROUP NSG_NAME NSG_RULE_PRIORITY NSG_DESTINATION_PREFIX GITHUB_RUN_ID; do
+for v in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID NSG_RESOURCE_GROUP NSG_NAME NSG_RULE_PRIORITY GITHUB_RUN_ID; do
   [[ -n "${!v:-}" ]] || fail "${v} is not set."
 done
+if [[ "${action}" == open ]]; then
+  [[ -n "${NSG_DESTINATION_PREFIX:-}" ]] || fail "NSG_DESTINATION_PREFIX is not set."
+fi
 [[ "${NSG_RULE_PRIORITY}" =~ ^[1-9][0-9]{2,3}$ ]] || fail "NSG_RULE_PRIORITY must be 100-4096."
 (( NSG_RULE_PRIORITY >= 100 && NSG_RULE_PRIORITY <= 4096 )) || fail "NSG_RULE_PRIORITY must be 100-4096."
 [[ "${GITHUB_RUN_ID}" =~ ^[0-9]+$ ]] || fail "malformed run ID."
