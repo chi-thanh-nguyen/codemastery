@@ -864,24 +864,33 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertEquals(original,jdbc.queryForObject("SELECT password_hash||email||display_name FROM users WHERE id=?",String.class,fixtureTarget));
         }
 
+        private List<java.util.Map<String, Object>> auditRows() {
+            return jdbc.queryForList("SELECT id,actor_id,action,target_type,target_reference,occurred_at FROM audit_logs ORDER BY id");
+        }
+
         private void auditDelta(boolean changed, String action, java.util.function.Supplier<Boolean> mutation) {
-            String query = "SELECT id,actor_id,action,target_type,target_reference,occurred_at FROM audit_logs ORDER BY id";
-            var before = jdbc.queryForList(query);
+            var before = auditRows();
             Instant earliest = Instant.now().truncatedTo(ChronoUnit.MICROS);
-            assertEquals(changed, mutation.get());
-            var after = jdbc.queryForList(query);
+            assertEquals(changed, mutation.get(), "mutation outcome");
+            assertAuditDelta(before, earliest, changed, action);
+        }
+
+        private void assertAuditDelta(List<java.util.Map<String, Object>> before, Instant earliest,
+                                      boolean changed, String action) {
+            var after = auditRows();
             assertTrue(after.containsAll(before), "earlier audit rows remain unchanged");
             var added = after.stream().filter(row -> !before.contains(row)).toList();
-            assertEquals(changed ? 1 : 0, added.size(), "exact per-operation delta for " + action);
+            assertEquals(changed ? 1 : 0, added.size(), "audit row count: " + action);
             if (changed) {
                 var row = added.getFirst();
-                assertEquals(admin, row.get("actor_id"));
-                assertEquals(action, row.get("action"));
-                assertEquals("user", row.get("target_type"));
-                assertEquals(fixtureTarget.toString(), row.get("target_reference"));
+                assertEquals(admin, row.get("actor_id"), "audit actor");
+                assertEquals(action, row.get("action"), "audit action");
+                assertEquals("user", row.get("target_type"), "audit target type");
+                assertEquals(fixtureTarget.toString(), row.get("target_reference"), "audit target reference");
                 Instant at = ((java.sql.Timestamp) row.get("occurred_at")).toInstant();
-                assertFalse(at.isBefore(earliest)); assertFalse(at.isAfter(Instant.now()));
-                assertEquals(0, at.getNano() % 1000);
+                assertFalse(at.isBefore(earliest), "audit timestamp lower bound");
+                assertFalse(at.isAfter(Instant.now()), "audit timestamp upper bound");
+                assertEquals(0, at.getNano() % 1000, "audit timestamp precision");
             }
         }
 
@@ -902,10 +911,21 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                         + effect + " RETURN NEW; END $$");
                 jdbc.execute("CREATE TRIGGER " + name + (corruption.equals("missing") ? " AFTER" : " BEFORE")
                         + " INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION " + name + "()");
-                assertThrows(AssertionError.class, () -> auditDelta(true, "user_role_set_instructor",
-                        () -> management.changeRole(fixtureTarget, "Instructor").changed()));
+                var before = auditRows();
+                Instant earliest = Instant.now().truncatedTo(ChronoUnit.MICROS);
+                assertTrue(management.changeRole(fixtureTarget, "Instructor").changed(), "mutation outcome");
                 assertEquals("instructor", jdbc.queryForObject("SELECT role FROM users WHERE id=?", String.class, fixtureTarget),
                         "the corrupted real INSERT follows a committed business mutation");
+                String expectedCheck = switch (corruption) {
+                    case "missing", "duplicate" -> "audit row count:";
+                    case "actor" -> "audit actor";
+                    case "target" -> "audit target reference";
+                    case "action" -> "audit action";
+                    default -> "audit timestamp lower bound";
+                };
+                var failure = assertThrows(org.opentest4j.AssertionFailedError.class,
+                        () -> assertAuditDelta(before, earliest, true, "user_role_set_instructor"));
+                assertTrue(failure.getMessage().startsWith(expectedCheck), "the intended audit check must fail: " + failure.getMessage());
             } finally {
                 cleanupSharedPostgresql(() -> jdbc.execute("DROP TRIGGER IF EXISTS " + name + " ON audit_logs"),
                         () -> jdbc.execute("DROP FUNCTION IF EXISTS " + name + "()"));
@@ -3400,13 +3420,22 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertEquals(1, count("SELECT count(*) FROM submissions WHERE id=? AND grade_percentage=80 AND feedback='Private feedback'", submission));
         }
 
+        private void assertExactlyOneQuizResult(UUID quiz, UUID attempt, String kindLabel) {
+            UUID expectedId = UUID.nameUUIDFromBytes(("codemastery/notification/quiz-result/" + attempt)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertEquals(List.of(expectedId + "|" + learner + "|QUIZ_RESULT|" + course + "|" + attempt + "|" + quiz
+                            + "|false|Your " + kindLabel + " result in \"IN15 Course\" is ready (attempt 1)."),
+                    jdbc.queryForList("SELECT id||'|'||user_id||'|'||destination_kind||'|'||destination_course_id||'|'"
+                            + "||destination_resource_id||'|'||destination_quiz_id||'|'||is_read||'|'||message "
+                            + "FROM notifications WHERE notification_type='RESULT'", String.class));
+        }
+
         @ParameterizedTest @ValueSource(strings={"practice", "test", "diagnostic"})
         void ct28ManualSubmissionNotifiesOnceForEveryApprovedKind(String kind) {
             UUID quiz = quiz(kind, q1, q2); UUID attempt = start(quiz);
             attempts.submit(course, quiz, attempt, answers(true, q1, q2));
             String word = kind.equals("diagnostic") ? "placement quiz" : kind.equals("practice") ? "practice quiz" : "test";
-            assertTrue(messages().contains("Your " + word + " result in \"IN15 Course\" is ready (attempt 1)."));
-            assertEquals(1, count("SELECT count(*) FROM notifications WHERE id=?", NotificationService.derivedId("quiz-result", attempt.toString())));
+            assertExactlyOneQuizResult(quiz, attempt, word);
             int before = notificationCount();
             attempts.submit(course, quiz, attempt, answers(false, q1, q2));
             assertEquals(before, notificationCount());
@@ -3418,8 +3447,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             var automatic = new AttemptService(attemptRows, quizRows, grading, access, identities, guard, graph,
                     java.time.Clock.fixed(expiry.plusSeconds(1), java.time.ZoneOffset.UTC), application);
             automatic.finalizeExpired(attempt); automatic.finalizeExpired(attempt);
-            assertTrue(messages().contains("Your practice quiz result in \"IN15 Course\" is ready (attempt 1)."));
-            assertEquals(1, count("SELECT count(*) FROM notifications WHERE id=?", NotificationService.derivedId("quiz-result", attempt.toString())));
+            assertExactlyOneQuizResult(quiz, attempt, "practice quiz");
         }
 
         @Test void b7o14AdaptiveFailureRollsBackHttpSubmissionAndNeverInvokesInteraction() throws Exception {
@@ -3474,7 +3502,8 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 assertTrue(delivered.isEmpty()); assertEquals(0, notificationCount());
                 assertEquals(List.of("f"), independentRead("SELECT submitted_at IS NOT NULL FROM attempts WHERE id=?", attempt));
             });
-            assertTrue(notificationCount() >= 2); assertEquals(2, consumerTransactions.size());
+            assertEquals(2, notificationCount()); assertEquals(2, consumerTransactions.size());
+            assertExactlyOneQuizResult(quiz, attempt, "practice quiz");
             assertNotEquals(consumerTransactions.get(0), consumerTransactions.get(1));
         }
 
@@ -4552,7 +4581,10 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             progress(enrollment[0], lesson1); progress(enrollment[0], lesson2);                 // a: complete
             progress(enrollment[1], lesson1);                                                   // b: stored completed, not complete
             progress(enrollment[2], lesson1); progress(enrollment[2], lesson2); progress(enrollment[2], lesson3); // c: complete
-            progress(enrollment[3], lesson3);                                                   // d: hidden Lesson only
+            progress(enrollment[3], lesson3);                                                   // d: no completed published Lesson
+            for (UUID required : List.of(lesson1, lesson2)) jdbc.update(
+                    "INSERT INTO lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES(?,?,?,false,false)",
+                    UUID.randomUUID(), enrollment[3], required); // Existing rows are not evidence of completion.
             progress(enrollment[5], lesson1); progress(enrollment[5], lesson2);                 // f: left, excluded
             progress(enrollment[6], lesson1); progress(enrollment[6], lesson2);                 // g: complete
 
@@ -4573,9 +4605,9 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             // b/practice: submitted_at and started_at tie, attempt_number decides.
             insertAttempt(learner[1], practice, 1, 0, 20, "100.00");
             insertAttempt(learner[1], practice, 2, 0, 20, "0.00");
-            // c/practice: the later submitted_at decides although started_at is equal.
-            insertAttempt(learner[2], practice, 1, 5, 20, "66.67");
-            insertAttempt(learner[2], practice, 2, 5, 40, "50.00");
+            // c/practice: submitted_at must win against BOTH a later start and a larger attempt number.
+            insertAttempt(learner[2], practice, 2, 5, 20, "66.67");
+            insertAttempt(learner[2], practice, 1, 0, 40, "50.00");
             // d/practice: only an unsubmitted attempt, so no pair.
             insertAttempt(learner[3], practice, 1, 0, null, null);
             insertAttempt(learner[0], test, 1, 0, 20, "33.33");

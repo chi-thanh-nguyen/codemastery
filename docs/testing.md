@@ -1011,9 +1011,12 @@ Mocks alone do not establish this integration or whole-QA06 acceptance.
 
 QA06 uses `InteractionAdminIntegrationTest.SeededDatasetMetricsOracle` for focused
 synthetic populations and an independent SQL oracle over committed rows. Keep
-hand-computed checks for status versus actual completion, zero-Lesson Courses,
-empty populations with existing Skills, latest eligible quiz pairs, midpoint
-rounding, exclusions and paging. Preserve zero-count Skill rows with an outer join;
+hand-computed checks for status versus actual completion (including explicit
+incomplete progress rows), zero-Lesson Courses, empty populations with existing
+Skills, latest eligible quiz pairs, midpoint rounding, exclusions and paging.
+Make submission time win against both later start time and larger attempt number,
+so neither production nor the SQL oracle can omit that leading sort key silently.
+Preserve zero-count Skill rows with an outer join;
 count only real joined Enrollments. Sort Skill names by CT07's UTF-16 order in the
 test, independently of production helpers and database collation. The same oracle
 checks actual `final-v1` rows in `SampleDataSeedIntegrationTest`, through its existing
@@ -1023,12 +1026,18 @@ seed execution.
 The role/status catalogue test checks each mutation's exact audit delta, actor,
 action, target and microsecond timestamp before checking its no-op separately;
 cumulative totals alone can conceal a missing row paired with a duplicate. Real
-INSERT corruption controls must make that oracle fail. Existing Course/moderation
+INSERT corruption controls must fail on their intended audit check, with mutation
+outcomes asserted outside the expected-failure block. Existing Course/moderation
 integration tests retain their catalogue, rollback and concurrency responsibilities.
 `SampleDataSeedIntegrationTest` additionally exercises the CT11 Assessment activity
 subscription through actual publication and file-submission/replacement producers,
-with real MinIO, rollback silence and after-commit INSERT-failure isolation. These
-checks extend QA06 evidence; independent acceptance remains separate.
+with real MinIO, rollback silence and after-commit INSERT-failure isolation. Observe
+actual events through the unchanged publisher, independently derive notification
+IDs and verify that explicit redelivery preserves committed rows. Rollback controls
+must reach their intended boundary: pending publication plus the exact injected
+exception, or a deferred-trigger sequence witness after the replacement and event
+publication. An arbitrary earlier failure is not rollback evidence. These checks
+extend QA06 evidence; independent acceptance remains separate.
 
 Admin Course list tests use literal case-insensitive substring matching (including
 `%`/`_`), title/UUID order, count/page and page-only distinct instructor-name reads
