@@ -100,6 +100,12 @@ PKCS#8 private key; the login Keychain service is
 offline media. Pin the producer public key through independent authenticated
 operator evidence; a key supplied beside a set is not its trust anchor.
 
+Runtime credentials/configuration are separate from data recovery points. A runtime
+file export requires explicit authorization for its payload and destination. Keep
+the authorized recipient-encrypted snapshot in owner-only independent custody,
+verify authenticated decryption without persisting plaintext, and refresh it after
+credential changes. It neither qualifies a data point nor proves offline custody.
+
 Use `config.json`'s actual operator transport, producer fingerprint and
 `restore_test` configuration. `postgres_image` must be the captured server image
 identity. `minio_escrow` names an absolute owner-only JSON file from authorized
