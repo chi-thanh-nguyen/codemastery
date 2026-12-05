@@ -25,6 +25,7 @@ import re
 import shutil
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -549,12 +550,45 @@ def deployment_environment(cfg, source_dir, release, log_path):
     """Pin execution to private, revalidated bytes before committing a held update."""
     with tempfile.TemporaryDirectory(prefix="deploy-env-", dir=RUN_DIR) as directory:
         path = os.path.join(directory, "runtime.env")
-        with open(cfg["env_file"], "rb") as handle:
-            write_private(path, handle.read())
+        write_private(path, read_private_environment(cfg["env_file"]))
         execution = dict(cfg, env_file=path)
         if run_logged(preflight_args(execution, source_dir, release), log_path, timeout=600):
             refuse("execution configuration preflight failed; the hold was not released")
         yield execution
+
+
+def read_private_environment(path):
+    """Validate custody and copy from the same non-following file descriptor."""
+    uid = os.geteuid()
+    parent = os.path.realpath(os.path.dirname(os.path.abspath(path)))
+    directory = None
+    try:
+        directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        for part in parent.split(os.sep):
+            current = os.fstat(directory)
+            if current.st_uid not in (0, uid) or (current.st_mode & 0o022 and not current.st_mode & stat.S_ISVTX):
+                refuse("runtime environment custody requires operator-controlled ancestors")
+            if part:
+                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                dir_fd=directory)
+                os.close(directory)
+                directory = child
+        current = os.fstat(directory)
+        if current.st_uid != uid or stat.S_IMODE(current.st_mode) != 0o700:
+            refuse("runtime environment custody requires an owner-only 0700 directory")
+        descriptor = os.open(os.path.basename(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                             dir_fd=directory)
+        with os.fdopen(descriptor, "rb") as handle:
+            current = os.fstat(handle.fileno())
+            if (not stat.S_ISREG(current.st_mode) or current.st_uid != uid
+                    or stat.S_IMODE(current.st_mode) != 0o600 or current.st_nlink != 1):
+                refuse("runtime environment custody requires a regular owner-only 0600 file with one link")
+            return handle.read()
+    except OSError:
+        refuse("runtime environment custody could not be verified")
+    finally:
+        if directory is not None:
+            os.close(directory)
 
 
 def tail(path, n=40):

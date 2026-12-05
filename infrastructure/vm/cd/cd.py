@@ -90,6 +90,18 @@ def check_nsg(nsg, run_id, priority, source, destination, opened=False):
         refuse("temporary SSH rule readback differs from the authorized /32 TCP22 rule")
 
 
+def check_nsg_removal(nsg, run_id, priority):
+    """A name collision alone never authorizes deleting an existing rule."""
+    rules = nsg.get("securityRules") if isinstance(nsg, dict) else None
+    own = [r for r in rules or [] if r.get("name") == "cm-deploy-run-" + str(run_id)]
+    if len(own) != 1 or own[0].get("description") != "CodeMastery Deploy run %s (temporary)" % run_id:
+        refuse("the rule has no matching temporary-run ownership marker; inspect it manually")
+    rule = own[0]
+    sources = rule.get("sourceAddressPrefixes") or []
+    source = sources[0] if len(sources) == 1 else rule.get("sourceAddressPrefix") if not sources else None
+    check_nsg(nsg, run_id, priority, source, "172.16.0.4/32", opened=True)
+
+
 def refuse(message):
     rel.refuse(message)
 
@@ -265,7 +277,7 @@ class OperationCancelled(BaseException):
 
 
 @contextmanager
-def cancellation_signals(handler=None):
+def cancellation_signals(handler=None, restore=True):
     pending = []
     restoring = False
     owns_cancellation = handler is None
@@ -287,13 +299,14 @@ def cancellation_signals(handler=None):
         raise
     finally:
         restoring = True
-        # A signal can target a slot already restored to SIG_DFL. Block both
-        # during outer teardown, then consume newly pending signals before
-        # returning the caller's mask and reporting the latched cancellation.
+        # Imported callers restore their handlers. The executable CLI retains
+        # its latch through unmasking and diagnostics, including signals that
+        # arrive after the pending-signal snapshot.
         previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, previous) if owns_cancellation else None
         try:
-            for sig, old in previous.items():
-                signal.signal(sig, old)
+            if restore:
+                for sig, old in previous.items():
+                    signal.signal(sig, old)
             if owns_cancellation:
                 for sig in signal.sigpending().intersection(set(previous) - previous_mask):
                     signum = signal.sigwait({sig})
@@ -547,7 +560,7 @@ def render_report(dispatch, result, external):
     return "\n".join(lines) + "\n"
 
 
-def main(argv=None):
+def main(argv=None, *, restore_signals=True):
     p = argparse.ArgumentParser(prog="cd.py")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("authenticate")
@@ -579,6 +592,10 @@ def main(argv=None):
     s.add_argument("--source", required=True)
     s.add_argument("--destination", required=True)
     s.add_argument("--opened", action="store_true")
+    s = sub.add_parser("nsg-close-check")
+    s.add_argument("--nsg", required=True)
+    s.add_argument("--run", required=True)
+    s.add_argument("--priority", required=True, type=int)
     s = sub.add_parser("window")
     s.add_argument("--operation", required=True)
     s = sub.add_parser("wait-ack")
@@ -596,7 +613,7 @@ def main(argv=None):
             command = a.command[1:] if a.command[:1] == ["--"] else a.command
             if not command:
                 refuse("run-operation needs a command")
-            with cancellation_signals() as cancellation:
+            with cancellation_signals(restore=restore_signals) as cancellation:
                 if bool(a.receipt_result) != bool(a.receipt_seconds):
                     refuse("receipt polling needs both a result path and wait seconds")
                 if a.receipt_seconds:
@@ -614,11 +631,14 @@ def main(argv=None):
             check_window(os.environ.get("VM_SHUTDOWN_UTC", ""), a.operation)
             print("Maintenance window check passed.")
         elif a.cmd == "wait-ack":
-            with cancellation_signals() as cancellation:
+            with cancellation_signals(restore=restore_signals) as cancellation:
                 return wait_for_receipt(a.result, a.seconds, a.job_deadline, cancellation)
         elif a.cmd == "nsg-check":
             check_nsg(rel.load_json(a.nsg, "NSG"), a.run, a.priority, a.source, a.destination, a.opened)
             print("NSG scope and temporary-rule checks passed.")
+        elif a.cmd == "nsg-close-check":
+            check_nsg_removal(rel.load_json(a.nsg, "NSG"), a.run, a.priority)
+            print("Temporary-run rule ownership and scope checks passed.")
         elif a.cmd == "authenticate":
             out = authenticate(rel.runner_env(), rel.load_json(a.event, "event"), rel.load_json(a.run_record, "run record"))
             rel.write_json(a.output, out)
@@ -661,4 +681,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # This process exits next: retain the latching handlers through unmasking,
+    # cancellation diagnostics and interpreter shutdown. Imported callers restore.
+    sys.exit(main(restore_signals=False))

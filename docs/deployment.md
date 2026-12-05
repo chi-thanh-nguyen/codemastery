@@ -43,7 +43,9 @@ Use `production` variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
 and `NSG_DESTINATION_PREFIX` for the optional NSG gate. Keep the destination at
 this VM's private `/32`; revalidate NIC attachment and the operator's public IP
 before changing rules. Closing an existing run rule does not require the destination
-variable. Retain the VNet SSH deny after the explicit operator/runner
+variable; it requires the run's temporary-rule marker and approved NSG/rule scope.
+An unverified name collision requires operator inspection. Retain the VNet SSH deny
+after the explicit operator/runner
 allows. The role boundary and immutable OIDC subject are owned by
 [ADR017](decisions/release-and-deployment.md#delegated-readiness-hardening--5-december-2026).
 

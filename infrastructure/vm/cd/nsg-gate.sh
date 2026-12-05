@@ -77,6 +77,10 @@ case "${action}" in
     rules="$(az network nsg rule list --resource-group "${NSG_RESOURCE_GROUP}" --nsg-name "${NSG_NAME}" --output json)" \
       || fail "cannot inspect temporary rules; remove ${rule} manually."
     if printf '%s' "${rules}" | python3 -I -c 'import json,sys; sys.exit(0 if any(x["name"]==sys.argv[1] for x in json.load(sys.stdin)) else 1)' "${rule}"; then
+      az network nsg show --resource-group "${NSG_RESOURCE_GROUP}" --name "${NSG_NAME}" --output json > "$work/nsg.json" \
+        || fail "cannot verify temporary-rule ownership; inspect ${rule} manually."
+      python3 -I "$HERE/cd.py" nsg-close-check --nsg "$work/nsg.json" --run "$GITHUB_RUN_ID" --priority "$NSG_RULE_PRIORITY" \
+        || fail "rule ownership or scope is unverified; do not delete ${rule} automatically."
       az network nsg rule delete --resource-group "${NSG_RESOURCE_GROUP}" --nsg-name "${NSG_NAME}" --name "${rule}" --output none \
         || fail "could not delete ${rule}; remove it manually."
     fi

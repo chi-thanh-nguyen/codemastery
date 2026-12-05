@@ -512,6 +512,7 @@ class VerificationRegression(unittest.TestCase):
                 'az': '''#!/bin/sh
 printf '%s\n' "$*" >> "$TEST_CALLS"
 case "$*" in
+  *"nsg show"*) cat "$TEST_NSG";;
   *"rule list"*)
     if [ -f "$TEST_REMOVED" ]; then echo '[{"name":"other-rule"}]';
     else echo '[{"name":"cm-deploy-run-77"},{"name":"other-rule"}]'; fi;;
@@ -523,12 +524,21 @@ esac
                 with open(path, 'w') as handle: handle.write(script)
                 os.chmod(path, 0o700)
             calls = os.path.join(directory, 'calls')
+            nsg = {'id': cd.VM_NIC_ID.rsplit('/providers/', 1)[0] +
+                         '/providers/Microsoft.Network/networkSecurityGroups/vm-codemastery-nsg',
+                   'networkInterfaces': [{'id': cd.VM_NIC_ID}], 'subnets': [], 'securityRules': [{
+                       'name': 'cm-deploy-run-77', 'priority': 100, 'direction': 'Inbound',
+                       'access': 'Allow', 'protocol': 'Tcp', 'sourceAddressPrefix': '8.8.8.8/32',
+                       'destinationAddressPrefix': '172.16.0.4/32', 'sourcePortRange': '*',
+                       'destinationPortRange': '22', 'description': 'CodeMastery Deploy run 77 (temporary)'}]}
+            nsg_path = os.path.join(directory, 'nsg.json')
+            with open(nsg_path, 'w') as handle: json.dump(nsg, handle)
             env = dict(os.environ, PATH=directory + ':' + os.environ['PATH'],
                        RUNNER_TEMP=directory, AZURE_CLIENT_ID='synthetic', AZURE_TENANT_ID='synthetic',
                        AZURE_SUBSCRIPTION_ID='synthetic', NSG_RESOURCE_GROUP='fixture', NSG_NAME='fixture',
                        NSG_RULE_PRIORITY='100', GITHUB_RUN_ID='77',
                        ACTIONS_ID_TOKEN_REQUEST_URL='https://fixture.invalid/?x=1',
-                       ACTIONS_ID_TOKEN_REQUEST_TOKEN='synthetic', TEST_CALLS=calls,
+                       ACTIONS_ID_TOKEN_REQUEST_TOKEN='synthetic', TEST_CALLS=calls, TEST_NSG=nsg_path,
                        TEST_REMOVED=os.path.join(directory, 'removed'))
             env.pop('NSG_DESTINATION_PREFIX', None)
             command = ['bash', os.path.join(ROOT, 'infrastructure/vm/cd/nsg-gate.sh')]
@@ -543,6 +553,55 @@ esac
             self.assertEqual(2, result.returncode)
             self.assertIn(b'NSG_DESTINATION_PREFIX is not set', result.stderr)
             with open(calls) as handle: self.assertEqual(recorded, handle.read().splitlines())
+
+    def test_nsg_collision_refusal_cannot_delete_a_foreign_same_named_rule(self):
+        with tempfile.TemporaryDirectory() as directory:
+            rule = {'name': 'cm-deploy-run-77', 'priority': 100, 'direction': 'Inbound',
+                    'access': 'Allow', 'protocol': 'Tcp', 'sourceAddressPrefix': '8.8.8.8/32',
+                    'destinationAddressPrefix': '172.16.0.4/32', 'sourcePortRange': '*',
+                    'destinationPortRange': '22', 'description': 'Permanent operator access'}
+            nsg = {'id': cd.VM_NIC_ID.rsplit('/providers/', 1)[0] +
+                         '/providers/Microsoft.Network/networkSecurityGroups/vm-codemastery-nsg',
+                   'networkInterfaces': [{'id': cd.VM_NIC_ID}], 'subnets': [], 'securityRules': [rule]}
+            with open(os.path.join(directory, 'nsg.json'), 'w') as handle: json.dump(nsg, handle)
+            with open(os.path.join(directory, 'rules.json'), 'w') as handle: json.dump([rule], handle)
+            scripts = {
+                'curl': '#!/bin/sh\ncase "$*" in *api.ipify.org*) echo 8.8.8.8;; '
+                        '*) echo \'{"value":"synthetic-oidc"}\';; esac\n',
+                'az': '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$TEST_CALLS"\ncase "$*" in\n'
+                      '*"nsg show"*) cat "$TEST_NSG";;\n*"rule list"*) cat "$TEST_RULES";;\nesac\n'}
+            for name, script in scripts.items():
+                path = os.path.join(directory, name)
+                with open(path, 'w') as handle: handle.write(script)
+                os.chmod(path, 0o700)
+            calls = os.path.join(directory, 'calls')
+            env = dict(os.environ, PATH=directory + ':' + os.environ['PATH'], RUNNER_TEMP=directory,
+                       AZURE_CLIENT_ID='synthetic', AZURE_TENANT_ID='synthetic', AZURE_SUBSCRIPTION_ID='synthetic',
+                       NSG_RESOURCE_GROUP='fixture', NSG_NAME='fixture', NSG_RULE_PRIORITY='100',
+                       NSG_DESTINATION_PREFIX='172.16.0.4/32', GITHUB_RUN_ID='77',
+                       ACTIONS_ID_TOKEN_REQUEST_URL='https://fixture.invalid/?x=1',
+                       ACTIONS_ID_TOKEN_REQUEST_TOKEN='synthetic', TEST_CALLS=calls,
+                       TEST_NSG=os.path.join(directory, 'nsg.json'), TEST_RULES=os.path.join(directory, 'rules.json'))
+            command = ['bash', os.path.join(ROOT, 'infrastructure/vm/cd/nsg-gate.sh')]
+            opening = subprocess.run(command + ['open'], env=env, capture_output=True)
+            self.assertEqual(2, opening.returncode)
+            self.assertIn(b'already has an NSG rule', opening.stderr)
+            closing = subprocess.run(command + ['close'], env=env, capture_output=True)
+            self.assertEqual(2, closing.returncode)
+            self.assertIn(b'ownership marker', closing.stderr)
+            with open(calls) as handle: recorded = handle.read()
+            self.assertNotIn('rule create', recorded)
+            self.assertNotIn('rule delete', recorded)
+            valid = copy.deepcopy(nsg)
+            valid['securityRules'][0]['description'] = 'CodeMastery Deploy run 77 (temporary)'
+            cd.check_nsg_removal(valid, '77', 100)
+            for key, value in (('description', 'CodeMastery Deploy run 78 (temporary)'),
+                               ('destinationPortRange', '443'), ('destinationAddressPrefix', '*'),
+                               ('sourceAddressPrefix', '0.0.0.0/0'), ('priority', 101)):
+                bad = copy.deepcopy(valid)
+                bad['securityRules'][0][key] = value
+                with self.subTest(key=key), self.assertRaises(rel.Refused):
+                    cd.check_nsg_removal(bad, '77', 100)
 
     def test_nsg_cleanup_does_not_turn_lookup_failure_into_success(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1322,6 +1381,55 @@ class ManualReadiness(unittest.TestCase):
         with mock.patch.object(cd.subprocess, 'Popen', side_effect=status_process):
             self.assertEqual(json.loads(payload), cd.read_recovery_status(2))
 
+    def test_cli_keeps_first_cancellation_after_pending_check_and_during_reporting(self):
+        script = textwrap.dedent('''
+            import atexit, json, os, runpy, signal, subprocess, sys, time
+            path, first, second, stage, marker = sys.argv[1:]
+            first, second = int(first), int(second)
+            created, delivered = [], []
+            real_popen, real_pending = subprocess.Popen, signal.sigpending
+            def spawn(*args, **kwargs):
+                proc = real_popen(*args, **kwargs)
+                created.append(proc)
+                delivered.append(first)
+                signal.raise_signal(first)
+                return proc
+            def pending():
+                result = real_pending()
+                if stage == 'post-pending' and delivered == [first]:
+                    delivered.append(second)
+                    signal.raise_signal(second)
+                return result
+            original_stderr = sys.stderr
+            class Reporting:
+                def write(self, value):
+                    if stage == 'report' and 'CANCELLED:' in value and delivered == [first]:
+                        delivered.append(second)
+                        signal.raise_signal(second)
+                    return original_stderr.write(value)
+                def flush(self): original_stderr.flush()
+            def finish():
+                with open(marker, 'w') as handle:
+                    json.dump({'delivered': delivered, 'reaped': all(p.poll() is not None for p in created),
+                               'created': len(created)}, handle)
+            atexit.register(finish)
+            subprocess.Popen, signal.sigpending, sys.stderr = spawn, pending, Reporting()
+            sys.argv = [path, 'run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                        '--', sys.executable, '-c', 'import time; time.sleep(20)']
+            runpy.run_path(path, run_name='__main__')
+        ''')
+        for first, second in ((signal.SIGINT, signal.SIGTERM), (signal.SIGTERM, signal.SIGINT)):
+            for stage in ('post-pending', 'report'):
+                with self.subTest(first=first, second=second, stage=stage), tempfile.TemporaryDirectory() as directory:
+                    marker = os.path.join(directory, 'result.json')
+                    result = subprocess.run([sys.executable, '-c', script, cd.__file__, str(first), str(second),
+                                             stage, marker], capture_output=True, timeout=5)
+                    self.assertEqual(128 + first, result.returncode, result.stderr)
+                    self.assertIn(b'remote outcome is unknown', result.stderr)
+                    self.assertIn(b'do not retry or resume automatically', result.stderr)
+                    with open(marker) as handle: evidence = json.load(handle)
+                    self.assertEqual({'delivered': [first, second], 'reaped': True, 'created': 1}, evidence)
+
     def test_shutdown_window_preserves_existing_cost_policy(self):
         at = datetime.datetime(2026, 12, 5, 22, 0, tzinfo=datetime.timezone.utc)
         with self.assertRaises(rel.Refused): cd.check_window('00:00', 'prepare', at)
@@ -1454,11 +1562,13 @@ class ManualReadiness(unittest.TestCase):
                                    {'compatibility': {'upload_max_bytes': value}})
 
     def test_deploy_pins_revalidated_execution_config_before_releasing_the_hold(self):
-        for change in ('before-snapshot', 'after-snapshot'):
+        custody_cases = ('symlink', 'unsafe-mode', 'hardlink', 'unsafe-directory', 'fifo')
+        for change in ('before-snapshot', 'after-snapshot') + custody_cases:
             with self.subTest(change=change), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
                 env_path = os.path.join(directory, 'runtime.env')
                 original = b'MAX_UPLOAD_SIZE=20971520\n'
                 with open(env_path, 'wb') as handle: handle.write(original)
+                os.chmod(env_path, 0o600)
                 cfg = {'shutdown_utc': '00:00', 'env_file': env_path, 'origin': 'https://codemastery.app',
                        'wait_timeout': 60, 'stop_timeout': 30}
                 release_dir = os.path.join(directory, 'releases', 'v1.0.0')
@@ -1477,6 +1587,21 @@ class ManualReadiness(unittest.TestCase):
                 def evaluate(*args):
                     if change == 'before-snapshot':
                         with open(env_path, 'wb') as handle: handle.write(b'MAX_UPLOAD_SIZE=1\n')
+                    elif change == 'symlink':
+                        alternate = os.path.join(directory, 'alternate.env')
+                        with open(alternate, 'wb') as handle: handle.write(original)
+                        os.chmod(alternate, 0o600)
+                        os.unlink(env_path)
+                        os.symlink(alternate, env_path)
+                    elif change == 'unsafe-mode':
+                        os.chmod(env_path, 0o644)
+                    elif change == 'hardlink':
+                        os.link(env_path, os.path.join(directory, 'second-link.env'))
+                    elif change == 'unsafe-directory':
+                        os.chmod(directory, 0o755)
+                    elif change == 'fifo':
+                        os.unlink(env_path)
+                        os.mkfifo(env_path, 0o600)
                     return {'blockers': [], 'existing_state': True, 'preflight': 'PASS', 'image_store': 'graphdriver'}
                 executions, snapshots = [], []
                 def execute(argv, log_path, **kwargs):
@@ -1519,8 +1644,9 @@ class ManualReadiness(unittest.TestCase):
                 policies = stack.enter_context(mock.patch.object(recovery, 'restore_policies'))
                 args = SimpleNamespace(version='v1.0.0', release_json_sha256='ab' * 32, context='fixture',
                                        recovery_set='fixture', recovery_manifest_sha256='cd' * 32)
-                if change == 'before-snapshot':
-                    with self.assertRaisesRegex(recovery.RecoveryError, 'execution configuration preflight failed'):
+                if change != 'after-snapshot':
+                    error = 'runtime environment custody' if change in custody_cases else 'execution configuration preflight failed'
+                    with self.assertRaisesRegex(recovery.RecoveryError, error):
                         ops.op_deploy(args)
                     fence.assert_not_called()
                     policies.assert_not_called()
@@ -1531,8 +1657,35 @@ class ManualReadiness(unittest.TestCase):
                     fence.assert_called_once()
                     policies.assert_called_once()
                     self.assertEqual(1, len(executions))
-                self.assertEqual(1, len(snapshots))
-                self.assertFalse(os.path.exists(snapshots[0]))
+                self.assertEqual(0 if change in custody_cases else 1, len(snapshots))
+                for path in snapshots: self.assertFalse(os.path.exists(path))
+                self.assertFalse(any(name.startswith('deploy-env-') for name in os.listdir(directory)))
+
+    def test_runtime_copy_uses_the_validated_descriptor_and_refuses_foreign_ownership(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, 'runtime.env')
+            alternate = os.path.join(directory, 'alternate.env')
+            for name, content in ((path, b'validated bytes'), (alternate, b'substituted bytes')):
+                with open(name, 'wb') as handle: handle.write(content)
+                os.chmod(name, 0o600)
+            real_open = os.open
+            def replace_after_open(name, flags, **kwargs):
+                descriptor = real_open(name, flags, **kwargs)
+                if name == 'runtime.env':
+                    os.rename(path, os.path.join(directory, 'held.env'))
+                    os.symlink(alternate, path)
+                return descriptor
+            with mock.patch.object(ops.os, 'open', side_effect=replace_after_open):
+                self.assertEqual(b'validated bytes', ops.read_private_environment(path))
+            real_fstat = os.fstat
+            def foreign_owner(descriptor):
+                current = real_fstat(descriptor)
+                if ops.stat.S_ISREG(current.st_mode):
+                    return SimpleNamespace(st_mode=current.st_mode, st_uid=os.geteuid() + 1, st_nlink=1)
+                return current
+            with mock.patch.object(ops.os, 'fstat', side_effect=foreign_owner):
+                with self.assertRaisesRegex(recovery.RecoveryError, 'runtime environment custody'):
+                    ops.read_private_environment(alternate)
 
 
 class Retention(unittest.TestCase):
