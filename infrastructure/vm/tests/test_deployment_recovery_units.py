@@ -12,6 +12,7 @@ import datetime
 import hashlib
 import http.server
 import io
+import inspect
 import json
 import os
 import re
@@ -1032,8 +1033,13 @@ class ManualReadiness(unittest.TestCase):
                         self.assertEqual(128 + signum, proc.returncode, (stdout, stderr))
                         self.assertIn(b'remote outcome is unknown', stderr)
                         self.assertIn(b'do not retry or resume automatically', stderr)
-                        try: remaining = os.read(alive, 1)
-                        except BlockingIOError: self.fail('SSH descendant is still alive after cancellation')
+                        until = time.monotonic() + 2
+                        while True:
+                            try: remaining = os.read(alive, 1); break
+                            except BlockingIOError:
+                                if time.monotonic() >= until:
+                                    self.fail('SSH descendant is still alive after cancellation')
+                                time.sleep(0.01)
                         self.assertEqual(b'', remaining)
                         self.assertFalse(os.path.exists(os.path.join(directory, 'late')))
                         if phase != 'transport':
@@ -1089,6 +1095,115 @@ class ManualReadiness(unittest.TestCase):
                  mock.patch.object(cd, 'wait_for_receipt') as receipt:
                 self.assertEqual(7, cd.main(args))
                 receipt.assert_not_called()
+
+    def test_repeated_signal_at_cleanup_entry_cannot_skip_group_termination(self):
+        source, first_line = inspect.getsourcelines(cd.ssh_process)
+        cleanup_line = first_line + next(i for i, line in enumerate(source) if line.strip() == 'finally:') + 1
+        for first, second in ((signal.SIGINT, signal.SIGTERM), (signal.SIGTERM, signal.SIGINT)):
+            with self.subTest(first=first, second=second):
+                proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'],
+                                        stdin=subprocess.DEVNULL, start_new_session=True)
+                real_wait = proc.wait
+                delivered = []
+                def interrupt_wait(*args, **kwargs):
+                    if kwargs and not delivered:
+                        delivered.append(first)
+                        signal.raise_signal(first)
+                    return real_wait(*args, **kwargs)
+                def trace(frame, event, arg):
+                    if (event == 'line' and frame.f_code is cd.ssh_process.__wrapped__.__code__
+                            and frame.f_lineno >= cleanup_line and delivered == [first]):
+                        delivered.append(second)
+                        signal.raise_signal(second)
+                    return trace
+                previous_trace = sys.gettrace()
+                previous_handlers = {sig: signal.getsignal(sig) for sig in (first, second)}
+                try:
+                    with mock.patch.object(cd.subprocess, 'Popen', return_value=proc), \
+                         mock.patch.object(proc, 'wait', side_effect=interrupt_wait), \
+                         mock.patch.object(cd.os, 'killpg', wraps=os.killpg) as terminate, \
+                         mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                        sys.settrace(trace)
+                        try:
+                            rc = cd.main(['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                                          '--', 'synthetic-ssh'])
+                        finally:
+                            sys.settrace(previous_trace)
+                        self.assertEqual([first, second], delivered)
+                        terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                        self.assertIsNotNone(proc.poll(), 'cleanup returned with the driver still alive')
+                        self.assertEqual(128 + first, rc)
+                        self.assertIn('remote outcome is unknown', stderr.getvalue())
+                finally:
+                    sys.settrace(previous_trace)
+                    for sig, handler in previous_handlers.items(): signal.signal(sig, handler)
+                    try: os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    real_wait(timeout=2)
+
+    def test_first_signal_during_successful_cleanup_prevents_phase_transition(self):
+        capture = {'set_id': 'fixture', 'manifest_sha256': 'ab' * 32}
+        status = {'hold': capture, 'staged_sets': [dict(capture, restore_qualified=True,
+                                                      acknowledged='VERIFIED_INDEPENDENT+RESTORE_TESTED')]}
+        for phase in ('operation', 'receipt'):
+            for boundary in ('kill', 'wait', 'close', 'restore'):
+                for signum in (signal.SIGINT, signal.SIGTERM):
+                    with self.subTest(phase=phase, boundary=boundary, signum=signum), \
+                         tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                        path = os.path.join(directory, 'result.json')
+                        with open(path, 'w') as handle: json.dump({'capture': capture}, handle)
+                        proc = mock.Mock(pid=12345, returncode=0)
+                        proc.communicate.return_value = (json.dumps(status).encode(), b'')
+                        delivered = []
+                        cleaning = []
+                        def cancel(at):
+                            if at == boundary and not delivered:
+                                delivered.append(signum)
+                                signal.raise_signal(signum)
+                        def wait(*args, **kwargs):
+                            if not kwargs: cancel('wait')  # Reaping, after the successful command wait.
+                            return 0
+                        proc.wait.side_effect = wait
+                        proc.stdout.close.side_effect = lambda: cancel('close')
+                        real_signal = signal.signal
+                        def install(sig, handler):
+                            if cleaning: cancel('restore')
+                            return real_signal(sig, handler)
+                        def kill(*args):
+                            cleaning.append(True)
+                            cancel('kill')
+                        stack.enter_context(mock.patch.object(cd.subprocess, 'Popen', return_value=proc))
+                        terminate = stack.enter_context(mock.patch.object(cd.os, 'killpg',
+                                                                          side_effect=kill))
+                        stack.enter_context(mock.patch.object(cd.signal, 'signal', side_effect=install))
+                        write = stack.enter_context(mock.patch.object(cd.rel, 'write_json'))
+                        stderr = stack.enter_context(mock.patch('sys.stderr', new_callable=io.StringIO))
+                        if phase == 'operation':
+                            receipt = stack.enter_context(mock.patch.object(cd, 'wait_for_receipt', return_value=0))
+                        else:
+                            stack.enter_context(mock.patch.object(cd, 'run_operation', return_value=0))
+                        rc = cd.main(['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                                      '--receipt-result', path, '--receipt-seconds', '30', '--', 'synthetic-ssh'])
+                        self.assertEqual([signum], delivered)
+                        self.assertEqual(128 + signum, rc)
+                        terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                        self.assertIn(mock.call(), proc.wait.call_args_list)
+                        proc.stdout.close.assert_called_once_with()
+                        proc.stderr.close.assert_called_once_with()
+                        write.assert_not_called()
+                        if phase == 'operation': receipt.assert_not_called()
+                        self.assertIn('remote outcome is unknown', stderr.getvalue())
+                        self.assertIn('do not retry or resume automatically', stderr.getvalue())
+
+    def test_status_capture_survives_cancellation_poll_intervals(self):
+        popen = subprocess.Popen
+        payload = json.dumps({'hold': {'set_id': 'fixture'}})
+        script = ('import sys,time; sys.stdout.write(sys.argv[1][:10]); sys.stdout.flush(); '
+                  'time.sleep(0.25); sys.stdout.write(sys.argv[1][10:]); sys.stderr.write("x" * 100000)')
+        def status_process(command, **kwargs):
+            return popen([sys.executable, '-c', script, payload], **kwargs)
+        with mock.patch.object(cd.subprocess, 'Popen', side_effect=status_process):
+            self.assertEqual(json.loads(payload), cd.read_recovery_status(2))
 
     def test_shutdown_window_preserves_existing_cost_policy(self):
         at = datetime.datetime(2026, 12, 5, 22, 0, tzinfo=datetime.timezone.utc)

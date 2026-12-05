@@ -283,22 +283,22 @@ def ssh_process(command, **kwargs):
     """Own the group through cancellation, including signals arriving during spawn."""
     proc = None
     pending = []
+    cleaned = False
 
     def cancel(signum, _frame):
-        if proc is None:
+        # Never throw asynchronously: even entering finally must be safe from a
+        # first or repeated signal. Keep the first cancellation through cleanup.
+        if not pending:
             pending.append(signum)
-        else:
-            raise OperationCancelled(signum)
 
-    with cancellation_signals(cancel):
-        try:
-            proc = subprocess.Popen(command, start_new_session=True, **kwargs)
-            if pending:
-                raise OperationCancelled(pending[0])
-            yield proc
-        finally:
-            # A second cancellation must not interrupt group termination/reaping.
-            with cancellation_signals(signal.SIG_IGN):
+    try:
+        with cancellation_signals(cancel):
+            try:
+                proc = subprocess.Popen(command, start_new_session=True, **kwargs)
+                if pending:
+                    raise OperationCancelled(pending[0])
+                yield proc, pending
+            finally:
                 if proc is not None:
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
@@ -308,6 +308,29 @@ def ssh_process(command, **kwargs):
                     for stream in (proc.stdout, proc.stderr):
                         if stream is not None:
                             stream.close()
+                cleaned = True
+    finally:
+        # Check after restoring handlers too: a signal at context exit is still
+        # cancellation. Do not claim termination if cleanup itself failed.
+        if pending and cleaned:
+            raise OperationCancelled(pending[0])
+
+
+def wait_ssh(proc, pending, timeout, capture=False):
+    """Observe latched cancellation without interrupting process-group cleanup."""
+    deadline = time.monotonic() + timeout
+    while True:
+        if pending:
+            raise OperationCancelled(pending[0])
+        remaining = max(0, deadline - time.monotonic())
+        try:
+            wait = proc.communicate if capture else proc.wait
+            return wait(timeout=min(0.1, remaining))
+        except subprocess.TimeoutExpired:
+            if pending:
+                raise OperationCancelled(pending[0])
+            if time.monotonic() >= deadline:
+                raise
 
 
 def run_operation(command, job_deadline):
@@ -316,8 +339,8 @@ def run_operation(command, job_deadline):
     if deadline <= time.monotonic():
         refuse("insufficient job time for the operation and SSH gate cleanup; nothing was started")
     try:
-        with ssh_process(command, stdin=subprocess.DEVNULL) as proc:
-            return proc.wait(timeout=max(0, deadline - time.monotonic()))
+        with ssh_process(command, stdin=subprocess.DEVNULL) as (proc, pending):
+            return wait_ssh(proc, pending, max(0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         refuse("operation stopped to reserve SSH network-gate cleanup time; remote outcome is unknown. "
                "Inspect capture/hold/deployment state through the operator path; do not retry or resume automatically")
@@ -325,8 +348,8 @@ def run_operation(command, job_deadline):
 
 def read_recovery_status(timeout):
     command = ["bash", os.path.join(os.path.dirname(__file__), "vm-transport.sh"), "ops", "status"]
-    with ssh_process(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
-        stdout, _ = proc.communicate(timeout=timeout)
+    with ssh_process(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as (proc, pending):
+        stdout, _ = wait_ssh(proc, pending, timeout, capture=True)
     if proc.returncode:
         refuse("recovery status could not be authenticated; application remains held")
     return json.loads(stdout)
