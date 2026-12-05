@@ -7,9 +7,9 @@ custody, qualification, retention and the choice between rollback and restore.
 [Runtime and storage decisions](decisions/runtime-and-storage.md) and
 [release and deployment decisions](decisions/release-and-deployment.md) own ADR009
 r2 and ADR017's scoped refinements. [Deployment](deployment.md) owns updates and
-holds; [Release](release.md) owns immutable artifacts. These procedures describe
-source at `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; they do not establish actual
-capture/restore execution, measured recovery objectives or operational acceptance.
+holds; [Release](release.md) owns immutable artifacts. Procedures describe repository
+tooling; execution, measured recovery objectives and operational acceptance require
+their own evidence.
 
 ## Prerequisites and authorization boundaries
 
@@ -35,52 +35,36 @@ service with a compatible forward release or an explicitly authorized coordinate
 restore of that point. Do not remove columns, change migration history or relax the
 schema/privilege gate to make an image rollback pass.
 
-## Setup and qualification — 5 December 2026
+## Scheduled publication and cloud configuration
 
-The Project Leader authorized recovery setup/qualification in the current Codex
-chat, and separately approved a target budget of **USD 1/month** for private Azure
-Hot/LRS storage. Existing VM auto-shutdown is preserved. No production restore,
-new application release, risk acceptance or measured 24 h RPO / 48 h RTO is claimed.
+Use a clean committed tooling checkout for the per-user publisher LaunchAgent;
+render its template with the actual checkout/home and include Docker Desktop's
+`/usr/local/bin` in `PATH`. Keep the workstation awake, unlocked, network-admitted
+and its Entra login valid. Inspect `ledger/publisher.log`, launchd's last exit code
+and `recovery.py status`; an invocation interval of 900 seconds is not a recovery
+guarantee. Keychain/token/restore failures must not advance acknowledgement.
 
-- Operator capture and isolated PostgreSQL/MinIO object/IAM restore qualified
-  `CMRS-20261205T103150Z-manual-36cb2109`, cut `2026-12-05T10:31:56Z`, manifest
-  `5e4e7244c97d1570ada4d9d512bdf2ef215b518af036cea4ff90617fe1f6cc78`.
-  All four receipt fields passed; 27 PostgreSQL tables were compared. The VM
-  acknowledged `VERIFIED_INDEPENDENT_AZURE+RESTORE_TESTED`, with no application hold;
-  subsequent rc.2 verification remained `VERIFIED`.
-- Independent encrypted custody, pinned producer, encrypted recipient key, Keychain
-  passphrase, private MinIO escrow, attested rc.2 artifacts and exact captured
-  image IDs are on the Leader workstation. No key/passphrase or escrow was sent
-  to GitHub or Azure. Azure receives encrypted components and public manifest only.
-- Storage account `cmrecovery1391772534`, East Asia, StorageV2 Hot/Standard_LRS;
-  private container `recovery`. Resource-filtered monthly budget
-  `codemastery-recovery-monthly` tracks USD 1 through 1 December 2027; it neither
-  caps spending nor sends notifications. Review Cost Management usage before
-  increasing data or cadence. Shared-key/public-blob access is disabled, HTTPS
-  and TLS 1.2 minimum enforced, network default deny with the current operator IP
-  admitted. The workstation's Entra user has Blob Data Contributor at that
-  container only. The NSG deployment identity has no storage permission.
-- The publisher's first successful launchd invocation independently re-verified,
-  restored and published the set to Azure with conditional creates, full readback
-  and completion marker last; ledger and VM receipt were read back. A preceding
-  manual attempt failed during isolated restore and did not record cloud success.
-- The per-user LaunchAgent is loaded, runs every 900 seconds and uses a committed
-  checkout under `~/CodeMasteryRecovery/tooling/`, OpenSSL 3 and Docker Desktop's
-  `/usr/local/bin`. A successful poll is not a promise that the workstation stays
-  awake/unlocked/online or that Entra tokens stay valid. Inspect `ledger/publisher.log`
-  and `recovery.py status`; renew `az login` interactively when needed.
+The approved cloud target is private `cmrecovery1391772534/recovery`, East Asia,
+Hot/Standard_LRS. In private `config.json`, set `azure.account` and `azure.container`;
+use Entra data access scoped to the container, HTTPS/TLS 1.2+, shared-key/public
+access disabled and network default deny except the current operator IP. Store
+only ciphertext, signed manifest and completion marker there. Preserve independent
+workstation custody; the VM deployment identity has no storage permission.
 
-The actual capture exposed the initializer's Bash-only shell; both inventory paths
-now use `/bin/bash`, also verified on the local Community client. Failed capture
-cleanup restored services and retained partial encrypted evidence. PostgreSQL
-restore readiness now probes TCP 127.0.0.1 so the entrypoint's temporary Unix-only
-initialization server cannot be mistaken for the final server. Capture slots are
-06:00/14:00/22:00 UTC, preserving eight hours while avoiding the existing midnight
-shutdown. Timers may run once after boot; availability, periodic failure monitoring,
-offline key/passphrase copies and replacement-host recovery remain operational
-responsibilities. Never delete the last qualified point or treat cloud cost budget
-as a hard spending cap. See [Deployment](deployment.md#readiness-configuration--5-december-2026)
-for integration and protected workflow gates.
+The Leader-approved target is USD 1/month. Resource-filtered budget
+`codemastery-recovery-monthly` tracks that amount through 1 December 2027 without
+notifications or a hard spending cap. Review Cost Management usage and renew the
+budget before expiry; obtain approval before increasing cost or retention scope.
+
+After full independent/cloud restore receipt and the staging TLS challenge pass,
+enable the respective VM timers. Capture retains eight hours at 06:00/14:00/22:00
+UTC, avoiding the existing 00:00 shutdown; TLS checks run at 03:30 UTC. Keep
+`ops.conf.shutdown_utc` synchronized with Azure: the VM refuses capture/prepare/
+deploy within two hours of shutdown, including a late persistent invocation.
+Monitor skipped/failed services and qualified point age after boot. Do not infer
+RPO/RTO acceptance or offline-key custody from timer enablement. Current execution
+evidence and limits are in [PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349)
+and the private ledger; do not copy set inventories into this runbook.
 
 ## Operational workflow
 

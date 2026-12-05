@@ -823,6 +823,22 @@ class ManualReadiness(unittest.TestCase):
         for source in ('999.1.1.1/32', '10.1.1.1/32', '8.8.8.8/24'):
             with self.assertRaises(rel.Refused): cd.check_nsg(nsg, '77', 200, source, '172.16.0.4/32', True)
 
+    def test_host_shutdown_guard_blocks_missed_timer_and_operator_paths_before_lock(self):
+        at = datetime.datetime(2026, 12, 5, 23, 50, tzinfo=datetime.timezone.utc)
+        for operation in ("capture", "prepare", "deploy"):
+            with self.assertRaises(recovery.RecoveryError):
+                ops.check_shutdown_window({"shutdown_utc": "00:00"}, operation, at)
+        ops.check_shutdown_window({"shutdown_utc": "00:00"}, "capture", at.replace(hour=21))
+        for bad in ("", "24:00", "00:99", True):
+            with self.assertRaises(recovery.RecoveryError):
+                ops.check_shutdown_window({"shutdown_utc": bad}, "capture", at)
+        for operation in (ops.op_capture, ops.op_prepare, ops.op_deploy):
+            with mock.patch.object(ops, "config", return_value={}), \
+                 mock.patch.object(ops, "check_shutdown_window", side_effect=recovery.RecoveryError("outside window")), \
+                 mock.patch.object(ops, "Lock") as lock:
+                with self.assertRaises(recovery.RecoveryError): operation(SimpleNamespace())
+                lock.assert_not_called()
+
     def test_shutdown_window_preserves_existing_cost_policy(self):
         at = datetime.datetime(2026, 12, 5, 22, 0, tzinfo=datetime.timezone.utc)
         with self.assertRaises(rel.Refused): cd.check_window('00:00', 'prepare', at)

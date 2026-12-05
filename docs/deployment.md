@@ -8,8 +8,8 @@ data-loss authority. [Release](release.md) owns artifact qualification/admission
 [Recovery](recovery.md) owns consistent points, custody, restore and rollback.
 [Release and deployment decisions](decisions/release-and-deployment.md) and
 [runtime and storage decisions](decisions/runtime-and-storage.md) retain binding
-authority, policy, rationale and unresolved gates. Procedures describe source at
-`490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`, not current VM health.
+authority, policy, rationale and unresolved gates. Procedures describe repository tooling; current VM health requires fresh
+verification.
 
 ## Prerequisites and authorization boundaries
 
@@ -24,7 +24,7 @@ green CI, qualified candidate or typed reference is not operational approval.
 | Database | Distinct bootstrap, migrator and runtime identities; `DB_*` is never an implicit alias of `POSTGRES_*`. Flyway history must be compatible; no repair or applied-migration edit. |
 | Storage | Distinct MinIO root and bucket-scoped application identities; no anonymous or independently published storage. |
 | TLS | Directory `/etc/codemastery/tls` bound read-only to `/etc/nginx/tls`; key UID 101, mode 0400; chain root 0644; approved origin equals CORS/trusted origin and release build origin. |
-| Exposure | Issue #70's scoped exposure decision plus genuine packet-filter evidence; PF-1's historical finding is remediated by the 5 December configuration below; protected integration of that record remains required. Never populate `PACKET_FILTER_VERIFICATION` from authorization alone. |
+| Exposure | Issue #70's scoped exposure decision plus genuine packet-filter evidence; PF-1's remediation and integration gate are recorded in PR #349; do not infer evidence from authorization. Never populate `PACKET_FILTER_VERIFICATION` from authorization alone. |
 | Existing state | P9 verified pre-update recovery point, schema/image compatibility, persistent-state preservation and explicit update authority. |
 | Feature inputs | Explicit three Quiz-expiry and four deadline-reminder settings, valid even disabled; qualified pool, upload, ingress/tmpfs and scheduler budgets before relying on deployed capabilities. |
 
@@ -36,57 +36,40 @@ optional NSG gate requires separately authorized narrowly scoped cloud identity;
 it adds only the runner's /32 for TCP 22 and verifies removal. This guide does not
 configure an environment, credential or firewall.
 
-## Readiness configuration — 5 December 2026
+## Manual deployment configuration
 
-The Project Leader authorized implementation/setup in the current Codex chat,
-including operational choices. No new application release, merge or security-risk
-acceptance is authorized. The existing rc.2 remains deployed; source/CI changes in
-this PR take effect only through subsequent protected integration and qualification.
+Use `production` variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`, `NSG_RESOURCE_GROUP`, `NSG_NAME`, `NSG_RULE_PRIORITY`
+and `NSG_DESTINATION_PREFIX` for the optional NSG gate. Keep the destination at
+this VM's private `/32`; revalidate NIC attachment and the operator's public IP
+before changing rules. Retain the VNet SSH deny after the explicit operator/runner
+allows. The role boundary and immutable OIDC subject are owned by
+[ADR017](decisions/release-and-deployment.md#delegated-readiness-hardening--5-december-2026).
 
-| Configuration | Verified setup / boundary |
-| --- | --- |
-| Operator SSH | Restored with `Allow-SSH-Operator-Workstation`, priority 290, `14.161.130.187/32` → `172.16.0.4/32` TCP22. Original operator rule 300 remains for recovery. Use the committed ED25519 host pin; never bypass a changed key. Revalidate the workstation's public IP before any future rule change. |
-| PF-1 | `Deny-SSH-VNet`, priority 400, `VirtualNetwork` → `172.16.0.4/32` TCP22 denies the former default VNet SSH path after the explicit operator/runner allows. Effective NSG was read back; NIC forwarding is false, one NIC attachment, no subnet NSG or VNet peerings. This remediates PF-1 without accepting it. |
-| Runner identity | Secretless Entra app `acdd5de1-04f6-4d07-be9e-b8a13cd5ba51`; immutable subject and role boundary are recorded in ADR017's delegated hardening section. Custom role `2f9e314f-78c8-4729-946a-5e97a28dcc1c`, assigned at `vm-codemastery-nsg` only. |
-| Protected `production` variables | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `NSG_RESOURCE_GROUP=rg-codemastery`, `NSG_NAME=vm-codemastery-nsg`, `NSG_RULE_PRIORITY=200`, `NSG_DESTINATION_PREFIX=172.16.0.4/32`, `VM_SHUTDOWN_UTC=00:00`, `RECOVERY_ACK_WAIT_SECONDS=1800`. No reviewer/bypass/branch protections were relaxed. |
-| Upload | Repository `MAX_UPLOAD_SIZE=20971520`; same explicit bytes staged in the root-owned VM runtime file for a future release. See CT09's delegated selection. Nginx and Spring both cap the whole request; framing uses part of that budget. Concurrent workload/tmpfs qualification remains a release gate. |
-| Existing credential | No key rotation/upload was performed. [Verify run 47508509794](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/47508509794) passed protected approval, OIDC NSG open, pinned-key SSH `check`, external checks and NSG removal using the existing secret. It then refused the Python-bytecode-dirtied runner checkout before VM verification; this PR prevents that generated bytecode. |
-| Current runtime | Operator `verify --version v0.1.0-rc.2` returned `VERIFIED`, readiness `UP`, exact containerd image IDs, Flyway V009 and matching local/served TLS (expiry 1 February 2027). This is infrastructure/readiness evidence, not current-main feature acceptance. |
+`VM_SHUTDOWN_UTC=00:00` records the existing Azure cost policy;
+`ops.conf.shutdown_utc` must match it. Runner and VM guards refuse state-changing
+capture/prepare/deploy within two hours of shutdown, including persistent capture
+after boot. `RECOVERY_ACK_WAIT_SECONDS=1800` bounds prepare's optional full-receipt
+wait; timeout leaves the hold intact. [Recovery](recovery.md) owns timer/publisher
+setup and failure handling.
 
-The Leader separately selected both new schedulers **disabled** and delegated their
-dormant inputs: Quiz auto-submit and deadline reminders each use `DELAY_MS=30000`
-and `BATCH_SIZE=10`; reminders use `LEAD_MINUTES=60`. All seven exact `APP_*` names
-from `.env.example` are staged in the 0600 runtime file. A 30-second delay and small
-batch bound initial work on the measured two-vCPU VM; the one-hour lead is dormant,
-not an accepted notification-timing policy. Enabling either flag requires explicit
-future feature/deployment qualification. Existing containers were not recreated.
+The root-owned runtime file and repository `MAX_UPLOAD_SIZE` use `20971520` bytes;
+[CT09.config](decisions/runtime-and-storage.md#delegated-production-upload-selection--5-december-2026)
+owns the selection and framing rule. The Leader selected both schedulers disabled and delegated their dormant inputs:
+each uses
+`DELAY_MS=30000`, `BATCH_SIZE=10`; reminders use `LEAD_MINUTES=60`, with the exact
+`APP_*` names in `.env.example`. These dormant values require feature/workload
+qualification before enablement; preparing the file does not restart containers.
 
-Capture and TLS timers are enabled after full independent/Azure restore receipt
-and the real staging TLS-ALPN-01 challenge passed. Capture is at 06:00/14:00/22:00
-UTC (13:00/21:00/05:00 ICT); TLS check is at 03:30 UTC. Missed invocation handling
-and the exclusive operation lock do not guarantee success after every boot. The
-per-user publisher is loaded at 900 seconds and its last invocation exited 0.
-VM/workstation operational tooling is pinned to `bc5ea51df623d2f9665730364a812493ca2b57f9`;
-the fixed SSH authorization verifier remains unchanged. This is setup authority,
-not protected integration of the PR or application deployment.
+After human integration of the packet-filter evidence, set
+`PACKET_FILTER_VERIFICATION` to its immutable merged-record URL, retain Issue #70's
+`PUBLIC_EXPOSURE_AUTHORIZATION`, and run/approve **Deploy / main / verify**.
+[PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349) records setup,
+verification and remaining gates; it is not new-release authority.
 
-The effective NSG was read again after the runner finished: no `cm-deploy-run-*`
-rule remains; only the two operator SSH rules, HTTPS 310 and VNet SSH deny 400 are
-custom rules. The hosted runner's before/after scans saw 22 and 443 only; 80, 5432,
-8080, 9000 and 9001 did not answer. Host UFW remains inactive: NSG is the filtering
-boundary, and an authorized operator must review any future widening.
-
-After this evidence record is integrated into `main` by the human merger, set
-`production.PACKET_FILTER_VERIFICATION` to the immutable merged commit URL for this
-section. It is deliberately still unset before that integration. Preserve Issue
-#70's existing `PUBLIC_EXPOSURE_AUTHORIZATION`. Then run **Deploy / main / verify**
-and approve that exact run to exercise the corrected runner path end to end.
-
-A lost/cancelled runner may skip cleanup. Before another dispatch, inspect
-`az network nsg rule list -g rg-codemastery --nsg-name vm-codemastery-nsg`; correlate
-any `cm-deploy-run-<id>` with its finished GitHub run and remove only that abandoned
-rule. Never delete operator rules or increase the runner source/destination range.
-The priority collision check intentionally refuses concurrent/abandoned gates.
+If a runner is lost, inspect `cm-deploy-run-<id>` rules in `vm-codemastery-nsg`,
+correlate them with finished GitHub runs and remove only the abandoned run's rule.
+Never widen the source or delete operator rules to bypass a collision.
 
 ## Operational workflow
 

@@ -29,20 +29,16 @@ following this document's maintenance history.
 
 ## Explicit upload configuration and handoff
 
-For future candidates, repository variable `MAX_UPLOAD_SIZE` must contain canonical
-positive bytes; the delegated selection is `20971520` (20 MiB; CT09.config).
-Candidate builds bake it into Nginx and an image label, record it in the manifest,
-and run conditional-header/body-boundary regressions against the archived frontend.
-The local HTTP image built for the stub fixture is never packaged as a release.
-Promotion smoke uses the admitted manifest value, not a later variable setting.
-VM runtime/preflight must match the same bytes. Existing legacy packages retain
-their own verifiers and are not retroactively qualified for the new upload path.
+Future candidates require repository `MAX_UPLOAD_SIZE` in explicit bytes; see
+[CT09.config](decisions/runtime-and-storage.md#delegated-production-upload-selection--5-december-2026)
+for the selected cap and framing rule. Qualification tests the archived ingress;
+promotion smoke uses the admitted manifest value. Legacy packages keep their own
+verifiers and gain no retroactive upload qualification.
 
-The candidate summary supplies its exact draft tag, manifest SHA-256 and total
-finding count across **all** severities for `stage=promote`. The Leader must review
-the complete findings, choose the version and make the separate admission decision;
-`accept_critical_or_high` remains false unless explicitly authorized. Neither the
-summary nor this implementation accepts risk, publishes a draft or deploys it.
+The candidate summary supplies the exact tag, manifest digest and all-severity
+finding count for `stage=promote`. The Leader must choose the version and make the
+separate admission decision; `accept_critical_or_high` stays false without explicit
+authority. A summary grants no admission, publication or deployment authority.
 
 ## Operational workflow
 

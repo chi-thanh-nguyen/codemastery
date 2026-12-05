@@ -1674,8 +1674,13 @@ rather than accepting that internal SSH path. The existing 00:00 UTC daily shutd
 is retained to preserve cost policy. Coordinated capture retains its eight-hour
 cadence at 06:00, 14:00 and 22:00 UTC, moving the midnight collision to a slot two
 hours before shutdown (the capture service timeout is one hour). Persistent timers
-run one missed invocation at boot; no always-on or RPO guarantee follows. `prepare`/`deploy` refuse a window with 120
-minutes or less remaining; this is not an uptime or recovery-objective guarantee.
+run one missed invocation at boot; no always-on or RPO guarantee follows.
+`prepare`/`deploy` refuse a window with 120 minutes or less remaining. The VM also enforces its operator-recorded
+`ops.conf.shutdown_utc` before capture/prepare/deploy, covering local operator
+calls and persistent capture after a late boot. Refusal occurs before the operation
+lock or any writer stop. A refused/missed capture creates no recovery success;
+point age and service journals still need monitoring. This is not an uptime or
+recovery-objective guarantee.
 `RECOVERY_ACK_WAIT_SECONDS` optionally polls authenticated status for 1–3600 seconds,
 binds the exact hold/set/manifest and requires the full four-PASS restore receipt
 behind `+RESTORE_TESTED`. Invalid status, transport failure or timeout retains the

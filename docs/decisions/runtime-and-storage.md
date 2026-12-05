@@ -451,23 +451,18 @@ Reuse the existing names only; no new variable is introduced:
 
 ### Delegated production upload selection — 5 December 2026
 
-The Project Leader authorized implementation of the comprehensive CI/CD and Azure
-readiness audit in the current Codex chat, including necessary operational choices,
-and explicitly delegated selection of the upload value. The selected future-release
-value is **20971520 bytes (20 MiB)**. It preserves the magnitude of the current
-`20MB` local fallback, is modest relative to the measured 8 GiB VM, and adds no new upload feature or storage policy.
+The Leader authorized the CI/CD readiness implementation and delegated the upload
+selection in the current Codex chat. Select **20971520 bytes (20 MiB)** for future
+releases, preserving the existing local fallback's magnitude. Release manifests,
+frontend image labels, Nginx, Compose and VM preflight bind the same explicit
+canonical byte value; conflicting values refuse deployment.
 
-Release builds accept canonical positive decimal bytes only, record the value in
-`compatibility.upload_max_bytes` and the frontend image label, and bind Nginx's
-whole-body cap and both Spring multipart caps to that exact value. VM preflight
-rejects a conflicting runtime value/image label. This narrowly refines the earlier
-proxy-plus-framing instruction: a total request above the backend's own cap is
-rejected at ingress instead of admitting additional buffering. Multipart framing
-counts toward the request cap; a 20 MiB file is therefore not promised to fit.
-This does not alter the existing CT09 413 rule or public API. The local fallback
-remains local; image qualification, concurrent workload/tmpfs evidence, admission
-and separately authorized deployment remain required before claiming production
-upload readiness. No change to the running rc.2 is implied.
+This refines only the earlier proxy-plus-framing instruction: Nginx caps the whole
+request at Spring's existing request cap. Framing counts toward it, so a 20 MiB
+file is not promised to fit; CT09's existing 413 behavior is unchanged. Concurrent
+workload/tmpfs qualification, admission and separate deployment authority remain
+required. [PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349) records
+the rationale and verification; no change to the running release is implied.
 
 <a id="adr010-7-ct09interface"></a>
 

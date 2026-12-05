@@ -88,6 +88,22 @@ def config():
     return cfg
 
 
+def check_shutdown_window(cfg, operation, now=None):
+    """Also guard operator/persistent-timer paths before any writer is stopped."""
+    shutdown = cfg.get("shutdown_utc")
+    if shutdown is None:
+        return  # Existing installations without an operator-recorded schedule.
+    if not isinstance(shutdown, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", shutdown):
+        refuse("shutdown_utc must be an explicit HH:MM UTC time")
+    now = now or utc_now()
+    hour, minute = map(int, shutdown.split(":"))
+    end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if end < now:
+        end += datetime.timedelta(days=1)
+    if (end - now).total_seconds() <= 7200:
+        refuse("%s needs more than two hours before the recorded VM shutdown; this operation did not stop writers" % operation)
+
+
 class Lock(object):
     """The shared exclusive operation lock (ADR009 section 9.4); never waits."""
 
@@ -668,6 +684,7 @@ def op_plan(args):
 
 def op_prepare(args):
     cfg = config()
+    check_shutdown_window(cfg, "prepare")
     log_path = new_log("prepare")
     with Lock("prepare"):
         release, release_dir = stage_release(args.version, args.release_json_sha256, full=True)
@@ -723,6 +740,7 @@ def decode_context(blob):
 
 def op_deploy(args):
     cfg = config()
+    check_shutdown_window(cfg, "deploy")
     ctx = decode_context(args.context)
     log_path = new_log("deploy")
     with Lock("deploy"):
@@ -949,6 +967,7 @@ def op_resume(args):
 
 def op_capture(args):
     cfg = config()
+    check_shutdown_window(cfg, "capture")
     with Lock("capture"):
         result = recovery.capture(args.kind, False, backup_root=state("backup"), recipient_cert=RECIPIENT_CERT,
                                   producer_key=PRODUCER_KEY, project=PROJECT, tar_mode=cfg["tar_mode"],
