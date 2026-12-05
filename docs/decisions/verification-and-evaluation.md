@@ -3766,10 +3766,9 @@ The content corrections in `04d8426` remain unchanged. No merge, auto-merge,
 protection change, fabricated approval, deployment or full runtime repetition
 is authorized.
 
-
 <a id="ct15-demo-transfer"></a>
 
-## CT15 academic demonstration data materialization and transfer exception — 5 December 2026
+### CT15 academic demonstration data transfer exception — 5 December 2026
 
 Revision `CT15-DEMO-TRANSFER-2026-12-05-r1`, `LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION`.
 The Project Leader's instruction “CodeMastery — One-time Academic Demo Data
@@ -3797,9 +3796,12 @@ REPEATABLE READ snapshot of every classified application table (PostgreSQL COPY
 text, primary-key order, parents before children) plus the referenced MinIO
 objects with their keys, bytes, media types and user metadata, and a manifest of
 format, source revision/provenance, Flyway history, schema/table fingerprints,
-row counts, object lengths and SHA-256. Raw volumes, schema, Flyway history,
-roles, ACLs, MinIO IAM, disposable-target attestation, `.env`/JWT/storage secrets,
-custody and mutation journals are never transferred. `refresh_sessions`,
+row counts, object lengths and SHA-256. Export holds the source application's
+writers quiescent from before the snapshot until object capture completes; if a
+referenced object is missing, the export is refused and no package is written.
+Raw volumes, schema, Flyway history, roles, ACLs, MinIO IAM, disposable-target
+attestation, `.env`/JWT/storage secrets, custody and mutation journals are never
+transferred. `refresh_sessions`,
 `refresh_tokens` and `password_reset_tokens` are excluded; password hashes are
 replaced by a non-credential placeholder. Before each import, every account
 receives a new distinct high-entropy credential generated on the trusted operator
@@ -3849,5 +3851,4 @@ external automation toolkit; no repository file or structure is added.
 Semester 261 academic demonstration and grading, a superseding Leader decision,
 or completion of the single authorized VM import. Any other target, a second VM
 import, data deletion on a VM or general production seeding requires a new
-explicit decision. Author verification of the toolkit and rehearsals remains
-separate from independent review and formal acceptance.
+explicit decision.
