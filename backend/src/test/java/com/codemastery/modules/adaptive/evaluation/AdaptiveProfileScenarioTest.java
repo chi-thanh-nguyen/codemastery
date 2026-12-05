@@ -287,7 +287,13 @@ class AdaptiveProfileScenarioTest {
             case "expected-target" -> ((List<Map<String,Object>>) expected.get("recommendations"))
                     .getLast().put("targetLessonId", UUID.randomUUID().toString());
             case "unknown-field" -> root.put("unknown", true);
-            case "bad-uuid" -> root.put("courseId", "1-1-1-1-1");
+            case "bad-uuid" -> {
+                String canonical = (String) root.get("courseId");
+                String uppercase = canonical.toUpperCase(java.util.Locale.ROOT);
+                assertNotEquals(canonical, uppercase);
+                assertEquals(UUID.fromString(canonical), UUID.fromString(uppercase));
+                root.put("courseId", uppercase);
+            }
             case "duplicate-completion" -> variant.put("completedLessonIds", List.of(lessons.get(7).get("id"), lessons.get(7).get("id")));
             default -> { }
         }
@@ -297,6 +303,10 @@ class AdaptiveProfileScenarioTest {
         byte[] invalid = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         var failure = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> ScenarioLoader.parse(invalid), kind);
         if (kind.endsWith("cycle")) assertEquals("Prerequisite cycle", failure.getMessage());
+        if (kind.equals("bad-uuid")) {
+            assertTrue(failure.getMessage().startsWith("Invalid UUID in courseId:"));
+            assertTrue(failure.getCause().getMessage().startsWith("courseId must be canonical lowercase UUID:"));
+        }
     }
 
     @Nested
