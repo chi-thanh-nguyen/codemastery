@@ -2,85 +2,47 @@ package com.codemastery.modules.adaptive.evaluation;
 
 import com.codemastery.modules.adaptive.application.decision.AdaptiveDecisionEngine;
 import com.codemastery.modules.adaptive.application.decision.AdaptiveDecisionEngine.DecisionContext;
-import com.codemastery.modules.adaptive.application.decision.AdaptiveDecisionService;
 import com.codemastery.modules.adaptive.application.mastery.MasteryCalculator;
 import com.codemastery.modules.adaptive.application.mastery.MasteryCalculator.MasteryEvidenceRate;
 import com.codemastery.modules.adaptive.application.mastery.MasteryCalculator.SkillEvidence;
 import com.codemastery.modules.adaptive.application.mastery.MasteryStateClassifier;
 import com.codemastery.modules.adaptive.application.mastery.MasteryStateClassifier.ClassificationThresholds;
 import com.codemastery.modules.adaptive.application.mastery.MasteryStateClassifier.RationalThreshold;
-import com.codemastery.modules.adaptive.application.mastery.MasteryUpdateService;
-import com.codemastery.modules.adaptive.application.recommendation.RecommendationReasonBuilder;
-import com.codemastery.modules.adaptive.application.recommendation.RecommendationService;
-import com.codemastery.modules.adaptive.application.recommendation.RecommendationService.ExecutionHistory;
 import com.codemastery.modules.adaptive.domain.model.AdaptiveDecision;
 import com.codemastery.modules.adaptive.domain.model.AdaptiveDecision.Recommendation;
 import com.codemastery.modules.adaptive.domain.model.MasteryState;
 import com.codemastery.modules.adaptive.domain.model.MasteryThresholds;
 import com.codemastery.modules.adaptive.domain.model.RecommendationType;
 import com.codemastery.modules.adaptive.domain.model.SkillGraph;
-import com.codemastery.modules.adaptive.domain.repository.LearnerSkillMasteryRepository;
-import com.codemastery.modules.adaptive.domain.repository.SkillRepository;
-import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent;
-import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence;
-import com.codemastery.modules.assessment.application.service.AttemptService;
-import com.codemastery.modules.assessment.application.service.AttemptService.LatestSkillEvidence;
-import com.codemastery.modules.assessment.application.service.QuestionBankService;
-import com.codemastery.modules.assessment.application.service.QuestionBankService.CoverageSnapshot;
-import com.codemastery.modules.course.application.service.LessonProgressService;
-import com.codemastery.modules.course.application.service.LessonProgressService.LearnerCourseState;
 import com.codemastery.support.ScenarioLoader;
 import com.codemastery.support.ScenarioLoader.AdaptiveScenario;
 import com.codemastery.support.ScenarioLoader.DiscriminatingVariantSpec;
-import com.codemastery.support.ScenarioLoader.LearningGainSimulationSpec;
 import com.codemastery.support.ScenarioLoader.PathDivergence;
 import com.codemastery.support.ScenarioLoader.PrerequisiteSpec;
-import com.codemastery.support.ScenarioLoader.SkillEvidenceSpec;
 import com.codemastery.support.ScenarioLoader.SkillSpec;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.mockito.ArgumentCaptor;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.Instant;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 /**
  * QA05 deterministic adaptive scenario verification and CT36 rule-level evaluation across the
  * approved SD03 {@code final-v1} learner profiles (ADR013 §§5–6, §16.1; ADR005 §13.4 B1-O16).
  */
 class AdaptiveProfileScenarioTest {
-
-    private static final Instant T0 = Instant.parse("2026-12-01T08:00:00Z");
 
     private final MasteryCalculator calculator = new MasteryCalculator();
     private final MasteryStateClassifier classifier = new MasteryStateClassifier();
@@ -115,6 +77,9 @@ class AdaptiveProfileScenarioTest {
             assertEquals(mastery, scenario.toMasteryMap(calculator, classifier, alternatePolicy));
         }
 
+        AdaptiveDecision reference = independentOracle(scenario, mastery, Set.of());
+        assertEquals(scenario.expected().toRecommendations(), reference.recommendations());
+        assertEquals(scenario.expected().testOutLessonIds(), reference.testOutLessonIds());
         DecisionContext context = scenario.toDecisionContext(mastery, Set.of());
         AdaptiveDecision decision = decisionEngine.decide(context);
         PathDivergence divergence = scenario.computeDivergence(decision, Set.of());
@@ -126,7 +91,7 @@ class AdaptiveProfileScenarioTest {
     }
 
     @Test
-    void contrastingProfilesProduceDifferentPathsMasteryMapsAndNonBlockingWarnings() {
+    void contrastingProfilesProduceDifferentPathsMasteryMapsAndWarningLists() {
         List<AdaptiveScenario> profiles = ScenarioLoader.loadDefaultProfiles();
         AdaptiveScenario p1 = profiles.get(0);
         AdaptiveScenario p2 = profiles.get(1);
@@ -159,7 +124,7 @@ class AdaptiveProfileScenarioTest {
                         p2Decision.recommendations().getLast().targetLessonId(),
                         p3Decision.recommendations().getLast().targetLessonId()));
 
-        // US-06 no-hard-block: P2 viewing L10 (Loop Control) or L11 (Lists) surfaces prerequisite warnings without denial.
+        // Warning-list verification only; actual Lesson access is exercised in the integrated P2 case.
         DecisionContext p2Context = p2.toDecisionContext(p2Mastery, Set.of());
         UUID l10 = p2.lessons().get(9).id();
         UUID l11 = p2.lessons().get(10).id();
@@ -175,8 +140,12 @@ class AdaptiveProfileScenarioTest {
         DiscriminatingVariantSpec p2r = p2.discriminatingVariant().orElseThrow();
         assertEquals("P2-R", p2r.name());
 
+        Map<UUID, MasteryState> mastery = p2.toMasteryMap(calculator, classifier, p2.toClassificationThresholds());
+        assertEquals(p2.expected().masteryBySkill(), mastery);
+        assertEquals(mastery, p2r.expected().masteryBySkill());
+        assertEquals(p2r.expected().toRecommendations(), independentOracle(p2, mastery, p2r.completedLessonIds()).recommendations());
         AdaptiveDecision decision = decisionEngine.decide(
-                p2.toDecisionContext(p2r.expected().masteryBySkill(), p2r.completedLessonIds()));
+                p2.toDecisionContext(mastery, p2r.completedLessonIds()));
 
         UUID linearNext = p2.firstIncompleteLinearLessonId(decision, p2r.completedLessonIds()).orElseThrow();
         assertEquals(p2r.firstIncompleteLinearLessonId(), linearNext);
@@ -191,110 +160,149 @@ class AdaptiveProfileScenarioTest {
                 () -> assertEquals(p2r.expected().divergence(), p2.computeDivergence(decision, p2r.completedLessonIds())));
     }
 
-    @Test
-    void ruleLevelRoutingCorrectnessCoversAll24EdgesAndDiscriminatingVariants() {
-        AdaptiveScenario topology = ScenarioLoader.load("adaptive-scenarios/p1-strong-foundation.json");
-        List<PrerequisiteSpec> edges = topology.prerequisites();
-        assertEquals(24, edges.size());
-
-        int totalCases = 0;
-        int passedCases = 0;
-
-        for (int index = 0; index < edges.size(); index++) {
-            PrerequisiteSpec edge = edges.get(index);
-            Map<UUID, MasteryState> states = new LinkedHashMap<>();
-            for (SkillSpec skill : topology.skills()) {
-                states.put(skill.id(), MasteryState.MASTERED);
-            }
-            states.put(edge.skillId(), MasteryState.WEAK);
-            states.put(edge.prerequisiteSkillId(), MasteryState.WEAK);
-
-            UUID remedialTarget = topology.lessonIdOfSkill(edge.prerequisiteSkillId());
-            UUID weakLesson = topology.lessonIdOfSkill(edge.skillId());
-            String expectedReason = RecommendationReasonBuilder.remedial(
-                    topology.skillName(edge.skillId()),
-                    topology.skillName(edge.prerequisiteSkillId()));
-            List<UUID> expectedSkips = topology.lessons().stream()
-                    .map(ScenarioLoader.LessonSpec::id)
-                    .filter(id -> !id.equals(remedialTarget) && !id.equals(weakLesson))
-                    .toList();
-
-            // G01..G24
-            AdaptiveDecision gDecision = decisionEngine.decide(topology.toDecisionContext(states, Set.of()));
-            assertEquals(expectedSkips, gDecision.testOutLessonIds(), "G" + (index + 1) + " skips");
-            assertEquals(
-                    new Recommendation(RecommendationType.REMEDIAL, remedialTarget, expectedReason),
-                    gDecision.recommendations().getLast(),
-                    "G" + (index + 1) + " remedial target");
-            assertEquals(0, topology.computeDivergence(gDecision, Set.of()).inserted());
-            totalCases++;
-            passedCases++;
-
-            // G'01..G'24: L(p) manually completed, forcing linear Lambda' next to L(s) while remedial stays L(p).
-            Set<UUID> completed = Set.of(remedialTarget);
-            AdaptiveDecision gPrimeDecision = decisionEngine.decide(topology.toDecisionContext(states, completed));
-            UUID linearNext = topology.firstIncompleteLinearLessonId(gPrimeDecision, completed).orElseThrow();
-            assertEquals(weakLesson, linearNext, "G'" + (index + 1) + " linear Lambda' target");
-            assertNotEquals(linearNext, remedialTarget);
-            assertEquals(expectedSkips, gPrimeDecision.testOutLessonIds(), "G'" + (index + 1) + " skips");
-            assertEquals(
-                    new Recommendation(RecommendationType.REMEDIAL, remedialTarget, expectedReason),
-                    gPrimeDecision.recommendations().getLast(),
-                    "G'" + (index + 1) + " remedial review target");
-            assertEquals(1, topology.computeDivergence(gPrimeDecision, completed).inserted());
-            totalCases++;
-            passedCases++;
-        }
-
-        double accuracyPercent = (passedCases * 100.0) / totalCases;
-        assertEquals(48, totalCases);
-        assertEquals(48, passedCases);
-        assertTrue(accuracyPercent >= 80.0, "Rule-level routing target >= 80%: " + accuracyPercent + "%");
+    static Stream<Arguments> gapCases() {
+        return java.util.stream.IntStream.range(0, 24).boxed().flatMap(index -> Stream.of(
+                Arguments.of(String.format(java.util.Locale.ROOT, "G%02d", index + 1), index, false),
+                Arguments.of(String.format(java.util.Locale.ROOT, "G′%02d", index + 1), index, true)));
     }
 
-    @Test
-    void simulatedLearningGainDemonstratesPipelineTransitionForP2() {
-        AdaptiveScenario p2 = ScenarioLoader.load("adaptive-scenarios/p2-loops-gap.json");
-        LearningGainSimulationSpec sim = p2.learningGainSimulation().orElseThrow();
-        ClassificationThresholds thresholds = p2.toClassificationThresholds();
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("gapCases")
+    void ruleLevelRoutingCorrectness(String name, int index, boolean review) {
+        AdaptiveScenario topology = ScenarioLoader.loadDefaultProfiles().getFirst();
+        // Loader separately pins exact edge identities and table order, rather than merely counting edges.
+        PrerequisiteSpec edge = topology.prerequisites().get(index);
+        Map<UUID, MasteryState> states = new LinkedHashMap<>();
+        for (SkillSpec skill : topology.skills()) states.put(skill.id(), MasteryState.MASTERED);
+        states.put(edge.skillId(), MasteryState.WEAK);
+        states.put(edge.prerequisiteSkillId(), MasteryState.WEAK);
+        UUID target = topology.lessonIdOfSkill(edge.prerequisiteSkillId());
+        UUID weakLesson = topology.lessonIdOfSkill(edge.skillId());
+        Set<UUID> completed = review ? Set.of(target) : Set.of();
+        List<UUID> skips = topology.lessons().stream().map(ScenarioLoader.LessonSpec::id)
+                .filter(l -> !l.equals(target) && !l.equals(weakLesson)).toList();
+        Recommendation expected = new Recommendation(RecommendationType.REMEDIAL, target,
+                remedialReason(topology.skillName(edge.skillId()), topology.skillName(edge.prerequisiteSkillId())));
+        // Check the independently reimplemented contract oracle before running the production engine.
+        var reference = independentOracle(topology, states, completed);
+        assertEquals(expected, reference.recommendations().getLast());
+        assertEquals(skips, reference.testOutLessonIds());
+        AdaptiveDecision actual = decisionEngine.decide(topology.toDecisionContext(states, completed));
+        assertEquals(reference, actual, name);
+        assertEquals(review ? 1 : 0, topology.computeDivergence(actual, completed).inserted());
+        if (review) {
+            assertEquals(weakLesson, topology.firstIncompleteLinearLessonId(actual, completed).orElseThrow());
+            assertNotEquals(weakLesson, actual.recommendations().getLast().targetLessonId());
+        }
+        System.out.println("CT36 rule " + name + " PASS target=" + target + " review=" + review);
+    }
 
-        MasteryEvidenceRate preRate = calculator.calculate(
-                new SkillEvidence(p2.courseId(), sim.skillId(), sim.preCorrect(), sim.preTotal()));
-        MasteryEvidenceRate postRate = calculator.calculate(
-                new SkillEvidence(p2.courseId(), sim.skillId(), sim.postCorrect(), sim.postTotal()));
+    /**
+     * Independent ADR011 §7 reference for the approved one-Lesson/one-Skill dataset.
+     * It walks canonical Lesson indices, with no production routing/resolver/reason helpers.
+     * This author-side reference still requires the distinct CT36 oracle reviewer.
+     */
+    private static AdaptiveDecision independentOracle(AdaptiveScenario s, Map<UUID,MasteryState> states, Set<UUID> completed) {
+        List<UUID> skipped = new java.util.ArrayList<>();
+        List<Recommendation> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            UUID lesson = s.lessons().get(i).id();
+            if (!completed.contains(lesson) && states.get(s.skills().get(i).id()) == MasteryState.MASTERED) {
+                skipped.add(lesson);
+                rows.add(new Recommendation(RecommendationType.SKIP, lesson,
+                        "Tested out: you have mastered every skill in this lesson (\"" + s.skills().get(i).name() + "\")."));
+            }
+        }
+        for (var weak : s.skills()) if (states.get(weak.id()) == MasteryState.WEAK) {
+            Set<UUID> prerequisites = s.prerequisites().stream().filter(e -> e.skillId().equals(weak.id()))
+                    .map(PrerequisiteSpec::prerequisiteSkillId).collect(java.util.stream.Collectors.toSet());
+            for (int i = 0; i < 20; i++) {
+                var prerequisite = s.skills().get(i);
+                if (prerequisites.contains(prerequisite.id()) && states.get(prerequisite.id()) != MasteryState.MASTERED) {
+                    rows.add(new Recommendation(RecommendationType.REMEDIAL, s.lessons().get(i).id(),
+                            remedialReason(weak.name(), prerequisite.name())));
+                    return new AdaptiveDecision(skipped, rows);
+                }
+            }
+        }
+        for (var lesson : s.lessons()) if (!completed.contains(lesson.id()) && !skipped.contains(lesson.id())) {
+            rows.add(new Recommendation(RecommendationType.CONTINUE, lesson.id(), "Continue with the next lesson in the course order."));
+            break;
+        }
+        return new AdaptiveDecision(skipped, rows);
+    }
 
-        MasteryState preState = classifier.classify(preRate, thresholds);
-        MasteryState postState = classifier.classify(postRate, thresholds);
-        double preScore = (double) preRate.correctCount() / preRate.answeredCount();
-        double postScore = (double) postRate.correctCount() / postRate.answeredCount();
-        double gain = postScore - preScore;
+    static Stream<String> malformedFixtures() {
+        return Stream.of("cycle", "multi-cycle", "long-cycle", "edge-order", "edge-id", "edge-duplicate", "foreign-edge", "lesson-id",
+                "chapter-id", "lesson-order", "mapping", "mapping-duplicate", "skill-name", "skill-id",
+                "dataset", "policy", "profile-identity", "placement-scope", "negative-count", "fractional-count",
+                "variant-mastery", "variant-completion", "gain-quiz", "gain-count", "expected-target",
+                "duplicate-field", "unknown-field", "trailing-json", "bad-uuid", "duplicate-completion");
+    }
 
-        assertAll(
-                () -> assertEquals(sim.expectedPreState(), preState),
-                () -> assertEquals(sim.expectedPostState(), postState),
-                () -> assertEquals(0.0, preScore, 1e-9),
-                () -> assertEquals(1.0, postScore, 1e-9),
-                () -> assertEquals(1.0, gain, 1e-9),
-                () -> assertFalse(sim.completedLessonIds().isEmpty()));
+    @ParameterizedTest(name = "loader rejects {0}")
+    @MethodSource("malformedFixtures")
+    @SuppressWarnings("unchecked")
+    void rejectsMalformedAndDriftingFixtures(String kind) throws Exception {
+        var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        byte[] bytes;
+        try (var in = getClass().getClassLoader().getResourceAsStream("adaptive-scenarios/p2-loops-gap.json")) {
+            bytes = in.readAllBytes();
+        }
+        Map<String, Object> root = mapper.readValue(bytes, Map.class);
+        var edges = (List<Map<String, Object>>) root.get("prerequisites");
+        var lessons = (List<Map<String, Object>>) root.get("lessons");
+        var skills = (List<Map<String, Object>>) root.get("skills");
+        var mappings = (List<Map<String, Object>>) root.get("mappings");
+        var evidence = (List<Map<String, Object>>) root.get("placementEvidence");
+        var variant = (Map<String, Object>) root.get("discriminatingVariant");
+        var gain = (Map<String, Object>) root.get("learningGainSimulation");
+        var expected = (Map<String, Object>) root.get("expected");
+        switch (kind) {
+            case "cycle" -> edges.getFirst().put("prerequisiteSkillId", edges.getFirst().get("skillId"));
+            case "multi-cycle" -> edges.getFirst().put("prerequisiteSkillId", skills.get(2).get("id"));
+            case "long-cycle" -> edges.getFirst().put("prerequisiteSkillId", skills.get(19).get("id"));
+            case "edge-order" -> java.util.Collections.swap(edges, 9, 10);
+            case "edge-id" -> edges.getFirst().put("id", UUID.randomUUID().toString());
+            case "edge-duplicate" -> edges.add(new LinkedHashMap<>(edges.getFirst()));
+            case "foreign-edge" -> edges.getFirst().put("skillId", UUID.randomUUID().toString());
+            case "lesson-id" -> lessons.getFirst().put("id", UUID.randomUUID().toString());
+            case "chapter-id" -> lessons.getFirst().put("chapterId", UUID.randomUUID().toString());
+            case "lesson-order" -> java.util.Collections.swap(lessons, 0, 1);
+            case "mapping" -> mappings.getFirst().put("lessonId", lessons.get(1).get("id"));
+            case "mapping-duplicate" -> mappings.set(1, new LinkedHashMap<>(mappings.getFirst()));
+            case "skill-name" -> skills.getFirst().put("name", "Wrong name");
+            case "skill-id" -> skills.getFirst().put("id", skills.get(1).get("id"));
+            case "dataset" -> root.put("dataset", "invented-v1");
+            case "policy" -> ((Map<String, Object>) root.get("policy")).put("minimumQuestionsPerSkill", 7);
+            case "profile-identity" -> root.put("learnerId", UUID.randomUUID().toString());
+            case "placement-scope" -> evidence.getFirst().put("skillId", skills.get(10).get("id"));
+            case "negative-count" -> evidence.getFirst().put("correctCount", -1);
+            case "fractional-count" -> evidence.getFirst().put("answeredCount", 2.5);
+            case "variant-mastery" -> ((Map<String,Object>) ((Map<String,Object>) variant.get("expected"))
+                    .get("masteryBySkill")).put((String) skills.get(7).get("id"), "learning");
+            case "variant-completion" -> variant.put("completedLessonIds", List.of(lessons.get(8).get("id")));
+            case "gain-quiz" -> gain.put("quizId", root.get("placementQuizId"));
+            case "gain-count" -> gain.put("postCorrect", 5);
+            case "expected-target" -> ((List<Map<String,Object>>) expected.get("recommendations"))
+                    .getLast().put("targetLessonId", UUID.randomUUID().toString());
+            case "unknown-field" -> root.put("unknown", true);
+            case "bad-uuid" -> root.put("courseId", "1-1-1-1-1");
+            case "duplicate-completion" -> variant.put("completedLessonIds", List.of(lessons.get(7).get("id"), lessons.get(7).get("id")));
+            default -> { }
+        }
+        String text = mapper.writeValueAsString(root);
+        if (kind.equals("duplicate-field")) text = text.replaceFirst("\\{", "{\"dataset\":\"final-v1\",");
+        if (kind.equals("trailing-json")) text += " {}";
+        byte[] invalid = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> ScenarioLoader.parse(invalid), kind);
+        if (kind.endsWith("cycle")) assertEquals("Prerequisite cycle", failure.getMessage());
     }
 
     @Nested
-    class MasteryUpdateAndSmallSampleSensitivity {
+    class ClassificationAndSmallSampleControls {
 
-        @BeforeEach
-        void setUpExecutionTransaction() {
-            TransactionSynchronizationManager.setActualTransactionActive(true);
-            TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
-            TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(
-                    TransactionDefinition.ISOLATION_READ_COMMITTED);
-        }
-
-        @AfterEach
-        void clearTransactionState() {
-            TransactionSynchronizationManager.clear();
-        }
-
-        static Stream<Arguments> m01ToM06AndB1O16Cases() {
+        static Stream<Arguments> classificationBoundaryControls() {
             return Stream.of(
                     // M01, M02 (6-question final-v1 policy 1/2, 4/5)
                     Arguments.of("M01 all-correct 6/6", 6, 6, 1, 2, 4, 5, MasteryState.MASTERED),
@@ -313,8 +321,8 @@ class AdaptiveProfileScenarioTest {
         }
 
         @ParameterizedTest(name = "{0}")
-        @MethodSource("m01ToM06AndB1O16Cases")
-        void classifiesMasteryOraclesM01ToM04M09AndB1O16(
+        @MethodSource("classificationBoundaryControls")
+        void classifiesBoundaryControlsWithoutClaimingIntegratedEvidence(
                 String label,
                 int correct,
                 int total,
@@ -331,180 +339,19 @@ class AdaptiveProfileScenarioTest {
         }
 
         @Test
-        void m05M06M09NaAndM10SmallSampleAndBankSizeSensitivity() {
-            UUID courseId = UUID.randomUUID();
-            UUID skillId = UUID.randomUUID();
-            ClassificationThresholds finalPolicy = thresholds(1, 2, 4, 5);
-
-            // M05: repeated alternation follows latest attempt only (Mastered -> Weak -> Mastered).
-            assertEquals(MasteryState.MASTERED,
-                    classifier.classify(calculator.calculate(new SkillEvidence(courseId, skillId, 1, 1)), finalPolicy));
-            assertEquals(MasteryState.WEAK,
-                    classifier.classify(calculator.calculate(new SkillEvidence(courseId, skillId, 0, 1)), finalPolicy));
-            assertEquals(MasteryState.MASTERED,
-                    classifier.classify(calculator.calculate(new SkillEvidence(courseId, skillId, 1, 1)), finalPolicy));
-
-            // M06: large older 100/100 sample replaced by newer 0/1 sample -> Weak.
-            assertEquals(MasteryState.MASTERED,
-                    classifier.classify(calculator.calculate(new SkillEvidence(courseId, skillId, 100, 100)), finalPolicy));
-            assertEquals(MasteryState.WEAK,
-                    classifier.classify(calculator.calculate(new SkillEvidence(courseId, skillId, 0, 1)), finalPolicy));
-
-            // M09 N/A case: for weak = 2/5, mastered = 1/2 on 6 questions, no integer k satisfies 2/5 <= k/6 < 1/2.
-            ClassificationThresholds noLearningBucket = thresholds(2, 5, 1, 2);
+        void policyWithoutAnIntegerLearningBucketHasNoApplicableM09Score() {
+            var policy = thresholds(2, 5, 1, 2);
             for (int k = 0; k <= 6; k++) {
-                MasteryState state = classifier.classify(
-                        calculator.calculate(new SkillEvidence(courseId, skillId, k, 6)), noLearningBucket);
-                assertNotEquals(MasteryState.LEARNING, state, "No k in 0..6 yields Learning for 2/5..1/2");
+                assertNotEquals(MasteryState.LEARNING, classifier.classify(calculator.calculate(
+                        new SkillEvidence(UUID.randomUUID(), UUID.randomUUID(), k, 6)), policy));
             }
-
-            // M10: changing minimumQuestionsPerSkill (n = 6 -> n = 100) without a new attempt changes no classification.
-            MasteryThresholds n6 = new MasteryThresholds(1, 2, 4, 5, 6);
-            MasteryThresholds n100 = new MasteryThresholds(1, 2, 4, 5, 100);
-            MasteryEvidenceRate sample = calculator.calculate(new SkillEvidence(courseId, skillId, 1, 1));
-            assertEquals(
-                    classifier.classify(sample, toClassificationThresholds(n6)),
-                    classifier.classify(sample, toClassificationThresholds(n100)));
         }
+    }
 
-        @Test
-        void m07AndM08PreserveUnassessedSkillsThroughMasteryUpdateService() {
-            AdaptiveScenario p2 = ScenarioLoader.load("adaptive-scenarios/p2-loops-gap.json");
-
-            LessonProgressService lessonProgress = mock(LessonProgressService.class);
-            SkillRepository skills = mock(SkillRepository.class);
-            AttemptService attempts = mock(AttemptService.class);
-            LearnerSkillMasteryRepository masteries = mock(LearnerSkillMasteryRepository.class);
-            QuestionBankService questionBank = mock(QuestionBankService.class);
-            RecommendationService recommendations = mock(RecommendationService.class);
-            AdaptiveDecisionService decisionService = mock(AdaptiveDecisionService.class);
-
-            MasteryUpdateService service = new MasteryUpdateService(
-                    lessonProgress, skills, attempts, masteries, questionBank, recommendations, decisionService);
-
-            Map<UUID, Long> fullCoverage = p2.skills().stream()
-                    .collect(Collectors.toMap(SkillSpec::id, ignored -> 6L));
-            Set<UUID> allSkills = p2.skills().stream().map(SkillSpec::id).collect(Collectors.toSet());
-
-            when(skills.findSkills(p2.courseId())).thenReturn(p2.toSkillModels());
-            when(skills.findPrerequisites(p2.courseId())).thenReturn(p2.toPrerequisiteModels());
-            when(skills.findMappingsForSkills(allSkills)).thenReturn(p2.toMappingModels());
-            when(questionBank.readCoverageForExecution(p2.courseId(), allSkills))
-                    .thenReturn(new CoverageSnapshot(p2.courseId(), fullCoverage));
-            when(recommendations.readExecutionHistory(p2.courseId(), p2.learnerId()))
-                    .thenReturn(new ExecutionHistory(Optional.empty(), Optional.empty()));
-
-            // M08: placement quiz assesses S01..S10 only; S11..S20 remain untouched (Unknown).
-            when(lessonProgress.readExecutionState(p2.courseId(), p2.learnerId())).thenReturn(new LearnerCourseState(
-                    p2.courseId(), p2.learnerId(), p2.enrollmentId(), "active", true,
-                    p2.toCoursePolicyMap(), p2.toLessonStates(Set.of(), Set.of())));
-
-            Map<UUID, AttemptService.SkillEvidence> placementLatest = new LinkedHashMap<>();
-            List<AnswerEvidence> placementAnswers = new java.util.ArrayList<>();
-            int pos = 1;
-            for (SkillEvidenceSpec spec : p2.placementEvidence()) {
-                placementLatest.put(spec.skillId(), skillEvidence(
-                        spec.skillId(), p2.placementQuizId(), spec.correctCount(), spec.answeredCount()));
-                for (int i = 0; i < spec.answeredCount(); i++) {
-                    placementAnswers.add(new AnswerEvidence(
-                            UUID.randomUUID(), pos++, spec.skillId(), i < spec.correctCount()));
-                }
-            }
-            Set<UUID> assessedPlacement = placementLatest.keySet();
-            when(attempts.readLatestSkillEvidence(p2.courseId(), p2.learnerId(), assessedPlacement))
-                    .thenReturn(new LatestSkillEvidence(p2.courseId(), p2.learnerId(), placementLatest));
-            when(masteries.findStates(p2.learnerId(), allSkills))
-                    .thenReturn(onlyStoredStates(p2.expected().masteryBySkill()));
-
-            service.applySubmittedEvidence(new QuizSubmittedEvent(
-                    UUID.randomUUID(), p2.learnerId(), p2.courseId(), p2.placementQuizId(), "diagnostic",
-                    1, T0, T0.plusSeconds(1800), T0.plusSeconds(300), placementAnswers));
-
-            for (int i = 0; i < 7; i++) {
-                verify(masteries).storeState(p2.learnerId(), p2.skills().get(i).id(), MasteryState.MASTERED);
-            }
-            for (int i = 7; i < 10; i++) {
-                verify(masteries).storeState(p2.learnerId(), p2.skills().get(i).id(), MasteryState.WEAK);
-            }
-            for (int i = 10; i < 20; i++) {
-                verify(masteries, never()).storeState(eq(p2.learnerId()), eq(p2.skills().get(i).id()), any());
-            }
-
-            ArgumentCaptor<AdaptiveDecision> decisionCaptor = ArgumentCaptor.forClass(AdaptiveDecision.class);
-            verify(decisionService).recordAndPublish(
-                    any(), eq(p2.enrollmentId()), decisionCaptor.capture(), any(), any());
-            assertEquals(p2.expected().toRecommendations(), decisionCaptor.getValue().recommendations());
-
-            // M07: practice quiz assesses S10 only -> only S10 is updated; S08, S09 and S11..S20 retain prior state.
-            UUID s10 = p2.skills().get(9).id();
-            UUID practiceS10 = p2.learningGainSimulation().orElseThrow().quizId();
-            when(attempts.readLatestSkillEvidence(p2.courseId(), p2.learnerId(), Set.of(s10)))
-                    .thenReturn(new LatestSkillEvidence(p2.courseId(), p2.learnerId(),
-                            Map.of(s10, skillEvidence(s10, practiceS10, 6, 6))));
-            Map<UUID, MasteryState> afterS10 = new LinkedHashMap<>(onlyStoredStates(p2.expected().masteryBySkill()));
-            afterS10.put(s10, MasteryState.MASTERED);
-            when(masteries.findStates(p2.learnerId(), allSkills)).thenReturn(afterS10);
-
-            List<AnswerEvidence> s10Answers = List.of(
-                    new AnswerEvidence(UUID.randomUUID(), 1, s10, true),
-                    new AnswerEvidence(UUID.randomUUID(), 2, s10, true),
-                    new AnswerEvidence(UUID.randomUUID(), 3, s10, true),
-                    new AnswerEvidence(UUID.randomUUID(), 4, s10, true),
-                    new AnswerEvidence(UUID.randomUUID(), 5, s10, true),
-                    new AnswerEvidence(UUID.randomUUID(), 6, s10, true));
-
-            service.applySubmittedEvidence(new QuizSubmittedEvent(
-                    UUID.randomUUID(), p2.learnerId(), p2.courseId(), practiceS10, "practice",
-                    1, T0.plusSeconds(3600), T0.plusSeconds(4200), T0.plusSeconds(3900), s10Answers));
-
-            verify(masteries).storeState(p2.learnerId(), s10, MasteryState.MASTERED);
-            UUID s08 = p2.skills().get(7).id();
-            verify(masteries, never()).storeState(p2.learnerId(), s08, MasteryState.MASTERED);
-        }
-
-        @Test
-        void m11OrdersEqualSubmittedAtDeterministicallyByStartedAtQuizIdAndAttemptNumber() {
-            // ADR005 §6.1 lexicographic tuple: (submitted_at, started_at, lowercase quiz_id, attempt_number) ascending.
-            Comparator<AttemptTuple> tupleOrder = Comparator
-                    .comparing(AttemptTuple::submittedAt)
-                    .thenComparing(AttemptTuple::startedAt)
-                    .thenComparing(tuple -> tuple.quizId().toString().toLowerCase(Locale.ROOT))
-                    .thenComparingInt(AttemptTuple::attemptNumber);
-
-            UUID quizLower = UUID.fromString("00000000-0000-4000-8000-00000000000a");
-            UUID quizUpper = UUID.fromString("00000000-0000-4000-8000-00000000000b");
-            Instant submitted = T0.plusSeconds(600);
-
-            AttemptTuple earlierStart = new AttemptTuple(submitted, T0, quizUpper, 9, 6, 6);
-            AttemptTuple sameStartSmallerQuiz = new AttemptTuple(submitted, T0.plusSeconds(60), quizLower, 5, 6, 6);
-            AttemptTuple sameStartLargerQuizLowerNum = new AttemptTuple(submitted, T0.plusSeconds(60), quizUpper, 1, 6, 6);
-            AttemptTuple sameStartLargerQuizHigherNum = new AttemptTuple(submitted, T0.plusSeconds(60), quizUpper, 2, 0, 1);
-
-            AttemptTuple selected = Stream.of(
-                            earlierStart,
-                            sameStartSmallerQuiz,
-                            sameStartLargerQuizLowerNum,
-                            sameStartLargerQuizHigherNum)
-                    .max(tupleOrder)
-                    .orElseThrow();
-
-            assertEquals(sameStartLargerQuizHigherNum, selected);
-            ClassificationThresholds thresholds = thresholds(1, 2, 4, 5);
-            MasteryState state = classifier.classify(
-                    calculator.calculate(new SkillEvidence(
-                            UUID.randomUUID(), UUID.randomUUID(), selected.correct(), selected.total())),
-                    thresholds);
-            assertEquals(MasteryState.WEAK, state);
-        }
-
-        private record AttemptTuple(
-                Instant submittedAt,
-                Instant startedAt,
-                UUID quizId,
-                int attemptNumber,
-                int correct,
-                int total) {
-        }
+    /** CT36/CT07 reason oracle, deliberately independent of RecommendationReasonBuilder. */
+    private static String remedialReason(String skill, String prerequisite) {
+        return "Review this lesson first: your skill \"" + skill
+                + "\" is Weak and its prerequisite \"" + prerequisite + "\" is not yet Mastered.";
     }
 
     private static ClassificationThresholds thresholds(
@@ -522,22 +369,4 @@ class AdaptiveProfileScenarioTest {
                 thresholds.masteredDenominator());
     }
 
-    private static Map<UUID, MasteryState> onlyStoredStates(Map<UUID, MasteryState> full) {
-        Map<UUID, MasteryState> stored = new LinkedHashMap<>();
-        full.forEach((skillId, state) -> {
-            if (state != MasteryState.UNKNOWN) {
-                stored.put(skillId, state);
-            }
-        });
-        return Map.copyOf(stored);
-    }
-
-    private static AttemptService.SkillEvidence skillEvidence(
-            UUID skillId, UUID quizId, int correct, int total) {
-        BigDecimal percentage = BigDecimal.valueOf(correct)
-                .multiply(BigDecimal.valueOf(100))
-                .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
-        return new AttemptService.SkillEvidence(
-                skillId, UUID.randomUUID(), quizId, 1, T0, T0.plusSeconds(300), correct, total, percentage);
-    }
 }

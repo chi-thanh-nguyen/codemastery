@@ -88,12 +88,16 @@ public final class ScenarioLoader {
         if (resourcePath == null || resourcePath.isBlank()) {
             throw new IllegalArgumentException("resourcePath must not be blank");
         }
-        byte[] bytes = readResourceBytes(resourcePath);
+        return parse(readResourceBytes(resourcePath));
+    }
+
+    /** Parses the same strict format used by resource loading, including invalid-fixture controls. */
+    public static AdaptiveScenario parse(byte[] bytes) {
         JsonNode root;
         try {
             root = JSON.readTree(bytes);
         } catch (JacksonException invalid) {
-            throw new IllegalArgumentException("Malformed scenario JSON: " + resourcePath, invalid);
+            throw new IllegalArgumentException("Malformed scenario JSON", invalid);
         }
         requireObjectWithExactFields(root, ROOT_FIELDS, "scenario root");
 
@@ -114,10 +118,131 @@ public final class ScenarioLoader {
         Optional<DiscriminatingVariantSpec> discriminatingVariant = parseVariant(root.get("discriminatingVariant"), skills);
         Optional<LearningGainSimulationSpec> learningGainSimulation = parseLearningGain(root.get("learningGainSimulation"));
 
-        return new AdaptiveScenario(
+        AdaptiveScenario scenario = new AdaptiveScenario(
                 profileId, displayName, dataset, courseId, learnerId, enrollmentId, placementQuizId,
                 policy, lessons, skills, prerequisites, mappings, placementEvidence,
                 expected, discriminatingVariant, learningGainSimulation);
+        validate(scenario);
+        return scenario;
+    }
+
+    /** Exact ADR013 §4.2 numbering, independent of the order supplied in JSON. */
+    private static final List<String> CANONICAL_EDGES = List.of(
+            "2>1", "3>2", "4>2", "5>3", "5>4", "6>3", "7>6", "8>7", "9>7", "10>8",
+            "10>9", "11>9", "12>9", "12>11", "13>11", "14>11", "15>7", "16>15", "17>16",
+            "18>4", "18>9", "19>15", "20>9", "20>19");
+    private static final List<String> SKILL_NAMES = List.of(
+            "Program Output", "Variables and Assignment", "Numbers and Arithmetic", "Strings",
+            "Input and Type Conversion", "Booleans and Comparisons", "Conditionals", "While Loops",
+            "For Loops", "Loop Control", "Lists", "List Iteration Patterns", "Tuples and Sets",
+            "Dictionaries", "Functions", "Parameters and Return Values", "Variable Scope",
+            "String Methods and Formatting", "Exceptions", "File Input and Output");
+
+    /** ADR013 URL-namespace UUIDv5; no dependency on a production identity generator. */
+    public static UUID finalId(String key) {
+        try {
+            var sha1 = java.security.MessageDigest.getInstance("SHA-1");
+            var ns = UUID.fromString("6ba7b811-9dad-11d1-80b4-00c04fd430c8");
+            sha1.update(java.nio.ByteBuffer.allocate(16).putLong(ns.getMostSignificantBits())
+                    .putLong(ns.getLeastSignificantBits()).array());
+            byte[] hash = sha1.digest(("https://codemastery.test/final-v1/" + key)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            hash[6] = (byte) ((hash[6] & 15) | 0x50);
+            hash[8] = (byte) ((hash[8] & 63) | 0x80);
+            var b = java.nio.ByteBuffer.wrap(hash);
+            return new UUID(b.getLong(), b.getLong());
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    private static void require(boolean valid, String message) {
+        if (!valid) throw new IllegalArgumentException(message);
+    }
+
+    private static void validate(AdaptiveScenario s) {
+        require(s.dataset().equals("final-v1"), "Expected final-v1 dataset");
+        int profile = switch (s.profileId()) {
+            case "p1-strong-foundation" -> 1;
+            case "p2-loops-gap" -> 2;
+            case "p3-complete-beginner" -> 3;
+            default -> throw new IllegalArgumentException("Unknown canonical profile");
+        };
+        require(s.courseId().equals(finalId("course/python")), "Noncanonical course identity");
+        require(s.learnerId().equals(finalId("user/p" + profile)), "Noncanonical learner identity");
+        require(s.enrollmentId().equals(finalId("user/p" + profile + "/enrollment/course/python")), "Noncanonical enrollment identity");
+        require(s.placementQuizId().equals(finalId("course/python/quiz/placement")), "Noncanonical placement identity");
+        require(s.policy().equals(new MasteryThresholds(1, 2, 4, 5, 6)), "Expected recorded demonstration policy");
+        require(s.lessons().size() == 20 && s.skills().size() == 20 && s.mappings().size() == 20,
+                "Expected twenty canonical Lessons, Skills and mappings");
+        Set<UUID> identities = new HashSet<>();
+        Set<String> relations = new HashSet<>();
+        Set<UUID> skillIds = s.skills().stream().map(SkillSpec::id).collect(java.util.stream.Collectors.toSet());
+        Map<UUID, List<UUID>> adjacency = new LinkedHashMap<>();
+        for (PrerequisiteSpec e : s.prerequisites()) {
+            require(identities.add(e.id()) && relations.add(e.skillId() + ">" + e.prerequisiteSkillId()),
+                    "Duplicate prerequisite identity or relationship");
+            require(skillIds.contains(e.skillId()) && skillIds.contains(e.prerequisiteSkillId()), "Foreign prerequisite");
+            adjacency.computeIfAbsent(e.skillId(), ignored -> new ArrayList<>()).add(e.prerequisiteSkillId());
+        }
+        for (UUID skill : skillIds) rejectCycle(skill, adjacency, new HashSet<>(), new HashSet<>());
+        require(s.prerequisites().size() == CANONICAL_EDGES.size(), "Expected 24 prerequisites");
+        for (int i = 0; i < CANONICAL_EDGES.size(); i++) {
+            String[] pair = CANONICAL_EDGES.get(i).split(">");
+            String a = String.format(java.util.Locale.ROOT, "S%02d", Integer.parseInt(pair[0]));
+            String b = String.format(java.util.Locale.ROOT, "S%02d", Integer.parseInt(pair[1]));
+            var e = s.prerequisites().get(i);
+            require(e.equals(new PrerequisiteSpec(finalId("course/python/skill/" + a + "/prerequisite/" + b),
+                    finalId("course/python/skill/" + a), finalId("course/python/skill/" + b))), "Canonical edge order/identity drift");
+        }
+        int index = 0;
+        int[] sizes = {5, 2, 3, 4, 3, 3};
+        for (int ch = 1; ch <= sizes.length; ch++) for (int pos = 1; pos <= sizes[ch - 1]; pos++, index++) {
+            String key = "course/python/chapter/" + ch + "/lesson/" + pos;
+            String sk = String.format(java.util.Locale.ROOT, "S%02d", index + 1);
+            var l = s.lessons().get(index); var skill = s.skills().get(index); var m = s.mappings().get(index);
+            require(l.id().equals(finalId(key)) && l.chapterId().equals(finalId("course/python/chapter/" + ch))
+                    && l.chapterPosition() == ch && l.lessonPosition() == pos && l.title().equals(SKILL_NAMES.get(index)),
+                    "Canonical Lesson/chapter topology drift");
+            require(skill.id().equals(finalId("course/python/skill/" + sk)) && skill.name().equals(SKILL_NAMES.get(index)),
+                    "Canonical Skill drift");
+            require(m.equals(new LessonMappingSpec(finalId(key + "/skill/" + sk), l.id(), skill.id())), "Canonical mapping drift");
+        }
+        require(s.placementEvidence().size() == 10, "Placement must assess S01-S10 only");
+        for (int i = 0; i < 10; i++) {
+            var e = s.placementEvidence().get(i);
+            int correct = profile == 1 || profile == 2 && i < 7 ? 2 : 0;
+            require(e.equals(new SkillEvidenceSpec(s.skills().get(i).id(), correct, 2)), "Canonical placement script drift");
+        }
+        Set<UUID> lessons = s.lessons().stream().map(LessonSpec::id).collect(java.util.stream.Collectors.toSet());
+        validateExpected(s.expected(), lessons);
+        require(s.discriminatingVariant().isPresent() == (profile == 2)
+                && s.learningGainSimulation().isPresent() == (profile == 2), "P2-only extension mismatch");
+        s.discriminatingVariant().ifPresent(v -> {
+            require(v.name().equals("P2-R") && v.completedLessonIds().equals(Set.of(s.lessons().get(7).id()))
+                    && v.firstIncompleteLinearLessonId().equals(s.lessons().get(8).id()), "P2-R completion drift");
+            require(v.expected().masteryBySkill().equals(s.expected().masteryBySkill()), "P2-R must retain P2 mastery");
+            validateExpected(v.expected(), lessons);
+        });
+        s.learningGainSimulation().ifPresent(v -> require(v.quizId().equals(finalId("course/python/quiz/practice/S10"))
+                && v.skillId().equals(s.skills().get(9).id())
+                && v.completedLessonIds().equals(Set.of(s.lessons().get(7).id(), s.lessons().get(9).id()))
+                && v.preCorrect() == 0 && v.preTotal() == 6 && v.postCorrect() == 6 && v.postTotal() == 6
+                && v.expectedPreState() == MasteryState.WEAK && v.expectedPostState() == MasteryState.MASTERED,
+                "Learning-gain script drift"));
+    }
+
+    private static void validateExpected(ExpectedOutcome e, Set<UUID> lessons) {
+        require(lessons.containsAll(e.testOutLessonIds()), "Unknown expected skip Lesson");
+        require(e.recommendations().stream().allMatch(r -> lessons.contains(r.targetLessonId())), "Unknown recommendation target");
+        require(e.divergence().skipped() == e.testOutLessonIds().size(), "Skip measure mismatch");
+    }
+
+    private static void rejectCycle(UUID skill, Map<UUID, List<UUID>> edges, Set<UUID> active, Set<UUID> done) {
+        if (done.contains(skill)) return;
+        require(active.add(skill), "Prerequisite cycle");
+        for (UUID p : edges.getOrDefault(skill, List.of())) rejectCycle(p, edges, active, done);
+        active.remove(skill); done.add(skill);
     }
 
     private static byte[] readResourceBytes(String resourcePath) {
@@ -280,7 +405,7 @@ public final class ScenarioLoader {
         int skipped = requireNonNegativeInt(node.get("skipped"), "divergence.skipped");
         int inserted = requireNonNegativeInt(node.get("inserted"), "divergence.inserted");
         int total = requireNonNegativeInt(node.get("total"), "divergence.total");
-        if (skipped + inserted != total) {
+        if ((long) skipped + inserted != total) {
             throw new IllegalArgumentException("divergence.total must equal skipped + inserted");
         }
         return new PathDivergence(skipped, inserted, total);
@@ -332,6 +457,7 @@ public final class ScenarioLoader {
         for (JsonNode item : array) {
             ids.add(requireUuid(item, context + "[]"));
         }
+        require(new HashSet<>(ids).size() == ids.size(), "Duplicate UUID relationship");
         return List.copyOf(ids);
     }
 
