@@ -145,6 +145,17 @@ verify_archive() {
   log "deploy.sh verify_archive accepts $(basename "$archive") for the containerd and graph-driver stores."
 }
 
+# The current tooling owns this policy even when SOURCE predates upload binding.
+ingress_contract() {
+  local source="$1" tooling="$2" revision="$3" origin="$4"
+  local ingress_fixture="codemastery-qualification/ingress-local:${revision:0:12}"
+  quiet_build ingress-fixture --platform linux/amd64 --target runtime -t "$ingress_fixture" "$source/frontend"
+  FRONTEND_RELEASE_IMAGE="$(candidate_ref frontend "$revision")" \
+    FRONTEND_LOCAL_IMAGE="$ingress_fixture" INGRESS_TEST_HOST="${origin#https://}" \
+    EXPECTED_UPLOAD_SIZE_BYTES="${MAX_UPLOAD_SIZE:?explicit upload bytes required}" \
+    bash "$tooling/infrastructure/vm/tests/test-ingress-stub-backend.sh"
+}
+
 # ---------------------------------------------------------------------------
 qualify() {
   local source="$1" tooling="$2" out="$3" revision="$4" origin="$5" archive store service ref want got pin
@@ -198,11 +209,7 @@ qualify() {
 
   hardening "$(candidate_ref frontend "$revision")" "$(candidate_ref backend "$revision")" "$(candidate_ref minio "$revision")" "$origin"
   record Q05-image-hardening "Frontend UID 101 with root-owned read-only Nginx configuration and the baked origin; no setuid/setgid file in backend, frontend or MinIO server" "release.sh"
-  local ingress_fixture="codemastery-qualification/ingress-local:${revision:0:12}"
-  quiet_build ingress-fixture --platform linux/amd64 --target runtime -t "$ingress_fixture" "$source/frontend"
-  FRONTEND_RELEASE_IMAGE="$(candidate_ref frontend "$revision")" \
-    FRONTEND_LOCAL_IMAGE="$ingress_fixture" INGRESS_TEST_HOST="${origin#https://}" \
-    bash "$source/infrastructure/vm/tests/test-ingress-stub-backend.sh"
+  ingress_contract "$source" "$tooling" "$revision" "$origin"
   record Q06-ingress-contract "Exact release ingress preserves conditional headers and the explicit multipart request limit" "infrastructure/vm/tests/test-ingress-stub-backend.sh"
 
   printf '%s\n' "${entries[@]}" | python3 -c 'import json,sys; json.dump([json.loads(l) for l in sys.stdin if l.strip()], open(sys.argv[1], "w"), indent=2)' "$results"

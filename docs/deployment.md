@@ -61,7 +61,8 @@ each uses
 `APP_*` names in `.env.example`. These dormant values require feature/workload
 qualification before enablement; preparing the file does not restart containers.
 
-After human integration of the packet-filter evidence, set
+After PF-1 has a verified disposition and human integration of the packet-filter
+evidence is complete, set
 `PACKET_FILTER_VERIFICATION` to its immutable merged-record URL, retain Issue #70's
 `PUBLIC_EXPOSURE_AUTHORIZATION`, and run/approve **Deploy / main / verify**.
 [PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349) records setup,

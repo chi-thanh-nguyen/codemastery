@@ -31,7 +31,8 @@ following this document's maintenance history.
 
 Future candidates require repository `MAX_UPLOAD_SIZE` in explicit bytes; see
 [CT09.config](decisions/runtime-and-storage.md#delegated-production-upload-selection--5-december-2026)
-for the selected cap and framing rule. Qualification tests the archived ingress;
+for the selected cap and framing rule. The current tooling tests the archived
+ingress and refuses missing/mismatched upload binding even for an older source;
 promotion smoke uses the admitted manifest value. Legacy packages keep their own
 verifiers and gain no retroactive upload qualification.
 

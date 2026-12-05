@@ -51,13 +51,14 @@ access disabled and network default deny except the current operator IP. Store
 only ciphertext, signed manifest and completion marker there. Preserve independent
 workstation custody; the VM deployment identity has no storage permission.
 
-The Leader-approved target is USD 1/month. Resource-filtered budget
+The [Leader-approved target](decisions/release-and-deployment.md#delegated-readiness-hardening--5-december-2026)
+is USD 1/month. Resource-filtered budget
 `codemastery-recovery-monthly` tracks that amount through 1 December 2027 without
 notifications or a hard spending cap. Review Cost Management usage and renew the
 budget before expiry; obtain approval before increasing cost or retention scope.
 
 After full independent/cloud restore receipt and the staging TLS challenge pass,
-enable the respective VM timers. Capture retains eight hours at 06:00/14:00/22:00
+enable the respective VM timers. Capture retains eight hours at 05:00/13:00/21:00
 UTC, avoiding the existing 00:00 shutdown; TLS checks run at 03:30 UTC. Keep
 `ops.conf.shutdown_utc` synchronized with Azure: the VM refuses capture/prepare/
 deploy within two hours of shutdown, including a late persistent invocation.

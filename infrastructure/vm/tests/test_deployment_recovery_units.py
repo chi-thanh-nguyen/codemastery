@@ -13,6 +13,7 @@ import http.server
 import io
 import json
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -838,6 +839,18 @@ class ManualReadiness(unittest.TestCase):
                  mock.patch.object(ops, "Lock") as lock:
                 with self.assertRaises(recovery.RecoveryError): operation(SimpleNamespace())
                 lock.assert_not_called()
+
+    def test_every_capture_slot_and_accuracy_margin_fit_the_host_shutdown_guard(self):
+        timer = os.path.join(ROOT, "infrastructure/vm/host/systemd/codemastery-capture.timer")
+        with open(timer) as handle: text = handle.read()
+        slots = re.search(r"OnCalendar=\*-\*-\* ([0-9,]+):00:00 UTC", text).group(1)
+        hours = [int(h) for h in slots.split(",")]
+        self.assertEqual([8, 8, 8], [(hours[(i + 1) % 3] - h) % 24 for i, h in enumerate(hours)])
+        self.assertIn("AccuracySec=1min", text)
+        for hour in hours:
+            for delay in (0, 60):
+                now = datetime.datetime(2026, 12, 5, hour, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=delay)
+                ops.check_shutdown_window({"shutdown_utc": "00:00"}, "capture", now)
 
     def test_shutdown_window_preserves_existing_cost_policy(self):
         at = datetime.datetime(2026, 12, 5, 22, 0, tzinfo=datetime.timezone.utc)

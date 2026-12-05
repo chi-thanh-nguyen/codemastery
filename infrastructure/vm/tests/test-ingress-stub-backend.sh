@@ -8,6 +8,12 @@ set -euo pipefail
 # The frontend release image's HTTPS ingress against a stub backend.
 fe_image="$FRONTEND_RELEASE_IMAGE"; local_image="$FRONTEND_LOCAL_IMAGE"
 host="${INGRESS_TEST_HOST:-ingress.codemastery.test}"
+# Refuse legacy/mismatched artifacts before creating any fixture resources.
+limit="$(docker image inspect --format '{{index .Config.Labels "com.codemastery.max-upload-size-bytes"}}' "$fe_image")"
+if [[ ! "$limit" =~ ^[1-9][0-9]*$ || "$limit" != "${EXPECTED_UPLOAD_SIZE_BYTES:-$limit}" ]]; then
+  echo 'INGRESS REFUSED: image upload label is missing or differs from the declared bytes.' >&2
+  exit 2
+fi
 work="$(mktemp -d)"
 prefix="codemastery-ingress-${GITHUB_RUN_ID:-local}-$$"
 net="$prefix-net"
@@ -182,8 +188,6 @@ request /api/conditional -X PUT -H 'If-Match: "current"' -H 'If-None-Match: W/"o
 contains 'If-Match survives the release ingress' "$BODY" 'ifmatch="current" '
 contains 'If-None-Match survives the release ingress' "$BODY" 'ifnonematch=W/"other" '
 # Verify the image's exact total-body ceiling, including a body larger than the old 1-MiB default.
-limit="$(docker image inspect --format '{{index .Config.Labels "com.codemastery.max-upload-size-bytes"}}' "$fe_image")"
-[[ "$limit" =~ ^[1-9][0-9]*$ ]] || fail 'missing image upload configuration'
 python3 - "$work/body" "$limit" <<'PY'
 import sys
 with open(sys.argv[1], 'wb') as f:

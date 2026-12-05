@@ -1658,6 +1658,13 @@ The Project Leader authorized this audit implementation in the current Codex cha
 including Azure/VM/workstation configuration and necessary technical adjustments.
 This grants no merge, security-risk acceptance or new production-release deployment.
 
+In the same chat, the Leader explicitly approved the proposed USD 1/month target
+for private Hot/LRS recovery storage in `rg-codemastery`, with safe resource
+selection delegated. This authorizes only `cmrecovery1391772534/recovery` and its
+container-scoped Entra publisher access; it resolves the earlier pending cloud
+setup/cost gate for that scope. The budget tracks cost rather than capping spend.
+VM uptime, broader spending, risk acceptance and RPO/RTO acceptance remain reserved.
+
 The NSG identity uses the verified immutable OIDC subject
 `repo:chi-thanh-nguyen@212181152/codemastery@1391772534:environment:production`,
 issuer `https://token.actions.githubusercontent.com` and audience
@@ -1672,8 +1679,9 @@ inspection/removal of only the abandoned run rule.
 PF-1 is addressed by a `VirtualNetwork` TCP22 deny after the operator/runner allows,
 rather than accepting that internal SSH path. The existing 00:00 UTC daily shutdown
 is retained to preserve cost policy. Coordinated capture retains its eight-hour
-cadence at 06:00, 14:00 and 22:00 UTC, moving the midnight collision to a slot two
-hours before shutdown (the capture service timeout is one hour). Persistent timers
+cadence at 05:00, 13:00 and 21:00 UTC. The last slot is three hours before
+shutdown, leaving one hour of scheduling margin beyond the two-hour guard (the
+capture service timeout is one hour). Persistent timers
 run one missed invocation at boot; no always-on or RPO guarantee follows.
 `prepare`/`deploy` refuse a window with 120 minutes or less remaining. The VM also enforces its operator-recorded
 `ops.conf.shutdown_utc` before capture/prepare/deploy, covering local operator
