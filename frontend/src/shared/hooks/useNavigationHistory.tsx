@@ -43,6 +43,7 @@ interface HistoryMemory {
     /** The location on screen now (a navigation performed later, such as after a confirmation, checks it). */
     current(): Location | null;
     position(key: string): number | undefined;
+    stepping(): boolean;
     claimStep(): boolean;
     active(): boolean;
 }
@@ -128,17 +129,19 @@ export function NavigationHistoryProvider({ scope, sessionSignal, sessionCurrent
         scope: () => owner.current,
         current: () => painted.current,
         position,
+        stepping: () => pendingStep.current,
         claimStep() { if (pendingStep.current) return false; pendingStep.current = true; return true; },
         active: () => active.current && !sessionSignal?.aborted && sessionCurrentRef.current(),
     // A new value per session, so pages that stay mounted re-render and drop the previous session's state.
     }), [scope]);
+    // Native fragment entries can reuse "default" without an index; they cannot inherit an old entry's proof.
+    memory.entry(location.key).index = memory.position(location.key);
     if (recorded.current?.key !== location.key) {
         // Recorded once per location (a repeated render finds it recorded); a POP finds its stored entry, or a fresh
         // one after a reload.
         const before = recorded.current, upTarget = up.current;
         recorded.current = location; up.current = null;
-        const entry = memory.entry(location.key), index = memory.position(location.key);
-        if (index !== undefined) entry.index = index;
+        const entry = memory.entry(location.key), index = entry.index;
         if (before && navigationType !== 'POP') {
             const prior = entries.current.get(before.key), moved = before.pathname !== location.pathname;
             // Read before children commit a loading state that can shorten the document. A query entry starts
@@ -244,10 +247,10 @@ export function resolveReturn(request: ReturnRequest, memory: HistoryMemory | nu
     if (!navigation || !location || !isAppPath(href)) return { label, href };
     const scope = memory?.scope();
     const live = () => !memory || memory.active() && memory.scope() === scope;
-    const open = (target: string) => { if (!live()) return; memory?.markUp(new URL(target, APP_BASE).pathname); navigation.open(target); };
+    const open = (target: string) => { if (!live() || memory?.stepping()) return; memory?.markUp(new URL(target, APP_BASE).pathname); navigation.open(target); };
     const origin = memory ? reachableOrigin(memory, location) : undefined;
     const stepTo = (): ReturnLink['go'] => () => {
-        if (!live()) return;
+        if (!live() || memory?.stepping()) return;
         const now = memory?.current();
         if (origin && now?.key === location.key && reachableOrigin(memory!, location)?.key === origin.key) {
             if (memory!.claimStep()) navigation.step(-origin.distance);
@@ -340,8 +343,7 @@ export function useAppLinkClick(href: string | undefined): ((event: ReactMouseEv
     const { navigation } = routed;
     const scope = routed.memory.scope(), key = routed.location.key;
     const go = () => {
-        if (routed.memory?.active() && routed.memory.scope() === scope && routed.memory.current()?.key === key
-            && routed.memory.position(key) !== undefined) navigation.open(href);
+        if (routed.memory?.active() && routed.memory.scope() === scope && routed.memory.current()?.key === key) navigation.open(href);
     };
     return (event) => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

@@ -3572,6 +3572,54 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
     };
     const navLink = (page, name) => page.locator('header nav').getByRole('link', { name, exact: true });
 
+    await run('workspace links remain active after native fragment navigation', {}, async (page, { api }) => {
+        api.lesson.contentMarkdown = `[Next lesson](${c}/lessons/${api.ids.lesson}?next=true)\n\n[Section](#section)\n\n## Section`;
+        await open(page, `${c}/lessons/${api.ids.lesson}`); const doc = await mark(page);
+        await page.getByRole('link', { name: 'Skip to main content', exact: true }).focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'main-content', 'the skip link focuses without native history navigation');
+        await page.getByRole('link', { name: 'Next lesson', exact: true }).click();
+        await page.waitForURL('**?next=true'); assert(await sameDocument(page, doc), 'explicit workspace navigation stays in the document');
+        await page.getByRole('link', { name: 'Section', exact: true }).click(); await page.waitForURL('**#section'); await settle(page);
+        assert.equal(await page.evaluate(() => history.state?.idx), undefined, 'the native fragment entry has no router index');
+        await page.getByRole('link', { name: 'Next lesson', exact: true }).click(); await page.waitForURL('**?next=true');
+        assert(await sameDocument(page, doc), 'Markdown fragment navigation leaves workspace links usable');
+    });
+    await run('a repeated return after native traversal and before React commit adds no fallback entry', {}, async page => {
+        // Register before BrowserRouter's listener, so this probes the native position before React is notified.
+        await page.addInitScript(() => window.addEventListener('popstate', () => window.__repeatPending?.(), { capture: true }));
+        await open(page, `${c}/learn`);
+        await page.locator('main').getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
+        await page.getByRole('group', { name: 'Course sections' }).getByRole('button', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+        assert.equal((await backState(page)).label, 'Mastery Map'); const before = await length(page);
+        await page.evaluate(() => {
+            const link = document.querySelector('main header a');
+            window.__repeatPending = () => {
+                window.__repeatPending = null;
+                window.__repeatWindow = { native: location.pathname, painted: document.querySelector('main h1')?.textContent };
+                link.click();
+            };
+            link.click();
+        });
+        await page.waitForFunction(() => window.__repeatWindow); await settle(page);
+        const windowState = await page.evaluate(() => window.__repeatWindow);
+        assert.deepEqual(windowState, { native: `${c}/mastery`, painted: 'Assessments' }, `the repeat executes in the real native/React timing window: ${JSON.stringify(windowState)}`);
+        assert.equal(path(page), `${c}/mastery`, 'a pending repeat keeps the original contextual destination');
+        assert.equal(await length(page), before, 'the repeat cannot PUSH a canonical fallback');
+        await page.goForward(); await heading(page, 'Assessments');
+        await back(page).click(); await heading(page, 'Mastery Map');
+    });
+    await run('native fragment entries cannot inherit a previously verified default index', {}, async (page, { api }) => {
+        api.lesson.contentMarkdown = `[Section](#section)\n\n[Other section](#other)\n\n[Course details](${c})`;
+        await open(page, `${c}/lessons/${api.ids.lesson}`); const doc = await mark(page);
+        await page.getByRole('link', { name: 'Section', exact: true }).click(); await page.waitForURL('**#section'); await settle(page);
+        await page.getByRole('link', { name: 'Other section', exact: true }).click(); await page.waitForURL('**#other'); await settle(page);
+        assert.equal(await page.evaluate(() => history.state?.idx), undefined, 'the fragment origin has no verified index');
+        await page.getByRole('link', { name: 'Course details', exact: true }).click(); await heading(page, title);
+        assert.deepEqual(await backState(page), { label: 'Catalogue', href: '/courses' }, 'an unverifiable origin uses the canonical destination');
+        await back(page).click(); await heading(page, 'Course catalogue');
+        assert(await sameDocument(page, doc), 'the explicit fallback stays in the application');
+    });
     await run('a back link returns to the page it came from with a history step, without a document load or a new entry', {}, async page => {
         await open(page, `${c}/learn`); const doc = await mark(page), before = await length(page);
         await page.locator('main').getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
@@ -3818,7 +3866,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
             const animations = document.querySelector('header[data-sticky-header]').getAnimations().filter(a => /mask/.test(a.transitionProperty || ''));
             for (const a of animations) { a.pause(); a.currentTime = 120; }
             const s = getComputedStyle(document.querySelector('header[data-sticky-header]'));
-            return { x: parseFloat((s.maskPosition || s.webkitMaskPosition).split(',')[1]), height: parseFloat((s.maskSize || s.webkitMaskSize).split(',')[1].trim().split(' ')[1]) };
+            return { x: Number.parseFloat((s.maskPosition || s.webkitMaskPosition).split(',')[1]), height: Number.parseFloat((s.maskSize || s.webkitMaskSize).split(',')[1].trim().split(' ')[1]) };
         });
         await navLink(page, 'Home').click(); await settle(page); const middle = await pause();
         assert(middle.height > 0 && middle.height < 15, 'rise is interrupted at an intermediate frame');

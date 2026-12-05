@@ -2001,6 +2001,36 @@ describe('PR #345 navigation semantics: returns, history memory and restoration'
         expect(backLink().getAttribute('href')).toBe(`${c}/learn?view=outline#discussion`);
         await press(backLink()); expect(at.search).toBe('?view=outline'); expect(at.hash).toBe('#discussion');
     });
+    it('ignores a pending repeat after the native position changes before React commits', async () => {
+        window.history.replaceState(null, '', `${c}/mastery`);
+        await act(async () => root.render(<BrowserRouter><NavigationHistoryProvider scope="s1" describe={p => returnPlace(p, 'Learner')}><Where />{routes}</NavigationHistoryProvider></BrowserRouter>));
+        const originState = history.state;
+        await go(`${c}/assessments`);
+        const nativeGo = vi.spyOn(history, 'go').mockImplementation(() => { history.replaceState(originState, '', `${c}/mastery`); });
+        const push = vi.spyOn(history, 'pushState');
+        await act(async () => { backLink().click(); backLink().click(); });
+        expect(nativeGo).toHaveBeenCalledTimes(1); expect(push).not.toHaveBeenCalled();
+    });
+    it.each(['logout', 'replacement'] as const)('rejects old navigation and state callbacks with the actual AuthProvider: %s', async change => {
+        let held!: () => void, update!: (value: string) => void;
+        function SessionHistory() {
+            const current = useAuth(), generation = current.generation, user = current.user;
+            return <NavigationHistoryProvider scope={`${generation}|${user?.id ?? ''}|${user?.role ?? ''}`} sessionSignal={current.sessionSignal}
+                sessionCurrent={() => current.generation === generation && current.user?.id === user?.id && current.user?.role === user?.role} describe={p => returnPlace(p, user?.role)}>
+                <Where /><GuardedShell guard={go => { held = go; return true; }}>{routes}<State /></GuardedShell>
+            </NavigationHistoryProvider>;
+        }
+        function State() { const [value, set] = useEntryState('auth-owned', 'initial'); update = set; return <output data-auth-state>{value}</output>; }
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/mastery`]}><AuthProvider><Probe /><SessionHistory /></AuthProvider></MemoryRouter>));
+        await login(); await go(`${c}/assessments`); await press(backLink()); const oldGo = held, oldSet = update, lifetime = auth.sessionSignal!;
+        await act(async () => {
+            if (change === 'logout') auth.logout();
+            else { fetcher.mockResolvedValueOnce(json(loginResponse('Replacement', 'Instructor'))); await auth.login({ email: 'teacher@example.com', password: 'synthetic' }); }
+            expect(lifetime.aborted).toBe(true);
+            oldGo(); oldSet('obsolete');
+        });
+        expect(at.pathname).toBe(`${c}/assessments`); expect(host.querySelector('[data-auth-state]')!.textContent).toBe('initial');
+    });
     it('does not replace an explicit requested fragment with a different origin fragment', async () => {
         await act(async () => root.render(<MemoryRouter initialEntries={['/courses#old']}><NavigationHistoryProvider scope="s1" describe={p => returnPlace(p, 'Learner')}><Where />
             <PageHeader title="Fragment return" back={{ label: 'Catalogue', href: '/courses#new', contextual: true }} /></NavigationHistoryProvider></MemoryRouter>));

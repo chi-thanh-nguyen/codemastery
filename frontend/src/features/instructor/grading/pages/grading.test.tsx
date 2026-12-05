@@ -313,9 +313,9 @@ it('IR02: visible selected summaries survive paging away without owner-tree read
     expect(document.querySelector('[role="combobox"]')?.textContent).toBe('Course'); expect(document.querySelector('section h2')?.textContent).toBe('Lab');
     expect(getOwnedCourse).not.toHaveBeenCalled(); expect(readOwnedAssignment).not.toHaveBeenCalled();
 });
-it.each(['courses', 'assignments', 'submissions'] as const)('restored grading %s page recovers when the authoritative result shrinks', async resource => {
+it.each(['courses', 'assignments', 'submissions'].flatMap(resource => [false, true].map(empty => ({ resource, empty }))))('restored grading $resource page recovers when the authoritative result shrinks (empty=$empty)', async ({ resource, empty }) => {
     let shrunk = false;
-    const result = <T,>(rows: T[], index: number) => shrunk ? { ...page(index ? [] : rows), page: index, totalElements: rows.length, totalPages: 1 }
+    const result = <T,>(rows: T[], index: number) => shrunk ? { ...page(index || empty ? [] : rows), page: index, totalElements: empty ? 0 : rows.length, totalPages: empty ? 0 : 1 }
         : { ...page(rows), page: index, totalElements: 21, totalPages: 2 };
     vi.mocked(listOwnedCourses).mockImplementation(async (index = 0) => result([{ id: c, title: 'Course', description: 'Course', publicationStatus: 'published' as const }], index));
     vi.mocked(listOwnedAssignments).mockImplementation(async (_course, index = 0) => result([assignment], index));
