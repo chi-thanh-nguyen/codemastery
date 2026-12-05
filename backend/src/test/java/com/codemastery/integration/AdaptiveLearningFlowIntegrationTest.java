@@ -4975,9 +4975,15 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         }
 
         private com.codemastery.modules.assessment.application.service.AttemptService.AttemptResult submit(UUID user, UUID quiz, java.util.function.Predicate<UUID> correct) {
+            return submit(user, quiz, correct, attemptService);
+        }
+
+        private com.codemastery.modules.assessment.application.service.AttemptService.AttemptResult submit(UUID user, UUID quiz,
+                java.util.function.Predicate<UUID> correct,
+                com.codemastery.modules.assessment.application.service.AttemptService attempts) {
             return as(user, Role.LEARNER, () -> {
-                var attempt = attemptService.start(course, quiz).attempt();
-                var result = attemptService.submit(course, quiz, attempt.attemptId(), input(quiz, correct));
+                var attempt = attempts.start(course, quiz).attempt();
+                var result = attempts.submit(course, quiz, attempt.attemptId(), input(quiz, correct));
                 assertEquals(members(quiz).size(), result.answers().size());
                 for (var a : result.answers()) assertEquals(correct.test(a.questionId()), a.correct(), "Independent SD04 grading oracle");
                 return result;
@@ -5080,17 +5086,29 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             return quiz;
         }
 
+        private UUID oneQuestionQuiz(int skill, UUID quiz) {
+            UUID question = fid(String.format(java.util.Locale.ROOT, "course/python/skill/S%02d/question/easy/1", skill));
+            // Fixed IDs belong only to this test fixture; submissions still use the production unit.
+            jdbc.update("INSERT INTO public.quizzes (id,course_id,title,kind,time_limit_seconds,publication_status) "
+                    + "VALUES (?,?,'QA05 one-question','practice',600,'published')", quiz, course);
+            jdbc.update("INSERT INTO public.quiz_questions (id,quiz_id,question_id,position) VALUES (?,?,?,1)",
+                    UUID.randomUUID(), quiz, question);
+            return quiz;
+        }
+
         @Test void qa05M01ThroughM10AndSimulatedGain() throws Exception {
+            Instant t = Instant.parse("2026-12-01T08:00:00Z");
+            int evidenceSecond = 0;
             // M08: real placement persists only S01-S10, S11-S20 stay absent/Unknown.
             var p2 = com.codemastery.support.ScenarioLoader.loadDefaultProfiles().get(1);
             UUID user = p2.learnerId();
-            submit(user, p2.placementQuizId(), q -> questionSkills.get(q) <= 7);
+            submit(user, p2.placementQuizId(), q -> questionSkills.get(q) <= 7, at(t.plusSeconds(evidenceSecond++)));
             assertStates(user, p2.expected().masteryBySkill());
             System.out.println("CT36 M08 PASS (only S01-S10 initialized)");
             var simulation = p2.learningGainSimulation().orElseThrow();
             List<Map<String,Object>> unchangedRows = jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", user, simulation.skillId());
             Map<UUID,String> before = new HashMap<>(masteryRows(user));
-            var pre = submit(user, simulation.quizId(), q -> false); // M02, all incorrect 0/6
+            var pre = submit(user, simulation.quizId(), q -> false, at(t.plusSeconds(evidenceSecond++))); // M02, all incorrect 0/6
             assertEquals(new BigDecimal("0.00"), pre.scorePercentage());
             assertEquals("weak", masteryRows(user).get(simulation.skillId()));
             before.remove(simulation.skillId());
@@ -5099,7 +5117,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             var preHistory = committedHistory(p2.enrollmentId());
             for (UUID l : simulation.completedLessonIds()) as(user, Role.LEARNER, () -> learnerStates.complete(course, l));
             assertEquals(preHistory, committedHistory(p2.enrollmentId()), "Manual completion never appends or rewrites history");
-            var post = submit(user, simulation.quizId(), q -> true); // M01 all correct 6/6
+            var post = submit(user, simulation.quizId(), q -> true, at(t.plusSeconds(evidenceSecond++))); // M01 all correct 6/6
             assertEquals(new BigDecimal("100.00"), post.scorePercentage());
             assertEquals("mastered", masteryRows(user).get(simulation.skillId()));
             var after = new HashMap<>(masteryRows(user)); after.remove(simulation.skillId());
@@ -5126,20 +5144,24 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
 
             // M03-M06: actual latest-per-skill selection across different sample sizes and repeated Attempts.
             UUID single = oneQuestionQuiz(1), skill = topology.skills().getFirst().id();
-            submit(user, practice(1), q -> true); // exact older 6/6
+            var older = submit(user, practice(1), q -> true, at(t.plusSeconds(evidenceSecond++))); // exact older 6/6
             assertEquals("mastered", masteryRows(user).get(skill));
-            submit(user, single, q -> false); // exact newer 0/1 must override 6/6, not pool with it
+            var newer = submit(user, single, q -> false, at(t.plusSeconds(evidenceSecond++))); // exact newer 0/1, never pooled
+            assertEquals(t.plusSeconds(3), older.submittedAt());
+            assertEquals(t.plusSeconds(4), newer.submittedAt());
             assertEquals("weak", masteryRows(user).get(skill));
             System.out.println("CT36 M04 PASS; M06 PASS (older 6/6 replaced by newer 0/1)");
             for (boolean correct : List.of(true, false, true)) {
-                submit(user, single, q -> correct);
+                Instant next = t.plusSeconds(evidenceSecond++);
+                var result = submit(user, single, q -> correct, at(next));
+                assertEquals(next, result.submittedAt(), "M05 evidence order is controlled independently of wall time");
                 assertEquals(correct ? "mastered" : "weak", masteryRows(user).get(skill));
             }
             System.out.println("CT36 M03 PASS; M05 PASS (Mastered -> Weak -> Mastered)");
             // M09: smallest k for 1/2 <= k/6 < 4/5 is 3. Execute both sides of its lower boundary.
             for (int k : List.of(2, 3)) {
                 Set<UUID> correct = Set.copyOf(members(practice(2)).subList(0, k));
-                submit(user, practice(2), correct::contains);
+                submit(user, practice(2), correct::contains, at(t.plusSeconds(evidenceSecond++)));
                 assertEquals(k == 2 ? "weak" : "learning", masteryRows(user).get(topology.skills().get(1).id()));
             }
             System.out.println("CT36 M09 PASS k=3; N/A=none for recorded policy");
@@ -5181,12 +5203,14 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                     Clock.fixed(now, ZoneOffset.UTC), context);
         }
 
-        @ParameterizedTest @ValueSource(strings = {"started_at", "quiz_id", "attempt_number", "attempt_number_correct", "quiz_before_attempt", "submitted_before_started"})
+        @ParameterizedTest @ValueSource(strings = {"started_at", "quiz_id", "attempt_number", "attempt_number_correct", "quiz_before_attempt", "submitted_before_started", "quiz_id_winner_last"})
         void qa05M11ProductionTieBreakers(String tie) {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
             Instant t = Instant.parse("2026-12-01T08:00:00Z");
-            UUID a = oneQuestionQuiz(1), b = oneQuestionQuiz(1);
-            UUID low = a.toString().compareTo(b.toString()) < 0 ? a : b, high = low.equals(a) ? b : a;
+            UUID low = oneQuestionQuiz(1, UUID.fromString("10000000-0000-4000-8000-000000000351"));
+            UUID high = oneQuestionQuiz(1, UUID.fromString("90000000-0000-4000-8000-000000000351"));
+            assertTrue(low.toString().compareTo(high.toString()) < 0);
+            assertTrue(low.compareTo(high) > 0, "Every M11 fixture must discriminate canonical text from signed UUID order");
             as(learner, Role.LEARNER, () -> {
                 if (tie.startsWith("attempt_number")) {
                     boolean secondCorrect = tie.equals("attempt_number_correct");
@@ -5201,6 +5225,12 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                     var loser = at(t.plusSeconds(1)).start(course, high).attempt();
                     at(t.plusSeconds(59)).submit(course, high, loser.attemptId(), input(high, q -> true));
                     at(t.plusSeconds(60)).submit(course, low, winner.attemptId(), input(low, q -> false));
+                } else if (tie.equals("quiz_id_winner_last")) {
+                    var loser = at(t).start(course, low).attempt();
+                    var winner = at(t).start(course, high).attempt();
+                    at(t.plusSeconds(60)).submit(course, low, loser.attemptId(), input(low, q -> true));
+                    assertEquals("mastered", masteryRows(learner).get(topology.skills().getFirst().id()));
+                    at(t.plusSeconds(60)).submit(course, high, winner.attemptId(), input(high, q -> false));
                 } else {
                     if (tie.equals("quiz_before_attempt")) {
                         var earlier = at(t.minusSeconds(2)).start(course, low).attempt();
@@ -5216,6 +5246,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                         assertEquals(low, loser.quizId()); assertEquals(2, loser.attemptNumber());
                     }
                     at(t.plusSeconds(60)).submit(course, winnerQuiz, winner.attemptId(), input(winnerQuiz, q -> false));
+                    assertEquals("weak", masteryRows(learner).get(topology.skills().getFirst().id()));
                     at(t.plusSeconds(60)).submit(course, loserQuiz, loser.attemptId(), input(loserQuiz, q -> true));
                 }
                 assertEquals(tie.equals("attempt_number_correct") ? "mastered" : "weak",
