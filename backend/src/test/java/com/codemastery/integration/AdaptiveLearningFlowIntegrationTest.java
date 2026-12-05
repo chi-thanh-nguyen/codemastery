@@ -4028,17 +4028,248 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings={"diagnostic","practice","test"})
     void ad08MalformedSubmittedHistoryInHiddenQuizFreezesEvenInitialPolicyAndDisable(String kind) throws Exception {
-        UUID quiz=quizRow(COURSE);
-        jdbc.update("UPDATE public.quizzes SET kind=? WHERE id=?",kind,quiz);
+        UUID quiz = quizRow(COURSE);
+        jdbc.update("UPDATE public.quizzes SET kind=? WHERE id=?", kind, quiz);
         // A submitted score with no captured answers/members is malformed evidence,
         // while still satisfying the schema's terminal-field pairing constraint.
-        jdbc.update("INSERT INTO public.attempts(id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage) "
-                + "VALUES (?,?,?,1,now(),now()+interval '1 minute',now(),0)",UUID.randomUUID(),LEARNER,quiz);
-        String path="/api/courses/"+COURSE+"/adaptive-settings",owner=bearer(OWNER);
-        String tag=call(new Operation(HttpMethod.GET,path,null),owner).getResponse().getHeader(HttpHeaders.ETAG);
-        assertProblem(putSettings(path,owner,settingsBody(false,1,2,3,4,1),tag,null),409,
+        jdbc.update(
+                "INSERT INTO public.attempts(id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage) "
+                        + "VALUES (?,?,?,1,now(),now()+interval '1 minute',now(),0)",
+                UUID.randomUUID(), LEARNER, quiz);
+        String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
+        String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        assertProblem(putSettings(path, owner, settingsBody(false, 1, 2, 3, 4, 1), tag, null), 409,
                 "Adaptive thresholds cannot be changed after attempts have been submitted.");
-        assertNull(jdbc.queryForObject("SELECT adaptive_settings::text FROM public.courses WHERE id=?",String.class,COURSE));
+        assertNull(jdbc.queryForObject("SELECT adaptive_settings::text FROM public.courses WHERE id=?", String.class,
+                COURSE));
+    }
+
+    // QA03 integrated adaptive business-flow & invariants verification (US-03, US-06, US-07, US-11, §5.3).
+    @Test void qa03EndToEndGraphDiagnosticQuizMasteryAndTestOutFlow() throws Exception {
+        Qa03Fixture f = qa03CourseFixture();
+        String learner = bearer(LEARNER);
+        String base = "/api/courses/" + f.course();
+
+        // Enroll without mastery -> diagnostic offered & L2 carries unmastered prerequisite warning
+        assertEquals(200, call(new Operation(HttpMethod.PUT, base + "/membership", null), learner).getResponse().getStatus());
+        JsonNode initialGuidance = guidanceJson(f.course(), learner);
+        assertTrue(initialGuidance.get("adaptiveEnabled").asBoolean());
+        assertTrue(initialGuidance.get("placementOffered").asBoolean());
+        assertEquals(f.diagnosticQuiz().toString(), initialGuidance.get("placementQuizId").asString());
+        assertTrue(initialGuidance.get("currentRecommendation").isNull());
+        assertEquals(List.of(f.loops().toString()), unmasteredPrereqsFor(initialGuidance, f.l2()));
+
+        // US-06 no-hard-block: advanced lesson L2 remains accessible despite unmastered prerequisite Loops
+        JsonNode l2Before = json(call(new Operation(HttpMethod.GET, base + "/lessons/" + f.l2(), null), learner), 200);
+        assertEquals(f.l2().toString(), l2Before.get("id").asString());
+
+        // US-03 / US-07: submit diagnostic with 2/2 correct on Loops -> Loops Mastered, L1 tested out (skip), next is L2 (continue)
+        submitQuizOverHttp(f.course(), f.diagnosticQuiz(), learner,
+                Map.of(f.loopsQ1(), List.of(false, true), f.loopsQ2(), List.of(false, true)));
+
+        JsonNode mapAfterDiag = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
+        JsonNode loopsNode = skillInMap(mapAfterDiag, f.loops());
+        JsonNode arraysNode = skillInMap(mapAfterDiag, f.arrays());
+        assertEquals("mastered", loopsNode.get("state").asString());
+        assertFalse(loopsNode.get("latestScore").isNull());
+        assertFalse(loopsNode.get("latestAssessedAt").isNull());
+        assertEquals(List.of(f.l1().toString()), stringList(loopsNode.get("relatedLessonIds")));
+        assertEquals("unknown", arraysNode.get("state").asString());
+        assertEquals(List.of(f.loops().toString()), stringList(arraysNode.get("prerequisiteSkillIds")));
+
+        JsonNode guidanceAfterDiag = guidanceJson(f.course(), learner);
+        assertFalse(guidanceAfterDiag.get("placementOffered").asBoolean());
+        assertTrue(guidanceAfterDiag.get("placementQuizId").isNull());
+        assertEquals(List.of(), unmasteredPrereqsFor(guidanceAfterDiag, f.l2()));
+        assertEquals("continue", guidanceAfterDiag.get("currentRecommendation").get("type").asString());
+        assertEquals(f.l2().toString(), guidanceAfterDiag.get("currentRecommendation").get("targetLessonId").asString());
+
+        // Verify test-out (skip) persisted in lesson_progress and path_recommendations
+        UUID enrollmentId = jdbc.queryForObject(
+                "SELECT id FROM public.enrollments WHERE course_id = ? AND user_id = ?", UUID.class, f.course(), LEARNER);
+        assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                "SELECT mastery_skipped FROM public.lesson_progress WHERE enrollment_id = ? AND lesson_id = ?",
+                Boolean.class, enrollmentId, f.l1()));
+        assertTrue(committedHistory(enrollmentId).stream()
+                .anyMatch(r -> r.recommendationType() == RecommendationType.SKIP && r.lessonId().equals(f.l1())));
+
+        // US-06: submit skill-tagged practice quiz on Arrays (2/2) -> Arrays Mastered & L2 tested out
+        submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
+                Map.of(f.arraysQ1(), List.of(false, true), f.arraysQ2(), List.of(false, true)));
+
+        JsonNode mapAfterQuiz = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
+        assertEquals("mastered", skillInMap(mapAfterQuiz, f.arrays()).get("state").asString());
+        assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                "SELECT mastery_skipped FROM public.lesson_progress WHERE enrollment_id = ? AND lesson_id = ?",
+                Boolean.class, enrollmentId, f.l2()));
+    }
+
+    @Test void qa03WeakSkillWithUnmasteredPrerequisiteRecommendsRemedialAndNeverHardBlocks() throws Exception {
+        Qa03Fixture f = qa03CourseFixture();
+        String learner = bearer(LEARNER);
+        String base = "/api/courses/" + f.course();
+
+        assertEquals(200, call(new Operation(HttpMethod.PUT, base + "/membership", null), learner).getResponse().getStatus());
+
+        // Skip diagnostic and fail Arrays practice quiz (0/2) while prerequisite Loops is still Unknown
+        submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
+                Map.of(f.arraysQ1(), List.of(true, false), f.arraysQ2(), List.of(true, false)));
+
+        JsonNode map = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
+        assertEquals("weak", skillInMap(map, f.arrays()).get("state").asString());
+        assertEquals("unknown", skillInMap(map, f.loops()).get("state").asString());
+
+        JsonNode guidance = guidanceJson(f.course(), learner);
+        JsonNode rec = guidance.get("currentRecommendation");
+        assertEquals("remedial", rec.get("type").asString());
+        assertEquals(f.l1().toString(), rec.get("targetLessonId").asString());
+        String reason = rec.get("reason").asString();
+        assertTrue(reason.contains("Arrays") && reason.contains("Loops"), "Reason must explain prerequisite gap: " + reason);
+        assertEquals(List.of(f.loops().toString()), unmasteredPrereqsFor(guidance, f.l2()));
+
+        // No-hard-block: learner can still open advanced lesson L2 even with Weak skill and unmastered prerequisite
+        JsonNode l2 = json(call(new Operation(HttpMethod.GET, base + "/lessons/" + f.l2(), null), learner), 200);
+        assertEquals(f.l2().toString(), l2.get("id").asString());
+    }
+
+    @Test void qa03TwoLearnerProfilesOnSameCourseReceiveDifferentNextRecommendations() throws Exception {
+        Qa03Fixture f = qa03CourseFixture();
+        UUID gapLearner = UUID.randomUUID();
+        jdbc.update("INSERT INTO public.users (id,email,password_hash,display_name,role,account_status) "
+                + "VALUES (?,?,'not-a-login-fixture','QA03 Gap Learner','learner','active')",
+                gapLearner, gapLearner + "@example.test");
+        try {
+            String base = "/api/courses/" + f.course();
+            String strongToken = bearer(LEARNER);
+            String gapToken = bearer(gapLearner);
+
+            assertEquals(200, call(new Operation(HttpMethod.PUT, base + "/membership", null), strongToken).getResponse().getStatus());
+            assertEquals(200, call(new Operation(HttpMethod.PUT, base + "/membership", null), gapToken).getResponse().getStatus());
+
+            // Strong profile masters Loops via diagnostic -> L1 skipped, next recommendation is L2 (continue)
+            submitQuizOverHttp(f.course(), f.diagnosticQuiz(), strongToken,
+                    Map.of(f.loopsQ1(), List.of(false, true), f.loopsQ2(), List.of(false, true)));
+            // Gap profile scores 0/2 on Arrays while Loops is unmastered -> next recommendation is L1 (remedial)
+            submitQuizOverHttp(f.course(), f.arraysQuiz(), gapToken,
+                    Map.of(f.arraysQ1(), List.of(true, false), f.arraysQ2(), List.of(true, false)));
+
+            JsonNode strongRec = guidanceJson(f.course(), strongToken).get("currentRecommendation");
+            JsonNode gapRec = guidanceJson(f.course(), gapToken).get("currentRecommendation");
+
+            assertEquals("continue", strongRec.get("type").asString());
+            assertEquals(f.l2().toString(), strongRec.get("targetLessonId").asString());
+            assertEquals("remedial", gapRec.get("type").asString());
+            assertEquals(f.l1().toString(), gapRec.get("targetLessonId").asString());
+            assertNotEquals(strongRec.get("targetLessonId").asString(), gapRec.get("targetLessonId").asString());
+        } finally {
+            deleteExtraLearner(gapLearner);
+        }
+    }
+
+    private record Qa03Fixture(UUID course, UUID l1, UUID l2, UUID loops, UUID arrays,
+                               UUID loopsQ1, UUID loopsQ2, UUID arraysQ1, UUID arraysQ2,
+                               UUID diagnosticQuiz, UUID arraysQuiz) { }
+
+    private Qa03Fixture qa03CourseFixture() throws Exception {
+        String owner = bearer(OWNER), courses = "/api/instructor/courses";
+        UUID course = idOf(json(call(new Operation(HttpMethod.POST, courses,
+                "{\"title\":\"QA03 Adaptive Flow\",\"description\":\"Integrated flow\",\"prerequisiteDescription\":null}"), owner), 201));
+        UUID ch = idOf(json(call(new Operation(HttpMethod.POST, courses + "/" + course + "/chapters",
+                "{\"title\":\"Core\"}"), owner), 201));
+        UUID l1 = idOf(json(call(new Operation(HttpMethod.POST, courses + "/" + course + "/chapters/" + ch + "/lessons",
+                "{\"title\":\"Loops Basics\",\"contentMarkdown\":\"# Loops\"}"), owner), 201));
+        UUID l2 = idOf(json(call(new Operation(HttpMethod.POST, courses + "/" + course + "/chapters/" + ch + "/lessons",
+                "{\"title\":\"Arrays Practice\",\"contentMarkdown\":\"# Arrays\"}"), owner), 201));
+        json(call(new Operation(HttpMethod.PUT, courses + "/" + course + "/lessons/" + l1 + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+        json(call(new Operation(HttpMethod.PUT, courses + "/" + course + "/lessons/" + l2 + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+
+        String base = "/api/courses/" + course;
+        UUID loops = idOf(json(call(new Operation(HttpMethod.POST, base + "/skills", "{\"name\":\"Loops\"}"), owner), 201));
+        UUID arrays = idOf(json(call(new Operation(HttpMethod.POST, base + "/skills", "{\"name\":\"Arrays\"}"), owner), 201));
+        noContent(call(new Operation(HttpMethod.PUT, base + "/skills/" + arrays + "/prerequisites/" + loops, null), owner));
+        // US-11 cycle rejection invariant
+        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + loops + "/prerequisites/" + arrays, null), owner),
+                409, "This prerequisite would create a cycle.");
+        noContent(call(new Operation(HttpMethod.PUT, base + "/lessons/" + l1 + "/skills/" + loops, null), owner));
+        noContent(call(new Operation(HttpMethod.PUT, base + "/lessons/" + l2 + "/skills/" + arrays, null), owner));
+
+        UUID loopsQ1 = createSingleChoiceQuestion(base, owner, loops, "Loop Q1");
+        UUID loopsQ2 = createSingleChoiceQuestion(base, owner, loops, "Loop Q2");
+        UUID arraysQ1 = createSingleChoiceQuestion(base, owner, arrays, "Array Q1");
+        UUID arraysQ2 = createSingleChoiceQuestion(base, owner, arrays, "Array Q2");
+
+        UUID diagnosticQuiz = idOf(json(call(new Operation(HttpMethod.POST, base + "/quizzes",
+                "{\"title\":\"Course Diagnostic\",\"kind\":\"diagnostic\",\"timeLimitSeconds\":300,"
+                        + "\"questionIds\":[\"" + loopsQ1 + "\",\"" + loopsQ2 + "\"]}"), owner), 201));
+        UUID arraysQuiz = idOf(json(call(new Operation(HttpMethod.POST, base + "/quizzes",
+                "{\"title\":\"Arrays Check\",\"kind\":\"practice\",\"timeLimitSeconds\":300,"
+                        + "\"questionIds\":[\"" + arraysQ1 + "\",\"" + arraysQ2 + "\"]}"), owner), 201));
+        json(call(new Operation(HttpMethod.PUT, base + "/quizzes/" + diagnosticQuiz + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+        json(call(new Operation(HttpMethod.PUT, base + "/quizzes/" + arraysQuiz + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+
+        // Enable adaptive mode with explicit rational thresholds (weak=1/2, mastered=3/4, minQuestionsPerSkill=2)
+        String settingsPath = base + "/adaptive-settings";
+        String etag = call(new Operation(HttpMethod.GET, settingsPath, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        assertNotNull(etag);
+        json(putSettings(settingsPath, owner, settingsBody(true, 1, 2, 3, 4, 2), etag, null), 200);
+        json(call(new Operation(HttpMethod.PUT, courses + "/" + course + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+
+        return new Qa03Fixture(course, l1, l2, loops, arrays, loopsQ1, loopsQ2, arraysQ1, arraysQ2, diagnosticQuiz, arraysQuiz);
+    }
+
+    private UUID createSingleChoiceQuestion(String courseBase, String ownerToken, UUID skillId, String prompt) throws Exception {
+        String body = "{\"skillId\":\"" + skillId + "\",\"prompt\":\"" + prompt + "\",\"kind\":\"single_choice\","
+                + "\"difficulty\":\"easy\",\"options\":[\"Wrong\",\"Right\"],\"correctOptions\":[false,true]}";
+        return idOf(json(call(new Operation(HttpMethod.POST, courseBase + "/questions", body), ownerToken), 201));
+    }
+
+    private void submitQuizOverHttp(UUID courseId, UUID quizId, String learnerToken, Map<UUID, List<Boolean>> answers)
+            throws Exception {
+        String attemptsPath = "/api/courses/" + courseId + "/quizzes/" + quizId + "/attempts";
+        JsonNode started = json(call(new Operation(HttpMethod.POST, attemptsPath, null), learnerToken), 201);
+        UUID attemptId = UUID.fromString(started.get("attemptId").asString());
+        String items = answers.entrySet().stream()
+                .map(e -> "{\"questionId\":\"" + e.getKey() + "\",\"selectedOptions\":["
+                        + e.getValue().stream().map(String::valueOf).collect(Collectors.joining(",")) + "]}")
+                .collect(Collectors.joining(","));
+        json(call(new Operation(HttpMethod.POST, attemptsPath + "/" + attemptId + "/submission",
+                "{\"answers\":[" + items + "]}"), learnerToken), 200);
+    }
+
+    private static JsonNode skillInMap(JsonNode masteryMap, UUID skillId) {
+        return masteryMap.get("skills").valueStream()
+                .filter(s -> skillId.toString().equals(s.get("id").asString()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Skill not found in mastery map: " + skillId));
+    }
+
+    private static List<String> unmasteredPrereqsFor(JsonNode guidance, UUID lessonId) {
+        JsonNode lesson = guidance.get("lessons").valueStream()
+                .filter(l -> lessonId.toString().equals(l.get("lessonId").asString()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Lesson not found in adaptive guidance: " + lessonId));
+        return stringList(lesson.get("unmasteredPrerequisiteSkillIds"));
+    }
+
+    private static List<String> stringList(JsonNode arrayNode) {
+        return arrayNode.valueStream().map(JsonNode::asString).toList();
+    }
+
+    private void deleteExtraLearner(UUID userId) {
+        jdbc.update("DELETE FROM public.notifications WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE user_id = ?)", userId);
+        jdbc.update("DELETE FROM public.lesson_progress WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE user_id = ?)", userId);
+        jdbc.update("DELETE FROM public.attempt_answers WHERE attempt_id IN (SELECT id FROM public.attempts WHERE user_id = ?)", userId);
+        jdbc.update("DELETE FROM public.attempts WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM public.learner_skill_masteries WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM public.enrollments WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM public.users WHERE id = ?", userId);
     }
 
     private MvcResult putSettings(String path, String authorization, String body, String ifMatch, String ifNoneMatch)
