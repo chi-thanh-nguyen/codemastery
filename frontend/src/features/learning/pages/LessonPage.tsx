@@ -244,6 +244,6 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
         prerequisiteSkills={prerequisiteSkills} chapters={chapters} lessonHref={href} onOpenLesson={open}
         onPrevious={index>0?()=>open(flat[index-1].id):undefined} onNext={next?()=>open(next):undefined}
         completionError={learning.completionError} onRefreshProgress={()=>{refreshFocus.current=true;learning.refresh();}} refreshFocus={refreshFocus} onMarkComplete={()=>void learning.markComplete(lesson.id)} completion={learning.completing?'saving':learning.completionError?'error':'idle'}
-        back={{label:course.title,href:`/courses/${courseId}/learn`}}/>
+        back={{label:course.title,href:`/courses/${courseId}/learn`,contextual:true}}/>
         <RenderedVisit record={learning.recordVisit} lessonId={lesson.id} attempted={visited}/></>;
 }

@@ -3,6 +3,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { Box, Breadcrumbs, IconButton, InputAdornment, Link, TextField, Typography } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import { isPlainClick } from './SidebarNav';
+import { useReturnLink } from '../hooks/useNavigationHistory';
 
 export interface SearchPillProps {
     label: string;
@@ -34,7 +35,13 @@ export function SearchPill({ label, value, onChange, placeholder, maxLength, nam
         sx={{ '& input[type="search"]::-webkit-search-cancel-button': { display: 'none' } }} />;
 }
 
-export interface Crumb { label: string; href?: string; onClick?: () => void }
+/**
+ * A back link or breadcrumb (DESIGN.md › Navigation semantics). An in-app `href` navigates in the application (no
+ * document load); when its destination is the page the reader came from, it steps back in history instead of
+ * adding an entry. `contextual` lets a back link return to another page the reader came from (labelled with that
+ * page's name). `onClick` takes over a plain click, for example to ask about unsaved edits first.
+ */
+export interface Crumb { label: string; href?: string; onClick?: () => void; contextual?: boolean }
 export interface PageHeaderProps {
     title: string;
     /** One-line description under the title (max 65ch). */
@@ -50,19 +57,36 @@ export interface PageHeaderProps {
     titleId?: string;
 }
 
-function CrumbLink({ crumb, children }: { crumb: Crumb; children: ReactNode }) {
-    return <Link href={crumb.href ?? '#'} onClick={(event: MouseEvent) => { if (!crumb.onClick || (crumb.href && !isPlainClick(event))) return; event.preventDefault(); crumb.onClick(); }}
-        sx={{ color: 'text.secondary', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: .5, minHeight: 44, maxWidth:'100%', overflowWrap:'anywhere', '& > svg':{flexShrink:0}, '&:hover': { color: 'text.primary' } }}>{children}</Link>;
+/**
+ * A crumb resolved as a link: its real destination (`href`, what modified clicks and new tabs open), its label and
+ * the plain-click handler. Shared by `PageHeader` and by a page's own button for the same return.
+ */
+export function useCrumbLink(crumb: Crumb | undefined) {
+    const link = useReturnLink(crumb?.href ? { label: crumb.label, href: crumb.href, contextual: crumb.contextual } : undefined);
+    if (!crumb) return undefined;
+    const onClick = (event: MouseEvent) => {
+        // Modified and non-primary clicks keep the native behaviour (new tab or window) for a real destination.
+        if (event.defaultPrevented || (crumb.href && !isPlainClick(event))) return;
+        if (crumb.onClick) { event.preventDefault(); crumb.onClick(); return; }
+        if (link?.go) { event.preventDefault(); link.go(); }
+    };
+    return { href: link?.href ?? '#', label: link?.label ?? crumb.label, onClick };
+}
+
+function CrumbLink({ crumb, children }: { crumb: Crumb; children: (label: string) => ReactNode }) {
+    const link = useCrumbLink(crumb)!;
+    return <Link href={link.href} onClick={link.onClick}
+        sx={{ color: 'text.secondary', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: .5, minHeight: 44, maxWidth:'100%', overflowWrap:'anywhere', '& > svg':{flexShrink:0}, '&:hover': { color: 'text.primary' } }}>{children(link.label)}</Link>;
 }
 
 /** Title row: h1 (route focus target), description, actions, search (DESIGN.md › Page header). */
 export function PageHeader({ title, subtitle, actions, search, breadcrumbs, back, meta, titleId }: PageHeaderProps) {
     return <Box component="header" sx={{ mb: 4 }}>
-        {back && <Box sx={{ mb: 1.5 }}><CrumbLink crumb={back}><PresentationIcon name="chevron-left" sx={{ fontSize: 18 }} />{back.label}</CrumbLink></Box>}
+        {back && <Box sx={{ mb: 1.5 }}><CrumbLink crumb={back}>{(label) => <><PresentationIcon name="chevron-left" sx={{ fontSize: 18 }} />{label}</>}</CrumbLink></Box>}
         {breadcrumbs && breadcrumbs.length > 0 && <Breadcrumbs aria-label="Breadcrumb" separator="/" sx={{ mb: 1.5 }}>
             {breadcrumbs.map((crumb, index) => index === breadcrumbs.length - 1 && !crumb.href && !crumb.onClick
                 ? <Typography key={crumb.label} component="span" aria-current="page" sx={{ fontSize: 'inherit', fontWeight: 500, color: 'text.primary' }}>{crumb.label}</Typography>
-                : <CrumbLink key={crumb.label} crumb={crumb}>{crumb.label}</CrumbLink>)}
+                : <CrumbLink key={crumb.label} crumb={crumb}>{(label) => label}</CrumbLink>)}
         </Breadcrumbs>}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between', columnGap: 3, rowGap: 2 }}>
             <Box sx={{ minWidth: 0, flex: '1 1 320px' }}>

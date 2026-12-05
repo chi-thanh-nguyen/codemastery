@@ -41,7 +41,8 @@ import { ProductionLessonEditorPage } from '../features/instructor/course-manage
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
-import { isDestinationLive, WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation, notificationsAvailable } from './routePaths';
+import { isDestinationLive, WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation, notificationsAvailable, returnPlace } from './routePaths';
+import { NavigationHistoryProvider, useReturnLink } from '../shared/hooks/useNavigationHistory';
 import type { WorkspaceHandle } from './routePaths';
 import { generatePath, Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
 import { Alert, Box, Button, ListItemIcon, MenuItem, Typography } from '@mui/material';
@@ -217,7 +218,9 @@ function RouteFocus() {
             cancel();
             const target = focusDiscussion ? currentMain.querySelector<HTMLElement>('#discussion') ?? heading : heading;
             target.tabIndex = -1;
-            target.focus();
+            // The heading takes focus where the page is (top for a new page, the restored position on Back and
+            // Forward); only the discussion fragment scrolls to its target.
+            target.focus({ preventScroll: !focusDiscussion });
         };
         pending.current = { cancel, ready };
         // Listeners begin after the navigation's initiating event. Any subsequent interaction,
@@ -241,9 +244,14 @@ function Catalogue() {
     return <CourseCataloguePage onSelectCourse={(id) => navigate(`/courses/${encodeURIComponent(id)}`)} />;
 }
 function CourseDetail() {
-    const { courseId } = useParams(), navigate = useNavigate(), auth = useAuth();
-    return <CourseDetailPage key={courseId} courseId={courseId!} onBack={() => navigate('/courses')} membershipActions={<CourseMembershipActions key={`${courseId}:${auth.generation}`} courseId={courseId!} />} />;
+    const { courseId } = useParams(), auth = useAuth();
+    // "Back to catalogue" is a history step when the reader came from the catalogue, so its search, page and scroll
+    // return; the header's back link is contextual (My courses, Home or the course workspace also open this page).
+    const back = useReturnLink({ label: 'Catalogue', href: ROUTE_PATHS.COURSES });
+    return <CourseDetailPage key={courseId} courseId={courseId!} onBack={() => back?.go?.()} membershipActions={<CourseMembershipActions key={`${courseId}:${auth.generation}`} courseId={courseId!} />} />;
 }
+/** In-app links (authored Markdown) open in the application only for a workspace route; anything else loads natively. */
+const isWorkspacePath = (pathname: string) => !!matchRoutes(WORKSPACE_ROUTES, pathname);
 /** CT16 F1: route owner composes the existing catalogue and mastery clients. */
 function LearningRoute({lesson=false}:{lesson?:boolean}) {
     const {courseId,lessonId}=useParams(), auth=useAuth(), location=useLocation(), navigate=useNavigate();
@@ -493,7 +501,11 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'course-quiz': <CourseQuizEditor />,
         'course-assignment': <CourseAssignmentEditor />,
     };
-    return <SessionEndProvider><Routes>
+    const role = auth.isAuthenticated ? auth.user?.role : undefined;
+    const generation = auth.generation, userId = auth.user?.id;
+    const describe = useCallback((pathname: string) => returnPlace(pathname, role), [role]);
+    return <SessionEndProvider><NavigationHistoryProvider scope={`${generation}|${userId ?? ''}|${role ?? ''}`} sessionSignal={auth.sessionSignal}
+        sessionCurrent={() => auth.generation === generation && auth.user?.id === userId && auth.user?.role === role} describe={describe} routable={isWorkspacePath}><Routes>
         <Route path="/" element={<Landing />} />
         <Route path={PREVIEW_PATH} element={preview ?? <Navigate to="/courses" replace />} />
         <Route path="/login" element={<SignIn />} />
@@ -505,5 +517,5 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
             {workspaceRouteElements(WORKSPACE_ROUTES, elements)}
             <Route path="*" element={<NotFound />} />
         </Route>
-    </Routes><RouteFocus /></SessionEndProvider>;
+    </Routes><RouteFocus /></NavigationHistoryProvider></SessionEndProvider>;
 }

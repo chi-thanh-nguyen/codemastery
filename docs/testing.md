@@ -288,6 +288,7 @@ npm run test:browser -- --engine all
 npm run test:browser -- --url <running-frontend-url> --out <evidence-directory> --engine webkit
 npm run test:browser -- --playwright <path-to-@playwright/test>
 npm run test:browser -- --layout
+npm run test:browser -- --navigation --engine webkit,chromium
 ```
 
 `--exploratory` derives the production route inventory from the actual router and
@@ -313,6 +314,17 @@ enlarged-text header/skip-link and Course Detail action regressions against prod
 responses, plus shared Q&A presentation. It supports `--engine chromium,webkit`
 and `--case <substring>`; it proves presentation and interaction, not backend
 persistence, real authorization, physical-device or screen-reader acceptance.
+
+`--navigation` runs the DESIGN r16 navigation regressions on production routes with
+controlled REST responses: back links and contextual returns (history step, no
+document load, no added entry, canonical fallback after direct entry and reload),
+restored view modes, tabs, search, page numbers and scroll (also behind a delayed
+read), modified clicks and keyboard activation, the canvas outline in the frame of
+a height change, and canvas reach rise, sink, slide and interruption sampled every
+animation frame, a paused mid-rise frame checked by pixels in Light and Dark, jumps on
+first paint, resize and breakpoints, and reduced motion. It supports `--engine` and
+`--case <substring>`; like the other modes it is presentation evidence, not backend,
+screen-reader or physical-device acceptance.
 
 `--layout` runs only the DESIGN.md width-policy geometry checks (Lesson reader and
 stacked aside, stacked row height, Form columns, landing section edges) on preview

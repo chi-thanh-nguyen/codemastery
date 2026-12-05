@@ -9,6 +9,7 @@ import { LearnerTable, LiveLearnerTable } from '../components/LearnerTable';
 import { useCourseLearnersInsights, useInsightCourses } from '../hooks/useLearnerInsights';
 import { useCourseEditorContext } from '../../course-management/hooks/useCourseEditor';
 import type { LearnerRow } from '../types/learnerInsightsTypes';
+import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
 
 /** S22 Learner insights: enrolled learners in owned courses with progress, states and recommendations. */
 export function LearnerInsightsPage({ rows, courses, onOpen }: { rows: LearnerRow[]; courses: string[]; onOpen: (id: string) => void }) {
@@ -31,7 +32,7 @@ export function LearnerInsightsPage({ rows, courses, onOpen }: { rows: LearnerRo
 /** S22 production entry: a paged owned-Course selector. Selection navigates to the canonical Course route. */
 export function LiveLearnerInsightsPage() {
     const navigate = useNavigate();
-    const [page, setPage] = useState(0);
+    const [page, setPage] = useEntryState('insights.coursePage', 0);
     const courses = useInsightCourses(page);
     return <Page>
         <PageHeader title="Learners" subtitle="Choose one of your courses to inspect learner progress, results, skill mastery and recommendation history." />

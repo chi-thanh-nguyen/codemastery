@@ -4,6 +4,7 @@ import { Alert, Box, Button, ButtonBase, Typography, useMediaQuery, useTheme } f
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
+import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../shared/components/PageHeader';
 import { SegmentedControl, ViewRail } from '../../../shared/components/ViewRail';
 import { DataTable } from '../../../shared/components/DataTable';
@@ -134,7 +135,8 @@ export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; re
     // The List view is the default below 900 px; read the width before the first render so no graph mounts needlessly.
     const narrow = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
     const { data, loading, errorStatus, errorMessage, refresh } = useMasteryMap(courseId, readers);
-    const [view, setView] = useState<MasteryView | null>(null);
+    // Graph or List belongs to this history entry, so Back restores the reader's choice.
+    const [view, setView] = useEntryState<MasteryView | null>('mastery.view', null);
     // `?skill=` (route-local, FE12) preselects a skill, for example from a prerequisite warning; it is ignored unless the map returns it.
     const [selection, setSelection] = useState<{ query: string; id: string | null } | null>(null);
     const coursePath = `/courses/${encodeURIComponent(courseId)}`;
@@ -171,6 +173,6 @@ export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; re
         onOpenLesson={(lessonId) => navigate(`${coursePath}/lessons/${encodeURIComponent(lessonId)}`)}
         sectionNav={<SegmentedControl<CourseSection> label="Course sections" value="mastery" onChange={(next) => { const target = sections.find(([value]) => value === next); if (target && next !== 'mastery') navigate(target[3]); }}
             options={sections.map(([value, label, icon]) => ({ value, label, icon }))} />}
-        back={{ label: data.courseTitle, href: `${coursePath}/learn` }}
+        back={{ label: data.courseTitle, href: `${coursePath}/learn`, contextual: true }}
     />;
 }

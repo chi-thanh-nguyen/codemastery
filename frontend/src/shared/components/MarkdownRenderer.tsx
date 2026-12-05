@@ -7,7 +7,14 @@ import { gfmTable } from 'micromark-extension-gfm-table';
 import { decodeString } from 'micromark-util-decode-string';
 import type { Nodes, Definition } from 'mdast';
 import { CodeBlock } from './CodeBlock';
+import { useAppLinkClick } from '../hooks/useNavigationHistory';
 import { codeFontStack, roles } from '../../app/theme/theme';
+
+/** An authored link to the parser's destination; an in-app path opens in the application without a document load. */
+function MarkdownLink({ href, title, children }: { href: string; title?: string | null; children: ReactNode }) {
+    const onClick = useAppLinkClick(href);
+    return <Link href={href} title={title ?? undefined} onClick={onClick} rel={href[0] !== '/' && href[0] !== '#' ? 'noopener noreferrer' : undefined}>{children}</Link>;
+}
 
 /** CT37.markdown: inspect decoded spellings, navigate only the parser's original destination. */
 export function markdownHref(raw: string): string | null {
@@ -55,7 +62,7 @@ export function MarkdownRenderer({ markdown }: { markdown: string }) {
     collectDefinitions(tree);
     const link = (target: string | undefined, content: ReactNode, title?: string | null) => {
         const href = target === undefined ? null : markdownHref(target);
-        return href ? <Link href={href} title={title ?? undefined} rel={href[0] !== '/' && href[0] !== '#' ? 'noopener noreferrer' : undefined}>{content}</Link> : content;
+        return href ? <MarkdownLink href={href} title={title}>{content}</MarkdownLink> : content;
     };
     const children = (node: Nodes): ReactNode => 'children' in node ? node.children.map((child, i) => <Fragment key={i}>{render(child)}</Fragment>) : null;
     const render = (node: Nodes): ReactNode => {

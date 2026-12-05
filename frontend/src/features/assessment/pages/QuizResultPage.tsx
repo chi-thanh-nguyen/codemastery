@@ -301,7 +301,7 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResult
             notice={notice}
             onBack={() => navigate(`/courses/${encodeURIComponent(courseId)}/learn`)}
             onHistory={() => navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(validQuizId)}/history`)}
-            back={{ label: 'Assessments', href: `/courses/${encodeURIComponent(courseId)}/assessments` }}
+            back={{ label: 'Assessments', href: `/courses/${encodeURIComponent(courseId)}/assessments`, contextual: true }}
         />
     );
 }

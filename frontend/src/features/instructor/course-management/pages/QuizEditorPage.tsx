@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
+import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import { Tile, CircleAction } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
@@ -155,7 +156,7 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
     const editor = useQuizEditor(courseId);
     const lookup = useSkillLookup(skills);
     const creating = quizId === 'new';
-    const listPath = assessmentsPath(courseId, 'quizzes');
+    const listPath = assessmentsPath(courseId, 'quizzes'), returnTo = useReturnTo();
     const [quiz, setQuiz] = useState<B3QuizOwned | null>(null);
     const [entry, setEntry] = useState<'loading' | 'ready' | 'failed'>(creating ? 'ready' : 'loading');
     const [refusal, setRefusal] = useState<number | undefined>(undefined);
@@ -205,7 +206,9 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
     }, [dirty, noAccess]);
 
     /** In-app leaving with unsaved edits asks first; browser Back cannot be intercepted (A15). */
-    const go = (to: string) => { if (dirtyRef.current && !noAccess) { setLeaveTo({ go: () => navigate(to) }); setConfirm('leave'); } else navigate(to); };
+    // The list is a return: a history step when the editor was opened from it (S19 "Back to quizzes").
+    const openTarget = (to: string) => (to === listPath ? returnTo(to) : navigate(to));
+    const go = (to: string) => { if (dirtyRef.current && !noAccess) { setLeaveTo({ go: () => openTarget(to) }); setConfirm('leave'); } else openTarget(to); };
     // Shell navigation (Teaching, Catalogue, the home link, Profile) asks through the same confirmation (S19).
     useNavigationGuard((proceed) => {
         if (!dirtyRef.current || noAccess) return false;

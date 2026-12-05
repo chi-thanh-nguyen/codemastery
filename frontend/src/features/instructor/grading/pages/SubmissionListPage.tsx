@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Box, Button, MenuItem, TextField, Typography } from '@mui/material';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Page } from '../../../../layouts/DashboardLayout';
@@ -17,6 +17,7 @@ import { gradingId } from '../api/gradingApi';
 import { gradingPath, reviewedState, useSubmissions } from '../hooks/useSubmissions';
 import { SubmissionTable } from '../components/SubmissionTable';
 import type { SubmissionRow, SubmissionSummary } from '../types/gradingTypes';
+import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
 
 export function toSubmissionRow(row: SubmissionSummary, title: string): SubmissionRow {
     return { id: row.id, learnerName: row.learnerDisplayName ?? 'Name unavailable', assignmentTitle: title, courseTitle: '',
@@ -50,13 +51,21 @@ function useSelectedSummary<T extends { id: string; title: string }>(identity: s
     return { ...read, data, loading: !!identity && !data && (loadingPage || read.loading) };
 }
 function GradingSelection({ courseId, assignmentId, choose }: { courseId: string | null; assignmentId: string | null; choose: (courseId: string | null, assignmentId?: string) => void }) {
-    const [coursePage, setCoursePage] = useState(0);
-    const [paging, setPaging] = useState({ courseId, page: 0 });
+    // Selector pages belong to this history entry, so returning from a submission keeps them.
+    const [coursePage, setCoursePage] = useEntryState('grading.coursePage', 0);
+    const [paging, setPaging] = useEntryState('grading.assignmentPaging', { courseId, page: 0 });
     if (paging.courseId !== courseId) setPaging({ courseId, page: 0 });
     const assignmentPage = paging.courseId === courseId ? paging.page : 0;
     const setAssignmentPage = (page: number) => setPaging({ courseId, page });
     const courses = useOwnedCourses(coursePage), assignments = useOwnerRead(courseId ? `grading-assignments|${courseId}|${assignmentPage}` : null,
         options => listOwnedAssignments(courseId!, assignmentPage, 20, options));
+    useEffect(() => {
+        if (courses.data && !courses.loading && !courses.error && coursePage > Math.max(0, courses.data.totalPages - 1)) setCoursePage(Math.max(0, courses.data.totalPages - 1));
+    }, [courses.data, courses.loading, courses.error, coursePage, setCoursePage]);
+    useEffect(() => {
+        if (assignments.data && !assignments.loading && !assignments.error && assignmentPage > Math.max(0, assignments.data.totalPages - 1))
+            setPaging({ courseId, page: Math.max(0, assignments.data.totalPages - 1) });
+    }, [assignments.data, assignments.loading, assignments.error, assignmentPage, courseId, setPaging]);
     const selectedCourse = useSelectedSummary(courseId ? `grading-course|${courseId}` : null,
         courses.data?.content.find(c => c.id.toLowerCase() === courseId), courses.loading,
         options => getOwnedCourse(courseId!, options));
@@ -103,9 +112,16 @@ function GradingSelection({ courseId, assignmentId, choose }: { courseId: string
     </Page>;
 }
 function AssignmentSubmissions({ courseId, assignmentId, title }: { courseId: string; assignmentId: string; title: string }) {
-    const auth = useAuth(), navigate = useNavigate(), [page, setPage] = useState(0);
+    const auth = useAuth(), navigate = useNavigate(), [paging, setPaging] = useEntryState('grading.submissionPaging', { courseId, assignmentId, page: 0 });
+    // The page applies only to the assignment it was chosen for.
+    const page = paging.courseId === courseId && paging.assignmentId === assignmentId ? paging.page : 0;
+    const setPage = (next: number) => setPaging({ courseId, assignmentId, page: next });
     const generation = auth.generation, lifetime = auth.sessionSignal;
     const read = useSubmissions(courseId, assignmentId, page);
+    useEffect(() => {
+        if (read.data && !read.loading && !read.error && page > Math.max(0, read.data.totalPages - 1))
+            setPaging({ courseId, assignmentId, page: Math.max(0, read.data.totalPages - 1) });
+    }, [read.data, read.loading, read.error, page, courseId, assignmentId, setPaging]);
     if (courseRefused(read.error)) return <CourseUnavailable status={failureStatus(read.error)} />;
     return <Box component="section" aria-label="Assignment submissions" sx={{ minWidth: 0 }}>
         <Typography variant="h2" sx={{ mb: 2 }}>{title}</Typography>

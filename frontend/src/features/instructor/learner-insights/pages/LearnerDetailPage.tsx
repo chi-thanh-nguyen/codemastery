@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Drawer, IconButton, Typography } from '@mui/material';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { Page } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import type { Crumb } from '../../../../shared/components/PageHeader';
@@ -62,7 +62,6 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
     const [mapView, setMapView] = useState<'graph' | 'list'>('graph');
     const [selectedSkill, selectSkill] = useState<string | null>(null);
     const graph = useRef<MasteryGraphHandle>(null);
-    const navigate = useNavigate();
     const sheetTitle = useId(), sectionId = useId();
     const insights = useLearnerDetailInsights(courseId, learnerId);
     const resultTrigger = useRef<string | null>(null), sheetOpen = useRef(false), closeResult = useRef<HTMLButtonElement>(null);
@@ -85,7 +84,7 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
     const log = insights.recommendations.map(r => ({ id: r.id, atLabel: time(r.recommendedAt), type: r.type, targetLesson: title(r.targetLessonId), reason: r.reason }));
     const missingLesson = skills.some(s => s.relatedLessonIds.some(id => !lessonTitles.has(id.toLowerCase()))) || insights.recommendations.some(r => !lessonTitles.has(r.targetLessonId.toLowerCase()));
     return <Page>
-        <Box sx={{ overflowWrap: 'anywhere' }}><PageHeader title={name} subtitle={course.data!.title} back={{ label: 'Learners', href: back, onClick: () => navigate(back) }}
+        <Box sx={{ overflowWrap: 'anywhere' }}><PageHeader title={name} subtitle={course.data!.title} back={{ label: 'Learners', href: back, contextual: true }}
             meta={<StatusPill size="tag" tone={learner.membershipStatus === 'completed' ? 'mint' : 'neutral'}>{learner.membershipStatus === 'completed' ? 'Completed' : 'Active'}</StatusPill>}
             actions={<Button onClick={insights.refresh}>Refresh insights</Button>} /></Box>
         <CourseRefreshAlert course={course} />
