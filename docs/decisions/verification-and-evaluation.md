@@ -3787,18 +3787,23 @@ at a qualified revision, may replace the synthetic test data of the operator's
 checkout, on a positively identified local Unix-socket Docker daemon). Only the
 two normal project volumes `codemastery_postgres-data` and `codemastery_minio-data`
 may be replaced, after verified identity and ownership, writer quiescence and a
-verified cold backup retained for restoration. No other container, volume,
+verified cold backup retained for restoration. The backup's content digests are
+recorded and rechecked before it is restored, and the destructive step is recorded
+durably before anything is removed. No other container, volume,
 network, image, configuration or credential is in scope. Repeated local
 materialization on the same target is permitted during the exception's term.
 
 **Portable transfer mechanism.** Data move only as a logical package: one
 REPEATABLE READ snapshot of every classified application table (PostgreSQL COPY
-text, primary-key order, parents before children) plus the referenced MinIO
-objects with their keys, bytes, media types and user metadata, and a manifest of
-format, source revision/provenance, Flyway history, schema/table fingerprints,
-row counts, object lengths and SHA-256. Export holds the source application's
-writers quiescent from before the snapshot until object capture completes; if a
-referenced object is missing, the export is refused and no package is written.
+text, primary-key order, self-referencing rows by depth, parents before children)
+plus the referenced MinIO objects with their keys, bytes, media types and user
+metadata, and a manifest of format, source revision/provenance, schema/table
+fingerprints, row counts, object lengths and SHA-256. The manifest's source Flyway
+history is compatibility metadata compared with the target; it is never imported.
+Export holds the source application's writers quiescent from before the snapshot
+until object capture completes; if a referenced object is missing, the export is
+refused and no package is written. A package is published only after it verifies
+completely.
 Raw volumes, schema, Flyway history, roles, ACLs, MinIO IAM, disposable-target
 attestation, `.env`/JWT/storage secrets, custody and mutation journals are never
 transferred. `refresh_sessions`,
@@ -3806,7 +3811,9 @@ transferred. `refresh_sessions`,
 replaced by a non-credential placeholder. Before each import, every account
 receives a new distinct high-entropy credential generated on the trusted operator
 machine and hashed with the application's existing BCrypt helper (`$2b$`, cost 14);
-plaintext exists only in private operator custody. Canonical authored rows
+plaintext exists only in private operator custody. New credentials replace the
+active custody only after the import has committed and been verified; until then
+they are kept as a staged rotation for reconciliation. Canonical authored rows
 (UUIDv5) and application-produced activity are distinguished in the manifest;
 `audit_logs` travel only as synthetic history consistent with the transferred
 rows. Timestamps, deadlines and history are transferred unchanged, never shifted.
@@ -3823,11 +3830,18 @@ a privilege fingerprint must be identical before and after. Unknown outcomes sto
 for read-only reconciliation; nothing is replayed blindly, and application
 writers are not restarted on unsettled stores.
 
-**Future VM import.** The capability may be prepared and rehearsed on isolated
-VM-compatible targets. Execution on the deployment VM requires a **separate
-explicit Leader execution authorization**, a compatible deployed release, an
-identified qualified pre-import recovery point, the pinned target fingerprint,
-the VM operations lock and the existing pinned-host-key operator SSH transport.
+**Future VM import.** The capability may be prepared and rehearsed on positively
+identified, isolated VM-compatible targets; rehearsal never applies to the
+deployment VM or relaxes its gates. Execution on the deployment VM requires a
+**separate explicit Leader execution authorization**, a compatible deployed
+release, a verified qualified pre-import recovery set of that target, the pinned
+target fingerprint, the VM operations lock and the existing pinned-host-key
+operator SSH transport. The recovery set must be staged on the target, signed by
+the pinned producer key, acknowledged with complete restore receipts and show no
+application change since its cut. The fingerprint binds the running release
+images and is rechecked on every run, including a resumed one. The package is
+admitted only against its digest from the trusted machine and kept in root-only
+custody on the host.
 A non-empty target is refused; local reset permission is never inferred as
 permission to delete VM data. No public PostgreSQL/MinIO/backend port, privilege
 reduction, ingress/TLS change, release-trust change, cloud-resource change or
