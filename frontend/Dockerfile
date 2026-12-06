@@ -16,7 +16,9 @@ COPY public/ public/
 
 # Single-origin API base (CT16/CT17 P1, B2).
 FROM dependencies AS release-build
-RUN VITE_API_BASE_URL=/api npm run build
+ARG PUBLIC_ORIGIN
+RUN PUBLIC_ORIGIN="$PUBLIC_ORIGIN" VITE_API_BASE_URL=/api npm run build \
+    && mv dist/seo-locations.conf /app/seo-locations.conf
 
 # Renders the ingress for exactly one origin. PUBLIC_ORIGIN is public build
 # input (https://hostname, as passed to deploy.sh --origin); it has no default.
@@ -85,12 +87,14 @@ server {
     # must hold no ";" or "%3B" in any case. REST paths never contain one; the
     # query string is not checked.
     location = /api {
+        add_header X-Robots-Tag noindex always;
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
         proxy_pass $backend;
     }
     location ^~ /api/ {
+        add_header X-Robots-Tag noindex always;
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
@@ -104,6 +108,7 @@ server {
     # Exact matches only; every other /api path keeps dropping Cookie.
     # Set-Cookie responses pass through unchanged.
     location = /api/auth/login {
+        add_header X-Robots-Tag noindex always;
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
@@ -120,6 +125,7 @@ server {
         proxy_pass $backend;
     }
     location = /api/auth/refresh {
+        add_header X-Robots-Tag noindex always;
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
@@ -136,6 +142,7 @@ server {
         proxy_pass $backend;
     }
     location = /api/auth/logout {
+        add_header X-Robots-Tag noindex always;
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
@@ -159,6 +166,9 @@ server {
     location ~ \.[A-Za-z0-9]+$ {
         try_files $uri =404;
     }
+
+    # Build-generated public shells; all other SPA documents start with noindex.
+    include /etc/nginx/seo-locations.conf;
 
     # Client-side routes (deep links) load the SPA.
     location / {
@@ -252,6 +262,7 @@ RUN set -eu; \
 USER 101
 
 COPY --from=release-build /app/dist/ /usr/share/nginx/html/
+COPY --from=release-build --chown=root:root --chmod=0444 /app/seo-locations.conf /etc/nginx/seo-locations.conf
 COPY --from=release-config --chown=root:root --chmod=0444 \
     /render/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=release-config --chown=root:root --chmod=0555 \
@@ -272,7 +283,8 @@ RUN if [ -n "${VITE_API_BASE_URL:-}" ]; then \
         VITE_API_BASE_URL="$VITE_API_BASE_URL" npm run build; \
     else \
         npm run build; \
-    fi
+    fi \
+    && mv dist/seo-locations.conf /app/seo-locations.conf
 
 FROM nginxinc/nginx-unprivileged:1.30.6-alpine-slim@sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6 AS runtime
 
@@ -297,5 +309,6 @@ RUN set -eu; \
 USER 101
 
 COPY --from=build /app/dist/ /usr/share/nginx/html/
+COPY --from=build --chown=root:root --chmod=0444 /app/seo-locations.conf /etc/nginx/seo-locations.conf
 COPY --chown=root:root --chmod=0444 nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 8080

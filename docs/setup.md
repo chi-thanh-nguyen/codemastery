@@ -333,6 +333,56 @@ There is no lint script. Keep the manifest and npm lockfile synchronized.
 `node_modules/` and `dist/` are generated local state. Passing unit tests and a
 build does not prove real backend/browser integration.
 
+### Public search metadata and crawler artifacts
+
+The release image reuses its required `PUBLIC_ORIGIN` build argument for search
+URLs. No extra environment variable, dependency, backend API or data snapshot is
+introduced. Ordinary host/local builds have `noindex` HTML, a disallow-all
+`robots.txt` and an empty sitemap. Vite development also remains `noindex`.
+A build with `PUBLIC_ORIGIN` opts that origin into public discovery; do not expose
+such an image as a publicly accessible staging site without separate access control.
+
+Vite generates `robots.txt`, `sitemap.xml` and three public HTML shells. Nginx
+selects those shells from generated locations based on the existing route constants;
+the default SPA shell is `noindex`. Homepage and catalogue have initial titles,
+descriptions, canonical URLs and Open Graph metadata. Query strings, fragments,
+case and trailing-slash aliases resolve to the same canonical URL without changing
+navigation. Existing favicons, semantic landmarks and native links are retained.
+
+Published course details are eligible for indexing using only the existing decoded
+public response. Their initial shell permits JavaScript rendering and has no
+course-specific canonical or description until that response arrives. Loading clears
+previous course metadata; any failed read adds `noindex` and removes canonical and
+social metadata. Authenticated workspaces, authentication/recovery pages, preview,
+unknown routes and protected course descendants start and remain `noindex`.
+Robots allows release crawling, including public APIs and rendering assets, so
+crawlers can observe these directives. Release API responses additionally carry
+`X-Robots-Tag: noindex`, including failures. Backend access control remains authoritative.
+
+The sitemap contains only `/` and `/courses`, with no invented modification dates.
+Course IDs are absent because the image has no live publication inventory; no
+build-time credentials or synchronization job are added. Published course tiles
+remain crawlable links. Catalogue pagination/filtering is entry-local state, so
+courses beyond the first page have no separately crawlable listing URL. Dynamic
+sitemap coverage and true document-level 404s for database-dependent resources
+remain future work requiring an appropriate contract/operational decision. Existing
+SPA document responses stay HTTP 200; failed course reads use Google's documented
+JavaScript `noindex` mitigation for soft 404s. Page content still requires JavaScript;
+this change does not add server rendering, rich-result claims or indexing guarantees.
+
+After an authorized deployment, verify `/robots.txt` (200, text), `/sitemap.xml`
+(200, XML; exactly the two intended HTTPS URLs), public initial/rendered metadata,
+a published course, a hidden/missing course, private/preview routes and static-file
+404s at the deployed origin. Submit `/sitemap.xml` in the verified Search Console
+property; inspect homepage, catalogue and a published course using live/rendered
+URL inspection. Monitor indexing/exclusion reports after recrawling. DNS ownership
+verification and an indexing request do not establish actual Google indexing.
+
+References: [Google JavaScript SEO](https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics),
+[robots guidance](https://developers.google.com/search/docs/crawling-indexing/robots/intro),
+[sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap)
+and [canonical URLs](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls).
+
 ### Current frontend loading behavior
 
 `VITE_API_BASE_URL` is public build-time configuration. The shared HTTP client

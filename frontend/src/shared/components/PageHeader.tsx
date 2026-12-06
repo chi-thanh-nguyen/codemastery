@@ -1,8 +1,10 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { Box, Breadcrumbs, IconButton, InputAdornment, Link, TextField, Typography } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import { isPlainClick } from './SidebarNav';
+import { searchTags } from '../../routes/routePaths';
+import type { SearchPage } from '../../routes/routePaths';
 import { useReturnLink } from '../hooks/useNavigationHistory';
 
 export interface SearchPillProps {
@@ -100,4 +102,24 @@ export function PageHeader({ title, subtitle, actions, search, breadcrumbs, back
             </Box>}
         </Box>
     </Box>;
+}
+
+/** One active owner per route. Replace initial HTML tags and clear public metadata on unmount. */
+export function PageSearchMetadata({ title, description, path, indexable }: SearchPage) {
+    useLayoutEffect(() => {
+        const origin = document.querySelector<HTMLMetaElement>('meta[name="application-public-origin"]')?.content ?? '';
+        const replace = (page: SearchPage) => {
+            document.head.querySelectorAll('[data-search-metadata]').forEach(node => node.remove());
+            for (const spec of searchTags(page, origin)) {
+                const node = document.createElement(spec.tag);
+                node.setAttribute('data-search-metadata', '');
+                for (const [key, value] of Object.entries(spec.attrs ?? {})) node.setAttribute(key, value);
+                if (spec.text) node.textContent = spec.text;
+                document.head.append(node);
+            }
+        };
+        replace({ title, description, path, indexable });
+        return () => replace({ title: 'CodeMastery' });
+    }, [title, description, path, indexable]);
+    return null;
 }

@@ -58,8 +58,8 @@ beforeEach(() => {
     window.history.replaceState(null, '', '/'); localStorage.clear(); sessionStorage.clear(); host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); window.history.replaceState(null, '', '/'); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
-async function mount(path = '/') {
-    window.history.replaceState(null, '', path); await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
+async function mount(path = '/', preview?: ReactNode) {
+    window.history.replaceState(null, '', path); await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider><Probe /><AppRouter preview={preview} /></AuthProvider></BrowserRouter></ThemeProvider>));
 }
 async function go(path: string) { await act(async () => navigate(path)); }
 async function login(name = 'Person A', role = 'Learner') { fetcher.mockResolvedValueOnce(json(loginResponse(name, role))); await act(async () => { await auth.login({ email: 'learner@example.com', password: 'synthetic' }); }); }
@@ -2059,5 +2059,83 @@ describe('PR #345 navigation semantics: returns, history memory and restoration'
         const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={[`${c}/assessments`]}><NavigationHistoryProvider scope={scope} describe={() => null}><Where /><Workflow /></NavigationHistoryProvider></MemoryRouter>));
         await render('s1'); const old = workflow; await render('s2');
         await act(async () => old(`${c}/learn`)); expect(at.pathname).toBe(`${c}/assessments`);
+    });
+});
+
+
+describe('public search metadata lifecycle', () => {
+    const content = (selector: string) => document.head.querySelector(selector)?.getAttribute('content');
+    const canonical = () => document.head.querySelector('link[rel="canonical"]')?.getAttribute('href');
+    beforeEach(() => {
+        const origin = document.createElement('meta'); origin.name = 'application-public-origin'; origin.content = 'https://codemastery.app'; document.head.append(origin);
+    });
+    afterEach(() => { document.head.querySelector('meta[name="application-public-origin"]')?.remove(); });
+    it('replaces initial tags and clears public metadata across private, preview, invalid and signed-in routes', async () => {
+        document.head.insertAdjacentHTML('beforeend', '<title data-search-metadata>Initial title</title><meta data-search-metadata name="robots" content="index, follow">');
+        await mount('/courses?tracking=synthetic#section', <div>Design preview</div>);
+        expect(document.title).toBe('Course catalogue | CodeMastery');
+        expect(canonical()).toBe('https://codemastery.app/courses');
+        expect(content('meta[name="robots"]')).toBe('index, follow');
+        expect(content('meta[property="og:url"]')).toBe(canonical());
+        expect(document.head.querySelectorAll('title')).toHaveLength(1);
+        expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(1);
+        for (const path of ['/login', '/register', '/profile', '/preview', '/unknown-url', '/courses/x/unknown']) {
+            await go(path);
+            expect(content('meta[name="robots"]'), path).toBe('noindex, follow');
+            expect(canonical()).toBeUndefined();
+            expect(content('meta[property="og:title"]')).toBeUndefined();
+            expect(content('meta[name="description"]')).toBeUndefined();
+        }
+        await go('/courses'); await login('Private synthetic display name');
+        await go('/profile');
+        expect(document.title).toBe('CodeMastery');
+        expect(document.head.textContent).not.toContain('Private synthetic display name');
+        await go('/courses');
+        expect(canonical()).toBe('https://codemastery.app/courses');
+        await go('/'); // Preserve the existing one-use profile return, then the role start page.
+        expect(window.location.pathname).toBe('/profile');
+        await go('/');
+        expect(window.location.pathname).toBe('/home');
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+    });
+    it('uses only decoded published data and removes it on failed reads and private navigation', async () => {
+        await mount(`/courses/${id}?tracking=synthetic`);
+        expect(document.title).toBe('Course details | CodeMastery');
+        expect(canonical()).toBe(`https://codemastery.app/courses/${id}`);
+        expect(content('meta[name="description"]')).toBe(detail.description);
+        expect(content('meta[property="og:title"]')).toBe(document.title);
+        for (const status of [400, 403, 404, 500]) {
+            fetcher.mockResolvedValueOnce(json({ title: 'Unavailable', status }, status));
+            await go(`/courses/00000000-0000-4000-8000-00000000000${status === 400 ? 2 : status === 403 ? 3 : status === 404 ? 4 : 5}`);
+            expect(content('meta[name="robots"]')).toBe('noindex, follow');
+            expect(canonical()).toBeUndefined();
+            expect(content('meta[name="description"]')).toBeUndefined();
+        }
+        await go('/courses');
+        expect(canonical()).toBe('https://codemastery.app/courses');
+        await go('/login'); expect(canonical()).toBeUndefined();
+    });
+    it('cannot leak a late public course response into a private route', async () => {
+        let finish!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        await mount(`/courses/${id}`);
+        expect(canonical()).toBeUndefined();
+        expect(content('meta[name="description"]')).toBeUndefined();
+        await go('/login');
+        await act(async () => finish(json({ ...detail, title: 'Obsolete public title' })));
+        expect(document.title).toBe('CodeMastery');
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+        expect(document.head.textContent).not.toContain('Obsolete public title');
+    });
+    it('keeps ordinary local builds noindex and omits canonical/social URLs', async () => {
+        document.head.querySelector('meta[name="application-public-origin"]')?.remove();
+        await mount('/courses');
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+        await go(`/courses/${id}`);
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
     });
 });

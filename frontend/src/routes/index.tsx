@@ -41,7 +41,7 @@ import { ProductionLessonEditorPage } from '../features/instructor/course-manage
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
-import { isDestinationLive, WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation, notificationsAvailable, returnPlace } from './routePaths';
+import { isDestinationLive, WORKSPACE_ROUTES, ROUTE_PATHS, PUBLIC_SEARCH_PAGES, currentSection, roleNavigation, notificationsAvailable, returnPlace } from './routePaths';
 import { NavigationHistoryProvider, useReturnLink } from '../shared/hooks/useNavigationHistory';
 import type { WorkspaceHandle } from './routePaths';
 import { generatePath, Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
@@ -75,6 +75,8 @@ import { ProductionAdminCoursesPage } from '../features/admin/course-management/
 import { NotificationBell } from '../features/interaction/components/NotificationBell';
 import { LiveNotificationsPage } from '../features/interaction/pages/NotificationsPage';
 import { useNotifications } from '../features/interaction/hooks/useNotifications';
+
+import { PageSearchMetadata } from '../shared/components/PageHeader';
 
 export { currentSection } from './routePaths';
 
@@ -455,6 +457,15 @@ export function LearnerHomeRoute() {
         guidancePaging={recommendations.paging} />;
 }
 
+/** Course detail owns its metadata from the decoded published response, including error cleanup. */
+function RouteSearchMetadata() {
+    const { pathname } = useLocation();
+    const leaf = matchRoutes(WORKSPACE_ROUTES, pathname)?.at(-1)?.route.id;
+    if (leaf === 'course-detail') return null;
+    const page = PUBLIC_SEARCH_PAGES.find(page => !!matchRoutes([{ path: page.path }], pathname));
+    return <PageSearchMetadata title={page?.title ?? 'CodeMastery'} description={page?.description} path={page?.path} indexable={!!page} />;
+}
+
 /** Public catalogue routes share the current Auth/Profile workspace. */
 export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; preview?: ReactNode }) {
     const auth = useAuth();
@@ -505,7 +516,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
     const generation = auth.generation, userId = auth.user?.id;
     const describe = useCallback((pathname: string) => returnPlace(pathname, role), [role]);
     return <SessionEndProvider><NavigationHistoryProvider scope={`${generation}|${userId ?? ''}|${role ?? ''}`} sessionSignal={auth.sessionSignal}
-        sessionCurrent={() => auth.generation === generation && auth.user?.id === userId && auth.user?.role === role} describe={describe} routable={isWorkspacePath}><Routes>
+        sessionCurrent={() => auth.generation === generation && auth.user?.id === userId && auth.user?.role === role} describe={describe} routable={isWorkspacePath}><RouteSearchMetadata /><Routes>
         <Route path="/" element={<Landing />} />
         <Route path={PREVIEW_PATH} element={preview ?? <Navigate to="/courses" replace />} />
         <Route path="/login" element={<SignIn />} />

@@ -183,7 +183,47 @@ asset="$(docker exec "$prefix-frontend" sh -c 'ls /usr/share/nginx/html/assets |
 request "/assets/$asset"
 expect "existing build asset" "$STATUS" 200
 
+echo "== search artifacts and initial HTML"
+request /robots.txt
+expect "robots status" "$STATUS" 200; expect "robots type" "$TYPE" text/plain
+contains "sitemap discovery" "$BODY" "Sitemap: https://$host/sitemap.xml"
+lacks "public rendering is crawlable" "$BODY" 'Disallow: /'
+request /sitemap.xml
+expect "sitemap status" "$STATUS" 200; expect "sitemap type" "$TYPE" text/xml
+printf '%s' "$BODY" | python3 -c 'import sys, xml.etree.ElementTree as ET
+root = ET.fromstring(sys.stdin.read())
+ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+assert root.tag == ns + "urlset"
+assert [entry.findtext(ns + "loc") for entry in root] == [sys.argv[1] + "/", sys.argv[1] + "/courses"]
+assert all(len(entry) == 1 for entry in root)' "https://$host" || fail "valid canonical sitemap XML"
+pass "valid canonical sitemap XML"
+expect "only stable canonical sitemap entries" "$(printf '%s' "$BODY" | grep -c '<loc>')" 2
+contains "homepage canonical in sitemap" "$BODY" "<loc>https://$host/</loc>"
+contains "catalogue canonical in sitemap" "$BODY" "<loc>https://$host/courses</loc>"
+for path in / '/?tracking=synthetic' /courses '/COURSES///?tracking=synthetic'; do
+  request "$path"
+  expect "public initial document status $path" "$STATUS" 200
+  contains "public initial indexing $path" "$BODY" 'content="index, follow"'
+  contains "public initial canonical $path" "$BODY" 'rel="canonical"'
+  lacks "no contradictory public noindex $path" "$BODY" 'noindex'
+done
+request /courses/3f1d2c4b-0000-4000-8000-000000000001
+contains "course shell allows rendering" "$BODY" 'content="index, follow"'
+lacks "course canonical waits for published read" "$BODY" 'rel="canonical"'
+for path in /profile /login /register /reset-password /preview /preview/components /unknown-url /courses/x/learn /teach /admin /index.html; do
+  request "$path"
+  expect "SPA deep link preserved $path" "$STATUS" 200
+  contains "private/error initial noindex $path" "$BODY" 'content="noindex, follow"'
+  lacks "no public canonical on private/error $path" "$BODY" 'rel="canonical"'
+done
+for path in /seo-home.html /seo-catalogue.html /seo-course.html /seo-locations.conf; do
+  request "$path"
+  expect "generated internals are not public $path" "$STATUS" 404
+done
+
 echo "== /api proxy: prefix, query, statuses, content types and headers"
+request /api
+contains "public API documents are noindex" "$HEADERS" "X-Robots-Tag: noindex"
 request /api/conditional -X PUT -H 'If-Match: "current"' -H 'If-None-Match: W/"other"' --data '{}'
 contains 'If-Match survives the release ingress' "$BODY" 'ifmatch="current" '
 contains 'If-None-Match survives the release ingress' "$BODY" 'ifnonematch=W/"other" '
@@ -270,6 +310,7 @@ expect "API 401 status" "$STATUS" 401; expect "API 401 content type" "$TYPE" app
 contains "WWW-Authenticate preserved" "$HEADERS" "WWW-Authenticate: Bearer"
 contains "Cache-Control preserved" "$HEADERS" "Cache-Control: no-store"
 request /api/problem-404
+contains "API errors are noindex without blocking rendering fetches" "$HEADERS" "X-Robots-Tag: noindex"
 expect "API 404 status" "$STATUS" 404; expect "API 404 content type" "$TYPE" application/problem+json
 lacks "API 404 is not the SPA" "$BODY" "$spa_marker"
 request /api/server-error
@@ -318,6 +359,11 @@ out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -s -o /dev
 expect "local image serves the SPA over plain HTTP on 8080" "$out" 200
 out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -s -o /dev/null -w '%{http_code}' "http://$prefix-local:8080/assets/missing.js")"
 expect "local image missing asset" "$out" 404
+out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -fsS "http://$prefix-local:8080/robots.txt")"
+contains "local image disallows crawling" "$out" 'Disallow: /'
+out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -fsS "http://$prefix-local:8080/courses")"
+contains "local initial document noindex" "$out" 'content="noindex, follow"'
+lacks "local has no public canonical" "$out" 'rel="canonical"'
 expect "local image has no baked healthcheck (Compose supplies the HTTP probe)" \
   "$(docker image inspect --format '{{json .Config.Healthcheck}}' "$local_image")" null
 echo "INGRESS_STUB_TESTS_PASS"
