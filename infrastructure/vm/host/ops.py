@@ -1064,9 +1064,10 @@ def tls_status(cfg):
     except (OSError, ssl.SSLError, ValueError) as exc:
         out["served"] = {"error": exc.__class__.__name__}
         out["served_matches_installed"] = False
-    days = leaf["days_left"]
-    out["state"] = "EXPIRED" if days < 0 else next(("WARN_%d" % w for w in reversed(TLS_WARN_DAYS) if days <= w), "OK")
-    out["renewal_due"] = days <= TLS_RENEW_DAYS
+    remaining = recovery.parse_iso(leaf["not_after"], "certificate expiry") - utc_now()
+    out["state"] = "EXPIRED" if remaining.total_seconds() < 0 else next(
+        ("WARN_%d" % w for w in reversed(TLS_WARN_DAYS) if remaining <= datetime.timedelta(days=w)), "OK")
+    out["renewal_due"] = remaining <= datetime.timedelta(days=TLS_RENEW_DAYS)
     findings = []
     home = cfg["acme_home"]
     if os.path.isdir(home):
@@ -1118,22 +1119,24 @@ def validate_pair(cfg, fullchain, key, staging=False):
 def op_tls_renew(args):
     """ADR009 section 9.3: renew only when due, stopping only the frontend, atomic replacement, readback."""
     cfg = config()
-    status = tls_status(cfg)
-    if not status["renewal_due"] and not args.force and not args.staging:
-        return emit({"operation": "tls-renew", "result": "NOT_DUE", "days_left": status["installed"]["days_left"]})
-    if os.path.exists(FREEZE):
-        refuse("a demo/change freeze is active (%s); no challenge outage is allowed" % FREEZE)
-    host = cfg["origin"][len("https://"):]
-    acme = os.path.join(cfg["acme_home"], "acme.sh")
-    if not os.path.isfile(acme):
-        refuse("acme.sh is not installed at %s" % acme)
     with Lock("tls-renew"):
+        # Decide under the same lock as replacement: a queued caller must see
+        # a preceding renewal or a newly established change freeze.
+        status = tls_status(cfg)
+        if not status["renewal_due"] and not args.force and not args.staging:
+            return emit({"operation": "tls-renew", "result": "NOT_DUE", "days_left": status["installed"]["days_left"]})
+        if os.path.exists(FREEZE):
+            refuse("a demo/change freeze is active (%s); no challenge outage is allowed" % FREEZE)
+        host = cfg["origin"][len("https://"):]
+        acme = os.path.join(cfg["acme_home"], "acme.sh")
+        if not os.path.isfile(acme):
+            refuse("acme.sh is not installed at %s" % acme)
         found = recovery.Docker().project_containers(PROJECT)
         fe = found.get("frontend")
         if not fe or not recovery.Docker().state(fe).get("Running"):
             refuse("the frontend is not running; renewal never starts an absent ingress")
         work_home = None
-        # The due/freeze gates above own the renewal window. acme.sh's separate
+        # The due/freeze gates under this lock own the renewal window. acme.sh's separate
         # schedule must not skip a due attempt after ingress has been stopped.
         argv = [acme, "--home", cfg["acme_home"], "--renew", "-d", host, "--ecc", "--server", "letsencrypt", "--force"]
         if args.staging:

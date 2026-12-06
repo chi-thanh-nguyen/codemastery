@@ -8,6 +8,7 @@ they are skipped, and say so, when only LibreSSL is available.
 import base64
 import copy
 from contextlib import ExitStack
+from pathlib import Path
 import datetime
 import hashlib
 import http.server
@@ -1793,6 +1794,7 @@ class WorkstationHandoff(unittest.TestCase):
             if argv[0] == "load":
                 identities = rel.archive_identities(argv[-1], [cache_ref])
                 states.update({ref: data[store] for ref, data in identities.items()})
+                states.update({data[store]: data[store] for data in identities.values()})
                 return "loaded"
             self.fail("unexpected Docker operation: " + repr(argv))
         docker.run.side_effect = run
@@ -1845,6 +1847,254 @@ class WorkstationHandoff(unittest.TestCase):
                 self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
                 if stage != "renamed archive identity verification":
                     self.assertNotIn("online release package verification", commands)
+
+
+class OperationalReviewRegression(unittest.TestCase):
+    def test_cross_store_mismatch_refuses_before_loading(self):
+        for store, target in (("containerd", "graphdriver"), ("graphdriver", "containerd")):
+            with self.subTest(store=store), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = WorkstationHandoff().cache_fixture(d, store)
+                with mock.patch.object(recovery, "release_command", side_effect=command), \
+                        self.assertRaisesRegex(recovery.RecoveryError, "exact image IDs"):
+                    recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker, recovery_store=target)
+                self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
+                self.assertEqual(states[original], "sha256:" + "c" * 64)
+
+    def test_cache_bad_archive_never_reaches_docker_load(self):
+        for kind in ("duplicate", "traversal", "absolute", "symlink", "pax", "extra"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = WorkstationHandoff().cache_fixture(d, "containerd")
+                archive = os.path.join(d, "images.tar")
+                with tarfile.open(archive) as src:
+                    index = src.extractfile("index.json").read()
+                name = {"duplicate": "index.json", "traversal": "../escape", "absolute": "/escape",
+                        "symlink": "oci-layout", "pax": "oci-layout", "extra": "unexpected.json"}[kind]
+                header = tarfile.TarInfo(name)
+                data = index if kind == "duplicate" else b"{}"
+                header.size = len(data)
+                if kind == "symlink":
+                    header.type, header.linkname, header.size = tarfile.SYMTYPE, "/escape", 0
+                if kind == "pax": header.pax_headers = {"path": "../escape"}
+                with tarfile.open(archive, "a") as dst:
+                    dst.addfile(header, None if kind == "symlink" else io.BytesIO(data))
+                path = Path(d, "release.json")
+                manifest = json.loads(path.read_text())
+                manifest["archive"]["sha256"] = recovery.sha256_file(archive)
+                path.write_bytes(recovery.dump_json(manifest))
+                def checked(argv, what):
+                    try: return command(argv, what)
+                    except rel.Refused as exc: raise recovery.RecoveryError(str(exc)) from exc
+                with mock.patch.object(recovery, "release_command", side_effect=checked), \
+                        self.assertRaises(recovery.RecoveryError):
+                    recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+                self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
+
+    def test_current_vm_images_require_exact_resolution_before_prepare(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = {"containers": {service: {"image": "sha256:" + char * 64}
+                                   for service, char in (("postgres", "a"), ("minio", "b"), ("minio-init", "c"))}}
+            path = os.path.join(d, "plan.json")
+            for bad in (None, "missing", "alias", "mutable", "absent_service"):
+                trial = copy.deepcopy(plan)
+                if bad == "mutable": trial["containers"]["postgres"]["image"] = "postgres:latest"
+                if bad == "absent_service": del trial["containers"]["minio-init"]
+                recovery.write_private(path, recovery.dump_json(trial))
+                def image(*argv, **kw):
+                    if bad == "missing": return None
+                    if bad == "alias": return "sha256:" + "f" * 64
+                    return argv[-1]
+                with self.subTest(bad=bad), mock.patch.object(recovery, "Docker") as docker, \
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    docker.return_value.run.side_effect = image
+                    if bad is None:
+                        self.assertEqual(recovery.cmd_check_images(SimpleNamespace(plan=path)), 0)
+                        self.assertEqual(json.loads(out.getvalue())["result"], "AVAILABLE")
+                    else:
+                        with self.assertRaises(recovery.RecoveryError):
+                            recovery.cmd_check_images(SimpleNamespace(plan=path))
+                    self.assertTrue(all(c.args[:4] == ("image", "inspect", "--format", "{{.Id}}")
+                                        for c in docker.return_value.run.call_args_list))
+
+    def test_cache_snapshot_refuses_links_directories_and_special_files(self):
+        for kind in ("symlink", "directory", "fifo"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as d:
+                package = os.path.join(d, "package")
+                os.mkdir(package)
+                path = os.path.join(package, "entry")
+                if kind == "symlink": os.symlink("../target", path)
+                elif kind == "directory": os.mkdir(path)
+                else: os.mkfifo(path)
+                with mock.patch.object(recovery, "release_command") as command, \
+                        self.assertRaises(recovery.RecoveryError):
+                    recovery.cache_release_images(package, ROOT, ROOT, "v0.1.0-rc.3")
+                command.assert_not_called()
+
+    def test_cache_verifiers_use_one_private_package_and_cleanup_after_refusal(self):
+        for failure in (False, True):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = WorkstationHandoff().cache_fixture(d, "containerd")
+                seen = []
+                def verify(argv, what):
+                    if what == "release manifest attestation":
+                        seen.append(os.path.dirname(argv[3]))
+                        self.assertNotEqual(seen[0], d)
+                        self.assertEqual(os.stat(seen[0]).st_mode & 0o777, 0o700)
+                        self.assertEqual(os.stat(argv[3]).st_mode & 0o777, 0o600)
+                        # A later substitution of the caller's manifest cannot
+                        # select different tooling or images for this operation.
+                        Path(d, "release.json").write_text("{}")
+                    if what == "online release package verification":
+                        self.assertEqual(argv[2], seen[0])
+                        self.assertEqual(json.loads(Path(argv[2], "release.json").read_text())["version"], "v0.1.0-rc.3")
+                        if failure: raise recovery.RecoveryError("injected verifier refusal")
+                    return command(argv, what)
+                with mock.patch.object(recovery, "release_command", side_effect=verify):
+                    if failure:
+                        with self.assertRaises(recovery.RecoveryError):
+                            recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+                    else:
+                        self.assertEqual(recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)["result"], "CACHED")
+                self.assertFalse(os.path.exists(seen[0]))
+                if failure: self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
+
+    def test_unavailable_azure_reports_local_age_and_never_acknowledges(self):
+        for error in (recovery.RecoveryError("Entra unavailable"), OSError("token tool unavailable")):
+            with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as d:
+                ws = recovery.Workstation(d)
+                cfg = {"vm": {}, "producer_key_sha256": "a" * 64, "azure": {"account": "configured"}}
+                with mock.patch.object(recovery, "Workstation", return_value=ws), \
+                        mock.patch.object(ws, "config", return_value=cfg), \
+                        mock.patch.object(recovery, "Remote") as remote, \
+                        mock.patch.object(recovery, "Blob", side_effect=error), \
+                        mock.patch.object(recovery, "publish_set") as publish, \
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    remote.return_value.ops.return_value = b"[]"
+                    self.assertEqual(recovery.cmd_publish(SimpleNamespace(home=d, set=None, allow_older=False)), 1)
+                    self.assertEqual(json.loads(out.getvalue())["status"]["azure"]["state"], "MISSING")
+                    publish.assert_not_called()
+                    self.assertEqual(remote.return_value.ops.call_args_list, [mock.call("recovery-list")])
+
+    def test_age_states_do_not_depend_on_azure_connectivity(self):
+        complete = {k: "PASS" for k in ("postgres", "minio_boot", "minio_objects", "minio_iam")}
+        for hours, expected in ((None, "MISSING"), (-1, "CLOCK_ERROR"), (0, "OK"), (16, "WARNING"),
+                                (24, "WARNING"), (25, "BREACH")):
+            with self.subTest(hours=hours), tempfile.TemporaryDirectory() as d:
+                ws = recovery.Workstation(d)
+                if hours is not None:
+                    cut = now() - datetime.timedelta(hours=hours)
+                    entry = dict(pt(cut.strftime("%Y%m%dT%H%M%SZ")), schema=recovery.LEDGER_SCHEMA,
+                                 independent="VERIFIED", azure="PUBLISHED", restore_test=complete)
+                    os.makedirs(ws.path("sets", entry["set_id"]))
+                    ws.append_ledger(entry)
+                result = recovery.workstation_status(ws, now=now(), azure_configured=True)
+                self.assertEqual({value["state"] for value in result.values()}, {expected})
+                if hours is None:
+                    self.assertEqual(recovery.workstation_status(ws, now=now())["azure"]["state"], "NOT_CONFIGURED")
+
+    def test_exact_tls_due_boundary(self):
+        for seconds in (30 * 86400 + 23 * 3600, 30 * 86400 + 1, 30 * 86400, 30 * 86400 - 1):
+            with self.subTest(seconds=seconds), tempfile.TemporaryDirectory() as d:
+                leaf = {"sha256": "a", "not_after": recovery.iso(now() + datetime.timedelta(seconds=seconds)),
+                        "days_left": seconds // 86400}
+                cfg = {"origin": "https://codemastery.app", "tls_dir": d, "acme_home": d}
+                with mock.patch.object(ops, "file_leaf", return_value=leaf), \
+                        mock.patch.object(ops, "served_certificate", return_value=leaf), \
+                        mock.patch.object(ops, "utc_now", return_value=now()), \
+                        mock.patch.object(ops, "state", side_effect=lambda *parts: os.path.join(d, *parts)):
+                    self.assertEqual(ops.tls_status(cfg)["renewal_due"], seconds <= 30 * 86400)
+
+    def test_tls_eligibility_is_checked_after_lock_admission(self):
+        for transition in ("renewed", "frozen"):
+            with self.subTest(transition=transition), tempfile.TemporaryDirectory() as d:
+                open(os.path.join(d, "acme.sh"), "w").close()
+                cfg = {"origin": "https://codemastery.app", "acme_home": d}
+                status = {"renewal_due": True, "installed": {"days_left": 1}}
+                frozen = [False]
+                def admit():
+                    if transition == "renewed":
+                        status.update(renewal_due=False, installed={"days_left": 90})
+                    else:
+                        frozen[0] = True
+                with mock.patch.object(ops, "config", return_value=cfg), \
+                        mock.patch.object(ops, "tls_status", side_effect=lambda cfg: dict(status)), \
+                        mock.patch.object(ops, "Lock") as lock, \
+                        mock.patch.object(ops.os.path, "exists", side_effect=lambda p: frozen[0]), \
+                        mock.patch.object(ops.recovery, "Docker") as docker, \
+                        mock.patch.object(ops, "emit", side_effect=lambda value: value):
+                    lock.return_value.__enter__.side_effect = admit
+                    docker.return_value.project_containers.side_effect = AssertionError("ingress accessed on stale eligibility")
+                    if transition == "frozen":
+                        with self.assertRaisesRegex(recovery.RecoveryError, "freeze"):
+                            ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+                    else:
+                        self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "NOT_DUE")
+                    docker.assert_not_called()
+
+    def test_configured_azure_missing_is_reported_offline_without_connecting(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = recovery.Workstation(d)
+            cfg = {"vm": {}, "producer_key_sha256": "a" * 64,
+                   "azure": {"account": "configured", "container": "recovery"}}
+            with mock.patch.object(recovery, "Workstation", return_value=ws), \
+                    mock.patch.object(ws, "config", return_value=cfg), \
+                    mock.patch.object(recovery, "Remote") as remote, \
+                    mock.patch.object(recovery, "Blob") as blob, \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                remote.return_value.ops.side_effect = recovery.RecoveryError("VM offline")
+                self.assertEqual(recovery.cmd_publish(SimpleNamespace(home=d, set=None, allow_older=False)), 1)
+                self.assertEqual(json.loads(out.getvalue())["status"]["azure"]["state"], "MISSING")
+                blob.assert_not_called()
+
+    def test_status_exit_includes_configured_cloud_breach(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = recovery.Workstation(d)
+            cfg = {"vm": {}, "producer_key_sha256": "a" * 64,
+                   "azure": {"account": "configured", "container": "recovery"}}
+            complete = {k: "PASS" for k in ("postgres", "minio_boot", "minio_objects", "minio_iam")}
+            for hours, cloud in ((1, "NOT_CONFIGURED"), (25, "PUBLISHED")):
+                cut = now() - datetime.timedelta(hours=hours)
+                entry = dict(pt(cut.strftime("%Y%m%dT%H%M%SZ")), schema=recovery.LEDGER_SCHEMA, independent="VERIFIED", azure=cloud,
+                             restore_test=complete)
+                os.makedirs(ws.path("sets", entry["set_id"]))
+                ws.append_ledger(entry)
+            with mock.patch.object(recovery, "Workstation", return_value=ws), \
+                    mock.patch.object(ws, "config", return_value=cfg), \
+                    mock.patch.object(recovery, "utc_now", return_value=now()), \
+                    mock.patch.object(recovery, "Blob") as blob, \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(recovery.cmd_status(SimpleNamespace(home=d)), 1)
+                status = json.loads(out.getvalue())
+                self.assertEqual(status["independent"]["state"], "OK")
+                self.assertEqual(status["azure"]["state"], "BREACH")
+                blob.assert_not_called()
+
+    def test_cache_loads_verified_snapshot_when_input_archive_changes(self):
+        fixture = WorkstationHandoff()
+        with tempfile.TemporaryDirectory() as d:
+            docker, command, commands, states, original, identity = fixture.cache_fixture(d, "containerd")
+            archive = os.path.join(d, "images.tar")
+            original_run = docker.run.side_effect
+            def run(*argv, **kwargs):
+                if argv[0] == "info":
+                    # Replace only a layer. The identity-only verifier follows the
+                    # index/config but cannot authenticate all layer payloads.
+                    with tarfile.open(archive) as src:
+                        entries = [(m, src.extractfile(m).read()) for m in src]
+                    with tarfile.open(archive, "w") as dst:
+                        for member, data in entries:
+                            if data == b"retained-image":
+                                data = b"tampered-layer"
+                                member.size = len(data)
+                            dst.addfile(member, io.BytesIO(data))
+                if argv[0] == "load":
+                    with tarfile.open(argv[-1]) as src:
+                        payloads = [src.extractfile(m).read() for m in src if m.isfile()]
+                    self.assertIn(b"retained-image", payloads)
+                    self.assertNotIn(b"tampered-layer", payloads)
+                return original_run(*argv, **kwargs)
+            docker.run.side_effect = run
+            with mock.patch.object(recovery, "release_command", side_effect=command):
+                recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
 
 
 class Retention(unittest.TestCase):

@@ -55,16 +55,46 @@ download` and cache their images on the workstation:
 ```bash
 python3 infrastructure/vm/host/recovery.py cache-release <package-directory> \
   --version <release-version> --tooling <exact-clean-release-tooling-checkout> \
-  --source <exact-clean-release-source-checkout>
+  --source <exact-clean-release-source-checkout> --recovery-store <VM-image-store>
 ```
 
-This command authenticates `release.json` before running the release's own online
-verifier, checks the complete package/admission and archive, and loads identical
-images under manifest-specific recovery tags. It preserves existing release tags,
-packages and images; it neither deploys nor changes the publisher configuration.
-Keep the package, both checkouts and all images required by retained points.
-An offline VM remains a failed publication attempt with both-copy point ages
-reported; no missing capture or expired cloud point becomes a successful run.
+Use the VM's `image_store` from Deployment's read-only Plan (`containerd` or
+`graphdriver`), and cache both the currently installed release and the update.
+This command copies the flat package into an owner-only temporary directory,
+authenticates that snapshot's `release.json` before running the release's own
+online verifier, checks its complete package/admission and archive, then loads
+identical images under manifest-specific recovery tags. Verification, rewriting
+and loading consume that private snapshot; changes to the input package cannot
+replace verified bytes. Links and special package files are refused. Both source
+and tooling checkouts must stay clean and under trusted operator control.
+
+`CACHED` requires the VM store's exact image IDs to resolve locally as themselves.
+A different store's config/index ID is not a substitute; an incompatible engine
+refuses before loading. Keep a compatible local engine and all images needed by
+retained points; do not switch stores or delete predecessor images to make a
+candidate pass. Existing release tags, packages and images remain intact. The
+command neither deploys nor changes publisher configuration.
+
+Before **Prepare**, save a fresh Plan response from the pinned operator SSH path
+and check the current PostgreSQL, MinIO and MinIO-client IDs on the workstation:
+
+```bash
+python3 infrastructure/vm/host/recovery.py check-images --plan <saved-VM-plan.json>
+```
+
+`AVAILABLE` means those exact current IDs resolve locally without pull/build; it
+is not a restore receipt or deployment authority. A candidate's cache result alone
+does not establish predecessor availability. Repeat this read-only check if the
+VM images or workstation engine change, and retain images referenced by older
+signed points. Do not take a maintenance hold after a failed check.
+
+An offline VM or unavailable Azure authentication remains a failed publication
+attempt with both-copy ages from the local ledger reported and no acknowledgement.
+Configured Azure without a qualified point is `MISSING`, including offline;
+`NOT_CONFIGURED` means no destination was configured and no cloud point exists.
+`status` needs no Azure login/network and exits nonzero for `MISSING`, `BREACH` or
+`CLOCK_ERROR` in either copy. These ages are recorded custody evidence, not live
+Azure availability; a missing capture or expired cloud point cannot become success.
 
 The approved cloud target is private `cmrecovery1391772534/recovery`, East Asia,
 Hot/Standard_LRS. In private `config.json`, set `azure.account` and `azure.container`;
@@ -134,6 +164,14 @@ identity. `minio_escrow` names an absolute owner-only JSON file from authorized
 custody with `root_user`, `root_password`, `app_user`, `app_password`, `bucket`.
 The helper image must be locally available and provide GNU tar (default
 `ubuntu:24.04`). Never invent credentials, print the escrow or commit it.
+
+TLS renewal eligibility uses the exact certificate expiry (at most 30 × 24
+hours remaining), rechecked with the freeze under the shared operation lock.
+Only an admitted renewal passes `--force` to acme.sh; this prevents its separate
+schedule from skipping a due challenge after ingress stops. Operator `--force`
+and staging still respect the freeze. Pair validation, rollback and served-leaf
+readback remain required.
+
 Bootstrap installs capture/TLS-renewal timers disabled. Actual VM staging renewal
 and capture/publication qualification must precede their separate enablement.
 

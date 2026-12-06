@@ -1595,7 +1595,54 @@ def cache_archive_member(member):
     return header
 
 
-def cache_release_images(package, tooling, source, version, docker=None):
+def require_recovery_images(docker, images):
+    """Read-only exact-ID availability check; never substitute a store's other ID."""
+    for service, image in images.items():
+        _require(isinstance(image, str) and DIGEST.fullmatch(image),
+                 "%s has no exact recovery image ID" % service)
+        actual = docker.run("image", "inspect", "--format", "{{.Id}}", image, ok_fail=True)
+        _require(actual == image, "%s captured image is unavailable by exact ID; use a compatible Docker image store "
+                 "before Prepare" % service)
+    return images
+
+
+def cmd_check_images(args):
+    # The input is the operator's saved, pinned-SSH Plan response, not a restore
+    # receipt. Check current writers as well as candidate images before any hold.
+    plan = load_json(args.plan, "VM plan")
+    images = {service: (plan.get("containers", {}).get(service) or {}).get("image")
+              for service in ("postgres", "minio", "minio-init")}
+    require_recovery_images(Docker(), images)
+    print(json.dumps({"result": "AVAILABLE", "images": images}, indent=2, sort_keys=True))
+    return 0
+
+
+def cache_release_images(package, tooling, source, version, docker=None, recovery_store=None):
+    """Verify and consume a private snapshot, never reopen the shared input package."""
+    with tempfile.TemporaryDirectory(prefix="cm-recovery-package-") as work:
+        staged = os.path.join(work, "package")
+        os.mkdir(staged, 0o700)
+        # A release package is flat. Refuse links/special files before copying;
+        # all copied bytes still have to pass the authenticated release verifier.
+        try:
+            directory = os.open(package, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                for name in os.listdir(directory):
+                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+                    with os.fdopen(fd, "rb") as src:
+                        _require(stat.S_ISREG(os.fstat(src.fileno()).st_mode),
+                                 "release package entries must be regular files")
+                        with open(os.path.join(staged, name), "xb") as dst:
+                            os.fchmod(dst.fileno(), 0o600)
+                            shutil.copyfileobj(src, dst, CHUNK)
+            finally:
+                os.close(directory)
+        except OSError:
+            refuse("release package snapshot failed; entries must be readable regular files without links")
+        return _cache_release_images(staged, tooling, source, version, docker, recovery_store)
+
+
+def _cache_release_images(package, tooling, source, version, docker=None, recovery_store=None):
     """Authenticate an admitted package, then cache its bytes under isolated local tags.
 
     This never installs VM tooling, changes the publisher selector or deploys an
@@ -1637,6 +1684,10 @@ def cache_release_images(package, tooling, source, version, docker=None):
     kinds = [v for k, v in drivers if k == "driver-type"]
     _require(not kinds or kinds == ["io.containerd.snapshotter.v1"], "unrecognized Docker image store")
     store = "containerd" if kinds else "graphdriver"
+    recovery_store = recovery_store or store
+    _require(recovery_store in ("containerd", "graphdriver"), "unknown recovery image store")
+    _require(all(e[store] == e[recovery_store] for e in images.values()),
+             "the workstation image store cannot preserve the VM's exact image IDs; use a compatible store before Prepare")
     expected = {refs[e["release_ref"]]: {k: e[k] for k in ("containerd", "graphdriver", "platform")}
                 for e in images.values()}
     for ref, identity in expected.items():
@@ -1674,7 +1725,9 @@ def cache_release_images(package, tooling, source, version, docker=None):
         docker.run("load", "--input", renamed)
     for ref, identity in expected.items():
         _require(docker.inspect(ref, "{{.Id}}") == identity[store], "loaded recovery image identity differs")
+    require_recovery_images(docker, {service: entry[recovery_store] for service, entry in images.items()})
     return {"version": version, "release_manifest_sha256": manifest_sha, "image_store": store,
+            "recovery_image_store": recovery_store,
             "images": {ref: e[store] for ref, e in expected.items()}, "result": "CACHED"}
 
 
@@ -1700,13 +1753,19 @@ def cmd_publish(args):
     remote = Remote(cfg)
     try:
         staged = json.loads(remote.ops("recovery-list").decode("utf-8"))
-    except RecoveryError as exc:
+    except (RecoveryError, OSError, ValueError) as exc:
         # A shutdown/offline VM must still report both-copy age; no publication
         # or acknowledgement may be minted from the last successful invocation.
-        print(json.dumps({"published": [], "failures": [str(exc)], "status": workstation_status(ws)},
+        print(json.dumps({"published": [], "failures": [str(exc)],
+                          "status": workstation_status(ws, azure_configured=bool(cfg.get("azure")))},
                          indent=2, sort_keys=True))
         return 1
-    blob = Blob(cfg["azure"]) if cfg.get("azure") else None
+    try:
+        blob = Blob(cfg["azure"]) if cfg.get("azure") else None
+    except (RecoveryError, OSError, ValueError) as exc:
+        print(json.dumps({"published": [], "failures": [str(exc)],
+                          "status": workstation_status(ws, azure_configured=True)}, indent=2, sort_keys=True))
+        return 1
     restore = publisher_restore(ws, cfg)
     published, failures = [], []
     if args.set and not any(e["set_id"] == args.set for e in staged):
@@ -1726,7 +1785,7 @@ def cmd_publish(args):
                                 for e in status.values()) else 0
 
 
-def workstation_status(ws, blob=None, now=None):
+def workstation_status(ws, blob=None, now=None, azure_configured=False):
     now = now or utc_now()
     ledger = list({e["set_id"]: e for e in ws.ledger()}.values())
     independent = [e for e in ledger if e.get("independent") == "VERIFIED" and restore_qualified(e.get("restore_test"))
@@ -1736,7 +1795,8 @@ def workstation_status(ws, blob=None, now=None):
     for label, entries in (("independent", independent), ("azure", azure)):
         newest = max([parse_iso(e["t_cut"], "t_cut") for e in entries] or [None]) if entries else None
         state, hours = point_age_status(newest, now)
-        out[label] = {"state": state if (label == "independent" or blob is not None or entries) else "NOT_CONFIGURED",
+        configured = label == "independent" or azure_configured or blob is not None or entries
+        out[label] = {"state": state if configured else "NOT_CONFIGURED",
                       "newest_cut": iso(newest) if newest else None,
                       "age_hours": round(hours, 2) if hours is not None else None, "points": len(entries)}
     return out
@@ -1744,9 +1804,9 @@ def workstation_status(ws, blob=None, now=None):
 
 def cmd_status(args):
     ws = Workstation(args.home)
-    result = workstation_status(ws)
+    result = workstation_status(ws, azure_configured=bool(ws.config().get("azure")))
     print(json.dumps(result, indent=2, sort_keys=True))
-    return 1 if result["independent"]["state"] in ("MISSING", "BREACH", "CLOCK_ERROR") else 0
+    return 1 if any(e["state"] in ("MISSING", "BREACH", "CLOCK_ERROR") for e in result.values()) else 0
 
 
 def cmd_verify(args):
@@ -1811,8 +1871,11 @@ def main(argv=None):
     s.add_argument("--set")
     s.add_argument("--allow-older", action="store_true")
     sub.add_parser("status")
+    s = sub.add_parser("check-images")
+    s.add_argument("--plan", required=True)
     s = sub.add_parser("cache-release")
     s.add_argument("package")
+    s.add_argument("--recovery-store", choices=("containerd", "graphdriver"), required=True)
     s.add_argument("--tooling", required=True)
     s.add_argument("--source", required=True)
     s.add_argument("--version", required=True)
@@ -1839,9 +1902,12 @@ def main(argv=None):
         if args.command == "prune":
             with WorkstationLock(Workstation(args.home)):
                 return cmd_prune(args)
+        if args.command == "check-images":
+            return cmd_check_images(args)
         if args.command == "cache-release":
             with WorkstationLock(Workstation(args.home)):
-                print(json.dumps(cache_release_images(args.package, args.tooling, args.source, args.version),
+                print(json.dumps(cache_release_images(args.package, args.tooling, args.source, args.version,
+                                                      recovery_store=args.recovery_store),
                                  indent=2, sort_keys=True))
             return 0
         return {"publish": cmd_publish, "status": cmd_status, "verify": cmd_verify,
