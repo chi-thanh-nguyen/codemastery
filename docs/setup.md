@@ -353,8 +353,11 @@ Published course details are eligible for indexing using only the existing decod
 public response. Their initial shell permits JavaScript rendering and has no
 course-specific canonical or description until that response arrives. Loading clears
 previous course metadata; any failed read adds `noindex` and removes canonical and
-social metadata. Authenticated workspaces, authentication/recovery pages, preview,
-unknown routes and protected course descendants start and remain `noindex`.
+social metadata. This includes transient network/server failures, not just missing
+courses; a successful retry restores public metadata. Temporary failures can therefore
+affect indexing until a successful recrawl. Authenticated workspaces,
+authentication/recovery pages, preview, unknown routes and protected course
+descendants start and remain `noindex`.
 Robots allows release crawling, including public APIs and rendering assets, so
 crawlers can observe these directives. Release API responses additionally carry
 `X-Robots-Tag: noindex`, including failures. Backend access control remains authoritative.

@@ -2129,6 +2129,40 @@ describe('public search metadata lifecycle', () => {
         expect(canonical()).toBeUndefined();
         expect(document.head.textContent).not.toContain('Obsolete public title');
     });
+    it.each(['network', 'unavailable', 'malformed'])('restores published metadata after a %s failure and a successful retry', async (failure) => {
+        if (failure === 'network') fetcher.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        else fetcher.mockResolvedValueOnce(failure === 'unavailable'
+            ? json({ title: 'Service unavailable', status: 503 }, 503)
+            : json({ ...detail, title: 'Undecoded course title', syllabus: 'invalid' }));
+        await mount(`/courses/${id}`);
+        expect(host.textContent).toContain("Couldn't load this course");
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+        expect(content('meta[name="description"]')).toBeUndefined();
+        expect(document.head.querySelectorAll('meta[property^="og:"]')).toHaveLength(0);
+        expect(document.head.textContent).not.toContain('Undecoded course title');
+        const heading = host.querySelector('h1');
+        await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Try again')!.click());
+        expect(host.querySelector('h1')).toBe(heading);
+        expect(content('meta[name="robots"]')).toBe('index, follow');
+        expect(canonical()).toBe(`https://codemastery.app/courses/${id}`);
+        expect(content('meta[name="description"]')).toBe(detail.description);
+        expect(content('meta[property="og:url"]')).toBe(canonical());
+        expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(1);
+        expect(document.head.querySelectorAll('link[rel="canonical"]')).toHaveLength(1);
+    });
+    it('keeps markup in decoded course metadata inert', async () => {
+        const title = '<script>window.injected=true</script> & "Course"';
+        const description = '<img src=x onerror=alert(1)> & "Description"';
+        fetcher.mockResolvedValueOnce(json({ ...detail, title, description }));
+        await mount(`/courses/${id}`);
+        expect(document.title).toBe(`${title} | CodeMastery`);
+        expect(content('meta[name="description"]')).toBe(description);
+        expect(content('meta[property="og:title"]')).toBe(document.title);
+        expect(content('meta[property="og:description"]')).toBe(description);
+        expect(document.head.querySelector('script, img')).toBeNull();
+        expect(document.head.querySelectorAll('title')).toHaveLength(1);
+    });
     it('keeps ordinary local builds noindex and omits canonical/social URLs', async () => {
         document.head.querySelector('meta[name="application-public-origin"]')?.remove();
         await mount('/courses');
