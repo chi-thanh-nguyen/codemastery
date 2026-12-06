@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Box, ButtonBase, Typography } from '@mui/material';
+import { Box, Link as TextLink, ButtonBase, Typography } from '@mui/material';
 import { CodeBlock } from '../../../shared/components/CodeBlock';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import type { LessonBlock, LessonMaterialView, RelationalMaterial } from '../types/learningTypes';
@@ -64,7 +64,7 @@ export function ExternalVideo({title,url}:{title:string;url:string}) {
             {supported ? <Box component="iframe" loading="lazy" src={target.src} title={title} allow="encrypted-media; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" sx={{width:'100%',height:'100%',border:0}} />
                 : <Box sx={{p:2,textAlign:'center'}}><PresentationIcon name="video" /><Typography>{title}</Typography></Box>}
         </Box>
-        <Typography component="figcaption" variant="caption" sx={{mt:1}}><Box component="a" href={target.watch} target="_blank" rel="noopener noreferrer" sx={{color:roles.accent.link}}>Open video on YouTube</Box></Typography>
+        <Typography component="figcaption" variant="caption" sx={{mt:1}}><TextLink href={target.watch} target="_blank" rel="noopener noreferrer" sx={{color:roles.accent.link}}>Open video on YouTube</TextLink></Typography>
     </Box>;
 }
 /** CT21 materials stay in response order; text is content, files use authenticated binary transport. */

@@ -108,29 +108,21 @@ async function revealRecommendedPractice(page: import('@playwright/test').Page) 
     }).toPass({timeout:10000});
 }
 
-/** Find an authoritative destination through local cards and independent server pages. */
+/** Traverse the unified, owner-read Guidance sequence without assuming page sizes or global counts. */
 async function revealGuidanceDestination(page: Page, title: string, href: string) {
     const region = page.getByRole('region', { name: title, exact: true });
     const destination = region.locator(`a[href="${href}"]`);
     for (;;) {
+        await expect(region.locator('[aria-busy="true"]')).toHaveCount(0);
         await expect(region.getByRole('list', { name: 'Guidance', exact: true })).toBeVisible();
         if (await destination.count()) { await expect(destination).toBeVisible(); return destination; }
-        for (const navigation of await region.getByRole('navigation').all()) {
-            if (!(await navigation.getAttribute('aria-label'))?.endsWith(' entries')) continue;
-            const next = navigation.getByRole('button', { name: 'Next entry', exact: true });
-            while (await next.isEnabled()) {
-                const position = navigation.getByRole('status'), before = await position.innerText();
-                await next.click(); await expect(position).not.toHaveText(before);
-                if (await destination.count()) { await expect(destination).toBeVisible(); return destination; }
-            }
-        }
-        const pager = region.getByRole('navigation', { name: `${title} pages`, exact: true });
-        const nextPage = pager.getByRole('button', { name: 'Next page', exact: true });
-        if (!await pager.count() || !await nextPage.isEnabled()) {
+        const navigation = region.getByRole('navigation', { name: `${title} entries`, exact: true });
+        const next = navigation.getByRole('button', { name: 'Next entry', exact: true });
+        if (!await navigation.count() || !await next.isEnabled()) {
             throw new Error(`${title}: destination ${href} missing after all entries and pages`);
         }
-        const position = pager.getByRole('status'), before = await position.innerText();
-        await nextPage.click(); await expect(position).not.toHaveText(before);
+        const position = navigation.getByRole('status'), before = await position.innerText();
+        await next.click(); await expect(position).not.toHaveText(before);
     }
 }
 

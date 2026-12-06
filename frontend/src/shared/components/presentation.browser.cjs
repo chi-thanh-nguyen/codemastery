@@ -1007,7 +1007,7 @@ async function runEngine(playwright, engine, baseUrl) {
             await check('the landing page at / loads only its example-map chunk, never the preview, and sends only the anonymous session check', async () => {
                 const { context: landingContext, page: landing, api: landingApi } = await newPage();
                 await landing.goto(url('/')); await ready(landing);
-                await landing.getByText('Illustration · not learner data').waitFor();
+                await landing.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
                 const scripts = await landing.evaluate(() => performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname));
                 assert(scripts.some((s) => /ExampleMasteryMap/.test(s)), scripts.join(','));
                 assert(!scripts.some((s) => /PreviewApp/.test(s)));
@@ -3943,7 +3943,7 @@ async function runRefinementEngine(playwright, engine, baseUrl) {
     try {
         for (const preference of ['light', 'dark']) {
             await run(`CR landing tab sequence ${preference}`, { width: 1440, height: 1000 }, preference, async page => {
-                await goto(page, '/'); await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor();
+                await goto(page, '/'); await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
                 await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex'); });
                 const key = engine === 'webkit' ? 'Alt+Tab' : 'Tab', names = [];
                 for (let i = 0; i < 5; i++) {
@@ -3989,7 +3989,7 @@ async function runRefinementEngine(playwright, engine, baseUrl) {
         for (const preference of ['light', 'dark', 'system']) {
             for (const width of [320, 600, 900, 1440]) await run(`landing grouping ${width}px ${preference}`, { width, height: 900 }, preference, async page => {
                 await goto(page, '/');
-                await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor();
+                await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
                 assert.deepEqual(await page.locator('header nav').locator('a').allTextContents(), ['Catalogue']);
                 const controls = page.locator('header :is(a,button):visible');
                 const names = await controls.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : n.textContent.trim()));
@@ -4481,7 +4481,7 @@ async function runRefinementEngine(playwright, engine, baseUrl) {
         for (const width of [320, 900]) for (const route of ['/', '/home']) for (const preference of ['light', 'dark']) {
             await run(`skip link enlarged text ${route === '/' ? 'landing' : 'workspace'} ${width}px ${preference}`, { width, height: 900 }, preference, async page => {
                 await goto(page, route);
-                if (route === '/') await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor();
+                if (route === '/') await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
                 await page.addStyleTag({ content: 'html{font-size:200%}' });
                 await noOverflow(page);
                 const skip = page.getByRole('link', { name: 'Skip to main content', exact: true });
@@ -4745,9 +4745,9 @@ async function runExploratoryEngine(playwright, engine, baseUrl) {
                 await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor();
                 await page.locator('main').getByText(expected, { exact: false }).first().waitFor();
                 if (id === 'public:/') {
-                    await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor();
-                    if (width < 600) { assert.equal(await page.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem').count(), 6); }
-                    else await page.waitForFunction(() => document.querySelector('main [aria-label="Example skill map (illustration, not learner data)"]')?.getAttribute('data-ready') === 'true' && document.querySelectorAll('main .react-flow__node').length === 6 && [...document.querySelectorAll('main .react-flow__node')].every(n => getComputedStyle(n).visibility === 'visible' && Number(getComputedStyle(n).opacity) === 1));
+                    await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
+                    if (width < 900) { assert.equal(await page.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem').count(), 5); }
+                    else await page.waitForFunction(() => document.querySelector('main [aria-label="Example skill map (illustration, not learner data)"]')?.getAttribute('data-ready') === 'true' && document.querySelectorAll('main .react-flow__node').length === 5 && [...document.querySelectorAll('main .react-flow__node')].every(n => getComputedStyle(n).visibility === 'visible' && Number(getComputedStyle(n).opacity) === 1));
                 }
                 if (id === 'public:/reset-password') {
                     await page.locator('input[name="password"]').fill('Synthetic-password-340!');
@@ -4979,14 +4979,21 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         assert.equal(await resultsRegion.getByRole('link',{name:'View result',exact:true}).getAttribute('href'),`/courses/${course}/attempts/${attempt}?quizId=${quiz}`);
                         const colours=await repliesRegion.locator('[data-guidance-tone]').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundColor));
                         assert.equal(new Set(colours).size,1,'Adjacent replies match main intensity');
-                        const next=repliesRegion.getByRole('navigation',{name:'Replies pages'}).getByRole('button',{name:'Next page',exact:true});
+                        const finishFirstReplyPage = async () => {
+                            for (const n of [2, 3]) {
+                                await repliesRegion.getByRole('button', { name: 'Next entry', exact: true }).click();
+                                await repliesRegion.getByText(`Reply number ${n}`, { exact: true }).waitFor();
+                            }
+                        };
+                        await finishFirstReplyPage();
+                        const next=repliesRegion.getByRole('navigation',{name:'Replies entries'}).getByRole('button',{name:'Next entry',exact:true});
                         let requested;const started=new Promise(resolve=>{requested=resolve;});holdPage=requested;
                         await next.focus();await next.click();await waitForAcknowledgement(started);
                         assert(await next.evaluate(node=>document.activeElement===node));assert.equal(await next.getAttribute('aria-disabled'),'true');
                         releasePage();holdPage=undefined;
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
                         assert(await next.evaluate(node=>document.activeElement===node));
-                        await repliesRegion.getByRole('button',{name:'Previous page',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
+                        await repliesRegion.getByRole('button',{name:'Previous entry',exact:true}).click();await repliesRegion.getByText('Reply number 3',{exact:true}).waitFor();
                         failReplyPage=true;await next.focus();await next.click();
                         await repliesRegion.getByRole('alert').waitFor();
                         assert(await next.evaluate(node=>document.activeElement===node),'Pager focus survives page failure');
@@ -4996,7 +5003,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         await retry.focus(); await retry.press('Enter');
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
                         assert(await repliesRegion.getByRole('heading',{name:'Replies',exact:true}).evaluate(node=>document.activeElement===node),'retry keeps keyboard focus in the group after its control disappears');
-                        await repliesRegion.getByRole('button',{name:'Previous page',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
+                        await repliesRegion.getByRole('button',{name:'Previous entry',exact:true}).click();await repliesRegion.getByText('Reply number 3',{exact:true}).waitFor();
                         if(target!=='/home') assert(requests.filter(row=>row.path==='/api/me/up-next/results').at(-1).query.courseId===course);
                         const last=repliesRegion.getByRole('link',{name:'Open discussion',exact:true}).last();await last.scrollIntoViewIfNeeded();
                         await page.waitForFunction(()=>{const nodes=document.querySelectorAll('section[aria-label="Replies"] [data-guidance-action]'),node=nodes[nodes.length-1];if(!node)return false;const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !!hit&&(hit===node||node.contains(hit));});
@@ -5010,7 +5017,8 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         assert(await repliesRegion.getByRole('heading', { name: 'Replies', exact: true }).evaluate(node => document.activeElement === node), 'a disappearing pager returns its focus to the group heading');
                         resourceRows.replies = originalReplies;
                         await goto(target);
-                        const nextAgain = repliesRegion.getByRole('button', { name: 'Next page', exact: true });
+                        await finishFirstReplyPage();
+                        const nextAgain = repliesRegion.getByRole('button', { name: 'Next entry', exact: true });
                         let acknowledge;
                         const observed = new Promise(resolve => { acknowledge = resolve; });
                         holdPage = acknowledge;
@@ -5027,7 +5035,8 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         }
                         for (const intent of ['explicit blur', 'Tab']) {
                             await goto(target);
-                            const pendingNext = repliesRegion.getByRole('button', { name: 'Next page', exact: true });
+                            await finishFirstReplyPage();
+                            const pendingNext = repliesRegion.getByRole('button', { name: 'Next entry', exact: true });
                             let acknowledgeIntent, departedFocus;
                             const observedIntent = new Promise(resolve => { acknowledgeIntent = resolve; });
                             holdPage = acknowledgeIntent;

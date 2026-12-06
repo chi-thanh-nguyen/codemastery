@@ -1145,7 +1145,9 @@ HTML/URL/image security, API/data ownership and approval gates are unchanged.
 
 ## PR #344 guidance presentation — CT16-GUIDANCE-2026-12-06-r1
 
-**DELEGATED_APPROVED** under the same bounded instruction. Frontend entry adapters
+**DELEGATED_APPROVED** under the same bounded instruction. The r1 navigation
+clauses below are historical where superseded by r2; unaffected grouping, resource
+read and identity obligations remain effective. Frontend entry adapters
 name their functional group. Only adjacent entries with the same explicit group
 and semantic family share an outer card; absent group keys stay separate. Local
 entry selection never fetches, reorders or merges server pages.
@@ -1177,6 +1179,60 @@ paging. Entry actions have entry identity, separate from stable group/navigation
 identity, so removal cannot silently redirect a focused action. This refines
 [D17-3](../../DESIGN.md#design-decisions-of-r17-6-december-2026) without changing
 resource sizes, ordering, destination admission, retry or focus/session ownership.
+
+### Unified Guidance — CT16-GUIDANCE-2026-12-07-r2
+
+**DELEGATED_APPROVED** under the Leader’s explicit PR #343 comprehensive UI/UX
+remediation instruction of 7 December 2026. Supersedes only r1’s separate local
+Item toolbar/resource pager and page-reset presentation, together with DESIGN
+D20-1; [D21-1](../../DESIGN.md#design-decisions-of-r21-7-december-2026) owns the
+footer presentation. Within-page selection performs no read. At a boundary, the
+same control requests one adjacent owner page, selecting its first eligible entry
+for Next or last for Previous. Empty filtered/null-recommendation pages keep their
+empty state and available directions; no eager crawl or invented global total.
+Task updates remain one owner-ordered stream; each selected notice retains its
+original semantic family and action. Separate resource groups stay independent.
+
+Forward reads cannot be repeated while pending; Previous may cancel and return.
+Failures permit explicit same-page retry or available Previous; shrinking bounds
+re-read the last valid page (zero for an empty population). Navigation identity
+survives reads; removal recovers to the group heading only for its current focus
+owner. Entry action identity stays separate. Replaced readers, routes and sessions
+invalidate stale work before commit. Resource APIs, sizes, ordering, decoders,
+destination admission, security and feature ownership are unchanged. Local-only
+Guidance Stack groups retain r1’s surviving-ID/split/merge selection rules.
+
+### Contextual scrolling — CT16-CONTEXTUAL-SCROLL-2026-12-07-r1
+
+**DELEGATED_APPROVED** by the same PR #343 instruction. Shared Page contextual
+content uses native overflow/sticky behavior at the existing 1200 px aside
+breakpoint; DESIGN D21-3 owns geometry, short-viewport fallback and accessibility.
+The existing CT16 Navigation history/session memory also holds its numeric scroll
+offset per location and aside. Restoration shares the document’s bounded wait and
+user-cancellation policy, waits for asynchronously loaded content and stops on
+session replacement. New history entries start at zero; Back/Forward may restore
+only that entry’s offset. No storage, navigation provider, wheel interception,
+server-data cache or competing restoration system is added. The document, Lesson
+action bar and Course Outline retain their owners.
+
+### S25 refinement and public illustration — 7 December 2026
+
+The same Leader delegation, its same-day two-column Hero restoration and later
+illustrative-map refinement continuation authorize DESIGN D21-4 on PR #343. The
+later map instruction supersedes the intermediate title-only restriction; the
+Hero remains two columns with the exact headline. The “Mastery Map” illustration
+uses five synthetic skills after the Leader's follow-up removes Conditionals and
+the visible illustration subtitle. It retains the four-state legend and remaining
+acyclic prerequisites, reuses the application’s state meanings and derives selected prerequisites from
+that data. It supplies no fabricated scores, threshold values, lesson targets or
+authoritative learner recommendation. A shared graph compact/resize-fit opt-in
+applies only to this public example; application maps retain their geometry and
+viewport ownership. Graph/list selection is local presentation, never a write or
+learner-specific read. DESIGN owns its responsive geometry and copy.
+
+Session restoration, lazy loading, public destinations, academic origin, licensing
+and route activation remain effective. Author implementation and verification do
+not constitute independent acceptance, protected integration or release.
 
 <a id="batch-1-conditional-settings-client-handoff--f1f4"></a>
 
@@ -1948,7 +2004,7 @@ session, expiry, 401 handling, guards and every API call are unchanged.
 
 | Component | Disposition | Basis |
 | --- | --- | --- |
-| S25 landing page at `/` | Activated | Static content; public navigation (Catalogue, Sign in, Create account) and skip link; the example map is a fixed illustration labelled “Illustration · not learner data” in its own lazily loaded chunk (`ExampleMasteryMap`), below 600 px as a list. A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
+| S25 landing page at `/` | Activated | Static content; public navigation (Catalogue, Sign in, Create account) and skip link; the fixed public example is titled “Mastery Map” in its own lazily loaded chunk (`ExampleMasteryMap`), with accessible illustration labels and a list below 900 px (S25 / D21-4). A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
 | Public navigation | Activated | Logo → `/` for visitors, → start page when signed in; Catalogue for everyone; Sign in / Create account (drawer footer below 900 px); the sign-in and registration logo links to `/`. |
 | S6 Learner home at `/home` | Activated (active memberships only) | Learner-only guard; reads `GET /api/me/courses?status=active` (CT22.membership). Rows link to course detail. Resume, progress and Up next are not rendered: CT22 progress/resume, Adaptive, Assessment and Interaction are pending; the full design stays in `/preview`. |
 | F2 session-ended notice | Activated | After a session present in this tab ends without signing out (timer, resume/focus checks or a current-session 401), `/login` shows “Your session ended. Sign in again to continue.” once. Observed in the router from `useAuth()`; the provider and session policy are untouched. Not shown after sign-out or for a fresh document. |

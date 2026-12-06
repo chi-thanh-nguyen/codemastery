@@ -5,7 +5,7 @@ import type { Root } from 'react-dom/client';
 import type { ReactNode } from 'react';
 import { BrowserRouter, matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { currentSection, isDestinationLive, notificationsAvailable, returnPlace, roleNavigation, roleStartPath, ROUTE_PATHS, WORKSPACE_ROUTES } from './routePaths';
-import { NavigationHistoryProvider, useEntryState, useReturnTo } from '../shared/hooks/useNavigationHistory';
+import { NavigationHistoryProvider, useEntryScroll, useEntryState, useReturnTo } from '../shared/hooks/useNavigationHistory';
 import { PageHeader } from '../shared/components/PageHeader';
 import { AssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
 import { MarkdownRenderer } from '../shared/components/MarkdownRenderer';
@@ -2052,6 +2052,36 @@ describe('PR #345 navigation semantics: returns, history memory and restoration'
         await go('/courses?q=next'); await press(host.querySelector('button')!); expect(host.textContent).toBe('4');
         await act(async () => navigate(-1)); expect(host.textContent).toBe('2');
         await act(async () => navigate(1)); expect(host.textContent).toBe('4');
+    });
+    it('restores contextual offsets per history entry and clears them on session replacement', async () => {
+        function ScrollView() {
+            const ref = useEntryScroll('contextual-scroll', true);
+            return <div data-scroll ref={node => {
+                ref.current = node;
+                if (node) Object.defineProperties(node, { clientHeight: { configurable: true, value: 200 }, scrollHeight: { configurable: true, value: 1000 } });
+            }}><div>Contextual content</div></div>;
+        }
+        const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope={scope} describe={() => null}><Where /><ScrollView /></NavigationHistoryProvider></MemoryRouter>));
+        const scroller = () => host.querySelector<HTMLElement>('[data-scroll]')!;
+        const scroll = async (top: number) => act(async () => { scroller().scrollTop = top; scroller().dispatchEvent(new Event('scroll')); });
+        await render('s1'); await scroll(240);
+        await go(c); expect(scroller().scrollTop).toBe(0); await scroll(120);
+        await act(async () => navigate(-1)); expect(scroller().scrollTop).toBe(240);
+        await act(async () => navigate(1)); expect(scroller().scrollTop).toBe(120);
+        await render('s2'); expect(scroller().scrollTop).toBe(0);
+        await act(async () => navigate(-1)); expect(scroller().scrollTop).toBe(0);
+    });
+    it('does not accept a stale session scroll event before its replacement renders', async () => {
+        const lifetime = new AbortController();
+        function ScrollView() {
+            const ref = useEntryScroll('contextual-scroll', true);
+            return <div data-scroll ref={ref}><div>Contextual content</div></div>;
+        }
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" sessionSignal={lifetime.signal} describe={() => null}><Where /><ScrollView /></NavigationHistoryProvider></MemoryRouter>));
+        const node = host.querySelector<HTMLElement>('[data-scroll]')!;
+        await act(async () => { node.scrollTop = 200; node.dispatchEvent(new Event('scroll')); lifetime.abort(); node.scrollTop = 600; node.dispatchEvent(new Event('scroll')); });
+        await go(c); await act(async () => navigate(-1));
+        expect(host.querySelector<HTMLElement>('[data-scroll]')!.scrollTop).toBe(0);
     });
     it('drops a workflow return captured by a previous session', async () => {
         let workflow!: (href: string) => void;

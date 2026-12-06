@@ -1715,7 +1715,7 @@ describe('paged guidance group lifecycle', () => {
     afterEach(() => { vi.restoreAllMocks(); });
     const pageOf = (page: number, totalPages = 2) => ({ content: [] as never[], totalPages, page });
     const entry = () => ({ id: 'row', tone: 'sky' as const, icon: 'message' as const, type: 'Reply', body: 'Resource' });
-    const button = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label)!;
+    const button = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label || node.getAttribute('aria-label') === label)!;
     it.each(['reader', 'session callback'])('invalidates the previous %s at commit before sibling layout effects run', async change => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
         let previous!: () => boolean;
@@ -1741,7 +1741,7 @@ describe('paged guidance group lifecycle', () => {
         let finish!: (value: ReturnType<typeof pageOf>) => void;
         const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
         await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
-        const next = button('Next page'); await act(async () => next.focus()); await click(next);
+        const next = button('Next entry'); await act(async () => next.focus()); await click(next);
         expect(next.isConnected).toBe(true);
         expect(document.activeElement).toBe(next);
         await act(async () => {
@@ -1776,7 +1776,7 @@ describe('paged guidance group lifecycle', () => {
             ? vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockResolvedValueOnce(pageOf(1, 1)).mockResolvedValue(pageOf(0, 1))
             : vi.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(pageOf(0, 1));
         await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
-        const selected = button(control === 'pager' ? 'Next page' : 'Try again');
+        const selected = button(control === 'pager' ? 'Next entry' : 'Try again');
         await act(async () => selected.focus());
         const heading = host.querySelector('h3')!, focus = vi.spyOn(heading, 'focus');
         const connectedAtBlur: boolean[] = [], remove = Node.prototype.removeChild;
@@ -1811,7 +1811,7 @@ describe('paged guidance group lifecycle', () => {
         let finish!: (value: ReturnType<typeof pageOf>) => void;
         const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
         await render(<><div data-outside>Unrelated content</div><PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} /></>);
-        const next = button('Next page'); next.focus(); await click(next);
+        const next = button('Next entry'); next.focus(); await click(next);
         await act(async () => host.querySelector('[data-outside]')!.dispatchEvent(new Event('pointerdown', { bubbles: true })));
         await act(async () => finish(pageOf(1, 1)));
         expect(document.activeElement).not.toBe(host.querySelector('h3'));
@@ -1849,43 +1849,43 @@ describe('paged guidance group lifecycle', () => {
         let finish!: (value: ReturnType<typeof pageOf>) => void;
         const read = vi.fn().mockResolvedValueOnce(pageOf(0)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0));
         await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
-        await click(button('Next page')); await click(button('Previous page'));
+        await click(button('Next entry')); await click(button('Previous entry'));
         await act(async () => finish(pageOf(1)));
         expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0]);
-        expect(host.textContent).toContain('Page 1 of 2');
+        expect(host.textContent).toContain('page 1 of 2');
     });
     it('can return to the previous page after a failed next-page request', async () => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
         const read = vi.fn().mockResolvedValueOnce(pageOf(0)).mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(pageOf(0));
         await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
-        await click(button('Next page')); expect(host.textContent).toContain('Page 2 could not be loaded.');
-        await click(button('Previous page')); expect(host.textContent).toContain('Page 1 of 2');
+        await click(button('Next entry')); expect(host.textContent).toContain('Entries could not be loaded.');
+        await click(button('Previous entry')); expect(host.textContent).toContain('page 1 of 2');
     });
     it('starts a new first page when an identity returns without remounting', async () => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
         const read = vi.fn().mockResolvedValue(pageOf(0));
         const view = (identity: string) => <PagedGuidanceGroup identity={identity} title="Replies" read={read} entry={entry} />;
         await render(view('A'));
-        await click(button('Next page'));
+        await click(button('Next entry'));
         await render(view('B'));
         await render(view('A'));
         expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0, 0]);
-        expect(host.textContent).toContain('Page 1 of 2');
+        expect(host.textContent).toContain('page 1 of 2');
     });
     it.each([0, 1])('keeps focus at the group when recovery removes the pager (%i pages)', async total => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
         const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockResolvedValueOnce(pageOf(1, total)).mockResolvedValue(pageOf(0, total));
         await render(<PagedGuidanceGroup identity="shrinking" title="Replies" read={read} entry={entry} />);
-        const next = button('Next page'); next.focus();
+        const next = button('Next entry'); next.focus();
         await click(next);
         expect(host.querySelector('nav')).toBeNull();
         expect(document.activeElement).toBe(host.querySelector('h3'));
     });
-    it.each(['Previous page', 'Next page'])('recovers focused %s only after its controls are removed', async control => {
+    it.each(['Previous entry', 'Next entry'])('recovers focused %s only after its controls are removed', async control => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
         const read = vi.fn().mockResolvedValueOnce(pageOf(0, 3)).mockResolvedValueOnce(pageOf(1, 3)).mockResolvedValue(pageOf(0, 1));
         await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
-        await click(button('Next page'));
+        await click(button('Next entry'));
         const selected = button(control); await act(async () => selected.focus());
         const focus = vi.spyOn(host.querySelector('h3')!, 'focus');
         await click(selected);
@@ -1898,7 +1898,7 @@ describe('paged guidance group lifecycle', () => {
         let finish!: (value: ReturnType<typeof pageOf>) => void;
         const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
         await render(<><button>Outside</button><PagedGuidanceGroup identity="shrinking" title="Replies" read={read} entry={entry} /></>);
-        const next = button('Next page'); next.focus(); await click(next);
+        const next = button('Next entry'); next.focus(); await click(next);
         const outside = button('Outside'); outside.focus();
         await act(async () => finish(pageOf(1, 1)));
         expect(document.activeElement).toBe(outside);
@@ -1915,16 +1915,16 @@ describe('paged guidance group lifecycle', () => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
         const read = vi.fn().mockResolvedValueOnce(pageOf(0)).mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(pageOf(1));
         await render(<PagedGuidanceGroup identity="first" title="Replies" read={read} entry={entry} />);
-        const next = button('Next page');
+        const next = button('Next entry');
         next.focus(); await click(next);
         expect(host.querySelector('nav')?.contains(next)).toBe(true);
         expect(document.activeElement).toBe(next);
         expect(next.getAttribute('aria-disabled')).toBe('true');
-        expect(button('Previous page').getAttribute('aria-disabled')).toBe('false');
-        expect(host.textContent).toContain('Page 2 could not be loaded.');
+        expect(button('Previous entry').getAttribute('aria-disabled')).toBe('false');
+        expect(host.textContent).toContain('Entries could not be loaded.');
         expect(read).toHaveBeenCalledTimes(2);
         await click(button('Try again'));
-        expect(host.textContent).toContain('Page 2 of 2');
+        expect(host.textContent).toContain('page 2 of 2');
         expect(read).toHaveBeenCalledTimes(3);
         let resolveOld!: (value: ReturnType<typeof pageOf>) => void;
         const oldRead = vi.fn(() => new Promise<ReturnType<typeof pageOf>>(resolve => { resolveOld = resolve; }));
@@ -1952,7 +1952,7 @@ describe('paged guidance group lifecycle', () => {
         current = true;
         const read = vi.fn().mockResolvedValueOnce(pageOf(0, 3)).mockResolvedValueOnce(pageOf(1, 1)).mockResolvedValue(pageOf(0, 1));
         await render(<PagedGuidanceGroup identity="shrink" title="Results" read={read} entry={entry} />);
-        await click(button('Next page'));
+        await click(button('Next entry'));
         expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0]);
         expect(host.querySelector('nav')).toBeNull();
     });

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Skeleton, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Alert, Box, Button, Link as TextLink, Skeleton, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Link, useNavigate } from 'react-router';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
+import { GuidanceSequence } from '../../../shared/components/PagedGuidanceGroup';
 import { GuidanceStack } from '../../../shared/components/GuidanceStack';
-import { GuidancePager } from '../../../shared/components/PagedGuidanceGroup';
 import type { GuidanceEntryData } from '../../../shared/components/GuidanceStack';
 import { ProgressLine, Tile, TileTitleLink, CircleAffordance, TileLayer } from '../../../shared/components/Tile';
 import { CourseMark } from '../../../shared/components/CourseMark';
@@ -61,12 +61,12 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
     courses, guidance, onBrowse, moreCourses, coursesState, progressState, continueState, guidanceState, guidancePaging, activity }: LearnerHomePageProps) {
     const stacked = !useMediaQuery(useTheme().breakpoints.up('lg'));
     const upNext = guidance !== undefined || guidanceState || activity ? <Box component="section" aria-label="Up next">
-        {guidanceState?.loading ? <><Typography variant="h2" sx={{ mb: 3 }}>Up next</Typography><LoadingView message="Loading recommendations…" count={1} /></>
-            : guidanceState?.error ? <><Typography variant="h2" sx={{ mb: 3 }}>Up next</Typography><ErrorView headingLevel="h3" title="Couldn't load recommendations" message={guidanceState.error} onRetry={guidanceState.onRetry} /></>
-                : <GuidanceStack title="Up next" entries={guidance ?? []} emptyText={guidancePaging && guidancePaging.pages > 1 ? 'No recommendations on this page.' : 'No current recommendations.'} />}
-        {guidancePaging && <GuidancePager label="Recommendation pages" {...guidancePaging}
-            loading={guidanceState?.loading} error={!!guidanceState?.error} emptyText="No recommendation pages."
-            previousLabel="Previous recommendation page" nextLabel="Next recommendation page" />}
+        {guidanceState || guidancePaging ? <>
+            <Typography component="h2" variant="h2" sx={{ mb: 3 }}>Up next</Typography>
+            <GuidanceSequence title="Recommendations" entries={guidance ?? []} {...guidancePaging}
+                loading={guidanceState?.loading} error={guidanceState?.error} onRetry={guidanceState?.onRetry}
+                emptyText={guidancePaging && guidancePaging.pages > 1 ? 'No recommendations on this page.' : 'No current recommendations.'} />
+        </> : <GuidanceStack title="Up next" entries={guidance ?? []} emptyText="No current recommendations." />}
         {activity}
     </Box> : undefined;
     return <Page aside={!stacked ? upNext : undefined} asideLabel="Up next">
@@ -115,8 +115,8 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
                             </Box>)}
                         </Box>}
             <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', columnGap: 3, rowGap: 1 }}>
-                {moreCourses && <Box component="a" href={moreCourses.href} onClick={(event) => { if (!isPlainClick(event)) return; event.preventDefault(); moreCourses.onOpen(); }} sx={{ color: roles.accent.linkOnTint, fontWeight: 600 }}>{moreCourses.label}</Box>}
-                <Box component="a" href="/courses" onClick={(event) => { if (!isPlainClick(event)) return; event.preventDefault(); onBrowse(); }} sx={{ color: roles.accent.linkOnTint, fontWeight: 600 }}>Browse the catalogue</Box>
+                {moreCourses && <TextLink href={moreCourses.href} onClick={(event) => { if (!isPlainClick(event)) return; event.preventDefault(); moreCourses.onOpen(); }} sx={{ color: roles.accent.linkOnTint, fontWeight: 600 }}>{moreCourses.label}</TextLink>}
+                <TextLink href="/courses" onClick={(event) => { if (!isPlainClick(event)) return; event.preventDefault(); onBrowse(); }} sx={{ color: roles.accent.linkOnTint, fontWeight: 600 }}>Browse the catalogue</TextLink>
             </Box>
         </Box>
     </Page>;

@@ -168,21 +168,23 @@ describe('PR344 explicit guidance groups', () => {
         const outside = host.querySelector<HTMLButtonElement>('[data-outside]')!; outside.focus();
         await render(view([row('a')])); expect(document.activeElement).toBe(outside);
     });
-    it('separates local entries from independent server page reads and resets on identity changes', async () => {
+    it('uses one footer for every entry and both server-page boundaries without eager reads', async () => {
         const read = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b'] : ['c', 'd'], totalPages: 2 }));
         const entry = (id: string) => row(id, 'Results', 'mint');
         const view = (identity: string) => <PagedGuidanceGroup identity={identity} title="Results" read={read} entry={entry} />;
         await render(view('session-a'));
-        const local = host.querySelector('nav[aria-label="Results entries"]')!;
-        const pages = host.querySelector('nav[aria-label="Results pages"]')!;
-        expect(local.textContent).toContain('Item 1 of 2');
-        expect(local.querySelectorAll('button')).toHaveLength(2);
-        expect([...local.querySelectorAll('button')].every(node => !node.textContent)).toBe(true);
-        expect(pages.textContent).toContain('Previous page'); expect(pages.textContent).toContain('Next page');
+        const nav = host.querySelector('nav[aria-label="Results entries"]')!;
+        expect(host.querySelectorAll('nav')).toHaveLength(1);
+        expect(nav.textContent).toContain('Item 1 of 2 · page 1 of 2');
+        expect(nav.querySelectorAll('button')).toHaveLength(2);
+        expect([...nav.querySelectorAll('button')].every(node => !node.textContent)).toBe(true);
+        expect(host.querySelector('[data-guidance-surface]')!.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         await click(button('Next entry')); expect(host.textContent).toContain('Reason b'); expect(read).toHaveBeenCalledTimes(1);
-        const serverNext = [...host.querySelectorAll('nav[aria-label="Results pages"] button')].find(b => b.textContent === 'Next page')!;
-        await click(serverNext as HTMLElement); expect(host.textContent).toContain('Reason c'); expect(read).toHaveBeenCalledTimes(2);
-        await render(view('session-b')); expect(host.textContent).toContain('Reason a'); expect(read).toHaveBeenCalledTimes(3);
+        await click(button('Next entry')); expect(host.textContent).toContain('Reason c'); expect(read).toHaveBeenCalledTimes(2);
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason b'); expect(read).toHaveBeenCalledTimes(3);
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason a'); expect(read).toHaveBeenCalledTimes(3);
+        expect(host.querySelector('nav')).toBe(nav);
+        await render(view('session-b')); expect(host.textContent).toContain('Reason a'); expect(read).toHaveBeenCalledTimes(4);
     });
 });
 
@@ -383,5 +385,48 @@ describe('PR344 password and public footer', () => {
         expect(host.textContent).toContain('Ho Chi Minh City University of Technology (HCMUT)');
         expect(host.textContent).toContain('2026 CodeMastery contributors'); expect(host.textContent).toContain('retain their own licenses');
         await render(<LandingRestoringView />); expect(host.querySelector('footer')).toBeNull();
+    });
+});
+
+describe('PR343 unified resource navigation', () => {
+    it('retains every eligible item and its semantic family across filtered-empty and mixed pages', async () => {
+        const pages = [['a', 'hidden', 'b'], ['hidden'], ['c', 'd']];
+        const read = vi.fn(async (page: number) => ({ content: pages[page], totalPages: 3 }));
+        const entry = (id: string) => id === 'hidden' ? null : row(id, id === 'c' ? 'Reply' : 'Result', id === 'c' ? 'sky' : 'mint');
+        await render(<PagedGuidanceGroup identity="resource" title="Task updates" read={read} entry={entry} />);
+        expect(read.mock.calls.map(call => call[0])).toEqual([0]);
+        expect(host.textContent).toContain('Item 1 of 2 · page 1 of 3');
+        await click(button('Next entry')); expect(host.textContent).toContain('Reason b');
+        expect(read).toHaveBeenCalledTimes(1);
+        await click(button('Next entry')); expect(host.textContent).toContain('No eligible items · page 2 of 3');
+        expect(host.textContent).not.toContain('Item 1 of 0');
+        await click(button('Next entry')); expect(host.textContent).toContain('Reason c');
+        expect(host.querySelector('[data-guidance-tone]')?.getAttribute('data-guidance-tone')).toBe('sky');
+        await click(button('Next entry')); expect(host.textContent).toContain('Reason d');
+        expect(button('Next entry').getAttribute('aria-disabled')).toBe('true');
+        await click(button('Next entry')); expect(read).toHaveBeenCalledTimes(3);
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason c');
+        await click(button('Previous entry')); expect(host.textContent).toContain('No eligible items · page 2 of 3');
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason b');
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 2, 1, 0]);
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason a');
+        expect(button('Previous entry').getAttribute('aria-disabled')).toBe('true');
+    });
+    it('guards repeated boundary activation while retaining a cancellable previous direction and discarding obsolete reads', async () => {
+        let finish!: (value: { content: string[]; totalPages: number }) => void;
+        let signal!: AbortSignal;
+        const read = vi.fn((page: number, options: { signal: AbortSignal }) => page === 0
+            ? Promise.resolve({ content: ['a', 'b'], totalPages: 2 })
+            : new Promise<{ content: string[]; totalPages: number }>(resolve => { signal = options.signal; finish = resolve; }));
+        await render(<PagedGuidanceGroup identity="resource" title="Results" read={read} entry={id => row(id, 'Results', 'mint')} />);
+        await click(button('Next entry'));
+        const next = button('Next entry');
+        await act(async () => { next.click(); next.click(); next.click(); });
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1]);
+        await click(button('Previous entry')); expect(signal.aborted).toBe(true);
+        expect(host.textContent).toContain('Reason b');
+        await act(async () => finish({ content: ['obsolete'], totalPages: 2 }));
+        expect(host.textContent).not.toContain('obsolete');
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0]);
     });
 });
