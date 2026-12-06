@@ -446,7 +446,10 @@ class TLSRenewalRegression(unittest.TestCase):
                         with self.assertRaises(recovery.RecoveryError):
                             ops.op_tls_renew(SimpleNamespace(staging=False, force=True))
                     else:
-                        self.assertEqual(ops.op_tls_renew(SimpleNamespace(staging=False, force=True))["result"], "RENEWED")
+                        self.assertEqual(ops.op_tls_renew(SimpleNamespace(staging=False, force=False))["result"], "RENEWED")
+                        argv = acme.call_args[0][0]
+                        self.assertEqual(argv[argv.index("--renew"):], ["--renew", "-d", "codemastery.app", "--ecc",
+                                                                       "--server", "letsencrypt", "--force"])
                 for name, suffix in (("fullchain.pem", "chain"), ("privkey.pem", "key")):
                     with open(os.path.join(d, name)) as f:
                         self.assertEqual(f.read(), ("old-" if fail_chain_rename else "new-") + suffix)
@@ -1686,6 +1689,145 @@ class ManualReadiness(unittest.TestCase):
             with mock.patch.object(ops.os, 'fstat', side_effect=foreign_owner):
                 with self.assertRaisesRegex(recovery.RecoveryError, 'runtime environment custody'):
                     ops.read_private_environment(alternate)
+
+
+class WorkstationHandoff(unittest.TestCase):
+    def test_captured_selector_tracks_each_authenticated_point(self):
+        ws = mock.Mock()
+        cfg = {"restore_test": {"postgres_image": "captured", "minio_escrow": "/private/escrow",
+                                "helper_image": "helper"}}
+        restore = recovery.publisher_restore(ws, cfg)
+        with mock.patch.object(recovery, "restore_test", return_value={"postgres": "PASS"}) as run:
+            for digest in ("sha256:" + "a" * 64, "sha256:" + "b" * 64):
+                manifest = {"postgres": {"container_image": digest}}
+                restore("point", manifest)
+                run.assert_called_with("point", manifest, ws, digest, minio_escrow="/private/escrow",
+                                       helper_image="helper")
+            for bad in (None, "postgres:latest", "sha256:" + "a" * 63):
+                with self.subTest(image=bad), self.assertRaises(recovery.RecoveryError):
+                    restore("point", {"postgres": {"container_image": bad}})
+            self.assertEqual(run.call_count, 2)
+
+    def test_legacy_selector_and_disabled_restore_are_preserved(self):
+        self.assertIsNone(recovery.publisher_restore(mock.Mock(), {}))
+        with mock.patch.object(recovery, "restore_test") as run:
+            recovery.publisher_restore(None, {"restore_test": {"postgres_image": "pinned"}})("point", {})
+            self.assertEqual(run.call_args.args[3], "pinned")
+
+    def test_offline_vm_still_reports_age_without_publication(self):
+        ws = mock.Mock()
+        ws.config.return_value = {"vm": {}, "producer_key_sha256": "a" * 64}
+        age = {"independent": {"state": "WARNING"}, "azure": {"state": "BREACH"}}
+        with mock.patch.object(recovery, "Workstation", return_value=ws), \
+                mock.patch.object(recovery, "Remote") as remote, \
+                mock.patch.object(recovery, "workstation_status", return_value=age), \
+                mock.patch.object(recovery, "publish_set") as publish, \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            remote.return_value.ops.side_effect = recovery.RecoveryError("VM offline")
+            self.assertEqual(recovery.cmd_publish(SimpleNamespace(home="home", set=None, allow_older=False)), 1)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["status"], age)
+            self.assertEqual(report["published"], [])
+            publish.assert_not_called()
+
+    def test_missing_requested_set_and_cloud_breach_refuse_success(self):
+        ws = mock.Mock()
+        ws.config.return_value = {"vm": {}, "producer_key_sha256": "a" * 64}
+        for requested, cloud in (("absent", "OK"), (None, "BREACH")):
+            with self.subTest(requested=requested, cloud=cloud), \
+                    mock.patch.object(recovery, "Workstation", return_value=ws), \
+                    mock.patch.object(recovery, "Remote") as remote, \
+                    mock.patch.object(recovery, "workstation_status", return_value={
+                        "independent": {"state": "OK"}, "azure": {"state": cloud}}), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO):
+                remote.return_value.ops.return_value = b"[]"
+                self.assertEqual(recovery.cmd_publish(SimpleNamespace(home="home", set=requested,
+                                                                      allow_older=False)), 1)
+
+    def cache_fixture(self, directory, store, reject=None, collision=False):
+        from infrastructure.release.tests.test_release import build_archive
+        original = "codemastery.invalid/postgres:release"
+        archive = os.path.join(directory, "images.tar")
+        build_archive(archive, [(original, "retained-image")])
+        identity = rel.archive_identities(archive, [original])[original]
+        manifest = {"tooling": {"sha": "a" * 40}, "version": "v0.1.0-rc.3",
+                    "archive": {"name": "images.tar", "sha256": recovery.sha256_file(archive)},
+                    "images": {"postgres": dict(identity, release_ref=original)}}
+        recovery.write_private(os.path.join(directory, "release.json"), recovery.dump_json(manifest))
+        commands, states = [], {original: "sha256:" + "c" * 64}
+        cache_ref = "codemastery-recovery.invalid/postgres:" + recovery.sha256_file(os.path.join(directory, "release.json"))
+        self.assertEqual(rel.normalize_reference(cache_ref)[0], cache_ref.rsplit(":", 1)[0])
+        if collision:
+            states[cache_ref] = "sha256:" + "d" * 64
+        docker = mock.Mock()
+        def command(argv, what):
+            commands.append(what)
+            if reject == what:
+                raise recovery.RecoveryError("injected refusal")
+            if what == "tooling revision": return ("a" * 40).encode()
+            if what == "tooling root": return ROOT.encode()
+            if what == "renamed archive identity verification":
+                return json.dumps(rel.archive_identities(argv[4], argv[6::2])).encode()
+            return b""
+        def run(*argv, **kw):
+            if argv[0] == "info":
+                return json.dumps([["driver-type", "io.containerd.snapshotter.v1"]] if store == "containerd" else [])
+            if argv[0] == "image": return states.get(argv[-1])
+            if argv[0] == "load":
+                identities = rel.archive_identities(argv[-1], [cache_ref])
+                states.update({ref: data[store] for ref, data in identities.items()})
+                return "loaded"
+            self.fail("unexpected Docker operation: " + repr(argv))
+        docker.run.side_effect = run
+        docker.inspect.side_effect = lambda ref, template: states[ref]
+        return docker, command, commands, states, original, identity
+
+    def test_cache_preserves_old_tags_and_both_image_store_identities(self):
+        for store in ("containerd", "graphdriver"):
+            with self.subTest(store=store), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = self.cache_fixture(d, store)
+                with mock.patch.object(recovery, "release_command", side_effect=command):
+                    result = recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+                self.assertEqual(result["result"], "CACHED")
+                self.assertEqual(states[original], "sha256:" + "c" * 64)
+                self.assertEqual(list(result["images"].values()), [identity[store]])
+                self.assertEqual(commands[0], "release manifest attestation")
+                self.assertLess(commands.index("online release package verification"),
+                                commands.index("renamed archive identity verification"))
+
+    def test_cache_never_loads_on_failed_auth_verifier_identity_or_collision(self):
+        for reject, collision in (("release manifest attestation", False),
+                                  ("online release package verification", False),
+                                  ("renamed archive identity verification", False), (None, True)):
+            with self.subTest(reject=reject, collision=collision), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = self.cache_fixture(d, "containerd", reject,
+                                                                                          collision)
+                with mock.patch.object(recovery, "release_command", side_effect=command), \
+                        self.assertRaises(recovery.RecoveryError):
+                    recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+                self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
+                if reject == "release manifest attestation":
+                    self.assertEqual(commands, ["release manifest attestation"])
+
+    def test_cache_refuses_wrong_tooling_dirty_checkout_or_changed_identity(self):
+        for stage in ("tooling revision", "tooling root", "tooling cleanliness", "renamed archive identity verification"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = self.cache_fixture(d, "containerd")
+                def changed(argv, what):
+                    result = command(argv, what)
+                    if what != stage: return result
+                    if stage == "tooling revision": return ("b" * 40).encode()
+                    if stage == "tooling root": return os.path.dirname(ROOT).encode()
+                    if stage == "tooling cleanliness": return b" M infrastructure/release/verify-release.sh\n"
+                    identities = json.loads(result)
+                    next(iter(identities.values()))["containerd"] = "sha256:" + "f" * 64
+                    return json.dumps(identities).encode()
+                with mock.patch.object(recovery, "release_command", side_effect=changed), \
+                        self.assertRaises(recovery.RecoveryError):
+                    recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+                self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
+                if stage != "renamed archive identity verification":
+                    self.assertNotIn("online release package verification", commands)
 
 
 class Retention(unittest.TestCase):

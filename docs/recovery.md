@@ -44,6 +44,28 @@ and its Entra login valid. Inspect `ledger/publisher.log`, launchd's last exit c
 and `recovery.py status`; an invocation interval of 900 seconds is not a recovery
 guarantee. Keychain/token/restore failures must not advance acknowledgement.
 
+Set private `restore_test.postgres_image` to `"captured"` to select each verified,
+producer-signed point's exact PostgreSQL image, including retained predecessor
+points. A pinned image remains supported. Missing images fail qualification;
+the publisher never pulls or builds during restore.
+
+Before preparing an update, download its admitted draft assets with `gh release
+download` and cache their images on the workstation:
+
+```bash
+python3 infrastructure/vm/host/recovery.py cache-release <package-directory> \
+  --version <release-version> --tooling <exact-clean-release-tooling-checkout> \
+  --source <exact-clean-release-source-checkout>
+```
+
+This command authenticates `release.json` before running the release's own online
+verifier, checks the complete package/admission and archive, and loads identical
+images under manifest-specific recovery tags. It preserves existing release tags,
+packages and images; it neither deploys nor changes the publisher configuration.
+Keep the package, both checkouts and all images required by retained points.
+An offline VM remains a failed publication attempt with both-copy point ages
+reported; no missing capture or expired cloud point becomes a successful run.
+
 The approved cloud target is private `cmrecovery1391772534/recovery`, East Asia,
 Hot/Standard_LRS. In private `config.json`, set `azure.account` and `azure.container`;
 use Entra data access scoped to the container, HTTPS/TLS 1.2+, shared-key/public
