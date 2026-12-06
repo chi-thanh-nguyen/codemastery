@@ -67,8 +67,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 assert.equal(await pre.locator('.hljs-keyword').first().evaluate(el => getComputedStyle(el).color), 'rgb(86, 156, 214)');
                 assert.equal(await pre.locator('.hljs-comment').first().evaluate(el => getComputedStyle(el).color), 'rgb(106, 153, 85)');
                 const m = await article.evaluate(el => {
-                    const r = el.getBoundingClientRect(), grid = el.parentElement, g = grid.getBoundingClientRect(), s = getComputedStyle(grid), columns = s.gridTemplateColumns.split(' ').map(parseFloat);
-                    const left = columns.length > 1 ? g.left + columns[0] + parseFloat(s.columnGap) : g.left, p = el.querySelector('p').getBoundingClientRect(), b = el.querySelector('[aria-label="Lesson actions"]').getBoundingClientRect();
+                    const r = el.getBoundingClientRect(), grid = el.parentElement, g = grid.getBoundingClientRect(), s = getComputedStyle(grid), columns = s.gridTemplateColumns.split(' ').map(Number.parseFloat);
+                    const left = columns.length > 1 ? g.left + columns[0] + Number.parseFloat(s.columnGap) : g.left, p = el.querySelector('p').getBoundingClientRect(), b = el.querySelector('[aria-label="Lesson actions"]').getBoundingClientRect();
                     return { width: r.width, track: g.right - left, left: r.left, right: r.right, prose: p.width, barLeft: b.left, barRight: b.right };
                 });
                 near(m.width, Math.min(1120, m.track), 'reader uses available width'); near(m.barLeft, m.left, 'bar left'); near(m.barRight, m.right, 'bar right');
