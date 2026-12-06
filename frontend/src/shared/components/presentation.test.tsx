@@ -596,7 +596,7 @@ describe('Lit Path design-system primitives', () => {
         expect(pathLine).toEqual({ width: 2, dash: 4, gap: 6, dasharray: '4 6' });
         await render(<PathSpine sections={[{ id: 's', items: [{ id: 'a', node: 'done', content: 'A' }, { id: 'b', node: 'current', content: 'B' }, { id: 'c', node: 'todo', content: 'C' }] }]} />);
         const lines = [...host.querySelectorAll<HTMLElement>('[data-path-line]')];
-        expect(lines.map((line) => line.dataset.pathLine)).toEqual(['solid', 'dashed', 'dashed']);
+        expect(lines.map((line) => line.dataset.pathLine)).toEqual(['solid', 'solid', 'dashed', 'dashed']);
         expect(getComputedStyle(lines[1]).width).toBe('2px');
     });
     it('keeps shadows and type in the shared tokens: segmented control shadow and the display step', () => {

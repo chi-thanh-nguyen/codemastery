@@ -11,12 +11,15 @@ import { PagedGuidanceGroup } from './PagedGuidanceGroup';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { PasswordField } from '../../features/auth/components/PasswordField';
 import { LandingFooter, LandingRestoringView } from '../../features/catalogue/pages/LandingPage';
+import { LandingPage } from '../../features/catalogue/pages/LandingPage';
+import { PathSpine, type SpineNode } from './PathSpine';
+import { NotificationItem, notificationPresentation } from '../../features/interaction/components/NotificationItem';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let host: HTMLDivElement, root: ReturnType<typeof createRoot>;
 beforeEach(() => { host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); });
-const render = async (node: React.ReactNode) => act(async () => root.render(<MemoryRouter><ThemeProvider theme={appTheme} defaultMode="light" storageManager={null}>{node}</ThemeProvider></MemoryRouter>));
+const render = async (node: React.ReactNode) => act(async () => { root.render(<MemoryRouter><ThemeProvider theme={appTheme} defaultMode="light" storageManager={null}>{node}</ThemeProvider></MemoryRouter>); await import('./codeHighlight'); });
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (node: HTMLElement) => act(async () => node.click());
 const row = (id: string, group = 'Recommendations', tone: GuidanceEntryData['tone'] = 'lilac'): GuidanceEntryData => ({
@@ -24,6 +27,16 @@ const row = (id: string, group = 'Recommendations', tone: GuidanceEntryData['ton
 });
 
 describe('PR344 explicit guidance groups', () => {
+    it('retains surviving selection and focus when the first entry disappears', async () => {
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c')]} />);
+        await click(button('Next entry')); await click(button('Next entry'));
+        const next=button('Next entry'); next.focus();
+        await render(<GuidanceStack entries={[row('b'), row('c')]} />);
+        expect(host.textContent).toContain('Reason c'); expect(host.textContent).toContain('2 of 2'); expect(document.activeElement).toBe(next);
+        vi.spyOn(document,'hasFocus').mockReturnValue(true);
+        await render(<GuidanceStack entries={[row('c')]} />);
+        expect(document.activeElement?.getAttribute('tabindex')).toBe('-1'); expect(host.textContent).toContain('Reason c');
+    });
     it('shows one family container with ordered, deliberate navigation and each original action', async () => {
         await render(<GuidanceStack entries={[row('a'), row('b'), row('c')]} />);
         expect(host.querySelectorAll('[data-guidance-surface]')).toHaveLength(1);
@@ -77,6 +90,38 @@ describe('PR344 explicit guidance groups', () => {
         const serverNext = [...host.querySelectorAll('nav[aria-label="Results pages"] button')].find(b => b.textContent === 'Next')!;
         await click(serverNext as HTMLElement); expect(host.textContent).toContain('Reason c'); expect(read).toHaveBeenCalledTimes(2);
         await render(view('session-b')); expect(host.textContent).toContain('Reason a'); expect(read).toHaveBeenCalledTimes(3);
+    });
+});
+
+describe('PR344 F-J presentation invariants',()=>{
+    it.each(['done','current','recommended','todo','static'] as SpineNode[])('colors both halves of each edge from its starting node (%s)',async first=>{
+        const nodes:SpineNode[]=[first,'done','todo','done'];
+        await render(<PathSpine sections={[{id:'chapter',items:nodes.map((node,i)=>({id:String(i),node,content:<p>Lesson {i}</p>}))},{id:'single',items:[{id:'only',node:'done',content:'Single lesson'}]}]}/>);
+        const items=[...host.querySelectorAll('ol')][0].querySelectorAll('li');
+        expect(items[0].querySelector('[data-path-segment="incoming"]')).toBeNull(); expect(items[3].querySelector('[data-path-segment="outgoing"]')).toBeNull();
+        for(let i=0;i<nodes.length-1;i++){
+            const outgoing=items[i].querySelector<HTMLElement>('[data-path-segment="outgoing"]')!,incoming=items[i+1].querySelector<HTMLElement>('[data-path-segment="incoming"]')!;
+            expect(outgoing.dataset.pathLine).toBe(nodes[i]==='done'?'solid':'dashed');expect(incoming.dataset.pathLine).toBe(outgoing.dataset.pathLine);
+            expect(getComputedStyle(incoming).backgroundImage).toBe(getComputedStyle(outgoing).backgroundImage);
+            expect(getComputedStyle(incoming).backgroundColor).toBe(getComputedStyle(outgoing).backgroundColor);
+        }
+        expect([...host.querySelectorAll('ol')][1].querySelector('[data-path-line]')).toBeNull();
+    });
+    it('uses one functional icon per public process step and no learner progress states',async()=>{
+        await render(<LandingPage exampleMap={<p>Example map fixture</p>}/>);
+        const steps=host.querySelector('ol[aria-label="How a course works"]')!;
+        expect(steps.querySelectorAll('li')).toHaveLength(3);expect(steps.querySelectorAll('svg')).toHaveLength(3);expect(steps.querySelector('[data-node]')).toBeNull();
+        for(const title of ['Design your course','Assess understanding','Follow learner progress'])expect(host.textContent).toContain(title);
+        expect([...host.querySelectorAll('a')].find(a=>a.textContent==='Already an instructor? Sign in')?.getAttribute('href')).toBe('/login');
+        expect(host.querySelectorAll('footer')).toHaveLength(1);
+    });
+    it.each(['CONTENT','DEADLINE','RESULT','REPLY','RECOMMENDATION','GRADING',undefined] as const)('renders typed inbox semantics without message inference: %s',async type=>{
+        const mark=vi.fn(),message='Legacy-looking <script>text</script>\n'+ 'Full message '.repeat(70);
+        await render(<NotificationItem notification={{id:'n',type,message,read:false,createdAtLabel:'10:00',dayGroup:'Today'}} onMarkRead={mark}/>);
+        expect(host.querySelector('h3')?.textContent).toBe(notificationPresentation(type).label);expect(host.querySelector('[data-notification-message]')?.textContent).toBe(message);
+        expect(getComputedStyle(host.querySelector('[data-notification-message]')!).fontWeight).toBe('400');
+        expect(host.querySelector('script,a')).toBeNull();expect(host.textContent).toContain('Unread');expect(mark).not.toHaveBeenCalled();
+        await click([...host.querySelectorAll('button')].find(b=>b.textContent==='Mark as read')!);expect(mark).toHaveBeenCalledExactlyOnceWith('n');
     });
 });
 

@@ -21,7 +21,7 @@ npm test -- src/shared/components/refinements.test.tsx src/shared/components/Mar
 
 They cover grouped-entry navigation, source/clipboard fidelity and Markdown security. `npm run test:browser -- --pr344 --engine all` uses the existing pinned
 Playwright installation for public/auth, production Lesson and Instructor consumers,
-responsive edges and Light/Dark/System. `--playwright` selects an existing module;
+responsive edges and Light/Dark/System. `--case "FJ surfaces"` selects native-frame composition, full-bar completion centring, connector continuity, landing hierarchy and typed inbox checks with controlled provider responses. Actual YouTube playback and its third-party network behavior require a separate live-provider check. `--playwright` selects an existing module;
 `--out` keeps captures outside the source tree. The existing `--layout` selection
 checks sticky clearance and aligned Reader/aside edges.
 

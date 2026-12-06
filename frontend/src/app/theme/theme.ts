@@ -11,7 +11,7 @@ import codeVietnamese from './jetbrains-mono-vietnamese-wght.woff2';
 import brandLatin from './poppins-latin-800.woff2';
 
 /**
- * "The Lit Path" design tokens — DESIGN.md revision DESIGN-2026-12-06-r17 (Reader width and Dark Modern code,
+ * "The Lit Path" design tokens — DESIGN.md revision DESIGN-2026-12-06-r18 (Reader width and Dark Modern code,
  * retaining identity avatars, layered guidance and bounded interaction feedback). Values are normative in the DESIGN.md frontmatter; this file is their single
  * frontend source. Visual reference studied (not copied): "E-learning Platform —
  * Learning Plan Dashboard" by Bogdan Nikitin for Nixtio (Dribbble shot 23956256).

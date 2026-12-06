@@ -98,6 +98,34 @@ Source references: [YouTube embed/privacy mode](https://support.google.com/youtu
 Actual browser/player behavior, content rights and deployment frame policy remain
 verification gates; this task performs no playback or media-rights acceptance.
 
+### Native lazy player — CT37-EMBED-2026-12-06-r2
+
+**DELEGATED_APPROVED.** The Leader's explicit PR #344 F–J continuation of
+6 December 2026 authorizes replacing explicit activation with native lazy loading
+and the necessary pre-play third-party requests. This supersedes only r1's Load
+control and prohibition on provider requests before activation. The fixed provider,
+canonical stored/validated URL, exact iframe src, no query/autoplay/JS API, title,
+fullscreen, referrer policy and no completion/mastery side effect remain binding.
+
+A React-created `loading="lazy"` privacy-enhanced YouTube iframe reserves a 16:9
+region with a 200 px minimum height and is emitted only when both measured dimensions
+meet the provider's 200 px minimum. Native lazy loading is browser-scheduled, not a
+promise of no pre-visibility requests. The native provider owns its real thumbnail,
+branding, controls, error UI and captions. The validated watch link remains visible
+for unavailable/non-embeddable videos or blocked requests. No unreliable cross-origin
+error inference, simulated player, parent-page thumbnail request, SDK or preconnect
+is added. Other Markdown image/HTML policies, trusted API origins and deployment
+security controls are unchanged; this permits only the existing provider frame and
+its required third-party resources. Privacy-enhanced mode does not mean zero data
+collection before Play. Actual playback/content rights remain verification gates.
+
+Alternatives: keep explicit activation (rejected for the authorized pre-play player
+requirement), manually fetch thumbnails (adds parent requests and imitates provider
+UI), or load a player SDK (unnecessary for native controls). References: the existing
+[YouTube privacy-mode](https://support.google.com/youtube/answer/171780?hl=en) and
+[player requirements](https://developers.google.com/youtube/player_parameters).
+Independent review, protected integration and release are separate.
+
 <a id="adr010-13-ct37widget"></a>
 
 ## CT37.widget
@@ -1088,9 +1116,9 @@ synchronous presentation work, never content storage, display or clipboard text.
 [Lowlight](https://github.com/wooorm/lowlight) supplies a syntax tree. Only text and
 span classes are rendered as React elements; no raw HTML, injected attributes,
 automatic detection, execution, CDN, remote grammar or semantic-language service
-is used. The source and Copy receipt lifecycle remain unchanged. URL admission,
-literal raw HTML, image-as-link policy, CSP, external-video activation, backend
-contracts and all other CT37 security/privacy invariants remain effective.
+is used. The local engine is delivered in a same-origin lazy chunk only for supported, size-eligible blocks; pending or failed import/initialization leaves the full source visible. The source and Copy receipt lifecycle remain unchanged. URL admission,
+literal raw HTML, image-as-link policy, CSP, external-video policy (with only the
+activation clause subsequently superseded by CT37.embed r2 above), backend contracts and all other CT37 security/privacy invariants remain effective.
 
 A handwritten lexer was rejected for multi-language correctness and maintenance;
 HTML-string highlighters would violate the existing no-HTML path; TextMate/WASM
@@ -1942,7 +1970,8 @@ not protected integration or independent acceptance.
 - The bell retains native modified-link clicks; plain clicks use the existing
   unsaved-editor interceptor. It is current on the notification page and uses
   the r15 ordering, Theme, bell, account (CT16-UI-REFINEMENT-2026-12-03-r1 supersedes the original bell, Theme, account order). S15/F10 rows are plain-text messages
-  with preserved line breaks, neutral glyph, timestamp, explicit Mark as read,
+  with preserved line breaks, neutral glyph (superseded for typed rows by
+  [CT11 presentation r1](interaction-and-administration.md#notification-inbox-presentation--ct11-presentation-2026-12-06-r1)), timestamp, explicit Mark as read,
   day groups in one surface, server pagination and semantic theme roles.
 - Production adds metadata-only native destinations under CT11 destinations r1;
   this supersedes this handoff’s message-only navigation restriction only.

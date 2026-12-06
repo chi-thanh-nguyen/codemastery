@@ -1494,3 +1494,20 @@ else to the current Learner's own visible root question in a published Lesson an
 Course, with current active or completed membership, newest first. The body is
 plain text and the action opens the Lesson discussion. Notification state does not
 affect admission and no write occurs.
+
+
+### Notification inbox presentation — CT11-PRESENTATION-2026-12-06-r1
+
+**DELEGATED_APPROVED** under the Leader's explicit PR #344 F–J continuation of
+6 December 2026. [DESIGN D18-5](../../DESIGN.md#design-decisions-of-r18-6-december-2026)
+selects category icons/labels from existing authoritative `type`, normal-weight
+plain messages, explicit read-state text and separate contextual destination/read
+actions. It supersedes only the earlier neutral-bell, bold-unread and whole-message
+link presentation. Destinations still come exclusively from the decoded descriptor,
+CT16 route registry and current role; no body parsing, extra target requests, API,
+persistence, recipient, producer, read-state or security-policy change is authorized.
+All/Unread filters, day grouping, paging, counters, cancellation/session ownership
+and explicit Mark as read / Mark all as read remain. Navigation never acknowledges
+read. Legacy/unreachable rows stay readable without invented destinations. Preview
+uses its own explicit fixture kind for categories and creates no production links.
+Independent review, protected integration and release remain separate.

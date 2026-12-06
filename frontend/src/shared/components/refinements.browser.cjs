@@ -10,19 +10,20 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
     const run = async (name, width, preference, role, body) => {
         if (caseFilter && !name.includes(caseFilter)) return;
         const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'dark', reducedMotion: 'reduce' });
-        const api = createExploratoryApi(role, { recommendedPractice: true }), requests = [], external = [];
+        const api = createExploratoryApi(role, { recommendedPractice: true }), requests = [], external = [], assets = [];
         await context.addInitScript(value => {
             localStorage.setItem('codemastery.theme', value);
             Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async code => { window.__copiedCode = code; } } });
         }, preference);
         await context.route('**/api/**', api.handle);
-        context.on('request', request => { const u = new URL(request.url()); if (u.pathname.startsWith('/api/')) requests.push(u.pathname + u.search); if (u.origin !== new URL(baseUrl).origin) external.push(request.url()); });
+        await context.route('https://www.youtube-nocookie.com/embed/*', route => route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Controlled provider response</title>'}));
+        context.on('request', request => { const u = new URL(request.url()); if(u.pathname.startsWith('/assets/'))assets.push(u.pathname); if (u.pathname.startsWith('/api/')) requests.push(u.pathname + u.search); if (u.origin !== new URL(baseUrl).origin) external.push(request.url()); });
         const page = await context.newPage(); page.setDefaultTimeout(8000);
         page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
         const open = async route => { await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor(); await page.evaluate(() => document.fonts.ready); };
         try {
-            const measured = await body({ page, api, requests, open });
-            assert.deepEqual(external, [], 'no third-party syntax/image/video requests'); assert.deepEqual(api.unexpected, [], 'all fixture consumers supported');
+            const measured = await body({ page, api, requests, open, assets });
+            assert(external.every(value=>/^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]+$/.test(value)), 'only canonical approved provider frames may request before playback'); assert.deepEqual(api.unexpected, [], 'all fixture consumers supported');
             result.passed.push(name); result.measurements.push({ name, measured }); console.log(`PASS [${engine}] ${name}`);
         } catch (error) {
             result.failed.push({ name, error: String(error.stack || error).slice(0, 2500) }); console.log(`FAIL [${engine}] ${name}: ${error.message}`);
@@ -38,7 +39,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
     };
     try {
         for (const [width, preference] of [[320, 'light'], [390, 'dark'], [768, 'system'], [1024, 'light'], [1199, 'dark'], [1200, 'system'], [1440, 'light'], [1535, 'dark'], [1536, 'system'], [1920, 'light']]) {
-            await run(`public password ${width} ${preference}`, width, preference, null, async ({ page, open }) => {
+            await run(`public password ${width} ${preference}`, width, preference, null, async ({ page, open, assets }) => {
                 await open('/'); await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor(); const footer = page.getByRole('contentinfo'); await footer.scrollIntoViewIfNeeded();
                 assert.equal(await footer.count(), 1); assert.equal(await footer.getByRole('link').count(), 6);
                 await noOverflow(page); await page.screenshot({ path: path.join(dir, `footer-${width}-${preference}.png`), fullPage: true });
@@ -55,6 +56,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     }
                     await noOverflow(page);
                 }
+                assert(!assets.some(value=>value.includes('/codeHighlight-')),'public and auth surfaces do not load syntax grammars');
                 return { width, preference };
             });
             await run(`lesson guidance ${width} ${preference}`, width, preference, 'Learner', async ({ page, api, requests, open }) => {
@@ -62,7 +64,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 api.lesson.contentMarkdown = '# Reading\n\n' + 'A prose paragraph about programming. '.repeat(35) + '\n\n```js\n' + code + '\n```\n\n| Name | Detail |\n| --- | --- |\n| long | ' + 'table-content-'.repeat(100) + ' |\n\n' + 'A final reading paragraph.\n\n'.repeat(40);
                 api.lesson.materials.push({ id: '00000000-0000-4000-8011-000000000099', title: 'Video material', publicationStatus: 'published', materialType: 'external_video', externalVideoUrl: 'https://www.youtube-nocookie.com/embed/abc123' });
                 await open(`/courses/${ids.course}/lessons/${ids.lesson}`);
-                const article = page.locator('main article'), pre = article.locator('pre').first(); await pre.waitFor();
+                const article = page.locator('main article'), pre = article.locator('pre').first(); await pre.waitFor(); await pre.locator('.hljs-keyword').first().waitFor();
                 assert.equal(await pre.locator('code').textContent(), code); assert(await pre.locator('.hljs-keyword').count() > 0);
                 assert.equal(await pre.locator('.hljs-keyword').first().evaluate(el => getComputedStyle(el).color), 'rgb(86, 156, 214)');
                 assert.equal(await pre.locator('.hljs-comment').first().evaluate(el => getComputedStyle(el).color), 'rgb(106, 153, 85)');
@@ -74,7 +76,9 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 near(m.width, Math.min(1120, m.track), 'reader uses available width'); near(m.barLeft, m.left, 'bar left'); near(m.barRight, m.right, 'bar right');
                 if (width === 1440) assert(m.width > 1000 && m.prose < m.width, 'wide rich content, measured prose');
                 assert(await pre.evaluate(el => el.scrollWidth > el.clientWidth));
-                await pre.scrollIntoViewIfNeeded(); await page.getByRole('button', { name: 'Copy code', exact: true }).first().click(); assert.equal(await page.evaluate(() => window.__copiedCode), code);
+                const cell=await article.locator('td > div').last().evaluate(el=>({width:el.getBoundingClientRect().width,max:Number.parseFloat(getComputedStyle(el).maxWidth)}));
+                assert(cell.width<=cell.max+1,'table content obeys its 70ch maximum');
+                await pre.scrollIntoViewIfNeeded(); await page.getByRole('button', { name: 'Copy code', exact: true }).first().click(); await page.waitForFunction(value=>window.__copiedCode===value,code); assert.equal(await page.evaluate(() => window.__copiedCode), code);
                 assert.equal(await pre.evaluate(el => getComputedStyle(el.parentElement).backgroundColor), 'rgb(31, 31, 31)');
                 const nav = page.getByRole('navigation', { name: 'Recommendations entries' }); await nav.scrollIntoViewIfNeeded();
                 const before = requests.length, next = nav.getByRole('button', { name: 'Next entry' }); await next.focus(); await next.press('Enter');
@@ -83,6 +87,76 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await noOverflow(page); await page.evaluate(() => scrollTo(0, 0)); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))); await page.screenshot({ path: path.join(dir, `lesson-${width}-${preference}.png`), fullPage: true }); return m;
             });
         }
+        for(const [width,preference] of [[320,'light'],[390,'dark'],[768,'system'],[1024,'light'],[1200,'dark'],[1440,'system']]) {
+            await run(`FJ surfaces ${width} ${preference}`,width,preference,'Learner',async({page,api,open,requests})=>{
+                api.base.state.restore=false;
+                await open('/'); await page.getByRole('heading',{name:'Example map',exact:true}).waitFor();
+                const steps=page.getByRole('list',{name:'How a course works'});
+                assert.equal(await steps.locator('li').count(),3);assert.equal(await steps.locator('svg').count(),3);assert.equal(await steps.locator('[data-node]').count(),0);
+                await page.getByRole('heading',{name:'Follow learner progress',exact:true}).waitFor();await noOverflow(page);
+                await page.screenshot({path:path.join(dir,`FJ-landing-${width}-${preference}.png`),fullPage:true});
+                api.base.state.restore=true;
+                const {ids}=api,c=`/api/courses/${ids.course}`;
+                let done=false,skipped=false,finish;
+                const lessonIds=[1,2,3].map(n=>`00000000-0000-4000-8003-${String(n).padStart(12,'0')}`);
+                const progress=()=>({courseId:ids.course,title:'Introduction to Programming',membershipStatus:'active',completedLessons:done||skipped?1:0,totalLessons:3,progressPercentage:done||skipped?33:0,isComplete:false,nextLessonId:lessonIds[done||skipped?1:0],lessons:lessonIds.map((lessonId,i)=>({lessonId,completed:i===0&&(done||skipped),masterySkipped:i===0&&skipped}))});
+                await page.route('**/api/**',async route=>{
+                    const p=new URL(route.request().url()).pathname;
+                    if(p.startsWith('/api/me/notifications/')&&route.request().method()==='PUT')return api.base.handle(route);
+                    if(p===`${c}/progress`)return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(progress())});
+                    if(p===`${c}/adaptive-guidance`)return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({courseId:ids.course,adaptiveEnabled:true,placementOffered:false,placementQuizId:null,currentRecommendation:{type:'remedial',targetLessonId:ids.lesson,reason:'Review this example.',recommendedAt:'2026-12-06T08:00:00Z',targetCompleted:done||skipped},lessons:lessonIds.map(lessonId=>({lessonId,unmasteredPrerequisiteSkillIds:[]}))})});
+                    if(p===`${c}/lessons/${ids.lesson}/completion`){await new Promise(resolve=>{finish=resolve;});done=true;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(progress())});}
+                    return route.fallback();
+                });
+                api.lesson.materials.push({id:'00000000-0000-4000-8011-000000000099',title:'Video material',publicationStatus:'published',materialType:'external_video',externalVideoUrl:'https://www.youtube-nocookie.com/embed/abc123'});
+                const lessonRoute=`/courses/${ids.course}/lessons/${ids.lesson}`;
+                await open(lessonRoute);
+                const bar=page.getByRole('region',{name:'Lesson actions'});
+                const center=async()=>bar.evaluate(el=>{const r=el.getBoundingClientRect(),value=el.querySelector('[data-lesson-completion]').firstElementChild.getBoundingClientRect();return{x:(r.left+r.right)/2,value:(value.left+value.right)/2};});
+                const initial=await center();near(initial.x,initial.value,'Mark completion at full-bar center');
+                await bar.getByRole('button',{name:'Mark as complete',exact:true}).click();await bar.getByRole('button',{name:'Saving…',exact:true}).waitFor();
+                const saving=await center();near(saving.x,saving.value,'Saving at full-bar center');finish();
+                await bar.getByText('Lesson completed',{exact:true}).waitFor();const completed=await center();near(completed.x,completed.value,'Completed at full-bar center');
+                const iframe=page.locator('iframe[title="Video material"]');await iframe.scrollIntoViewIfNeeded();
+                assert.equal(await iframe.getAttribute('loading'),'lazy');assert.equal(await iframe.getAttribute('src'),'https://www.youtube-nocookie.com/embed/abc123');
+                assert.equal(await page.getByRole('button',{name:'Load external video (YouTube)'}).count(),0);
+                const frame=await iframe.boundingBox();assert(frame.width>=200&&frame.height>=200);
+                skipped=true;done=false;await open(lessonRoute);await bar.getByText('Counted as complete',{exact:true}).waitFor();const counted=await center();near(counted.x,counted.value,'Mastery skip at full-bar center');
+                if([320,1440].includes(width)){await page.evaluate(()=>document.documentElement.style.fontSize='200%');const enlarged=await center();near(enlarged.x,enlarged.value,'Enlarged completion at full-bar center');await noOverflow(page);const regions=await bar.locator('[data-lesson-action-grid] > div').evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,scroll:el.scrollWidth,width:el.clientWidth};}));assert(regions.every(region=>region.scroll<=region.width+1),`enlarged completion stays in its track: ${JSON.stringify(regions)}`);await page.evaluate(()=>document.documentElement.style.fontSize='');}
+                await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:path.join(dir,`FJ-lesson-${width}-${preference}.png`),fullPage:true});
+                await open(`/courses/${ids.course}/learn`);
+                const edges=await page.locator('[data-path-segment="outgoing"]').evaluateAll(nodes=>nodes.map(el=>{const next=el.parentElement.nextElementSibling.querySelector('[data-path-segment="incoming"]'),a=el.getBoundingClientRect(),b=next.getBoundingClientRect(),style=getComputedStyle(el),other=getComputedStyle(next);return {node:el.parentElement.dataset.node,a:{left:a.left,bottom:a.bottom},b:{left:b.left,top:b.top},color:style.backgroundColor,image:style.backgroundImage,otherColor:other.backgroundColor,otherImage:other.backgroundImage};}));
+                const expected=await page.evaluate(()=>{const el=document.createElement('i');document.body.append(el);el.style.color='var(--mui-palette-roles-tone-mint-strong)';const mint=getComputedStyle(el).color;el.style.color='var(--mui-palette-roles-accent-path)';const path=getComputedStyle(el).color;el.remove();return {mint,path};});
+                assert(edges.length>0);for(const edge of edges){near(edge.a.bottom,edge.b.top,'edge halves meet');near(edge.a.left,edge.b.left,'edge alignment');assert.equal(edge.color,edge.otherColor);assert.equal(edge.image,edge.otherImage);if(edge.node==='done'){assert.equal(edge.image,'none');assert.equal(edge.color,expected.mint);}else{assert(edge.image.includes(expected.path),'unfinished connector uses semantic blue dash');}}
+                for(const list of await page.locator('ol[aria-label^="Lessons in"]').all()){assert.equal(await list.locator('li').first().locator('[data-path-segment="incoming"]').count(),0);assert.equal(await list.locator('li').last().locator('[data-path-segment="outgoing"]').count(),0);}
+                const types=['CONTENT','DEADLINE','RESULT','REPLY','RECOMMENDATION','GRADING',undefined];
+                api.base.state.notifications=types.map((type,i)=>({id:`00000000-0000-4000-8088-${String(i).padStart(12,'0')}`,message:`Message ${i}. `+'Full notification text. '.repeat(i===1?30:2),createdAt:'2026-12-06T08:00:00Z',read:i===2,...(type?{type,destination:{kind:['LESSON','ASSIGNMENT','QUIZ_RESULT','DISCUSSION','LESSON','GRADING'][i],courseId:ids.course,resourceId:i===2?ids.attempt:ids.lesson,...(i===2?{quizId:ids.quiz}:{})}}:{})}));
+                await open('/notifications');await page.locator('[data-notification-type="legacy"]').waitFor();
+                assert.equal(await page.locator('[data-notification-type]').count(),7);
+                const rows=await page.locator('[data-notification-type]').evaluateAll(nodes=>nodes.map(el=>({type:el.dataset.notificationType,weight:getComputedStyle(el.querySelector('[data-notification-message]')).fontWeight,iconColor:getComputedStyle(el.querySelector('[data-notification-icon]')).color,message:el.querySelector('[data-notification-message]').textContent})));
+                assert(rows.every(row=>row.weight==='400'));assert(new Set(rows.map(row=>row.iconColor)).size>=4);
+                assert((await page.getByRole('link',{name:/Open lesson: Message 0/}).getAttribute('href')).endsWith(`/lessons/${ids.lesson}`));
+                assert.equal(requests.filter(request=>request.includes('/read')).length,0,'opening/navigating has not acknowledged notifications');
+                await noOverflow(page);await page.screenshot({path:path.join(dir,`FJ-inbox-${width}-${preference}.png`),fullPage:true});
+                if(width===1440){await page.evaluate(()=>document.documentElement.style.fontSize='200%');await noOverflow(page);}
+                const mark=page.getByRole('button',{name:'Mark as read',exact:true}).first();await mark.focus();await mark.press('Enter');
+                await page.locator('[data-notification-type="CONTENT"][data-notification-read="true"]').waitFor();
+                assert(await page.locator('#notification-updates').evaluate(el=>el===document.activeElement),'keyboard read keeps stable results focus');
+                return {initial,saving,completed,counted,edges,rows};
+            });
+        }
+        await run('syntax import failure',390,'dark','Learner',async({page,api,open})=>{
+            const source='const intact = "<script>plain source</script>";';
+            api.lesson.contentMarkdown='```js\n'+source+'\n```';
+            const failed=page.waitForEvent('requestfailed',request=>request.url().includes('/codeHighlight-'));
+            await page.route('**/codeHighlight-*.js',route=>route.abort());
+            await open(`/courses/${api.ids.course}/lessons/${api.ids.lesson}`);
+            await failed;const code=page.locator('main pre code').first();await code.waitFor();
+            assert.equal(await code.textContent(),source);
+            await page.getByRole('button',{name:'Copy code',exact:true}).first().click();
+            assert.equal(await page.evaluate(()=>window.__copiedCode),source);
+            return noOverflow(page);
+        });
         for (const preference of ['light', 'dark', 'system']) await run(`teaching groups ${preference}`, 1440, preference, 'Instructor', async ({ page, open, requests }) => {
             await page.route('**/api/me/teaching/grading*', route => {
                 const rows = [1, 2, 3].map(n => ({ courseId: `00000000-0000-4000-8099-${String(n).padStart(12, '0')}`, courseTitle: `Course ${n}`, count: n }));

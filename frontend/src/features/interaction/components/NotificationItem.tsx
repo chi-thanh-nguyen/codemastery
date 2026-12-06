@@ -4,10 +4,12 @@ import { ROUTE_PATHS, isDestinationLive } from '../../../routes/routePaths';
 import type { UserRole } from '../../auth/types/authTypes';
 import type { NotificationDestination } from '../api/notificationApi';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
-import { interactionTransition, radius, roles } from '../../../app/theme/theme';
+import type { Tone } from '../../../app/theme/theme';
+import type { PresentationIconName } from '../../../shared/components/PresentationIcon';
+import { interactionTransition, radius, roles, tones } from '../../../app/theme/theme';
 import type { NotificationItemModel } from '../api/notificationApi';
 
-export interface NotificationRow extends Pick<NotificationItemModel, 'id' | 'message' | 'read' | 'destination'> {
+export interface NotificationRow extends Pick<NotificationItemModel, 'id' | 'message' | 'read' | 'destination' | 'type'> {
     createdAtLabel: string;
     createdAt?: string;
     dayGroup: string;
@@ -38,36 +40,49 @@ export function notificationHref(destination: NotificationDestination | undefine
     return isDestinationLive(href.split(/[?#]/)[0], role) ? href : undefined;
 }
 
-/** S15 plain-text content, with a native link only for authoritative destination metadata. */
+const notificationKinds: Record<NonNullable<NotificationItemModel['type']>, { tone: Tone; icon: PresentationIconName; label: string }> = {
+    CONTENT: { tone:'sky', icon:'book', label:'New content' },
+    DEADLINE: { tone:'butter', icon:'clock', label:'Deadline reminder' },
+    RESULT: { tone:'mint', icon:'check-circle', label:'Assessment result' },
+    REPLY: { tone:'sky', icon:'reply', label:'Discussion reply' },
+    RECOMMENDATION: { tone:'lilac', icon:'route', label:'Learning recommendation' },
+    GRADING: { tone:'butter', icon:'assignment', label:'Submission received' },
+};
+const legacyKind = { tone:'neutral' as const, icon:'bell' as const, label:'Notification' };
+/** Only authoritative typed metadata determines the category; never inspect message text. */
+export const notificationPresentation = (type: NotificationItemModel['type']) => type ? notificationKinds[type] ?? legacyKind : legacyKind;
+const destinationLabels: Record<NotificationDestination['kind'], string> = {
+    COURSE:'Open course', LESSON:'Open lesson', ASSIGNMENT:'Open assignment', QUIZ:'Open quiz',
+    QUIZ_RESULT:'View result', GRADING:'Open grading', DISCUSSION:'Open discussion',
+};
+
+/** S15 typed inbox row. Destination navigation and read acknowledgement are separate explicit actions. */
 export function NotificationItem({ notification, onMarkRead, pending = false, href }: {
     href?: string; notification: NotificationRow; onMarkRead?: (id: string) => void; pending?: boolean;
 }) {
-    const content = <>
-        <Box aria-hidden sx={{ width: 40, height: 40, borderRadius: '50%', bgcolor: roles.bg.fill, color: roles.text.secondary,
-            display: 'grid', placeItems: 'center', '& svg': { fontSize: 20 } }}><PresentationIcon name="bell" /></Box>
-        <Box sx={{ minWidth: 0 }}>
-            <Typography component="span" variant={notification.read ? 'body1' : 'subtitle1'} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{notification.message}</Typography>
-            <Typography component="time" dateTime={notification.createdAt} variant="caption" sx={{ display: 'block', mt: .5, color: roles.text.secondary }}>{notification.createdAtLabel}</Typography>
-        </Box>
-        {href && <PresentationIcon name="arrow-right" sx={{ fontSize: 20, color: roles.accent.link, mt: .25 }} />}
-    </>;
-    const primarySx = { display: 'grid', gridTemplateColumns: href ? '40px minmax(0, 1fr) 20px' : '40px minmax(0, 1fr)',
-        alignItems: 'start', columnGap: 2, minWidth: 0, minHeight: 44, p: 1.5, boxSizing: 'border-box', borderRadius: `${radius.sm}px`,
-        color: roles.text.primary, textDecoration: 'none', transition: interactionTransition };
-    return <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr) 10px', sm: 'minmax(0, 1fr) auto 10px' },
-        alignItems: 'start', columnGap: .5, rowGap: .5, px: { xs: .5, sm: 1.5 }, py: .5 }}>
-        {href ? <Box component={Link} to={href} data-notification-link aria-label={notification.message} sx={{ ...primarySx,
-            '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: roles.bg.rowHover } },
-            '&:focus-visible': { outline: `2px solid ${roles.focus.ring}`, outlineOffset: -2, bgcolor: roles.bg.rowHover } }}>
-            {content}
-        </Box> : <Box sx={primarySx}>{content}</Box>}
-        {!notification.read && <>
-            {onMarkRead && <Button variant="text" size="small" disabled={pending} aria-busy={pending || undefined}
-                sx={{ minHeight: 44, mt: { xs: 0, sm: 1.5 }, ml: { xs: 8.5, sm: 0 }, gridColumn: { xs: 1, sm: 2 }, gridRow: { xs: 2, sm: 1 }, justifySelf: 'start' }} onClick={() => onMarkRead(notification.id)}>Mark as read</Button>}
-            <Box sx={{ gridColumn: { xs: 2, sm: 3 }, gridRow: 1, pt: 2.5 }}>
-                <Box aria-hidden sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: roles.accent.link }} />
-                <span className="cm-visually-hidden">Unread</span>
+    const category = notificationPresentation(notification.type), tone = tones[category.tone];
+    const label = notification.destination ? destinationLabels[notification.destination.kind] : 'Open notification';
+    return <Box data-notification-type={notification.type ?? 'legacy'} data-notification-read={String(notification.read)} sx={{ display:'grid', gridTemplateColumns:'40px minmax(0, 1fr)',
+        alignItems:'start', gap:2, px:{xs:2,sm:3}, py:2.5 }}>
+        <Box aria-hidden data-notification-icon sx={{ width:40, height:40, borderRadius:'50%', bgcolor:tone.tint, color:tone.strong,
+            display:'grid', placeItems:'center' }}><PresentationIcon name={category.icon} sx={{fontSize:20}} /></Box>
+        <Box sx={{ minWidth:0 }}>
+            <Box sx={{ display:'flex', flexWrap:'wrap', alignItems:'center', gap:1, mb:.75 }}>
+                <Typography component="h3" sx={{ fontSize:'.9375rem', fontWeight:600 }}>{category.label}</Typography>
+                {!notification.read && <Box component="span" sx={{ typography:'caption', px:1, py:.25, borderRadius:`${radius.pill}px`, border:`1px solid ${roles.line.strong}`, color:roles.text.secondary }}>Unread</Box>}
             </Box>
-        </>}
+            <Typography component="p" data-notification-message sx={{ m:0, fontWeight:400, whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}>{notification.message}</Typography>
+            <Box sx={{ display:'flex', flexWrap:'wrap', alignItems:'center', columnGap:1, mt:1, color:roles.text.secondary }}>
+                <Typography component="time" dateTime={notification.createdAt} variant="caption">{notification.createdAtLabel}</Typography>
+                {notification.read && <Typography component="span" variant="caption">Read</Typography>}
+            </Box>
+            {(href || !notification.read && onMarkRead) && <Box sx={{ display:'flex', flexWrap:'wrap', columnGap:2, mt:.5, alignItems:'center' }}>
+                {href && <Box component={Link} to={href} data-notification-link aria-label={`${label}: ${notification.message}`} sx={{ display:'inline-flex', alignItems:'center', minHeight:44,
+                    color:roles.accent.link, fontSize:'.9375rem', fontWeight:500, textDecoration:'none', borderRadius:`${radius.xs}px`, transition:interactionTransition,
+                    '&:hover':{textDecoration:'underline',textUnderlineOffset:'3px'}, '&:focus-visible':{outline:`2px solid ${roles.focus.ring}`,outlineOffset:2} }}>{label}</Box>}
+                {!notification.read && onMarkRead && <Button variant="text" size="small" disabled={pending} aria-busy={pending || undefined}
+                    sx={{ minHeight:44, px:1, color:roles.text.secondary }} onClick={() => onMarkRead(notification.id)}>Mark as read</Button>}
+            </Box>}
+        </Box>
     </Box>;
 }

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Box, Button, ButtonBase, Typography } from '@mui/material';
+import { Box, ButtonBase, Typography } from '@mui/material';
 import { CodeBlock } from '../../../shared/components/CodeBlock';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import type { LessonBlock, LessonMaterialView, RelationalMaterial } from '../types/learningTypes';
@@ -22,7 +22,7 @@ export function LessonContent({ blocks }: { blocks: LessonBlock[] }) {
     </Box>;
 }
 
-/** Preview-only material list. Production uses authenticated downloads and activated embeds below. */
+/** Preview-only material list. Production uses authenticated downloads and native lazy embeds below. */
 export function MaterialList({ materials, onDownload }: { materials: LessonMaterialView[]; onDownload?: (id: string) => void }) {
     if (materials.length === 0) return <Typography variant="body2" sx={{ color: 'text.secondary' }}>No extra materials for this lesson.</Typography>;
     return <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
@@ -51,7 +51,7 @@ export function videoTarget(value: string): {src:string;watch:string}|null {
 }
 export function ExternalVideo({title,url}:{title:string;url:string}) {
     const target=videoTarget(url), frame=useRef<HTMLDivElement>(null);
-    const [size,setSize]=useState({width:0,height:0}),[activated,setActivated]=useState(false);
+    const [size,setSize]=useState({width:0,height:0});
     useLayoutEffect(()=>{
         const el=frame.current; if(!el) return;
         const measure=()=>{ const rect=el.getBoundingClientRect(); setSize({width:rect.width,height:rect.height}); };
@@ -60,9 +60,9 @@ export function ExternalVideo({title,url}:{title:string;url:string}) {
     if(!target) return <Typography sx={{color:'text.secondary'}}>This video can't be shown.</Typography>;
     const supported=size.width>=200 && size.height>=200;
     return <Box component="figure" sx={{m:0}}>
-        <Box ref={frame} sx={{aspectRatio:'16 / 9',bgcolor:roles.bg.fill,borderRadius:`${radius.lg}px`,overflow:'hidden',display:'grid',placeItems:'center'}}>
-            {activated && supported ? <Box component="iframe" src={target.src} title={title} allow="encrypted-media; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" sx={{width:'100%',height:'100%',border:0}} />
-                : <Box sx={{p:2,textAlign:'center'}}><PresentationIcon name="video" /><Typography sx={{mb:1}}>{title}</Typography>{supported && <Button variant="outlined" onClick={()=>setActivated(true)}>Load external video (YouTube)</Button>}</Box>}
+        <Box ref={frame} sx={{aspectRatio:'16 / 9',minHeight:200,bgcolor:roles.bg.fill,borderRadius:`${radius.lg}px`,overflow:'hidden',display:'grid',placeItems:'center'}}>
+            {supported ? <Box component="iframe" loading="lazy" src={target.src} title={title} allow="encrypted-media; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" sx={{width:'100%',height:'100%',border:0}} />
+                : <Box sx={{p:2,textAlign:'center'}}><PresentationIcon name="video" /><Typography>{title}</Typography></Box>}
         </Box>
         <Typography component="figcaption" variant="caption" sx={{mt:1}}><Box component="a" href={target.watch} target="_blank" rel="noopener noreferrer" sx={{color:roles.accent.link}}>Open video on YouTube</Box></Typography>
     </Box>;

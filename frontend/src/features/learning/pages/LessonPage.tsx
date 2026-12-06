@@ -147,14 +147,18 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                         <Typography role="alert" variant="body2" sx={{ color: roles.tone.rose.strong, flex:'1 1 240px' }}>{completionError ?? "Couldn't save. Try again."}</Typography>
                         {done && onRefreshProgress && <Button onClick={onRefreshProgress}>Refresh progress</Button>}
                     </Box>}
-                    <Box sx={{ display:'flex', alignItems:'center', gap:1, minWidth:0 }}>
-                        <IconButton aria-label="Previous lesson" onClick={onPrevious} disabled={!onPrevious} sx={control.secondary}><PresentationIcon name="arrow-left" /></IconButton>
-                        <Box sx={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                            {done ? <Typography ref={completionStatus} tabIndex={-1} role="status" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}><PresentationIcon name="check-circle" sx={{ color: roles.tone.mint.strong }} />{lesson.progress === 'completed' ? 'Lesson completed' : 'Counted as complete'}</Typography>
-                                : <Button variant="contained" onClick={(event)=>{restoreCompletionFocus.current=document.activeElement===event.currentTarget;onMarkComplete();}} disabled={completion === 'saving'} aria-busy={completion === 'saving' || undefined}>{completion === 'saving' ? 'Saving…' : 'Mark as complete'}</Button>}
+                    <Box data-lesson-action-grid sx={{ display:'grid', gridTemplateColumns:'minmax(44px, 1fr) minmax(0, 3fr) minmax(44px, 1fr)', alignItems:'center', gap:1, minWidth:0 }}>
+                        <Box sx={{ display:'flex', justifyContent:'flex-start', minWidth:0 }}>
+                        <IconButton aria-label="Previous lesson" onClick={onPrevious} disabled={!onPrevious} sx={{...control.secondary,width:44,height:44,p:0,'& svg':{fontSize:24}}}><PresentationIcon name="arrow-left" /></IconButton>
                         </Box>
-                        {onNext ? <Button variant={done ? 'contained' : 'outlined'} onClick={onNext} endIcon={<PresentationIcon name="arrow-right" />} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>Next lesson</Button> : null}
-                        <IconButton aria-label="Next lesson" onClick={onNext} disabled={!onNext} sx={{ ...control.secondary, display: { sm: 'none' } }}><PresentationIcon name="arrow-right" /></IconButton>
+                        <Box data-lesson-completion sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minWidth: 0, textAlign:'center' }}>
+                            {done ? <Typography ref={completionStatus} tabIndex={-1} role="status" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent:'center', gap: 1, minWidth:0, maxWidth:'100%', '& > span':{minWidth:0,overflowWrap:'anywhere'} }}><PresentationIcon name="check-circle" sx={{ color: roles.tone.mint.strong, flexShrink:0 }} /><span>{lesson.progress === 'completed' ? 'Lesson completed' : 'Counted as complete'}</span></Typography>
+                                : <Button variant="contained" sx={{ minWidth:0, maxWidth:'100%', whiteSpace:'normal', overflowWrap:'anywhere' }} onClick={(event)=>{restoreCompletionFocus.current=document.activeElement===event.currentTarget;onMarkComplete();}} disabled={completion === 'saving'} aria-busy={completion === 'saving' || undefined}>{completion === 'saving' ? 'Saving…' : 'Mark as complete'}</Button>}
+                        </Box>
+                        <Box sx={{ display:'flex', justifyContent:'flex-end', minWidth:0 }}>
+                            {onNext ? <Button variant={done ? 'contained' : 'outlined'} onClick={onNext} endIcon={<PresentationIcon name="arrow-right" />} sx={{ display: { xs: 'none', md: 'inline-flex' }, maxWidth:'100%', whiteSpace:'normal' }}>Next lesson</Button> : null}
+                            <IconButton aria-label="Next lesson" onClick={onNext} disabled={!onNext} sx={{ ...control.secondary, width:44,height:44,p:0,'& svg':{fontSize:24}, display: { md: 'none' } }}><PresentationIcon name="arrow-right" /></IconButton>
+                        </Box>
                     </Box>
                 </Box>
             </Box>

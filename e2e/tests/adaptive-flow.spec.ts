@@ -97,6 +97,17 @@ function observeCompletedResponses(page: Page, matches: ((request: Request) => b
     return { completed, dispose: () => fail('Response settlement observation disposed') };
 }
 
+/** A local presentation step, independent of API paging and the server's selected quiz. */
+async function revealRecommendedPractice(page: import('@playwright/test').Page) {
+    const practice = page.getByRole('link', { name:'Start practice', exact:true });
+    const navigation = page.getByRole('navigation', { name:'Recommendations entries', exact:true });
+    await expect(practice.or(navigation).first()).toBeVisible();
+    await expect(async()=>{
+        if (!await practice.isVisible()) await navigation.getByRole('button', { name:'Next entry', exact:true }).click({timeout:500});
+        await expect(practice).toBeVisible({timeout:500});
+    }).toPass({timeout:10000});
+}
+
 /** Real CT33/CT25/Assessment transaction witness, entirely inside the lifecycle-owned disposable stack. */
 test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: '@catalogue-writer' }, async ({ page, request, catalogue }, info) => {
     test.skip(!target.fixture, 'Requires this run’s disposable backend and synthetic data.');
@@ -183,6 +194,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     // Verify the Skip destination has consumed its canonical advice before replacing
     // its document. A URL alone can precede the Lesson's passive read effects.
     await expect(page.getByRole('heading', { name: 'What a Program Is', exact: true })).toBeVisible();
+    await revealRecommendedPractice(page);
     await expect(page.getByRole('link', { name: 'Start practice', exact: true })).toHaveAttribute('href', `${course}/quizzes/${lessonPractices[0].id}`);
 
     await page.goto(new URL(`${course}/learn`,target.base).href);
@@ -310,7 +322,13 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const chosen=(await practiceRead.json()).recommendation;expect(chosen).not.toBeNull();expect(chosen.quizId).toBe(lessonPractices[lessonIds.indexOf(targetLesson)].id);
     const guidanceContrast:{scheme:string;ratio:number}[]=[];
     const checkGuidance=async()=>{
-        await expect(page.getByText(weakGuidance.currentRecommendation.reason,{exact:true}).first()).toBeVisible();
+        const previous=page.getByRole('navigation',{name:'Recommendations entries',exact:true}).getByRole('button',{name:'Previous entry',exact:true});
+        await expect(async()=>{
+            const reason=page.getByText(weakGuidance.currentRecommendation.reason,{exact:true}).first();
+            if(!await reason.isVisible())await previous.click({timeout:500});
+            await expect(reason).toBeVisible({timeout:500});
+        }).toPass({timeout:10000});
+        await revealRecommendedPractice(page);
         const start=page.getByRole('link',{name:'Start practice',exact:true});await expect(start).toHaveAttribute('href',`${course}/quizzes/${chosen.quizId}`);
         await expect(page.getByText(chosen.reason,{exact:true})).toBeVisible();
         await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.',{exact:true}).first()).toBeVisible();
@@ -466,6 +484,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
             const freshProgress=await (await request.get(url(`${course}/progress`),{headers})).json();
             const freshTarget=surface==='course'?freshProgress.nextLessonId:lessonIds[0];
             const fresh=await (await request.get(url(`${course}/lessons/${freshTarget}/practice-recommendation`),{headers})).json();
+            await revealRecommendedPractice(race);
             await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
             await expect(race.getByRole('link',{name:'Start practice',exact:true})).toHaveAttribute('href',`${course}/quizzes/${fresh.recommendation.quizId}`);
             await expect(race.getByRole('button',{name:'Retry practice',exact:true})).toHaveCount(0);
@@ -490,6 +509,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
                     const canonicalReads=reads.filter(p=>p.endsWith('/progress')).length;
                     await race.screenshot({path:info.outputPath(`fixture-practice-${failure}.png`),fullPage:true});
                     await race.unroute(practiceUrl);await race.getByRole('button',{name:'Retry practice',exact:true}).click();
+                    await revealRecommendedPractice(race);
                     await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
                     expect(reads.filter(p=>p.endsWith('/progress')).length).toBe(canonicalReads);
                 }
@@ -498,6 +518,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
                 await race.reload();await expect(race.getByText('Learn',{exact:true})).toBeVisible();
                 await expect(race.getByRole('button',{name:'Try again',exact:true})).toBeVisible();
                 await race.unroute(guidanceUrl);await race.getByRole('button',{name:'Try again',exact:true}).click();
+                await revealRecommendedPractice(race);
                 await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
 
                 // Long-content fixtures retain real identities and state; only presentation
@@ -513,7 +534,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
                 await race.route(`**/api${course}/lessons/*/practice-recommendation`,async route=>{const response=await route.fetch(),body=await response.json();await route.fulfill({json:{...body,recommendation:body.recommendation?{...body.recommendation,skillName:longName,quizTitle:longTitle,reason:longReason}:null}});});
                 for(const screen of ['course','lesson']){
                     await race.goto(new URL(screen==='course'?`${course}/learn`:`${course}/lessons/${lessonIds[0]}`,target.base).href);
-                    await expect(race.getByRole('link',{name:'Start practice',exact:true})).toBeVisible();
+                    await revealRecommendedPractice(race);
                     for(const theme of ['Light','Dark']){
                         await race.setViewportSize({width:1280,height:900});await race.getByRole('button',{name:/^Theme:/}).click();await race.getByRole('menuitemradio',{name:theme,exact:true}).click();await race.keyboard.press('Escape');
                         for(const width of [360,768,1024,1280,1440]){
@@ -1322,6 +1343,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
                     } });
                     await page.goto(`${course}/lessons/${lesson.id}`);
                     await expect(page.getByRole('heading', { name: lesson.title, exact: true })).toBeVisible();
+                    await revealRecommendedPractice(page);
                     await expect(page.getByText(quiz.title, { exact: true })).toBeVisible();
                     await expect(page.getByText(expected.difficulty[0].toUpperCase() + expected.difficulty.slice(1), { exact: true })).toBeVisible();
                     await expect(page.getByText(expected.reason, { exact: true })).toBeVisible();
@@ -1766,7 +1788,7 @@ test('PR340 course Learners context and authoritative notification destinations'
     await signIn(page, accounts[0]);
     const beforeSingleRead = (await read('/me/notifications/unread-count', own)).unreadCount;
     await page.goto('/notifications');
-    const resultRow = page.locator('li').filter({ has: page.getByRole('link', { name: result.message, exact: true }) });
+    const resultRow = page.locator('li').filter({ has: page.getByRole('link', { name: `View result: ${result.message}`, exact: true }) });
     await resultRow.getByRole('button', { name: 'Mark as read', exact: true }).click();
     await expect(resultRow.getByRole('button', { name: 'Mark as read', exact: true })).toHaveCount(0);
     expect((await notifications()).find(n => n.id === result.id)?.read).toBe(true);
@@ -1791,7 +1813,7 @@ test('PR340 course Learners context and authoritative notification destinations'
     for (const preference of ['light', 'dark']) {
         await page.evaluate(value => localStorage.setItem('codemastery.theme', value), preference);
         await page.goto('/notifications');
-        const link = page.getByRole('link', { name: result.message, exact: true });
+        const link = page.getByRole('link', { name: `View result: ${result.message}`, exact: true });
         await expect(link).toHaveAttribute('href', `${base}/attempts/${attempt.attemptId}?quizId=${quiz.id}`);
         await link.focus(); await expect(link).toBeFocused();
         await info.attach(`pr340-notifications-${preference}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
@@ -1802,10 +1824,10 @@ test('PR340 course Learners context and authoritative notification destinations'
         expect((await read('/me/notifications/unread-count', own)).unreadCount).toBe(countBefore);
     }
     await page.goto('/notifications');
-    const [nativeTab] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: result.message, exact: true }).click({ modifiers: ['ControlOrMeta'] })]);
+    const [nativeTab] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: `View result: ${result.message}`, exact: true }).click({ modifiers: ['ControlOrMeta'] })]);
     try { await expect(nativeTab).toHaveURL(new RegExp(`${base}/attempts/${attempt.attemptId}\\?quizId=${quiz.id}$`)); await expect(nativeTab.getByRole('heading', { name: 'Quiz result', exact: true })).toBeVisible(); }
     finally { await nativeTab.close(); }
-    await page.getByRole('link', { name: reply.message, exact: true }).click();
+    await page.getByRole('link', { name: `Open discussion: ${reply.message}`, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${base}/lessons/${course.lessons[0]}#discussion$`));
     await expect(page.locator('#discussion').getByText('Instructor reply', { exact: true })).toBeVisible();
     await expect(page.locator('#discussion')).toBeFocused();

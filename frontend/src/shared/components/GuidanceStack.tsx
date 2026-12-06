@@ -37,10 +37,15 @@ export function GuidanceStack({ title, entries, emptyText = 'Nothing else needs 
         if (entry.group && prior?.[0].group === entry.group && prior[0].tone === entry.tone) prior.push(entry);
         else groups.push([entry]);
     }
+    const occurrences = new Map<string, number>();
     return <Box>
         {title && <Typography component={headingLevel} variant="h2" id={titleId} sx={{ mb: 3 }}>{title}</Typography>}
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2 }}>
-            {groups.map(group => <GuidanceGroup key={`${group[0].group ?? ''}|${group[0].id}`} entries={group} />)}
+            {groups.map(group => {
+                const family = group[0].group ? `${group[0].group}|${group[0].tone}` : `entry|${group[0].id}`;
+                const occurrence = occurrences.get(family) ?? 0; occurrences.set(family, occurrence + 1);
+                return <GuidanceGroup key={`${family}|${occurrence}`} entries={group} />;
+            })}
             {entries.length === 0 && <Box component="li" sx={{ border: `1.5px dashed ${roles.line.strong}`, borderRadius: `${radius.lg}px`, px: 2.5, py: 2.5, textAlign: 'center', color: 'text.secondary' }}>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>{emptyText}</Typography>
             </Box>}

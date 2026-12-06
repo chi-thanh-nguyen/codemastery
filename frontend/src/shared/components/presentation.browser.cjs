@@ -2224,7 +2224,7 @@ async function runFE28RemediationEngine(playwright, engine, baseUrl) {
                     // Deliberate input elsewhere while the response is still pending.
                     if (scenario === 'pointer-focus') await other.click();
                     else { await page.keyboard.press('Shift+Tab'); assert.equal((await focused(page)).text, 'All'); }
-                } else if (scenario === 'navigate-away') { await page.getByRole('link', { name: 'CodeMastery home', exact: true }).click(); await page.waitForURL('**/home'); }
+                } else if (scenario === 'navigate-away') { await page.getByRole('link', { name: 'CodeMastery home', exact: true }).click(); await page.waitForURL('**/home'); await page.locator('#notification-results').waitFor({state:'detached'}); }
                 else if (['logout', 'session-replacement', 'account-replacement', 'role-loss'].includes(scenario)) {
                     api.state.sessionId = notice(700).id;
                     api.state.restore = scenario !== 'logout'; api.state.role = scenario === 'role-loss' ? 'Administrator' : 'Learner';
@@ -4194,18 +4194,19 @@ async function runRefinementEngine(playwright, engine, baseUrl) {
                     ...(i < 2 ? { destination: { kind: 'LESSON', courseId: primaryId, resourceId: '00000000-0000-4000-8003-000000000001' } } : {}),
                 }));
                 await goto(page, '/notifications');
-                const link = page.getByRole('link', { name: message, exact: true }); await link.waitFor();
+                const link = page.getByRole('link', { name: `Open lesson: ${message}`, exact: true }); await link.waitFor();
                 const results = [];
                 for (const name of [message, longMessage]) {
-                    const target = page.getByRole('link', { name, exact: true }); await target.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
+                    const target = page.getByRole('link', { name: `Open lesson: ${name}`, exact: true }); await target.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
                     const before = await hoverPaint(target); await hoverSettled(target); const hover = await hoverPaint(target); checkHoverTiming(hover, reducedMotion);
                     await page.screenshot({ path: path.join(dir, `notification-hover-${preference}-${width}-${reducedMotion}-${results.length}.png`) });
                     assert.equal(before.decoration, 'none', 'long messages are not a blue underlined paragraph');
-                    assert.equal(hover.decoration, 'none'); assert.notEqual(hover.background, before.background);
-                    assert.equal(hover.radius, '12px'); assert.equal(hover.transform, 'none');
+                    assert.equal(hover.decoration, 'underline');
+                    assert.equal(hover.radius, '8px'); assert.equal(hover.transform, 'none');
                     assert.deepEqual([hover.x, hover.y, hover.width, hover.height], [before.x, before.y, before.width, before.height]);
                     assert(hover.height >= 44); assert.equal(hover.href, before.href);
-                    assert.equal(await target.locator('time').count(), 1, 'timestamp belongs to the same primary hit region');
+                    assert.equal(await target.locator('xpath=ancestor::li').locator('time').count(), 1, 'timestamp accompanies the complete message and separate action');
+                    assert.equal(await target.locator('xpath=ancestor::li').locator('[data-notification-message]').textContent(), name);
                     const read = page.getByRole('button', { name: 'Mark as read', exact: true }).first();
                     const overlap = await target.evaluate((el, other) => { const a = el.getBoundingClientRect(), b = other.getBoundingClientRect(); return Math.min(a.right,b.right) > Math.max(a.left,b.left) && Math.min(a.bottom,b.bottom) > Math.max(a.top,b.top); }, await read.elementHandle());
                     assert.equal(overlap, false, 'read control has no overlap with the destination link');
@@ -4294,7 +4295,7 @@ async function runRefinementEngine(playwright, engine, baseUrl) {
             assert.equal(hover.background, before.background); assert.equal(hover.transform, 'none');
             api.state.notifications = [{ id: instructorId, message: 'A touch-accessible lesson update.', read: true, createdAt: new Date().toISOString(), destination: { kind: 'LESSON', courseId: primaryId, resourceId: '00000000-0000-4000-8003-000000000001' } }];
             await goto(page, '/notifications');
-            const link = page.getByRole('link', { name: 'A touch-accessible lesson update.', exact: true }); await link.waitFor();
+            const link = page.getByRole('link', { name: 'Open lesson: A touch-accessible lesson update.', exact: true }); await link.waitFor();
             const linkBefore = await hoverPaint(link); await link.hover(); const linkHover = await hoverPaint(link);
             assert.equal(linkHover.background, linkBefore.background); assert.equal(linkHover.transform, 'none');
             // Shared rows must not retain a mouse-only wash on a coarse-pointer device.

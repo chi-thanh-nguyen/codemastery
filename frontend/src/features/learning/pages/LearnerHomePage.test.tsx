@@ -126,11 +126,18 @@ it('shows only the first 20 active memberships with the original My courses hand
 });
 it('recommendation snapshots retain backend order without intersection, ranking or per-course enrichment',async()=>{
     handlers.set('/api/me/recommendations',()=>json(page([{...row,courseId:d,courseTitle:'Another current snapshot',recommendation:{...recommendation,targetLessonId:m}},row]))); await mount();
-    expect([...section('Up next').querySelectorAll('[data-guidance-action]')].map(a=>a.getAttribute('href'))).toEqual([`/courses/${d}/lessons/${m}`,`/courses/${c}/lessons/${l}`]);expect(calls(`/courses/${d}`)).toHaveLength(0);
+    const first=section('Up next').querySelector('[data-guidance-action]')!.getAttribute('href');
+    await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="Next entry"]')!.click());
+    const second=section('Up next').querySelector('[data-guidance-action]')!.getAttribute('href');
+    expect([first,second]).toEqual([`/courses/${d}/lessons/${m}`,`/courses/${c}/lessons/${l}`]);expect(calls(`/courses/${d}`)).toHaveLength(0);
 });
 it('all Up next entries move above Continue learning below 1200px without duplication',async()=>{
     wide=false;handlers.set('/api/me/recommendations',()=>json(page([row,{...row,courseId:d,recommendation:{...recommendation,targetLessonId:m}}])));await mount();
-    expect(host.querySelector('aside')).toBeNull();expect(host.querySelectorAll('section[aria-label="Up next"]')).toHaveLength(1);expect(section('Up next').querySelectorAll('[data-guidance-action]')).toHaveLength(2);
+    expect(host.querySelector('aside')).toBeNull();expect(host.querySelectorAll('section[aria-label="Up next"]')).toHaveLength(1);expect(section('Up next').querySelectorAll('[data-guidance-action]')).toHaveLength(1);
+    expect(section('Up next').textContent).toContain('1 of 2');
+    await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="Next entry"]')!.click());
+    expect(section('Up next').querySelector('[data-guidance-action]')?.getAttribute('href')).toBe(`/courses/${d}/lessons/${m}`);
+    expect(section('Up next').querySelectorAll('[data-guidance-action]')).toHaveLength(1);
     expect(section('Up next').compareDocumentPosition(section('Continue learning')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 it('recommendation paging requests one page at a time and recovers a removed page after retry',async()=>{

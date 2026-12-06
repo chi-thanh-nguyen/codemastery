@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Link } from 'react-router';
 import { BrandWordmark } from '../../../shared/components/BrandLogo';
-import { PathSpine } from '../../../shared/components/PathSpine';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import type { PresentationIconName } from '../../../shared/components/PresentationIcon';
 import { ThemeControl } from '../../../shared/components/AppHeader';
@@ -117,18 +116,26 @@ export function LandingPage({ exampleMap }: LandingPageProps) {
                     gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 5fr) minmax(0, 6fr)' } }}>
                     <Box>
                         <Typography component="h2" variant="h2" sx={{ mb: 4, maxWidth: '24ch' }}>How a course works</Typography>
-                        <PathSpine listLabel={() => 'How a course works'} sections={[{ id: 'steps', items: steps.map((step, index) => ({
-                            id: step.title, node: index === 0 ? 'done' as const : index === 1 ? 'current' as const : 'todo' as const,
-                            content: <Box sx={{ pb: 4, pt: 1.25 }}>
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}><PresentationIcon name={step.icon} sx={{ fontSize: 22, color: roles.accent.link }} /><Typography component="h3" variant="h3">{step.title}</Typography></Box>
-                                <Typography sx={{ mt: 1, color: 'text.secondary', maxWidth: '56ch' }}>{step.body}</Typography>
-                            </Box>,
-                        })) }]} density="rows" />
+                        <Box component="ol" aria-label="How a course works" sx={{ listStyle:'none', m:0, p:0 }}>
+                            {steps.map((step, index) => <Box component="li" key={step.title} sx={{ position:'relative', display:'grid', gridTemplateColumns:'36px minmax(0, 1fr)', columnGap:2, pb:index===steps.length-1?0:3 }}>
+                                {index < steps.length-1 && <Box aria-hidden sx={{ position:'absolute', left:17, top:36, bottom:0, width:2, bgcolor:roles.line.hairline }} />}
+                                <Box aria-hidden sx={{ position:'relative', zIndex:1, width:36, height:36, borderRadius:'50%', bgcolor:roles.bg.fill, color:roles.accent.link, display:'grid', placeItems:'center' }}><PresentationIcon name={step.icon} sx={{ fontSize:20 }} /></Box>
+                                <Box sx={{ pt:.5, minWidth:0 }}><Typography component="h3" variant="h3">{step.title}</Typography>
+                                    <Typography sx={{ mt:1, color:'text.secondary', maxWidth:'56ch' }}>{step.body}</Typography></Box>
+                            </Box>)}
+                        </Box>
                     </Box>
                     <Box component="section" aria-labelledby="landing-instructors">
                         <Typography id="landing-instructors" component="h2" variant="h2">For instructors</Typography>
-                        <Typography sx={{ mt: 1.5, color: 'text.secondary', maxWidth: '52ch' }}>Define your course's skills and prerequisites, tag questions by skill and difficulty, and see each learner's skill states and recommendation history — not just a total score.</Typography>
-                        <Box sx={{ mt: 3, display: 'flex', gap: 1.5, flexWrap: 'wrap' }}><Button component={Link} to="/login" variant="contained">Sign in to teach</Button></Box>
+                        <Box component="ul" sx={{ listStyle:'none', m:0, mt:4, p:0, display:'grid', gap:3 }}>
+                            {[
+                                ['Design your course', 'Build chapters and lessons, add learning materials, and connect course skills and prerequisites.'],
+                                ['Assess understanding', 'Create skill-tagged quizzes and file-submission assignments, then grade work and give feedback.'],
+                                ['Follow learner progress', 'Review course completion, skill mastery and recommendation history for each learner.'],
+                            ].map(([title, body]) => <Box component="li" key={title}><Typography component="h3" variant="h3">{title}</Typography>
+                                <Typography sx={{ mt:1, color:'text.secondary', maxWidth:'52ch' }}>{body}</Typography></Box>)}
+                        </Box>
+                        <Box component={Link} to="/login" sx={{ display:'inline-flex', alignItems:'center', minHeight:44, mt:2, color:roles.accent.link, textUnderlineOffset:'3px' }}>Already an instructor? Sign in</Box>
                     </Box>
                 </Box>
             </Box>

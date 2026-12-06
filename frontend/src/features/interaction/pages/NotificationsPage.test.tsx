@@ -74,11 +74,11 @@ describe('S15 and F10 production presentation', () => {
         const now = new Date(2026, 10, 26, 0, 5); expect(notificationDay(new Date(2026, 10, 26, 0, 1).toISOString(), now)).toBe('Today');
         expect(notificationDay(new Date(2026, 10, 25, 23, 59).toISOString(), now)).toBe('Yesterday'); expect(notificationDay(new Date(2026, 10, 20).toISOString(), now)).toBe('Nov 20, 2026');
     });
-    it('keeps the preview message-only and uses explicit read actions without navigation', async () => {
+    it('uses preview category metadata and explicit read actions without inventing destinations', async () => {
         const mark = vi.fn(); await act(async () => root.render(<ThemeProvider theme={appTheme}><NotificationsPage
             notifications={[{ ...row, kind: 'deadline', createdAtLabel: '9:00 AM', dayGroup: 'Today', targetLabel: 'Must not render' }]}
             filter="all" onFilterChange={vi.fn()} onMarkRead={mark} onMarkAllRead={vi.fn()} /></ThemeProvider>));
-        expect(host.querySelector('a')).toBeNull(); expect(host.textContent).not.toContain('Must not render'); expect(host.textContent).not.toContain('Deadline'); await click('Mark as read'); expect(mark).toHaveBeenCalledWith(id);
+        expect(host.querySelector('a')).toBeNull(); expect(host.textContent).not.toContain('Must not render'); expect(host.textContent).toContain('Deadline reminder'); await click('Mark as read'); expect(mark).toHaveBeenCalledWith(id);
     });
 });
 
@@ -143,7 +143,7 @@ it.each([false, true])('renders an authoritative native link independently of ex
     state.notifications = [{ ...row, read, destination }]; await render();
     const link = host.querySelector<HTMLAnchorElement>('li a')!;
     expect(link.getAttribute('href')).toBe(`/courses/${id}/attempts/${id}?quizId=${id}`);
-    expect(link.getAttribute('aria-label')).toBe(row.message); expect(link.querySelector('time')?.getAttribute('datetime')).toBe(row.createdAt); expect(link.querySelector('img,button')).toBeNull();
+    expect(link.getAttribute('aria-label')).toBe(`View result: ${row.message}`); expect(link.closest('li')?.querySelector('time')?.getAttribute('datetime')).toBe(row.createdAt); expect(link.querySelector('img,button')).toBeNull();
     for (const modifier of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) {
         const event = new MouseEvent('click', { button: 0, bubbles: true, cancelable: true, [modifier]: true });
         await act(async () => { link.dispatchEvent(event); }); expect(event.defaultPrevented).toBe(false);

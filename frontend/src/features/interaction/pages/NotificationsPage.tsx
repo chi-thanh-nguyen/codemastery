@@ -56,7 +56,7 @@ export function NotificationsPage({ notifications, filter, onFilterChange, onMar
             onClick={() => { onMarkAllRead?.(); setMessage(`Marked ${unread} notifications as read.`); }}>Mark all as read</Button>} />
         <Filter value={filter} onChange={onFilterChange} />
         {message && <Alert severity="success" role="status" sx={{ mb: 3 }}>{message}</Alert>}
-        <Box id="notification-results">{visible.length ? <NotificationList notifications={visible} onMarkRead={onMarkRead} /> : empty}</Box>
+        <Box id="notification-results">{visible.length ? <NotificationList notifications={visible.map(item=>({...item,type:({content:'CONTENT',deadline:'DEADLINE',result:'RESULT',reply:'REPLY',recommendation:'RECOMMENDATION'} as const)[item.kind]}))} onMarkRead={onMarkRead} /> : empty}</Box>
         {visible.length > 0 && <Box sx={{ mt: 3 }}><PaginationBar page={0} totalPages={1} totalItems={visible.length} itemsOnPage={visible.length} pageSize={20} noun="notifications" nounOne="notification" onChange={() => undefined} /></Box>}
     </Page>;
 }

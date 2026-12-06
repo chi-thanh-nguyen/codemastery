@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { createLowlight } from 'lowlight';
 import type { RootContent } from 'hast';
@@ -13,7 +14,6 @@ import python from 'highlight.js/lib/languages/python';
 import sql from 'highlight.js/lib/languages/sql';
 import typescript from 'highlight.js/lib/languages/typescript';
 import xml from 'highlight.js/lib/languages/xml';
-import { roles } from '../../app/theme/theme';
 
 // Only grammars used by current course content, plus JSON. No detection, dynamic assets or network.
 const highlighter = createLowlight({ bash, c, cpp, csharp, css, java, javascript, json, python, sql, typescript, xml });
@@ -39,15 +39,5 @@ export function highlightCode(code: string, language?: string): ReactNode {
     } catch { return code; }
 }
 
-/** Dark Modern's inherited syntax palette, adapted to highlight.js grammar scopes. */
-export const syntaxSx = {
-    '& .hljs-keyword, & .hljs-literal, & .hljs-tag': { color: roles.syntax.keyword },
-    '& .hljs-string, & .hljs-regexp, & .hljs-template-tag': { color: roles.syntax.string },
-    '& .hljs-comment, & .hljs-quote': { color: roles.syntax.comment },
-    '& .hljs-number': { color: roles.syntax.number },
-    '& .hljs-title, & .hljs-built_in': { color: roles.syntax.function },
-    '& .hljs-type, & .hljs-title.class_, & .hljs-title.class_.inherited__': { color: roles.syntax.type },
-    '& .hljs-variable, & .hljs-attr, & .hljs-attribute, & .hljs-property, & .hljs-params': { color: roles.syntax.variable },
-    '& .hljs-meta, & .hljs-selector-tag, & .hljs-name': { color: roles.syntax.keyword },
-    '& .hljs-subst, & .hljs-punctuation': { color: roles.text.code },
-};
+/** Loaded only for an eligible code block; initialization/import failure keeps the complete plain source. */
+export function HighlightedCode({code,language}:{code:string;language?:string}) { return useMemo(()=>highlightCode(code,language),[code,language]); }

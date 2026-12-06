@@ -86,9 +86,9 @@ export function MarkdownRenderer({ markdown }: { markdown: string }) {
             case 'linkReference': { const def = definitions.get(node.identifier); return link(def?.url, children(node), def?.title); }
             case 'imageReference': { const def = definitions.get(node.identifier); return link(def?.url, node.alt || 'Image', def?.title); }
             case 'definition': return null;
-            case 'table': return <TableContainer tabIndex={0} role="region" aria-label="Markdown table"><Table sx={{ minWidth: '100%', width: 'max-content', '& th, & td': { minWidth: '8ch', maxWidth: '70ch' } }}>
-                <TableHead><TableRow>{node.children[0]?.children.map((cell, i) => <TableCell key={i} align={node.align?.[i] ?? undefined}>{children(cell)}</TableCell>)}</TableRow></TableHead>
-                <TableBody>{node.children.slice(1).map((row, i) => <TableRow key={i}>{row.children.map((cell, j) => <TableCell key={j} align={node.align?.[j] ?? undefined}>{children(cell)}</TableCell>)}</TableRow>)}</TableBody>
+            case 'table': return <TableContainer tabIndex={0} role="region" aria-label="Markdown table"><Table sx={{ minWidth: '100%', width: 'max-content', '& th, & td': { minWidth: '8ch' } }}>
+                <TableHead><TableRow>{node.children[0]?.children.map((cell, i) => <TableCell key={i} align={node.align?.[i] ?? undefined}><Box sx={{ minWidth:'8ch', maxWidth:'70ch', overflowWrap:'anywhere' }}>{children(cell)}</Box></TableCell>)}</TableRow></TableHead>
+                <TableBody>{node.children.slice(1).map((row, i) => <TableRow key={i}>{row.children.map((cell, j) => <TableCell key={j} align={node.align?.[j] ?? undefined}><Box sx={{ minWidth:'8ch', maxWidth:'70ch', overflowWrap:'anywhere' }}>{children(cell)}</Box></TableCell>)}</TableRow>)}</TableBody>
             </Table></TableContainer>;
             default: return null;
         }
