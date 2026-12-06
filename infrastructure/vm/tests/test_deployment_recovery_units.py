@@ -1929,6 +1929,19 @@ class OperationalReviewRegression(unittest.TestCase):
                     recovery.cache_release_images(package, ROOT, ROOT, "v0.1.0-rc.3")
                 command.assert_not_called()
 
+    def test_cache_snapshot_refusals_close_input_descriptors(self):
+        for kind in ("directory", "fifo", "symlink"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "entry")
+                if kind == "directory": os.mkdir(path)
+                elif kind == "fifo": os.mkfifo(path)
+                else: os.symlink("missing", path)
+                before = len(os.listdir("/dev/fd"))
+                for _ in range(3):
+                    with self.assertRaises(recovery.RecoveryError):
+                        recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3")
+                self.assertEqual(len(os.listdir("/dev/fd")), before)
+
     def test_cache_verifiers_use_one_private_package_and_cleanup_after_refusal(self):
         for failure in (False, True):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as d:

@@ -1629,12 +1629,16 @@ def cache_release_images(package, tooling, source, version, docker=None, recover
             try:
                 for name in os.listdir(directory):
                     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-                    with os.fdopen(fd, "rb") as src:
-                        _require(stat.S_ISREG(os.fstat(src.fileno()).st_mode),
+                    try:
+                        _require(stat.S_ISREG(os.fstat(fd).st_mode),
                                  "release package entries must be regular files")
-                        with open(os.path.join(staged, name), "xb") as dst:
+                        # Keep descriptor ownership here even if fdopen refuses
+                        # the source. A refused directory must not leak its fd.
+                        with os.fdopen(fd, "rb", closefd=False) as src, open(os.path.join(staged, name), "xb") as dst:
                             os.fchmod(dst.fileno(), 0o600)
                             shutil.copyfileobj(src, dst, CHUNK)
+                    finally:
+                        os.close(fd)
             finally:
                 os.close(directory)
         except OSError:
