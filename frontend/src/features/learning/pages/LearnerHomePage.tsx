@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { GuidanceStack } from '../../../shared/components/GuidanceStack';
+import { GuidancePager } from '../../../shared/components/PagedGuidanceGroup';
 import type { GuidanceEntryData } from '../../../shared/components/GuidanceStack';
 import { ProgressLine, Tile, TileTitleLink, CircleAffordance, TileLayer } from '../../../shared/components/Tile';
 import { CourseMark } from '../../../shared/components/CourseMark';
@@ -63,14 +64,9 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
         {guidanceState?.loading ? <><Typography variant="h2" sx={{ mb: 3 }}>Up next</Typography><LoadingView message="Loading recommendations…" count={1} /></>
             : guidanceState?.error ? <><Typography variant="h2" sx={{ mb: 3 }}>Up next</Typography><ErrorView headingLevel="h3" title="Couldn't load recommendations" message={guidanceState.error} onRetry={guidanceState.onRetry} /></>
                 : <GuidanceStack title="Up next" entries={guidance ?? []} emptyText={guidancePaging && guidancePaging.pages > 1 ? 'No recommendations on this page.' : 'No current recommendations.'} />}
-        {guidancePaging && <Box component="nav" aria-label="Recommendation pages" sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', '& [aria-disabled="true"]': { color: 'text.disabled' } }}>
-            {/* Keep endpoint controls focusable so loading and changed bounds never discard keyboard focus. */}
-            <Button aria-disabled={!guidancePaging.previous} onClick={guidancePaging.previous} aria-label="Previous recommendation page">Previous</Button>
-            <Typography variant="body2" role="status">{guidanceState?.loading ? `Loading page ${guidancePaging.page + 1}…`
-                : guidanceState?.error ? `Page ${guidancePaging.page + 1} could not be loaded.`
-                    : guidancePaging.pages === 0 ? 'No recommendation pages.' : `Page ${guidancePaging.page + 1} of ${guidancePaging.pages}`}</Typography>
-            <Button aria-disabled={!guidancePaging.next} onClick={guidancePaging.next} aria-label="Next recommendation page">Next</Button>
-        </Box>}
+        {guidancePaging && <GuidancePager label="Recommendation pages" {...guidancePaging}
+            loading={guidanceState?.loading} error={!!guidanceState?.error} emptyText="No recommendation pages."
+            previousLabel="Previous recommendation page" nextLabel="Next recommendation page" />}
         {activity}
     </Box> : undefined;
     return <Page aside={!stacked ? upNext : undefined} asideLabel="Up next">

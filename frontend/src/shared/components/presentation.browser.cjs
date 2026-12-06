@@ -304,7 +304,7 @@ async function main() {
         for (const engine of engines) {
             const fixtureUrl = flag('fixture-url');
             if (args.includes('--fe32') && !fixtureUrl) throw new Error('--fe32 requires --fixture-url serving createFE32Fixture output; never activate production routes.');
-            const result = args.includes('--navigation') ? await runNavigationEngine(playwright, engine, baseUrl) : args.includes('--completion') ? await runCompletionEngine(playwright, engine, baseUrl) : args.includes('--exploratory') ? await runExploratoryEngine(playwright, engine, baseUrl) : args.includes('--refinement') ? await runRefinementEngine(playwright, engine, baseUrl) : args.includes('--layout') ? await runLayoutEngine(playwright, engine, baseUrl) : args.includes('--fe20') ? await require('../../features/admin/user-management/pages/UserManagementPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe23') ? await require('../../features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs')({ playwright, engine, baseUrl, out }) : args.includes('--fe33') ? await require('../../features/learning/pages/LearnerHomePage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            const result = args.includes('--pr344') ? await require('./refinements.browser.cjs')({ playwright, engine, baseUrl, out, createExploratoryApi, caseFilter: flag('case') }) : args.includes('--navigation') ? await runNavigationEngine(playwright, engine, baseUrl) : args.includes('--completion') ? await runCompletionEngine(playwright, engine, baseUrl) : args.includes('--exploratory') ? await runExploratoryEngine(playwright, engine, baseUrl) : args.includes('--refinement') ? await runRefinementEngine(playwright, engine, baseUrl) : args.includes('--layout') ? await runLayoutEngine(playwright, engine, baseUrl) : args.includes('--fe20') ? await require('../../features/admin/user-management/pages/UserManagementPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe23') ? await require('../../features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs')({ playwright, engine, baseUrl, out }) : args.includes('--fe33') ? await require('../../features/learning/pages/LearnerHomePage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
             if (!result.launchError && result.passed.length + result.failed.length === 0) {
                 result.failed.push({ name: 'case selection', error: flag('case') ? `No scenarios matched --case ${JSON.stringify(flag('case'))}.` : 'No browser scenarios were executed.' });
             }
@@ -2224,7 +2224,7 @@ async function runFE28RemediationEngine(playwright, engine, baseUrl) {
                     // Deliberate input elsewhere while the response is still pending.
                     if (scenario === 'pointer-focus') await other.click();
                     else { await page.keyboard.press('Shift+Tab'); assert.equal((await focused(page)).text, 'All'); }
-                } else if (scenario === 'navigate-away') { await page.getByRole('link', { name: 'CodeMastery home', exact: true }).click(); await page.waitForURL('**/home'); }
+                } else if (scenario === 'navigate-away') { await page.getByRole('link', { name: 'CodeMastery home', exact: true }).click(); await page.waitForURL('**/home'); await page.locator('#notification-results').waitFor({state:'detached'}); }
                 else if (['logout', 'session-replacement', 'account-replacement', 'role-loss'].includes(scenario)) {
                     api.state.sessionId = notice(700).id;
                     api.state.restore = scenario !== 'logout'; api.state.role = scenario === 'role-loss' ? 'Administrator' : 'Learner';
@@ -2670,7 +2670,7 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
         await run(`reader column and aside ${width}px ${scheme}`, { width, height: 800 }, scheme, async (page) => {
             await open(page, '/preview?screen=lesson');
             const m = await reader(page);
-            near(m.article.width, Math.min(800, m.track.right - m.track.left), 'reader fills its available track up to 800px');
+            near(m.article.width, Math.min(1120, m.track.right - m.track.left), 'reader fills its available track up to 1120px');
             near(m.article.left - m.track.left, m.track.right - m.article.right, 'reader centred in its track');
             if (width < 1200) { near(m.aside.left, m.article.left, 'stacked aside left edge'); near(m.aside.right, m.article.right, 'stacked aside right edge'); assert(m.aside.top > m.article.bottom, 'aside stacks after the reader'); }
             else assert(m.aside.left >= m.article.right, 'aside is a right column');
@@ -4194,18 +4194,19 @@ async function runRefinementEngine(playwright, engine, baseUrl) {
                     ...(i < 2 ? { destination: { kind: 'LESSON', courseId: primaryId, resourceId: '00000000-0000-4000-8003-000000000001' } } : {}),
                 }));
                 await goto(page, '/notifications');
-                const link = page.getByRole('link', { name: message, exact: true }); await link.waitFor();
+                const link = page.getByRole('link', { name: `Open lesson: ${message}`, exact: true }); await link.waitFor();
                 const results = [];
                 for (const name of [message, longMessage]) {
-                    const target = page.getByRole('link', { name, exact: true }); await target.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
+                    const target = page.getByRole('link', { name: `Open lesson: ${name}`, exact: true }); await target.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
                     const before = await hoverPaint(target); await hoverSettled(target); const hover = await hoverPaint(target); checkHoverTiming(hover, reducedMotion);
                     await page.screenshot({ path: path.join(dir, `notification-hover-${preference}-${width}-${reducedMotion}-${results.length}.png`) });
                     assert.equal(before.decoration, 'none', 'long messages are not a blue underlined paragraph');
-                    assert.equal(hover.decoration, 'none'); assert.notEqual(hover.background, before.background);
-                    assert.equal(hover.radius, '12px'); assert.equal(hover.transform, 'none');
+                    assert.equal(hover.decoration, 'underline');
+                    assert.equal(hover.radius, '8px'); assert.equal(hover.transform, 'none');
                     assert.deepEqual([hover.x, hover.y, hover.width, hover.height], [before.x, before.y, before.width, before.height]);
                     assert(hover.height >= 44); assert.equal(hover.href, before.href);
-                    assert.equal(await target.locator('time').count(), 1, 'timestamp belongs to the same primary hit region');
+                    assert.equal(await target.locator('xpath=ancestor::li').locator('time').count(), 1, 'timestamp accompanies the complete message and separate action');
+                    assert.equal(await target.locator('xpath=ancestor::li').locator('[data-notification-message]').textContent(), name);
                     const read = page.getByRole('button', { name: 'Mark as read', exact: true }).first();
                     const overlap = await target.evaluate((el, other) => { const a = el.getBoundingClientRect(), b = other.getBoundingClientRect(); return Math.min(a.right,b.right) > Math.max(a.left,b.left) && Math.min(a.bottom,b.bottom) > Math.max(a.top,b.top); }, await read.elementHandle());
                     assert.equal(overlap, false, 'read control has no overlap with the destination link');
@@ -4294,7 +4295,7 @@ async function runRefinementEngine(playwright, engine, baseUrl) {
             assert.equal(hover.background, before.background); assert.equal(hover.transform, 'none');
             api.state.notifications = [{ id: instructorId, message: 'A touch-accessible lesson update.', read: true, createdAt: new Date().toISOString(), destination: { kind: 'LESSON', courseId: primaryId, resourceId: '00000000-0000-4000-8003-000000000001' } }];
             await goto(page, '/notifications');
-            const link = page.getByRole('link', { name: 'A touch-accessible lesson update.', exact: true }); await link.waitFor();
+            const link = page.getByRole('link', { name: 'Open lesson: A touch-accessible lesson update.', exact: true }); await link.waitFor();
             const linkBefore = await hoverPaint(link); await link.hover(); const linkHover = await hoverPaint(link);
             assert.equal(linkHover.background, linkBefore.background); assert.equal(linkHover.transform, 'none');
             // Shared rows must not retain a mouse-only wash on a coarse-pointer device.
@@ -4978,14 +4979,14 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         assert.equal(await resultsRegion.getByRole('link',{name:'View result',exact:true}).getAttribute('href'),`/courses/${course}/attempts/${attempt}?quizId=${quiz}`);
                         const colours=await repliesRegion.locator('[data-guidance-tone]').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundColor));
                         assert.equal(new Set(colours).size,1,'Adjacent replies match main intensity');
-                        const next=repliesRegion.getByRole('navigation',{name:'Replies pages'}).getByRole('button',{name:'Next',exact:true});
+                        const next=repliesRegion.getByRole('navigation',{name:'Replies pages'}).getByRole('button',{name:'Next page',exact:true});
                         let requested;const started=new Promise(resolve=>{requested=resolve;});holdPage=requested;
                         await next.focus();await next.click();await waitForAcknowledgement(started);
                         assert(await next.evaluate(node=>document.activeElement===node));assert.equal(await next.getAttribute('aria-disabled'),'true');
                         releasePage();holdPage=undefined;
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
                         assert(await next.evaluate(node=>document.activeElement===node));
-                        await repliesRegion.getByRole('button',{name:'Previous',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
+                        await repliesRegion.getByRole('button',{name:'Previous page',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
                         failReplyPage=true;await next.focus();await next.click();
                         await repliesRegion.getByRole('alert').waitFor();
                         assert(await next.evaluate(node=>document.activeElement===node),'Pager focus survives page failure');
@@ -4995,7 +4996,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         await retry.focus(); await retry.press('Enter');
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
                         assert(await repliesRegion.getByRole('heading',{name:'Replies',exact:true}).evaluate(node=>document.activeElement===node),'retry keeps keyboard focus in the group after its control disappears');
-                        await repliesRegion.getByRole('button',{name:'Previous',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
+                        await repliesRegion.getByRole('button',{name:'Previous page',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
                         if(target!=='/home') assert(requests.filter(row=>row.path==='/api/me/up-next/results').at(-1).query.courseId===course);
                         const last=repliesRegion.getByRole('link',{name:'Open discussion',exact:true}).last();await last.scrollIntoViewIfNeeded();
                         await page.waitForFunction(()=>{const nodes=document.querySelectorAll('section[aria-label="Replies"] [data-guidance-action]'),node=nodes[nodes.length-1];if(!node)return false;const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !!hit&&(hit===node||node.contains(hit));});
@@ -5009,7 +5010,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         assert(await repliesRegion.getByRole('heading', { name: 'Replies', exact: true }).evaluate(node => document.activeElement === node), 'a disappearing pager returns its focus to the group heading');
                         resourceRows.replies = originalReplies;
                         await goto(target);
-                        const nextAgain = repliesRegion.getByRole('button', { name: 'Next', exact: true });
+                        const nextAgain = repliesRegion.getByRole('button', { name: 'Next page', exact: true });
                         let acknowledge;
                         const observed = new Promise(resolve => { acknowledge = resolve; });
                         holdPage = acknowledge;
@@ -5026,7 +5027,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         }
                         for (const intent of ['explicit blur', 'Tab']) {
                             await goto(target);
-                            const pendingNext = repliesRegion.getByRole('button', { name: 'Next', exact: true });
+                            const pendingNext = repliesRegion.getByRole('button', { name: 'Next page', exact: true });
                             let acknowledgeIntent, departedFocus;
                             const observedIntent = new Promise(resolve => { acknowledgeIntent = resolve; });
                             holdPage = acknowledgeIntent;

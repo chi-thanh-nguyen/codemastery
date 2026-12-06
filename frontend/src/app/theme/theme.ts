@@ -11,8 +11,8 @@ import codeVietnamese from './jetbrains-mono-vietnamese-wght.woff2';
 import brandLatin from './poppins-latin-800.woff2';
 
 /**
- * "The Lit Path" design tokens — DESIGN.md revision DESIGN-2026-12-03-r15 (identity avatars, layered guidance
- * and bounded interaction feedback). Values are normative in the DESIGN.md frontmatter; this file is their single
+ * "The Lit Path" design tokens — DESIGN.md revision DESIGN-2026-12-06-r19 (Reader/prose width and Dark Modern code,
+ * retaining identity avatars, layered guidance and bounded interaction feedback). Values are normative in the DESIGN.md frontmatter; this file is their single
  * frontend source. Visual reference studied (not copied): "E-learning Platform —
  * Learning Plan Dashboard" by Bogdan Nikitin for Nixtio (Dribbble shot 23956256).
  * No logo, artwork, avatar, copy or screen composition from it is reused.
@@ -20,6 +20,13 @@ import brandLatin from './poppins-latin-800.woff2';
  * `color` and `darkColor` are the raw palettes, read only inside this file (and by tests). Themed
  * components consume `roles` (CSS variables of the active scheme), never raw values (Role-Not-Value Rule).
  */
+/** Fixed dark code surface in every app scheme; VS Code Dark Modern and its Dark+ inheritance. */
+export const codePalette = {
+    background: '#1F1F1F', foreground: '#CCCCCC', border: '#3C3C3C',
+    keyword: '#569CD6', string: '#CE9178', comment: '#6A9955', number: '#B5CEA8',
+    function: '#DCDCAA', type: '#4EC9B0', variable: '#9CDCFE',
+} as const;
+
 export const color = {
     ink950: '#0A0B0F', ink900: '#15171C', ink700: '#3A3E46', ink600: '#50545C', ink500: '#6B7079', ink400: '#80858E',
     line200: '#E4E4E7', fill150: '#EEEEF0', canvas100: '#F6F6F7', surface: '#FFFFFF',
@@ -47,6 +54,7 @@ const darkColor = {
 
 const roleVar = (path: string) => `var(--mui-palette-roles-${path.replace(/\./g, '-')})`;
 export const roles = {
+    syntax: { keyword: roleVar('syntax.keyword'), string: roleVar('syntax.string'), comment: roleVar('syntax.comment'), number: roleVar('syntax.number'), function: roleVar('syntax.function'), type: roleVar('syntax.type'), variable: roleVar('syntax.variable') },
     bg: {
         frame: roleVar('bg.frame'), canvas: roleVar('bg.canvas'), surface: roleVar('bg.surface'), fill: roleVar('bg.fill'),
         raised: roleVar('bg.raised'), raisedHover: roleVar('bg.raisedHover'), hover: roleVar('bg.hover'), rowHover: roleVar('bg.rowHover'), field: roleVar('bg.field'), fieldDisabled: roleVar('bg.fieldDisabled'),
@@ -262,9 +270,10 @@ export const presentationTokens = {
     /**
      * Width policy (DESIGN.md › Layout › Width policy): `contentMax` caps the workspace; `narrowWidth` is the
      * single-column record page (results, history, notifications, assignment, grading); `formWidth` is the Form
-     * archetype; `readingWidth` is the Reader's column (prose inside it keeps its own 70ch measure).
+     * archetype; `readingWidth` is the Reader's column; `lessonProseMeasure` caps its running text only.
      */
-    asideWidth: 320, asideWidthWide: 360, outlineWidth: 240, readingWidth: 800, formWidth: 720, narrowWidth: 960, contentMax: 1440,
+    asideWidth: 320, asideWidthWide: 360, outlineWidth: 240, readingWidth: 1120, formWidth: 720, narrowWidth: 960, contentMax: 1440,
+    lessonProseMeasure: '80ch',
     drawerWidth: 304, reachWidth: 88, reachHeight: 14,
     /**
      * Logo mark height in the top bars (64 px bar below 600 px, 80 px from 600 px); the wordmark is
@@ -293,6 +302,7 @@ export const focusRing = { outline: `2px solid ${roles.focus.ring}`, outlineOffs
 export const focusRingOnChrome = { outline: `2px solid ${roles.focus.onChrome}`, outlineOffset: 2 } as const;
 
 interface SemanticPalette {
+    syntax: Record<'keyword' | 'string' | 'comment' | 'number' | 'function' | 'type' | 'variable', string>;
     bg: Record<'frame' | 'canvas' | 'surface' | 'fill' | 'raised' | 'raisedHover' | 'hover' | 'rowHover' | 'field' | 'fieldDisabled' | 'selected' | 'inverse' | 'code' | 'courseMark', string>;
     text: Record<'primary' | 'strongSecondary' | 'secondary' | 'tertiary' | 'disabled' | 'onChrome' | 'onChromeMuted' | 'inverse' | 'code' | 'onStrong', string>;
     line: Record<'hairline' | 'strong' | 'code' | 'floating', string>;
@@ -363,6 +373,7 @@ const paletteFor = (scheme: ThemeScheme) => {
         rose: { tint: color.rose100, soft: color.rose50, strong: color.rose700, text: color.rose700 },
     };
     const roles: SemanticPalette = {
+        syntax: { keyword: codePalette.keyword, string: codePalette.string, comment: codePalette.comment, number: codePalette.number, function: codePalette.function, type: codePalette.type, variable: codePalette.variable },
         bg: {
             frame: color.ink950,
             canvas: dark ? darkColor.graphite900 : color.canvas100,
@@ -379,7 +390,7 @@ const paletteFor = (scheme: ThemeScheme) => {
             fieldDisabled: dark ? darkColor.graphite900 : color.fill150,
             selected: dark ? darkColor.brand900 : color.brand100,
             inverse: dark ? darkColor.mist100 : color.ink950,
-            code: dark ? darkColor.graphite980 : color.ink950,
+            code: codePalette.background,
             // Course-mark container: today's canvas value in light, bg.fill in dark (Dark-scheme surface rules).
             courseMark: dark ? darkColor.graphite850 : color.canvas100,
         },
@@ -392,14 +403,14 @@ const paletteFor = (scheme: ThemeScheme) => {
             onChrome: color.surface,
             onChromeMuted: color.chromeMuted,
             inverse: dark ? color.ink900 : color.surface,
-            code: dark ? darkColor.mist100 : color.fill150,
+            code: codePalette.foreground,
             // Glyphs and letters on a strong family or accent fill (check in a completed node, selected option letter).
             onStrong: dark ? color.ink900 : color.surface,
         },
         line: {
             hairline: dark ? darkColor.graphite600 : color.line200,
             strong: dark ? darkColor.graphite400 : color.ink400,
-            code: dark ? darkColor.graphite600 : 'transparent',
+            code: codePalette.border,
             // Hairline outline of floating surfaces: the documented dark exception to Flat-At-Rest; none in light.
             floating: dark ? darkColor.graphite600 : 'transparent',
         },

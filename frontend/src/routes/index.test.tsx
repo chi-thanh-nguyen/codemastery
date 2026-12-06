@@ -1498,7 +1498,7 @@ describe('FE09 live route composition',()=>{
     beforeEach(()=>{offered=false;enabled=true;mapEnabled=true;historyReads=0;});
     it('S7 reads guidance once through route composition and practice for its visible target, preserving native hrefs',async()=>{
         await mount('/courses');await login();install();await go(`/courses/${id}/learn`);
-        expect(host.textContent).toContain('Server guidance verbatim');expect(host.textContent).toContain('Server practice');
+        expect(host.textContent).toContain('Server guidance verbatim');await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Next entry"]')!.click());expect(host.textContent).toContain('Server practice');
         expect(host.querySelector('a[href$="/quizzes/'+quiz+'"]')?.textContent).toContain('Start practice');expect(host.querySelector('a[href$="/mastery"]')).not.toBeNull();
         const links=[...host.querySelectorAll<HTMLAnchorElement>('a')];const practice=links.find(a=>a.textContent?.includes('Start practice'))!;
         const before=location.pathname;let native=true;await act(async()=>{native=practice.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true}));});expect(native).toBe(true);expect(location.pathname).toBe(before);

@@ -5,7 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 import { canonicalDisplayName, canonicalEmail, checkPassword, registrationInput } from '../types/authTypes';
 import { ApiError, formFailure } from '../../../shared/types/apiTypes';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
-import { PasswordVisibility } from '../pages/LoginPage';
+import { PasswordField } from './PasswordField';
 import { clearCorrectedField, useBlurRevalidation } from '../pages/ForgotPasswordPage';
 import { roles } from '../../../app/theme/theme';
 
@@ -82,13 +82,13 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
         <TextField id="register-email" name="email" label="Email address" type="email" autoComplete="email" required fullWidth
             value={email} onChange={(event) => setEmail(event.target.value)} onBlur={() => revalidate('email')} error={!!failure?.fields.email} helperText={failure?.fields.email} />
         <Box>
-            <TextField id="register-password" name="password" label="Password" type={visible ? 'text' : 'password'} autoComplete="new-password" required fullWidth
+            <PasswordField id="register-password" name="password" label="Password" visible={visible} onToggle={() => setVisible(value => !value)} autoComplete="new-password" required fullWidth
                 value={password} onChange={(event) => setPassword(event.target.value)} onBlur={() => revalidate('password')} error={!!failure?.fields.password}
                 helperText={failure?.fields.password ?? 'At least 15 Unicode characters, at most 72 UTF-8 bytes.'}
-                slotProps={{ htmlInput: { 'aria-describedby': 'register-password-helper-text register-password-rules' }, input: { endAdornment: <PasswordVisibility visible={visible} onToggle={() => setVisible((value) => !value)} /> } }} />
+                describedBy="register-password-helper-text register-password-rules" />
             <PasswordChecklist password={password} id="register-password-rules" />
         </Box>
-        <TextField id="register-confirm" name="confirmPassword" label="Confirm password" type={visible ? 'text' : 'password'} autoComplete="new-password" required fullWidth
+        <PasswordField id="register-confirm" name="confirmPassword" label="Confirm password" visible={visible} onToggle={() => setVisible(value => !value)} autoComplete="new-password" required fullWidth
             value={confirmPassword} onChange={(event) => setConfirm(event.target.value)} onBlur={() => revalidate('confirmPassword')} error={!!failure?.fields.confirmPassword} helperText={failure?.fields.confirmPassword} />
         <Button type="submit" variant="contained" fullWidth disabled={loading} sx={{ mt: .5 }}>Create account</Button>
         {loading && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

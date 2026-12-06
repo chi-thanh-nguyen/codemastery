@@ -1,0 +1,387 @@
+// @vitest-environment jsdom
+import { act, isValidElement, useState } from 'react';
+import type { RootContent } from 'hast';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
+import { ThemeProvider } from '@mui/material';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appTheme, codePalette, presentationTokens, radius, roles, themeRoles } from '../../app/theme/theme';
+import { CodeBlock } from './CodeBlock';
+import { GuidanceStack, type GuidanceEntryData } from './GuidanceStack';
+import { PagedGuidanceGroup } from './PagedGuidanceGroup';
+import { MarkdownRenderer } from './MarkdownRenderer';
+import { PasswordField } from '../../features/auth/components/PasswordField';
+import { LandingFooter, LandingRestoringView } from '../../features/catalogue/pages/LandingPage';
+import { LandingPage } from '../../features/catalogue/pages/LandingPage';
+import { PathSpine, type SpineNode } from './PathSpine';
+import { NotificationItem, notificationPresentation } from '../../features/interaction/components/NotificationItem';
+import { tokenizeCode } from './codeHighlight.worker';
+import { renderCode } from './codeHighlight';
+import { LessonContent, LiveLessonContent } from '../../features/learning/components/LessonContent';
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+/** Exercise the real grammar/AST path; real worker scheduling and responsiveness are browser-checked. */
+class GrammarWorker {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    onmessageerror: ((event: Event) => void) | null = null;
+    terminated = false;
+    postMessage({ id, code, language }: { id: number; code: string; language: string }) {
+        queueMicrotask(() => {
+            if (!this.terminated) this.onmessage?.(new MessageEvent('message', { data: { id, tree: tokenizeCode(code, language) } }));
+        });
+    }
+    terminate() { this.terminated = true; }
+}
+let host: HTMLDivElement, root: ReturnType<typeof createRoot>;
+beforeEach(() => { vi.stubGlobal('Worker', GrammarWorker); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const render = async (node: React.ReactNode) => act(async () => { root.render(<MemoryRouter><ThemeProvider theme={appTheme} defaultMode="light" storageManager={null}>{node}</ThemeProvider></MemoryRouter>); await import('./codeHighlight'); });
+const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+const click = async (node: HTMLElement) => act(async () => node.click());
+const row = (id: string, group = 'Recommendations', tone: GuidanceEntryData['tone'] = 'lilac'): GuidanceEntryData => ({
+    id, group, tone, icon: 'route', type: `Type ${id}`, meta: `Course ${id}`, body: <p>Reason {id}</p>, action: { label: `Open ${id}`, href: `/courses/${id}` },
+});
+
+describe('PR344 explicit guidance groups', () => {
+    it('uses source order rather than group size to break unfocused merge ties', async () => {
+        const separator = row('separator', 'Deadlines', 'butter');
+        await render(<GuidanceStack entries={[row('a'), row('b'), separator, row('c'), row('d'), row('e')]} />);
+        const controls = host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]');
+        await click(controls[0]); await click(controls[1]); await click(controls[1]);
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c'), row('d'), row('e')]} />);
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason b');
+    });
+    it('recovers to content when a removed selected entry would reuse its focused action', async () => {
+        vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c')]} />);
+        await click(button('Next entry'));
+        const action = host.querySelector<HTMLAnchorElement>('a')!; action.focus();
+        await render(<GuidanceStack entries={[row('a'), row('c')]} />);
+        expect(action.isConnected).toBe(false);
+        expect(document.activeElement).toBe(host.querySelector('[data-guidance-content]'));
+        expect(host.querySelector('a')?.getAttribute('href')).toBe('/courses/a');
+    });
+    it('uses the incoming source order for a reordered merge and retains outside focus', async () => {
+        const view = (entries: GuidanceEntryData[]) => <><button data-outside>Outside</button><GuidanceStack entries={entries} /></>;
+        await render(view([row('a'), row('b'), row('separator', 'Deadlines', 'butter'), row('c'), row('d')]));
+        for (const next of host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]')) await click(next);
+        const outside = host.querySelector<HTMLButtonElement>('[data-outside]')!; outside.focus();
+        await render(view([row('c'), row('d'), row('a'), row('b')]));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason d');
+        expect(document.activeElement).toBe(outside);
+    });
+    it('keeps a later same-family group selected when an earlier group is removed', async () => {
+        const separator = row('separator', 'Deadlines', 'butter');
+        await render(<GuidanceStack entries={[row('a'), row('b'), separator, row('c'), row('d')]} />);
+        await click(host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]')[1]);
+        const next = host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]')[1]; next.focus();
+        await render(<GuidanceStack entries={[row('c'), row('d')]} />);
+        expect(host.textContent).toContain('Reason d');
+        expect(document.activeElement).toBe(next);
+    });
+    it('moves a split group identity with its surviving selected entry', async () => {
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c'), row('d')]} />);
+        await click(button('Next entry')); await click(button('Next entry')); await click(button('Next entry'));
+        const next = button('Next entry'); next.focus();
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('separator', 'Deadlines', 'butter'), row('c'), row('d')]} />);
+        expect([...host.querySelectorAll('[data-guidance-body]')].map(el => el.textContent)).toEqual(['Reason a', 'Reason separator', 'Reason d']);
+        expect(document.activeElement).toBe(next);
+        expect(next.closest('li')?.textContent).toContain('Reason d');
+    });
+    it('retains the focused selection when two same-family groups merge', async () => {
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('separator', 'Deadlines', 'butter'), row('c'), row('d')]} />);
+        const next = host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]')[1];
+        await click(next); next.focus();
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c'), row('d')]} />);
+        expect(host.textContent).toContain('Reason d'); expect(document.activeElement).toBe(next);
+    });
+    it('retains both selected identities when disjoint same-family groups exchange positions', async () => {
+        const separator = row('separator', 'Deadlines', 'butter');
+        await render(<GuidanceStack entries={[row('a'), row('b'), separator, row('c'), row('d')]} />);
+        for (const next of host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]')) await click(next);
+        await render(<GuidanceStack entries={[row('c'), row('d'), separator, row('a'), row('b')]} />);
+        expect([...host.querySelectorAll('[data-guidance-body]')].map(el => el.textContent)).toEqual(['Reason d', 'Reason separator', 'Reason b']);
+    });
+    it('recovers an owned action removed by incoming data, including an entire group', async () => {
+        vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        await render(<GuidanceStack entries={[row('a'), row('b')]} />);
+        host.querySelector<HTMLAnchorElement>('a')!.focus();
+        await render(<GuidanceStack entries={[{ ...row('a'), action: undefined }, row('b')]} />);
+        expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+        await render(<GuidanceStack entries={[row('a')]} />); host.querySelector<HTMLAnchorElement>('a')!.focus();
+        await render(<GuidanceStack entries={[]} />);
+        expect(document.activeElement).not.toBe(document.body);
+        expect(document.activeElement?.textContent).toContain('Nothing else needs your attention.');
+    });
+    it('retains surviving selection and focus when the first entry disappears', async () => {
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c')]} />);
+        await click(button('Next entry')); await click(button('Next entry'));
+        const next=button('Next entry'); next.focus();
+        await render(<GuidanceStack entries={[row('b'), row('c')]} />);
+        expect(host.textContent).toContain('Reason c'); expect(host.textContent).toContain('2 of 2'); expect(document.activeElement).toBe(next);
+        vi.spyOn(document,'hasFocus').mockReturnValue(true);
+        await render(<GuidanceStack entries={[row('c')]} />);
+        expect(document.activeElement?.getAttribute('tabindex')).toBe('-1'); expect(host.textContent).toContain('Reason c');
+    });
+    it('shows one family container with ordered, deliberate navigation and each original action', async () => {
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c')]} />);
+        expect(host.querySelectorAll('[data-guidance-surface]')).toHaveLength(1);
+        expect(host.textContent).toContain('1 of 3'); expect(host.textContent).toContain('Reason a');
+        expect(button('Previous entry').getAttribute('aria-disabled')).toBe('true');
+        const next = button('Next entry'); next.focus(); await click(next);
+        expect(document.activeElement).toBe(next); expect(host.textContent).toContain('2 of 3');
+        expect(host.textContent).toContain('Course b'); expect(host.querySelector('a')?.getAttribute('href')).toBe('/courses/b');
+        await click(next); await click(next);
+        expect(host.textContent).toContain('3 of 3'); expect(host.textContent).toContain('Reason c');
+        expect(button('Next entry').getAttribute('aria-disabled')).toBe('true');
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason b');
+    });
+    it('never groups by color alone, moves entries across intervening families, or collapses warnings', async () => {
+        await render(<GuidanceStack entries={[row('a'), row('b', 'Readiness'), row('c', 'Readiness', 'butter'), row('d'), { ...row('e'), group: undefined }]} />);
+        expect(host.querySelectorAll('[data-guidance-surface]')).toHaveLength(5);
+        expect(host.querySelector('nav')).toBeNull();
+        expect([...host.querySelectorAll('a')].map(a => a.textContent)).toEqual(['Open a', 'Open b', 'Open c', 'Open d', 'Open e']);
+    });
+    it('keeps the selected identity across incoming rows and removes redundant singleton controls', async () => {
+        await render(<GuidanceStack entries={[row('a'), row('b')]} />); await click(button('Next entry'));
+        await render(<GuidanceStack entries={[row('a'), row('c'), row('b')]} />);
+        expect(host.textContent).toContain('Reason b'); expect(host.textContent).toContain('3 of 3');
+        vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        button('Next entry').focus();
+        await render(<GuidanceStack entries={[row('a')]} />);
+        expect(host.querySelector('nav')).toBeNull(); expect(host.textContent).toContain('Reason a');
+        expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+        await render(<GuidanceStack entries={[row('a'), row('b')]} />);
+        expect(host.textContent).toContain('Reason a');
+    });
+    it('relinquishes focus recovery after an explicit blur', async () => {
+        vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        await render(<GuidanceStack entries={[row('a'), row('b')]} />);
+        button('Next entry').focus(); button('Next entry').blur();
+        await render(<GuidanceStack entries={[row('a')]} />);
+        expect(document.activeElement).toBe(document.body);
+    });
+    it('does not steal focus from an outside control during an incoming shrink', async () => {
+        const view = (entries: GuidanceEntryData[]) => <><button data-outside>Outside</button><GuidanceStack entries={entries} /></>;
+        await render(view([row('a'), row('b')])); button('Next entry').focus();
+        const outside = host.querySelector<HTMLButtonElement>('[data-outside]')!; outside.focus();
+        await render(view([row('a')])); expect(document.activeElement).toBe(outside);
+    });
+    it('separates local entries from independent server page reads and resets on identity changes', async () => {
+        const read = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b'] : ['c', 'd'], totalPages: 2 }));
+        const entry = (id: string) => row(id, 'Results', 'mint');
+        const view = (identity: string) => <PagedGuidanceGroup identity={identity} title="Results" read={read} entry={entry} />;
+        await render(view('session-a'));
+        const local = host.querySelector('nav[aria-label="Results entries"]')!;
+        const pages = host.querySelector('nav[aria-label="Results pages"]')!;
+        expect(local.textContent).toContain('Item 1 of 2');
+        expect(local.querySelectorAll('button')).toHaveLength(2);
+        expect([...local.querySelectorAll('button')].every(node => !node.textContent)).toBe(true);
+        expect(pages.textContent).toContain('Previous page'); expect(pages.textContent).toContain('Next page');
+        await click(button('Next entry')); expect(host.textContent).toContain('Reason b'); expect(read).toHaveBeenCalledTimes(1);
+        const serverNext = [...host.querySelectorAll('nav[aria-label="Results pages"] button')].find(b => b.textContent === 'Next page')!;
+        await click(serverNext as HTMLElement); expect(host.textContent).toContain('Reason c'); expect(read).toHaveBeenCalledTimes(2);
+        await render(view('session-b')); expect(host.textContent).toContain('Reason a'); expect(read).toHaveBeenCalledTimes(3);
+    });
+});
+
+describe('PR344 F-J presentation invariants',()=>{
+    it.each(['done','current','recommended','todo','static'] as SpineNode[])('colors both halves of each edge from its starting node (%s)',async first=>{
+        const nodes:SpineNode[]=[first,'done','todo','done'];
+        await render(<PathSpine sections={[{id:'chapter',items:nodes.map((node,i)=>({id:String(i),node,content:<p>Lesson {i}</p>}))},{id:'single',items:[{id:'only',node:'done',content:'Single lesson'}]}]}/>);
+        const items=[...host.querySelectorAll('ol')][0].querySelectorAll('li');
+        expect(items[0].querySelector('[data-path-segment="incoming"]')).toBeNull(); expect(items[3].querySelector('[data-path-segment="outgoing"]')).toBeNull();
+        for(let i=0;i<nodes.length-1;i++){
+            const outgoing=items[i].querySelector<HTMLElement>('[data-path-segment="outgoing"]')!,incoming=items[i+1].querySelector<HTMLElement>('[data-path-segment="incoming"]')!;
+            expect(outgoing.dataset.pathLine).toBe(nodes[i]==='done'?'solid':'dashed');expect(incoming.dataset.pathLine).toBe(outgoing.dataset.pathLine);
+            expect(getComputedStyle(incoming).backgroundImage).toBe(getComputedStyle(outgoing).backgroundImage);
+            expect(getComputedStyle(incoming).backgroundColor).toBe(getComputedStyle(outgoing).backgroundColor);
+        }
+        expect([...host.querySelectorAll('ol')][1].querySelector('[data-path-line]')).toBeNull();
+    });
+    it('uses one functional icon per public process step and no learner progress states',async()=>{
+        await render(<LandingPage exampleMap={<p>Example map fixture</p>}/>);
+        const steps=host.querySelector('ol[aria-label="How a course works"]')!;
+        expect(steps.querySelectorAll('li')).toHaveLength(3);expect(steps.querySelectorAll('svg')).toHaveLength(3);expect(steps.querySelector('[data-node]')).toBeNull();
+        for(const title of ['Design your course','Assess understanding','Follow learner progress'])expect(host.textContent).toContain(title);
+        expect([...host.querySelectorAll('a')].find(a=>a.textContent==='Already an instructor? Sign in')?.getAttribute('href')).toBe('/login');
+        expect(host.querySelectorAll('footer')).toHaveLength(1);
+    });
+    it.each(['CONTENT','DEADLINE','RESULT','REPLY','RECOMMENDATION','GRADING',undefined] as const)('renders typed inbox semantics without message inference: %s',async type=>{
+        const mark=vi.fn(),message='Legacy-looking <script>text</script>\n'+ 'Full message '.repeat(70);
+        await render(<NotificationItem notification={{id:'n',type,message,read:false,createdAtLabel:'10:00',dayGroup:'Today'}} onMarkRead={mark}/>);
+        expect(host.querySelector('h3')?.textContent).toBe(notificationPresentation(type).label);expect(host.querySelector('[data-notification-message]')?.textContent).toBe(message);
+        expect(getComputedStyle(host.querySelector('[data-notification-message]')!).fontWeight).toBe('400');
+        expect(host.querySelector('script,a')).toBeNull();expect(host.textContent).toContain('Unread');expect(mark).not.toHaveBeenCalled();
+        await click([...host.querySelectorAll('button')].find(b=>b.textContent==='Mark as read')!);expect(mark).toHaveBeenCalledExactlyOnceWith('n');
+    });
+});
+
+describe('PR344 syntax and source fidelity', () => {
+    it('preserves nested syntax rendering, sibling keys and inert source through explicit map callbacks', async () => {
+        const code = '\t<>&\n token!';
+        const tree: RootContent[] = [{ type: 'text', value: '\t<>&\n ' }, {
+            type: 'element', tagName: 'span', properties: { className: ['hljs-keyword', 'bad class'], onClick: 'evil()' },
+            children: [{ type: 'text', value: 'to' }, { type: 'element', tagName: 'span', properties: { className: ['hljs-title'] }, children: [{ type: 'text', value: 'ken' }] }],
+        }, { type: 'element', tagName: 'span', properties: {}, children: [{ type: 'text', value: '!' }] }];
+        const rendered = renderCode(code, tree) as React.ReactNode[];
+        expect(rendered.filter(isValidElement).map(node => node.key)).toEqual(['1', '2']);
+        const children = isValidElement<{ children: React.ReactNode[] }>(rendered[1]) ? rendered[1].props.children : [];
+        expect(children.filter(isValidElement).map(node => node.key)).toEqual(['1']);
+        await render(<pre><code>{rendered}</code></pre>);
+        expect(host.querySelector('code')?.textContent).toBe(code);
+        expect(host.querySelector('.hljs-keyword > .hljs-title')?.textContent).toBe('ken');
+        expect(host.querySelector('[onclick], script, img, .bad')).toBeNull();
+        expect(renderCode('different source', tree)).toBe('different source');
+    });
+    it('opts Lesson body/text materials and preview into 80ch while preserving the shared Markdown default', async () => {
+        await render(<><LiveLessonContent markdown="Lesson body prose." materials={[{ id: 'text', title: 'Text material', publicationStatus: 'published', materialType: 'text', textContent: 'Lesson material prose.' }]}
+            download={vi.fn()} isCurrent={() => true} /><MarkdownRenderer markdown="Assignment or authoring prose." />
+            <LessonContent blocks={[{ kind: 'paragraph', text: 'Lesson preview prose.' }]} /></>);
+        expect([...host.querySelectorAll('[data-markdown] > p')].map(p => getComputedStyle(p).maxWidth)).toEqual([presentationTokens.lessonProseMeasure, presentationTokens.lessonProseMeasure, '70ch']);
+        const preview = [...host.querySelectorAll('p')].find(p => p.textContent === 'Lesson preview prose.')!;
+        expect(getComputedStyle(preview).maxWidth).toBe(presentationTokens.lessonProseMeasure);
+    });
+    it('uses the specified filled Markdown quote surface without a colored border', async () => {
+        await render(<MarkdownRenderer markdown="> A quoted explanation." />);
+        const quote = host.querySelector('blockquote')!, style = getComputedStyle(quote);
+        expect(quote.textContent).toBe('A quoted explanation.');
+        expect(style.backgroundColor).toBe(roles.bg.fill); expect(style.borderRadius).toBe(`${radius.sm}px`);
+        expect(Number.parseFloat(style.borderLeftWidth) || 0).toBe(0);
+    });
+    it.each(['missing', 'startup error', 'message error', 'timeout'])('keeps the source intact on worker %s', async failure => {
+        const { HighlightedCode } = await import('./codeHighlight');
+        const workers: GrammarWorker[] = [];
+        vi.stubGlobal('Worker', failure === 'missing' ? undefined : class extends GrammarWorker {
+            constructor() { super(); workers.push(this); }
+            postMessage() { /* The test owns completion. */ }
+        });
+        vi.useFakeTimers();
+        try {
+            await render(<pre><HighlightedCode code="const intact = 1;" language="js" /></pre>);
+            expect(host.querySelector('pre')?.textContent).toBe('const intact = 1;');
+            await act(async () => {
+                if (failure === 'startup error') workers[0].onerror?.(new Event('error'));
+                if (failure === 'message error') workers[0].onmessageerror?.(new Event('messageerror'));
+                if (failure === 'timeout') vi.advanceTimersByTime(1000);
+            });
+            expect(host.querySelector('pre')?.textContent).toBe('const intact = 1;'); expect(host.querySelector('span')).toBeNull();
+            if (workers.length) expect(workers[0].terminated).toBe(true);
+        } finally { vi.useRealTimers(); }
+    });
+    it('serializes grammar work, cancels queued/unmounted jobs and ignores superseded messages', async () => {
+        const { HighlightedCode } = await import('./codeHighlight');
+        const workers: Array<GrammarWorker & { jobs: Array<{ id: number; code: string; language: string }> }> = [];
+        vi.stubGlobal('Worker', class extends GrammarWorker {
+            jobs: Array<{ id: number; code: string; language: string }> = [];
+            constructor() { super(); workers.push(this); }
+            postMessage(job: typeof this.jobs[number]) { this.jobs.push(job); }
+        });
+        const view = (code: string, queued: boolean) => <><pre><HighlightedCode code={code} language="js" /></pre>
+            {queued && <pre><HighlightedCode code="queued" language="js" /></pre>}</>;
+        await render(view('old', true)); expect(workers).toHaveLength(1); expect(workers[0].jobs).toHaveLength(1);
+        await render(view('old', false)); // Cancelling the waiting sample creates no worker.
+        expect(workers).toHaveLength(1);
+        await render(view('new', false)); expect(workers[0].terminated).toBe(true); expect(workers).toHaveLength(2);
+        await act(async () => workers[0].onmessage?.(new MessageEvent('message', { data: { id: workers[0].jobs[0].id, tree: [{ type: 'text', value: 'old' }] } })));
+        expect(host.querySelector('pre')?.textContent).toBe('new');
+        await act(async () => workers[1].onmessage?.(new MessageEvent('message', { data: { id: workers[1].jobs[0].id, tree: [{ type: 'element', tagName: 'span', properties: { className: ['hljs-keyword'] }, children: [{ type: 'text', value: 'new' }] }] } })));
+        expect(host.querySelector('.hljs-keyword')?.textContent).toBe('new'); expect(workers[1].terminated).toBe(true);
+        await render(view('unmounted', false)); const last = workers.at(-1)!;
+        await render(null); expect(last.terminated).toBe(true);
+        await act(async () => last.onmessage?.(new MessageEvent('message', { data: { id: last.jobs[0].id, tree: [{ type: 'text', value: 'unmounted' }] } })));
+        expect(host.querySelector('pre')).toBeNull();
+    });
+    it.each(['failure', 'unexpected node', 'source mismatch'])('falls back to intact text on highlighter %s', async kind => {
+        vi.doMock('lowlight', () => ({ createLowlight: () => ({ registerAlias: () => undefined, registered: () => true,
+            highlight: () => {
+                if (kind === 'failure') throw new Error('Tokenizer failed');
+                return { children: kind === 'source mismatch' ? [{ type: 'text', value: 'changed' }]
+                    : [{ type: 'element', tagName: 'img', properties: { src: 'https://evil.test' }, children: [{ type: 'text', value: 'source' }] }] };
+            } }) }));
+        vi.resetModules();
+        try {
+            const { tokenizeCode } = await import('./codeHighlight.worker'), { renderCode } = await import('./codeHighlight');
+            expect(renderCode('source', tokenizeCode('source', 'js'))).toBe('source');
+        }
+        finally { vi.doUnmock('lowlight'); vi.resetModules(); }
+    });
+    it.each([
+        ['python', 'def greet(name):\n\treturn "Hello " + name\n'], ['js', 'const value = "return"; // const\n'],
+        ['ts', 'interface User { name: string }\n'], ['sql', 'SELECT id FROM courses WHERE id = 1;'],
+        ['java', 'public class Demo { int value = 1; }'], ['c', '#include <stdio.h>\nint main(void) { return 0; }'],
+        ['c++', 'class Demo { public: int value = 1; };'], ['c#', 'public class Demo { string Name = "A"; }'],
+        ['html', '<div title="test">Hello</div>'], ['css', '.lesson { color: red; }'], ['bash', 'echo "$PATH"'],
+        ['json', '{"answer": 42}'], ['js-nolint', 'const answer = 42;'], ['tsx', 'const node = <p>Text</p>;'],
+    ])('uses grammar tokens and preserves every source character: %s', async (language, code) => {
+        await render(<CodeBlock language={language} code={code} />);
+        expect(host.querySelector('pre code')?.textContent).toBe(code);
+        expect(host.querySelector('pre code span[class]')).not.toBeNull();
+    });
+    it('distinguishes strings and comments from executable keywords', async () => {
+        await render(<CodeBlock language="js" code={'const value = "return"; // const\n'} />);
+        expect(host.querySelector('.hljs-keyword')?.textContent).toBe('const');
+        expect(host.querySelector('.hljs-string')?.textContent).toBe('"return"');
+        expect(host.querySelector('.hljs-comment')?.textContent).toBe('// const');
+    });
+    it.each([undefined, 'unknown', 'text'])('keeps unlabelled/unsupported code plain and inert: %s', async language => {
+        const code = '<script>alert(1)</script>\n\t<img src="https://evil.test" onerror="evil()">';
+        await render(<CodeBlock code={code} language={language} />);
+        expect(host.querySelector('pre code')?.textContent).toBe(code);
+        expect(host.querySelector('pre code span, script, img, iframe, [onerror]')).toBeNull();
+    });
+    it('keeps HTML grammar output inert and uses the fenced language through Markdown', async () => {
+        const code = '<img src="https://evil.test" onerror="evil()">';
+        await render(<MarkdownRenderer markdown={'```html\n' + code + '\n```'} />);
+        expect(host.querySelector('.hljs-tag')).not.toBeNull(); expect(host.querySelector('pre code')?.textContent).toBe(code);
+        expect(host.querySelector('img, [onerror]')).toBeNull();
+    });
+    it('falls back for large samples without truncation or loss of manual clipboard recovery', async () => {
+        const code = 'const answer = 42;\n'.repeat(3000);
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+        await render(<CodeBlock language="js" code={code} />); await click(button('Copy code'));
+        expect(host.querySelector('pre code')?.textContent).toBe(code); expect(host.querySelector('pre code span')).toBeNull();
+        expect(navigator.clipboard.writeText).toHaveBeenCalledWith(code);
+        expect(host.textContent).toContain("Couldn't copy the code.");
+        await click([...host.querySelectorAll('button')].find(b => b.textContent === 'Select code')!);
+        expect(window.getSelection()?.toString()).toBe(code);
+    });
+    it('keeps the Dark Modern code surface identical in both app schemes', () => {
+        for (const values of Object.values(themeRoles)) {
+            expect(values.bg.code).toBe(codePalette.background); expect(values.text.code).toBe(codePalette.foreground);
+        }
+    });
+});
+
+describe('PR344 password and public footer', () => {
+    it('preserves the generated helper/error association when no custom description is supplied', async () => {
+        await render(<PasswordField id="confirm" label="Confirm password" visible={false} onToggle={() => undefined} error helperText="Passwords must match." />);
+        expect(host.querySelector('input')?.getAttribute('aria-describedby')).toBe('confirm-helper-text');
+        expect(host.querySelector('#confirm-helper-text')?.textContent).toBe('Passwords must match.');
+        expect(host.querySelector('input')?.getAttribute('aria-invalid')).toBe('true');
+    });
+    it.each(['current-password', 'new-password'])('retains native autocomplete, focus and validation semantics: %s', async autoComplete => {
+        function Field() { const [visible, setVisible] = useState(false); return <PasswordField id="password" label="Password" name="password" required
+            autoComplete={autoComplete} visible={visible} onToggle={() => setVisible(v => !v)} describedBy="password-help" helperText="Keep this private" />; }
+        await render(<Field />);
+        const input = host.querySelector('input')!; input.focus();
+        expect(input.required).toBe(true); expect(input.autocomplete).toBe(autoComplete); expect(input.type).toBe('password');
+        const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true }); button('Show password').dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true); await click(button('Show password'));
+        expect(input.type).toBe('text'); expect(input.getAttribute('aria-describedby')).toContain('password-help');
+        expect(document.activeElement).toBe(input); expect(button('Hide password').getAttribute('aria-pressed')).toBe('true');
+        button('Hide password').focus(); await click(button('Hide password')); expect(input.type).toBe('password');
+        expect(document.activeElement).toBe(button('Show password'));
+    });
+    it('uses one footer landmark, real platform/project links and accurately scoped licensing', async () => {
+        await render(<LandingFooter />);
+        expect(host.querySelectorAll('footer')).toHaveLength(1);
+        expect([...host.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual(['/courses', '/login', '/register',
+            'https://github.com/chi-thanh-nguyen/codemastery', 'https://github.com/chi-thanh-nguyen/codemastery/tree/main/docs',
+            'https://github.com/chi-thanh-nguyen/codemastery/blob/main/LICENSE']);
+        expect(host.textContent).toContain('Ho Chi Minh City University of Technology (HCMUT)');
+        expect(host.textContent).toContain('2026 CodeMastery contributors'); expect(host.textContent).toContain('retain their own licenses');
+        await render(<LandingRestoringView />); expect(host.querySelector('footer')).toBeNull();
+    });
+});

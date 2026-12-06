@@ -8,7 +8,7 @@ import { decodeString } from 'micromark-util-decode-string';
 import type { Nodes, Definition } from 'mdast';
 import { CodeBlock } from './CodeBlock';
 import { useAppLinkClick } from '../hooks/useNavigationHistory';
-import { codeFontStack, roles } from '../../app/theme/theme';
+import { codeFontStack, presentationTokens, radius, roles } from '../../app/theme/theme';
 
 /** An authored link to the parser's destination; an in-app path opens in the application without a document load. */
 function MarkdownLink({ href, title, children }: { href: string; title?: string | null; children: ReactNode }) {
@@ -50,7 +50,8 @@ export function markdownHref(raw: string): string | null {
 }
 
 /** CommonMark + tables only. HTML nodes are text, images are links, never HTML strings. */
-export function MarkdownRenderer({ markdown }: { markdown: string }) {
+export function MarkdownRenderer({ markdown, proseMeasure = 'standard' }: { markdown: string; proseMeasure?: 'standard' | 'lesson' }) {
+    const measure = proseMeasure === 'lesson' ? presentationTokens.lessonProseMeasure : '70ch';
     const tree = useMemo(() => fromMarkdown(markdown, { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] }), [markdown]);
     const definitions = new Map<string, Definition>();
     // Depth-first document order preserves CommonMark's first-definition precedence. mdast has
@@ -75,7 +76,7 @@ export function MarkdownRenderer({ markdown }: { markdown: string }) {
             case 'emphasis': return <em>{children(node)}</em>;
             case 'strong': return <strong>{children(node)}</strong>;
             case 'inlineCode': return <Box component="code" sx={{ fontFamily: codeFontStack, bgcolor: roles.bg.fill, px: .5 }}>{node.value}</Box>;
-            case 'code': return <CodeBlock code={node.value} caption={node.lang ?? undefined} />;
+            case 'code': return <CodeBlock code={node.value} language={node.lang ?? undefined} caption={node.lang ?? undefined} />;
             case 'blockquote': return <blockquote>{children(node)}</blockquote>;
             case 'list': return node.ordered ? <ol start={node.start ?? undefined}>{children(node)}</ol> : <ul>{children(node)}</ul>;
             case 'listItem': return <li>{children(node)}</li>;
@@ -86,12 +87,12 @@ export function MarkdownRenderer({ markdown }: { markdown: string }) {
             case 'linkReference': { const def = definitions.get(node.identifier); return link(def?.url, children(node), def?.title); }
             case 'imageReference': { const def = definitions.get(node.identifier); return link(def?.url, node.alt || 'Image', def?.title); }
             case 'definition': return null;
-            case 'table': return <TableContainer tabIndex={0} role="region" aria-label="Markdown table"><Table>
-                <TableHead><TableRow>{node.children[0]?.children.map((cell, i) => <TableCell key={i} align={node.align?.[i] ?? undefined}>{children(cell)}</TableCell>)}</TableRow></TableHead>
-                <TableBody>{node.children.slice(1).map((row, i) => <TableRow key={i}>{row.children.map((cell, j) => <TableCell key={j} align={node.align?.[j] ?? undefined}>{children(cell)}</TableCell>)}</TableRow>)}</TableBody>
+            case 'table': return <TableContainer tabIndex={0} role="region" aria-label="Markdown table"><Table sx={{ minWidth: '100%', width: 'max-content', '& th, & td': { minWidth: '8ch' } }}>
+                <TableHead><TableRow>{node.children[0]?.children.map((cell, i) => <TableCell key={i} align={node.align?.[i] ?? undefined}><Box sx={{ minWidth:'8ch', maxWidth:'70ch', overflowWrap:'anywhere' }}>{children(cell)}</Box></TableCell>)}</TableRow></TableHead>
+                <TableBody>{node.children.slice(1).map((row, i) => <TableRow key={i}>{row.children.map((cell, j) => <TableCell key={j} align={node.align?.[j] ?? undefined}><Box sx={{ minWidth:'8ch', maxWidth:'70ch', overflowWrap:'anywhere' }}>{children(cell)}</Box></TableCell>)}</TableRow>)}</TableBody>
             </Table></TableContainer>;
             default: return null;
         }
     };
-    return <Box sx={{ overflowWrap: 'anywhere', minWidth: 0, color: 'text.primary', fontSize: '1.0625rem', lineHeight: 1.7, '& p, & ul, & ol, & blockquote': { maxWidth: '70ch' }, '& p': { lineHeight: 1.7 }, '& blockquote': { ml: 2, pl: 2, borderLeft: `1px solid ${roles.line.strong}` } }}>{render(tree)}</Box>;
+    return <Box data-markdown={proseMeasure} sx={{ overflowWrap: 'anywhere', minWidth: 0, color: 'text.primary', fontSize: '1.0625rem', lineHeight: 1.7, '& p, & ul, & ol, & blockquote': { maxWidth: measure }, '& p': { lineHeight: 1.7 }, '& blockquote': { ml: 2, mr: 0, p: 2, bgcolor: roles.bg.fill, borderRadius: `${radius.sm}px` } }}>{render(tree)}</Box>;
 }

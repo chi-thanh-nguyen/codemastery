@@ -391,7 +391,7 @@ function LearnerResourceActivity({ courseId }: { courseId?: string }) {
         const href = notificationHref(resourceDestination(row), 'Learner');
         if (!href) return null;
         const result = row.kind === 'QUIZ_RESULT' || row.kind === 'ASSIGNMENT_RESULT';
-        return { id: `${row.kind}|${row.id}`, tone: row.kind === 'DEADLINE' ? 'butter' : result ? 'mint' : 'sky',
+        return { id: `${row.kind}|${row.id}`, group: row.kind === 'DEADLINE' ? 'Deadlines' : result ? 'Results' : 'Replies', tone: row.kind === 'DEADLINE' ? 'butter' : result ? 'mint' : 'sky',
             icon: row.kind === 'DEADLINE' ? 'clock' : result ? 'check-circle' : 'message',
             type: row.kind === 'DEADLINE' ? 'Deadline' : result ? 'Result available' : 'Discussion reply', meta: row.courseTitle,
             body: <Box><Typography sx={{ fontWeight: 600 }}>{row.title}</Typography>
@@ -428,7 +428,7 @@ function TeachingAttention() {
         const view = group.view(row);
         if (!view) return null;
         const href = group.href(row);
-        return { id: row.courseId, meta: row.courseTitle, ...view, action: { label: group.label, href, onClick: () => { void navigate(href); } } };
+        return { id: row.courseId, group: group.title, meta: row.courseTitle, ...view, action: { label: group.label, href, onClick: () => { void navigate(href); } } };
     }), [navigate]);
     return <Box component="section" aria-label="Needs attention"><Typography variant="h2">Needs attention</Typography>
         {ATTENTION_GROUPS.map((group, index) => <PagedGuidanceGroup key={group.title} title={group.title} identity={String(generation)} read={group.read}
@@ -444,7 +444,7 @@ export function LearnerHomeRoute() {
         const rec = row.recommendation;
         if (!rec) return [];
         const href = `/courses/${encodeURIComponent(row.courseId)}/lessons/${encodeURIComponent(rec.targetLessonId)}`;
-        return [{ id: row.courseId, tone: 'lilac' as const, icon: 'route' as const, type: rec.type === 'remedial' ? 'Remedial' : 'Continue', meta: row.courseTitle,
+        return [{ id: row.courseId, group: 'Recommendations', tone: 'lilac' as const, icon: 'route' as const, type: rec.type === 'remedial' ? 'Remedial' : 'Continue', meta: row.courseTitle,
             body: <Box sx={{ display: 'grid', gap: .75 }}><Box component="p" sx={{ fontWeight: 600 }}>{row.targetLessonTitle}</Box><p>{rec.reason}</p>
                 {rec.targetCompleted && <p>You've completed this lesson. Reviewing it again is still recommended.</p>}
                 <Box component="time" dateTime={rec.recommendedAt} sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>{new Date(rec.recommendedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</Box></Box>,

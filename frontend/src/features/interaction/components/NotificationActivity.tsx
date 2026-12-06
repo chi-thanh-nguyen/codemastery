@@ -6,7 +6,7 @@ import type { GuidanceEntryData } from '../../../shared/components/GuidanceStack
 import { PagedGuidanceGroup } from '../../../shared/components/PagedGuidanceGroup';
 import { ROUTE_PATHS } from '../../../routes/routePaths';
 import { readNotificationActivity, type NotificationItemModel } from '../api/notificationApi';
-import { notificationHref } from './NotificationItem';
+import { notificationHref, notificationPresentation } from './NotificationItem';
 
 const presentation = {
     CONTENT: { tone: 'sky', icon: 'info', type: 'New content', label: 'Open content' },
@@ -22,7 +22,8 @@ export function activityEntry(row: NotificationItemModel, role: Parameters<typeo
     const href = notificationHref(row.destination, role);
     if (!href) return null;
     const { label, ...view } = presentation[row.type];
-    return { id: row.id, ...view, body: <><Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{row.message}</Typography>
+    const semantic = notificationPresentation(row.type);
+    return { id: row.id, group: view.type, ...view, tone: semantic.tone, icon: semantic.icon, body: <><Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{row.message}</Typography>
         <Typography component="time" variant="caption" dateTime={row.createdAt} sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>
             {new Date(row.createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</Typography></>,
         action: { href, label, onClick: () => navigate(href) } };

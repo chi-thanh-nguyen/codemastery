@@ -1,11 +1,29 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
 import { GuidanceStack, type GuidanceEntryData } from './GuidanceStack';
 import { LoadingView } from './StatusViews';
 import type { PagedReadOptions } from '../types/apiTypes';
+import { roles } from '../../app/theme/theme';
 
 export interface GuidancePage<T> { content: T[]; totalPages: number }
+
+/** Resource paging is separate from the card's local Item controls and performs only owner reads. */
+export function GuidancePager({ label, page, pages, loading, error, previous, next, navRef,
+    previousLabel = 'Previous page', nextLabel = 'Next page', emptyText = 'No pages to show.' }: {
+    label: string; page: number; pages: number; loading?: boolean; error?: boolean;
+    previous?: () => void; next?: () => void; navRef?: Ref<HTMLElement>;
+    previousLabel?: string; nextLabel?: string; emptyText?: string;
+}) {
+    return <Box ref={navRef} component="nav" aria-label={label} sx={{ mt: 2, pt: 1.5, borderTop: `1px solid ${roles.line.hairline}`,
+        display: 'flex', flexWrap: 'wrap', gap: .5, alignItems: 'center', justifyContent: 'space-between',
+        '& [aria-disabled="true"]': { color: 'text.disabled' } }}>
+        <Typography role="status" variant="caption" sx={{ flexBasis: '100%', mb: .5, fontVariantNumeric: 'tabular-nums' }}>{loading ? `Loading page ${page + 1}…`
+            : error ? `Page ${page + 1} could not be loaded.` : pages === 0 ? emptyText : `Page ${page + 1} of ${pages}`}</Typography>
+        <Button aria-label={previousLabel} aria-disabled={!previous} onClick={previous} sx={{ minHeight: 44 }}>Previous page</Button>
+        <Button aria-label={nextLabel} aria-disabled={!next} onClick={next} sx={{ minHeight: 44 }}>Next page</Button>
+    </Box>;
+}
 
 /**
  * One paged Guidance Stack group over a route-supplied, feature-owned read. A change of `identity`
@@ -105,11 +123,9 @@ function GuidancePages<T>({ identity, title, read, entry, isCurrent, emptyText =
                 setSelection({ page, revision: revision + 1 });
             }}>Try again</Button>}>Couldn't load {label}.</Alert>
             : <GuidanceStack entries={entries} emptyText={emptyText} />}
-        {totalPages > 1 && <Box ref={pagerRef} component="nav" aria-label={`${title} pages`} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', mt: 2 }}>
-            <Button aria-disabled={page === 0} onClick={() => { if (page > 0) go(page - 1); }}>Previous</Button>
-            <Typography role="status" variant="caption">{!visible ? `Loading page ${page + 1}…` : visible.error ? 'Page could not be loaded.' : `Page ${page + 1} of ${totalPages}`}</Typography>
-            <Button aria-disabled={!visible?.rows || page + 1 >= totalPages} onClick={() => { if (visible?.rows && page + 1 < totalPages) go(page + 1); }}>Next</Button>
-        </Box>}
+        {totalPages > 1 && <GuidancePager navRef={pagerRef} label={`${title} pages`} page={page} pages={totalPages}
+            loading={!visible} error={visible?.error} previous={page > 0 ? () => go(page - 1) : undefined}
+            next={visible?.rows && page + 1 < totalPages ? () => go(page + 1) : undefined} />}
         {children}
     </Box>;
 }

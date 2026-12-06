@@ -174,7 +174,7 @@ export function createLearningGuidance(courseId:string, course:LearningCourseStr
     const statement=<Typography variant="caption" sx={{display:'block',color:'text.secondary'}}>Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>;
     if(r && title!==undefined){
         const href=`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(r.lessonId)}`;
-        entries.push({id:'current-guidance',tone:'lilac',icon:'route',type:r.kind==='remedial'?'Remedial':'Continue',
+        entries.push({id:'current-guidance',group:'Recommendations',tone:'lilac',icon:'route',type:r.kind==='remedial'?'Remedial':'Continue',
             meta:new Date(r.recommendedAt).toLocaleString('en-US'),
             body:<Box sx={{display:'grid',gap:1}}><Typography sx={{fontWeight:600}}>{title}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{r.reason}</Typography>
                 {r.targetCompleted && <Typography variant="body2">You've completed this lesson. Reviewing it again is still recommended.</Typography>}{statement}</Box>,
@@ -182,7 +182,7 @@ export function createLearningGuidance(courseId:string, course:LearningCourseStr
     }
     if(practice){
         const href=`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(practice.quizId)}`;
-        entries.push({id:'recommended-practice',tone:'lilac',icon:'quiz',type:'Recommended practice',
+        entries.push({id:'recommended-practice',group:'Recommendations',tone:'lilac',icon:'quiz',type:'Recommended practice',
             body:<Box sx={{display:'grid',gap:1}}><Typography sx={{fontWeight:600}}>{practice.quizTitle}</Typography>
                 <Box><StatusPill tone="neutral" size="tag">{practice.difficulty[0].toUpperCase()+practice.difficulty.slice(1)}</StatusPill></Box>
                 <Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{practice.reason}</Typography>{statement}

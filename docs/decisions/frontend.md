@@ -98,6 +98,34 @@ Source references: [YouTube embed/privacy mode](https://support.google.com/youtu
 Actual browser/player behavior, content rights and deployment frame policy remain
 verification gates; this task performs no playback or media-rights acceptance.
 
+### Native lazy player — CT37-EMBED-2026-12-06-r2
+
+**DELEGATED_APPROVED.** The Leader's explicit PR #344 F–J continuation of
+6 December 2026 authorizes replacing explicit activation with native lazy loading
+and the necessary pre-play third-party requests. This supersedes only r1's Load
+control and prohibition on provider requests before activation. The fixed provider,
+canonical stored/validated URL, exact iframe src, no query/autoplay/JS API, title,
+fullscreen, referrer policy and no completion/mastery side effect remain binding.
+
+A React-created `loading="lazy"` privacy-enhanced YouTube iframe reserves a 16:9
+region with a 200 px minimum height and is emitted only when both measured dimensions
+meet the provider's 200 px minimum. Native lazy loading is browser-scheduled, not a
+promise of no pre-visibility requests. The native provider owns its real thumbnail,
+branding, controls, error UI and captions. The validated watch link remains visible
+for unavailable/non-embeddable videos or blocked requests. No unreliable cross-origin
+error inference, simulated player, parent-page thumbnail request, SDK or preconnect
+is added. Other Markdown image/HTML policies, trusted API origins and deployment
+security controls are unchanged; this permits only the existing provider frame and
+its required third-party resources. Privacy-enhanced mode does not mean zero data
+collection before Play. Actual playback/content rights remain verification gates.
+
+Alternatives: keep explicit activation (rejected for the authorized pre-play player
+requirement), manually fetch thumbnails (adds parent requests and imitates provider
+UI), or load a player SDK (unnecessary for native controls). References: the existing
+[YouTube privacy-mode](https://support.google.com/youtube/answer/171780?hl=en) and
+[player requirements](https://developers.google.com/youtube/player_parameters).
+Independent review, protected integration and release are separate.
+
 <a id="adr010-13-ct37widget"></a>
 
 ## CT37.widget
@@ -1057,7 +1085,7 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 - **No HTML path.** Source is parsed to a syntax tree and rendered as React elements in `frontend/src/shared/components/MarkdownRenderer.tsx`. Raw HTML in the source (block or inline) is never interpreted: it is displayed as literal text. No `dangerouslySetInnerHTML`, `innerHTML` or HTML-string rendering is used anywhere in the path, so no HTML sanitiser is needed.
 - **Links.** A link target is accepted only if it is (a) an absolute URL whose scheme is exactly `https` or `http`, or (b) a relative reference limited to a root-relative path (`/` followed by a character other than `/` or `\`) or an in-page fragment (`#…`). Everything else renders as plain text, including `javascript:`, `data:`, `vbscript:`, `file:` and any other scheme, protocol-relative `//host` and backslash forms (`\host`, `/\host`). The check runs after decoding character references and percent-encoding and removing whitespace and control characters, compares the scheme case-insensitively, and uses the standard URL parser rather than string prefixes, so encoded or obfuscated variants (for example `jav&#x61;script:` or `%6Aavascript:`) cannot pass. External links carry `rel="noopener noreferrer"`.
 - **Images.** Markdown images are not loaded; they render as a link labelled by their alt text whose target follows the same link rule (otherwise the alt text is plain text), so lesson text makes no third-party requests.
-- **Structure.** Markdown headings start at `h2` under the lesson's `h1`; fenced code renders with `CodeBlock` (no execution, no highlighting dependency); tables use the shared table style.
+- **Structure.** Markdown headings start at `h2` under the lesson's `h1`; fenced code renders with `CodeBlock` (no execution; the original no-highlighting restriction is superseded only by [r2](#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2)); tables use the shared table style.
 - **Backend.** Stores and returns Markdown source only; no server-side HTML rendering.
 - **Verification.** Renderer tests must cover `<script>`, event-handler attributes, raw HTML blocks, `javascript:` and `data:` links and images.
 
@@ -1066,6 +1094,89 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 **Alternatives considered.** HTML string plus a sanitiser (rejected: keeps an HTML injection path and adds a dependency); plain text only (rejected: loses the approved text-material formatting); an in-house parser (not chosen here: maintenance and correctness risk; still allowed if it meets every rule above).
 
 **Owners for review.** Course (CO09), frontend lane, Leader. **Unlocks.** FE08 lesson rendering and the FE14 Markdown preview tab (still gated on their other contracts).
+
+## PR #344 local syntax highlighting — CT37-MARKDOWN-2026-12-06-r2
+
+**DELEGATED_APPROVED.** The Project Leader's explicit PR #344 instruction of
+6 December 2026, section 4, authorizes this bounded amendment and its implementation.
+It supersedes only r1's no-highlighting-dependency restriction. The earlier parser
+selection remains in force; its no-highlighter statement is a historical description.
+Independent review, CODEOWNERS, protected integration and release remain separate.
+
+Fenced code retains CommonMark's language identifier and source. `CodeBlock` uses
+`lowlight` 3.3.0 (MIT) with direct `highlight.js` 11.11.1 (BSD-3-Clause), exact
+manifest/lockfile versions compatible with lowlight's 11.11.x dependency and Node
+24/Vite. Only Bash, C, C++, C#, CSS, Java, JavaScript, JSON, Python, SQL,
+TypeScript and XML/HTML grammars are registered, including their aliases and the
+current content's `js-nolint` alias. Grammar metadata after the fenced language
+is not executable. Missing/unsupported languages, errors, source mismatch and
+samples over 50,000 UTF-16 units use complete plain text. This size prefilter is
+not a tokenization-time bound. Under the Leader's PR #344 independent-review and
+remediation delegation, tokenization runs in one same-origin module Worker at a
+time, with a 1,000 ms per-job budget including startup. Timeout or worker failure
+terminates that worker and retains plain source; no automatic retry of that sample.
+Unmount/replacement cancels queued or active work. Storage, display and Copy remain
+complete, and no new dependency, remote service, blob URL or code execution is added.
+
+[Lowlight](https://github.com/wooorm/lowlight) supplies a syntax tree. Only text and
+span classes are rendered as React elements; no raw HTML, injected attributes,
+automatic detection, execution, CDN, remote grammar or semantic-language service
+is used. The local engine is delivered in a same-origin lazy chunk only for supported, size-eligible blocks; pending or failed import/initialization leaves the full source visible. The source and Copy receipt lifecycle remain unchanged. URL admission,
+literal raw HTML, image-as-link policy, CSP, external-video policy (with only the
+activation clause subsequently superseded by CT37.embed r2 above), backend contracts and all other CT37 security/privacy invariants remain effective.
+
+A handwritten lexer was rejected for multi-language correctness and maintenance;
+HTML-string highlighters would violate the existing no-HTML path; TextMate/WASM
+editor engines add unnecessary assets and initialization for static lesson blocks.
+The selected grammars cover the checked-in course fences without bundling the full
+language catalogue. The Dark Modern palette is an approximation of grammar scopes;
+[DESIGN D17-4](../../DESIGN.md#design-decisions-of-r17-6-december-2026) owns presentation.
+Package licenses are distributed in `frontend/public/code-highlighting-NOTICES.txt`. This is a supporting frontend
+dependency decision, with no architecture, API, data ownership or adaptive change.
+
+**Lesson prose amendment — 6 December 2026.** The Leader's explicit PR #344
+follow-up delegates the Reader measure and supporting implementation. Under
+[DESIGN D19-1](../../DESIGN.md#design-decisions-of-r19-6-december-2026), the Lesson
+owner opts `MarkdownRenderer` into 80ch paragraphs, lists and quotes for its body
+and text materials. The shared default remains 70ch, including assignment and
+authoring previews; table-cell wrappers remain 8ch–70ch and rich content retains
+its column width. This is a presentation refinement only: parsing, source/Copy,
+HTML/URL/image security, API/data ownership and approval gates are unchanged.
+
+## PR #344 guidance presentation — CT16-GUIDANCE-2026-12-06-r1
+
+**DELEGATED_APPROVED** under the same bounded instruction. Frontend entry adapters
+name their functional group. Only adjacent entries with the same explicit group
+and semantic family share an outer card; absent group keys stay separate. Local
+entry selection never fetches, reorders or merges server pages.
+The current entry retains its original fields and action. Singleton groups omit
+controls; there is no timed rotation or cross-course ranking.
+
+CT16-UP-NEXT-RESOURCES and CT16-TEACHING-ATTENTION keep their original resource
+reads, sizes, ordering, independent paging/retry, cancellation and feature ownership.
+Recommendations and practice can share a Recommendations card; deadlines, results,
+replies, each teaching-attention kind and task notices stay distinct. Loading,
+errors and blocking warnings are not converted into hidden entries. Session/route
+ownership still remounts the consumer; server-page changes reset local selection.
+The same independent-review delegation clarifies local identity: surviving entry
+IDs, not family ordinals, match groups. A split follows its surviving selection;
+a merge prefers the focused group's surviving selection, then incoming source order.
+If a focused action/group disappears, the synchronous pre-mutation snapshot
+recovers to its surviving group content, the first remaining group, or the empty
+list. Prior blur, outside interaction, unmount or route replacement grants no
+later focus claim.
+
+**Navigation amendment — 6 December 2026.** The Leader's explicit PR #344
+Focused Independent Delta Closure instruction authorizes the presentation in
+[DESIGN D20-1](../../DESIGN.md#design-decisions-of-r20-6-december-2026): named
+chevrons with an Item count above local card content, and explicit Previous page /
+Next page buttons below the independent resource-page status. Home recommendations
+share the page-control pattern. Bounds stay focusable and guarded; singleton
+local groups omit controls, while filtered-empty pages retain available server
+paging. Entry actions have entry identity, separate from stable group/navigation
+identity, so removal cannot silently redirect a focused action. This refines
+[D17-3](../../DESIGN.md#design-decisions-of-r17-6-december-2026) without changing
+resource sizes, ordering, destination admission, retry or focus/session ownership.
 
 <a id="batch-1-conditional-settings-client-handoff--f1f4"></a>
 
@@ -1891,7 +2002,8 @@ not protected integration or independent acceptance.
 - The bell retains native modified-link clicks; plain clicks use the existing
   unsaved-editor interceptor. It is current on the notification page and uses
   the r15 ordering, Theme, bell, account (CT16-UI-REFINEMENT-2026-12-03-r1 supersedes the original bell, Theme, account order). S15/F10 rows are plain-text messages
-  with preserved line breaks, neutral glyph, timestamp, explicit Mark as read,
+  with preserved line breaks, neutral glyph (superseded for typed rows by
+  [CT11 presentation r1](interaction-and-administration.md#notification-inbox-presentation--ct11-presentation-2026-12-06-r1)), timestamp, explicit Mark as read,
   day groups in one surface, server pagination and semantic theme roles.
 - Production adds metadata-only native destinations under CT11 destinations r1;
   this supersedes this handoff’s message-only navigation restriction only.

@@ -11,6 +11,30 @@ Implementation facts were reviewed at
 `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; dated execution records below retain their
 own revisions.
 
+## Password, Reader and guidance presentation
+
+In `frontend/`, run the focused component/security regressions:
+
+```bash
+npm test -- src/shared/components/refinements.test.tsx src/shared/components/MarkdownRenderer.test.tsx src/shared/components/presentation.test.tsx
+```
+
+They cover split/merge/reorder identity and focus, including incoming-order merge
+ties and removal of a focused selected-entry action; nested syntax source/keys; worker queue cancellation,
+timeout/failure fallback, source/clipboard fidelity, Markdown security and the
+Lesson-only 80ch opt-in versus the shared 70ch default. `npm run test:browser -- --pr344 --engine all` uses the existing pinned
+Playwright installation for public/auth, production Lesson and Instructor consumers,
+responsive edges and Light/Dark/System. `--case "guidance navigation"` checks
+entry versus page controls on Home, Course, Lesson and Teaching, including
+44 px targets, source order, singletons, page resets and enlarged text. `--case "FJ surfaces"` selects native-frame composition, full-bar completion centring, connector continuity, landing hierarchy and typed inbox checks with controlled provider responses. Actual YouTube playback and its third-party network behavior require a separate live-provider check. `--playwright` selects an existing module;
+`--out` keeps captures outside the source tree. The existing `--layout` selection
+checks sticky clearance and aligned Reader/aside edges.
+
+These controlled-response browser checks do not establish native Safari Password
+AutoFill/password-generation integration, real backend persistence, assistive
+technology output or independent acceptance. Verify native Safari with its actual
+password-manager decoration; Playwright WebKit is not a substitute for that check.
+
 ## Manual deployment regressions
 
 CI VM and Release qualify upload/image/environment binding, conditional headers,
@@ -260,6 +284,10 @@ DOM/history/global state. Assertions should exercise requests, visible states,
 navigation and denied effects rather than freeze incidental implementation details.
 Guidance focus regressions distinguish owned committed removal from explicit blur and
 document departure; the completion harness includes Chromium Tab out of desktop Home.
+The PR340 context/destination E2E journey traverses local Guidance entries and
+independent server pages by authoritative href. Earlier-title ungraded Courses
+place its target beyond the first Teaching page; prior-project notices remain
+valid. Keep the exact Course/count, destination, role and read-state assertions.
 
 ### FE23 reporting verification
 
