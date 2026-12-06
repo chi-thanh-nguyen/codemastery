@@ -1692,6 +1692,23 @@ class ManualReadiness(unittest.TestCase):
 
 
 class WorkstationHandoff(unittest.TestCase):
+    def test_cache_archive_headers_reject_traversal_links_and_pax_paths(self):
+        for name in ("../escape", "/absolute", "blobs/sha256/../escape", "blobs\\sha256\\escape", "extra"):
+            with self.subTest(name=name), self.assertRaises(recovery.RecoveryError):
+                recovery.cache_archive_member(tarfile.TarInfo(name))
+        for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.CHRTYPE):
+            member = tarfile.TarInfo("index.json")
+            member.type = kind
+            with self.subTest(kind=kind), self.assertRaises(recovery.RecoveryError):
+                recovery.cache_archive_member(member)
+        member = tarfile.TarInfo("blobs/sha256/" + "a" * 64)
+        member.size = 42
+        member.pax_headers = {"path": "../escape", "linkpath": "/absolute"}
+        header = recovery.cache_archive_member(member)
+        self.assertEqual(header.name, member.name)
+        self.assertEqual(header.size, 42)
+        self.assertEqual(header.pax_headers, {})
+
     def test_captured_selector_tracks_each_authenticated_point(self):
         ws = mock.Mock()
         cfg = {"restore_test": {"postgres_image": "captured", "minio_escrow": "/private/escrow",

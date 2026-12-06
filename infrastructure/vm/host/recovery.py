@@ -23,7 +23,6 @@ here prints a secret, a passphrase, a token or decrypted content.
 """
 import argparse
 import base64
-import copy
 import datetime
 import fcntl
 import hashlib
@@ -1574,6 +1573,28 @@ def release_command(argv, what):
     return result.stdout
 
 
+def cache_archive_member(member):
+    """Reconstruct an OCI archive header from its closed namespace, without PAX paths."""
+    directories = {"blobs": "blobs", "blobs/sha256": "blobs/sha256"}
+    metadata = {"index.json": "index.json", "manifest.json": "manifest.json", "oci-layout": "oci-layout"}
+    if member.isdir() and member.name in directories:
+        name = directories[member.name]
+    elif member.isfile() and member.name in metadata:
+        name = metadata[member.name]
+    elif member.isfile():
+        match = re.fullmatch(r"blobs/sha256/([0-9a-f]{64})", member.name)
+        if not match:
+            refuse("image archive contains a path outside the OCI namespace")
+        name = "blobs/sha256/" + match.group(1)
+    else:
+        refuse("image archive contains a link, special file or unexpected directory")
+    header = tarfile.TarInfo(name)
+    header.type = tarfile.DIRTYPE if member.isdir() else tarfile.REGTYPE
+    header.mode = 0o755 if member.isdir() else 0o644
+    header.size = 0 if member.isdir() else member.size
+    return header
+
+
 def cache_release_images(package, tooling, source, version, docker=None):
     """Authenticate an admitted package, then cache its bytes under isolated local tags.
 
@@ -1627,7 +1648,7 @@ def cache_release_images(package, tooling, source, version, docker=None):
         # :release tags, which may still be needed by an older retained point.
         with tarfile.open(archive_path, "r:*") as src, tarfile.open(renamed, "w") as dst:
             for member in src:
-                _require(member.isfile() or member.isdir(), "image archive contains a link or special file")
+                header = cache_archive_member(member)
                 payload = src.extractfile(member) if member.isfile() else None
                 if member.name in ("index.json", "manifest.json"):
                     data = json.load(payload)
@@ -1642,10 +1663,8 @@ def cache_release_images(package, tooling, source, version, docker=None):
                         for entry in data:
                             entry["RepoTags"] = [refs[tag] for tag in entry.get("RepoTags") or []]
                     payload = io.BytesIO(dump_json(data))
-                    member = copy.copy(member)
-                    member.pax_headers = {}
-                    member.size = len(payload.getvalue())
-                dst.addfile(member, payload)
+                    header.size = len(payload.getvalue())
+                dst.addfile(header, payload)
         argv = [sys.executable, "-I", os.path.join(tooling, "infrastructure/release/release.py"),
                 "archive-identities", renamed]
         for ref in expected:
