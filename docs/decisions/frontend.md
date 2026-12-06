@@ -1148,7 +1148,7 @@ HTML/URL/image security, API/data ownership and approval gates are unchanged.
 **DELEGATED_APPROVED** under the same bounded instruction. Frontend entry adapters
 name their functional group. Only adjacent entries with the same explicit group
 and semantic family share an outer card; absent group keys stay separate. Local
-Previous/Next entry selection never fetches, reorders or merges server pages.
+entry selection never fetches, reorders or merges server pages.
 The current entry retains its original fields and action. Singleton groups omit
 controls; there is no timed rotation or cross-course ranking.
 
@@ -1160,12 +1160,23 @@ errors and blocking warnings are not converted into hidden entries. Session/rout
 ownership still remounts the consumer; server-page changes reset local selection.
 The same independent-review delegation clarifies local identity: surviving entry
 IDs, not family ordinals, match groups. A split follows its surviving selection;
-a merge prefers the focused group's surviving selection, then source order.
+a merge prefers the focused group's surviving selection, then incoming source order.
 If a focused action/group disappears, the synchronous pre-mutation snapshot
 recovers to its surviving group content, the first remaining group, or the empty
 list. Prior blur, outside interaction, unmount or route replacement grants no
 later focus claim.
-[DESIGN D17-3](../../DESIGN.md#design-decisions-of-r17-6-december-2026) owns controls and focus.
+
+**Navigation amendment — 6 December 2026.** The Leader's explicit PR #344
+Focused Independent Delta Closure instruction authorizes the presentation in
+[DESIGN D20-1](../../DESIGN.md#design-decisions-of-r20-6-december-2026): named
+chevrons with an Item count above local card content, and explicit Previous page /
+Next page buttons below the independent resource-page status. Home recommendations
+share the page-control pattern. Bounds stay focusable and guarded; singleton
+local groups omit controls, while filtered-empty pages retain available server
+paging. Entry actions have entry identity, separate from stable group/navigation
+identity, so removal cannot silently redirect a focused action. This refines
+[D17-3](../../DESIGN.md#design-decisions-of-r17-6-december-2026) without changing
+resource sizes, ordering, destination admission, retry or focus/session ownership.
 
 <a id="batch-1-conditional-settings-client-handoff--f1f4"></a>
 

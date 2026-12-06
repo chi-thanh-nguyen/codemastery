@@ -147,8 +147,8 @@ it('recommendation paging requests one page at a time and recovers a removed pag
         if(fail)return json({},503);
         return json(page(index===0?Array.from({length:shrink?1:20},(_,i)=>({...row,courseId:`e0000000-0000-4000-8000-${String(i).padStart(12,'0')}`,recommendation:null,targetLessonTitle:null})):shrink?[]:[row],20,shrink?1:21,index));
     });
-    await mount();expect(calls('/me/recommendations')).toHaveLength(1);await click('Next',section('Up next'));expect(section('Up next').textContent).toContain('Actual target');
-    await click('Previous',section('Up next'));fail=true;await click('Next',section('Up next'));expect(section('Up next').textContent).toContain("Couldn't load");
+    await mount();expect(calls('/me/recommendations')).toHaveLength(1);await click('Next page',section('Up next'));expect(section('Up next').textContent).toContain('Actual target');
+    await click('Previous page',section('Up next'));fail=true;await click('Next page',section('Up next'));expect(section('Up next').textContent).toContain("Couldn't load");
     shrink=true;fail=false;await click('Try again',section('Up next'));expect(section('Up next').textContent).toContain('No current recommendations');
     expect(calls('/me/recommendations').slice(-2).map(([url])=>new URL(url).searchParams.get('page'))).toEqual(['1','0']);expect(calls('/me/courses')).toHaveLength(1);
 });
@@ -158,7 +158,7 @@ it('scopes an all-null recommendation page to that page when a later page has gu
         : page([row],20,21,1)));
     await mount(true);expect(section('Up next').textContent).toContain('No recommendations on this page.');
     expect(section('Up next').textContent).not.toContain('No current recommendations');
-    await click('Next',section('Up next'));expect(section('Up next').textContent).toContain('Actual target');
+    await click('Next page',section('Up next'));expect(section('Up next').textContent).toContain('Actual target');
 });
 it('keeps the same focused pager mounted while loading, on failure and after population shrink',async()=>{
     const slow=deferred<Response>();let shrink=false;
@@ -172,7 +172,7 @@ it('keeps the same focused pager mounted while loading, on failure and after pop
     await act(async()=>slow.resolve(json({},503)));
     expect(section('Up next').querySelector('nav')).toBe(pager);expect(document.activeElement).toBe(next);
     expect(pager.textContent).toContain('Page 2 could not be loaded');
-    shrink=true;await click('Previous',section('Up next'));
+    shrink=true;await click('Previous page',section('Up next'));
     expect(section('Up next').querySelector('nav')).toBe(pager);expect(pager.textContent).toContain('Page 1 of 1');
     expect(pager.querySelector('[aria-label="Next recommendation page"]')?.getAttribute('aria-disabled')).toBe('true');
 });
@@ -180,9 +180,9 @@ it('Previous cancels an in-flight recommendation page and its late result cannot
     const slow=deferred<Response>();
     handlers.set('/api/me/recommendations',url=>Number(url.searchParams.get('page'))===0
         ? json(page(Array.from({length:20},(_,i)=>({...row,courseId:`e0000000-0000-4000-8000-${String(i).padStart(12,'0')}`,recommendation:null,targetLessonTitle:null})),20,21)) : slow.promise);
-    await mount(true);await click('Next',section('Up next'));
+    await mount(true);await click('Next page',section('Up next'));
     const signal=calls('/me/recommendations')[1][1].signal as AbortSignal;
-    await click('Previous',section('Up next'));expect(signal.aborted).toBe(true);
+    await click('Previous page',section('Up next'));expect(signal.aborted).toBe(true);
     await act(async()=>slow.resolve(json(page([row],20,21,1))));
     expect(section('Up next').textContent).toContain('Page 1 of 2');expect(section('Up next').textContent).not.toContain('Actual target');
     expect(calls('/me/recommendations')).toHaveLength(3);expect(calls('/me/courses')).toHaveLength(1);

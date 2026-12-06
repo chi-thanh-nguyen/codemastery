@@ -224,21 +224,89 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             }
             return captures;
         });
+        for (const [width, preference] of [[320, 'light'], [390, 'dark'], [1440, 'system']]) for (const consumer of ['home', 'course', 'lesson', 'teaching']) {
+            await run(`guidance navigation ${consumer} ${width} ${preference}`, width, preference, consumer === 'teaching' ? 'Instructor' : 'Learner', async ({ page, api, open, requests }) => {
+                const teaching = consumer === 'teaching', title = teaching ? 'Ungraded submissions' : 'Results', size = teaching ? 5 : 3;
+                const endpoint = teaching ? '/api/me/teaching/grading' : '/api/me/up-next/results';
+                await page.route(`**${endpoint}*`, route => {
+                    const url = new URL(route.request().url()), current = +(url.searchParams.get('page') || 0);
+                    const rows = (current ? [size + 1] : Array.from({ length: size }, (_, index) => index + 1)).map(n => {
+                        const id = `00000000-0000-4000-8099-${String(n).padStart(12, '0')}`;
+                        return teaching ? { courseId: id, courseTitle: `Course ${n}`, count: n }
+                            : { id, courseId: api.ids.course, courseTitle: 'Introduction to Programming', resourceId: id, quizId: api.ids.quiz,
+                                kind: 'QUIZ_RESULT', title: `Result ${n}`, occurredAt: '2026-12-06T08:00:00Z', scorePercentage: 70 + n, body: null };
+                    });
+                    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: rows, page: current, size, totalPages: 2, totalElements: size + 1 }) });
+                });
+                const target = consumer === 'home' ? '/home' : teaching ? '/teach' : `/courses/${api.ids.course}/${consumer === 'course' ? 'learn' : `lessons/${api.ids.lesson}`}`;
+                await open(target);
+                const section = page.getByRole('region', { name: title, exact: true });
+                const local = section.getByRole('navigation', { name: `${title} entries`, exact: true });
+                const pages = section.getByRole('navigation', { name: `${title} pages`, exact: true });
+                await local.getByText(`Item 1 of ${size}`, { exact: false }).waitFor();
+                const before = requests.filter(value => value.startsWith(endpoint)).length;
+                const next = local.getByRole('button', { name: 'Next entry', exact: true });
+                await next.focus(); await next.press('Enter');
+                await section.getByText(teaching ? 'Course 2' : 'Result 2', { exact: true }).waitFor();
+                assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before, 'local entry selection never reads a page');
+                assert(await next.evaluate(node => node === document.activeElement));
+                const geometry = await section.evaluate(el => {
+                    const card = el.querySelector('[data-guidance-surface]'), nav = card.querySelector('nav'), body = card.querySelector('[data-guidance-content]');
+                    const pager = el.querySelector('nav[aria-label$=" pages"]');
+                    return { localBottom: nav.getBoundingClientRect().bottom, contentTop: body.getBoundingClientRect().top,
+                        cardBottom: card.getBoundingClientRect().bottom, pagerTop: pager.getBoundingClientRect().top,
+                        targets: [...el.querySelectorAll('nav button')].map(node => { const r = node.getBoundingClientRect(); return { width: r.width, height: r.height }; }) };
+                });
+                assert(geometry.localBottom <= geometry.contentTop, 'entry controls precede card content');
+                assert(geometry.pagerTop >= geometry.cardBottom, 'server paging stays outside the card');
+                assert(geometry.targets.every(value => value.width >= 44 && value.height >= 44), JSON.stringify(geometry));
+                for (let index = 3; index <= size; index++) {
+                    await next.press('Enter'); await section.getByText(teaching ? `Course ${index}` : `Result ${index}`, { exact: true }).waitFor();
+                }
+                await next.press('Enter');
+                await local.getByText(`Item ${size} of ${size}`, { exact: false }).waitFor();
+                assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before, 'the last entry never crosses a server page');
+                const pageNext = pages.getByRole('button', { name: 'Next page', exact: true });
+                await pageNext.focus(); await pageNext.press('Enter');
+                await section.getByText(teaching ? 'Course 6' : 'Result 4', { exact: true }).waitFor();
+                assert.equal(await local.count(), 0, 'singleton pages omit local navigation');
+                assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 1);
+                assert(await pageNext.evaluate(node => node === document.activeElement), 'page controls retain focus at their boundary');
+                await pages.getByRole('button', { name: 'Previous page', exact: true }).click();
+                await section.getByText(teaching ? 'Course 1' : 'Result 1', { exact: true }).waitFor();
+                if (width === 320 || width === 1440) {
+                    await page.evaluate(() => document.documentElement.style.fontSize = '200%');
+                    await noOverflow(page);
+                    await page.evaluate(() => document.documentElement.style.fontSize = '');
+                }
+                await section.scrollIntoViewIfNeeded();
+                await page.screenshot({ path: path.join(dir, `guidance-${consumer}-${width}-${preference}.png`), fullPage: true });
+                return { ...geometry, ...await noOverflow(page) };
+            });
+        }
         await run('syntax worker responsiveness and cancellation',390,'dark','Learner',async({page,api,open})=>{
             await page.addInitScript(()=>{
                 const NativeWorker=Worker;
-                window.__syntaxWork={started:0,active:0,maxActive:0,gap:0};
+                window.__syntaxWork={started:0,active:0,maxActive:0,gap:0,holdNext:false,held:false,cancelledHeld:false};
                 window.Worker=class extends NativeWorker {
                     stopped=false;
                     constructor(...args){super(...args);const s=window.__syntaxWork;s.started++;s.active++;s.maxActive=Math.max(s.maxActive,s.active);}
-                    terminate(){if(!this.stopped){this.stopped=true;window.__syntaxWork.active--;}super.terminate();}
+                    postMessage(message){
+                        const s=window.__syntaxWork;
+                        if(s.holdNext){
+                            s.holdNext=false;s.held=true;this.heldAt=performance.now();
+                            // Keep this job pending without a natural completion; navigate before its one-second timeout.
+                            queueMicrotask(()=>document.querySelector('main a[href$="/learn"]').click());
+                        } else super.postMessage(message);
+                    }
+                    terminate(){if(!this.stopped){this.stopped=true;const s=window.__syntaxWork;s.active--;if(this.heldAt!==undefined){s.cancelledHeld=true;s.cancelAfter=performance.now()-this.heldAt;}}super.terminate();}
                 };
                 let prior=performance.now();setInterval(()=>{const now=performance.now();if(window.__syntaxWork.active)window.__syntaxWork.gap=Math.max(window.__syntaxWork.gap,now-prior);prior=now;},20);
             });
             const source='a'.repeat(49_000);
             api.lesson.contentMarkdown=['ts','csharp','cpp','c'].map(language=>'```'+language+'\n'+source+'\n```').join('\n\n')+'\n\n```js\nconst ready = 1;\n```';
             await open(`/courses/${api.ids.course}/lessons/${api.ids.lesson}`);
-            await page.waitForFunction(()=>window.__syntaxWork.active>0);
+            await page.waitForFunction(()=>window.__syntaxWork.started>0);
             await page.getByRole('button',{name:'Course outline',exact:true}).click({timeout:1000});
             await page.getByRole('button',{name:'Close course outline',exact:true}).waitFor({timeout:1000});await page.keyboard.press('Escape');
             await page.locator('pre .hljs-keyword').waitFor({timeout:15_000});
@@ -248,10 +316,14 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             assert.equal(work.maxActive,1,'grammar jobs share a single active worker');
             assert(work.gap<1000,`UI thread stayed responsive: ${JSON.stringify(work)}`);
             await page.getByRole('button',{name:'Copy code',exact:true}).first().click();assert.equal(await page.evaluate(()=>window.__copiedCode),source);
-            await page.reload();await page.waitForFunction(()=>window.__syntaxWork.active>0);
             await page.getByRole('link',{name:'Introduction to Programming',exact:true}).click();
-            await page.waitForFunction(()=>window.__syntaxWork.active===0);
-            return work;
+            await page.evaluate(()=>{window.__syntaxWork.holdNext=true;});
+            await page.locator(`main a[href="/courses/${api.ids.course}/lessons/${api.ids.lesson}"]`).first().click();
+            await page.waitForFunction(()=>window.__syntaxWork.cancelledHeld&&window.__syntaxWork.active===0);
+            assert.equal(new URL(page.url()).pathname,`/courses/${api.ids.course}/learn`);
+            const cancellation=await page.evaluate(()=>window.__syntaxWork);
+            assert(cancellation.held&&cancellation.cancelAfter<1000,`owned unmount cancels pending work before timeout: ${JSON.stringify(cancellation)}`);
+            return {work,cancellation};
         });
         await run('syntax worker load failure',390,'dark','Learner',async({page,api,open})=>{
             const source='const intact = "worker unavailable";';api.lesson.contentMarkdown='```js\n'+source+'\n```';

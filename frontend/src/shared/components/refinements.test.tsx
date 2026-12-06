@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { act, isValidElement, useState } from 'react';
+import type { RootContent } from 'hast';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material';
@@ -15,6 +16,7 @@ import { LandingPage } from '../../features/catalogue/pages/LandingPage';
 import { PathSpine, type SpineNode } from './PathSpine';
 import { NotificationItem, notificationPresentation } from '../../features/interaction/components/NotificationItem';
 import { tokenizeCode } from './codeHighlight.worker';
+import { renderCode } from './codeHighlight';
 import { LessonContent, LiveLessonContent } from '../../features/learning/components/LessonContent';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -42,6 +44,33 @@ const row = (id: string, group = 'Recommendations', tone: GuidanceEntryData['ton
 });
 
 describe('PR344 explicit guidance groups', () => {
+    it('uses source order rather than group size to break unfocused merge ties', async () => {
+        const separator = row('separator', 'Deadlines', 'butter');
+        await render(<GuidanceStack entries={[row('a'), row('b'), separator, row('c'), row('d'), row('e')]} />);
+        const controls = host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]');
+        await click(controls[0]); await click(controls[1]); await click(controls[1]);
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c'), row('d'), row('e')]} />);
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason b');
+    });
+    it('recovers to content when a removed selected entry would reuse its focused action', async () => {
+        vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c')]} />);
+        await click(button('Next entry'));
+        const action = host.querySelector<HTMLAnchorElement>('a')!; action.focus();
+        await render(<GuidanceStack entries={[row('a'), row('c')]} />);
+        expect(action.isConnected).toBe(false);
+        expect(document.activeElement).toBe(host.querySelector('[data-guidance-content]'));
+        expect(host.querySelector('a')?.getAttribute('href')).toBe('/courses/a');
+    });
+    it('uses the incoming source order for a reordered merge and retains outside focus', async () => {
+        const view = (entries: GuidanceEntryData[]) => <><button data-outside>Outside</button><GuidanceStack entries={entries} /></>;
+        await render(view([row('a'), row('b'), row('separator', 'Deadlines', 'butter'), row('c'), row('d')]));
+        for (const next of host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]')) await click(next);
+        const outside = host.querySelector<HTMLButtonElement>('[data-outside]')!; outside.focus();
+        await render(view([row('c'), row('d'), row('a'), row('b')]));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason d');
+        expect(document.activeElement).toBe(outside);
+    });
     it('keeps a later same-family group selected when an earlier group is removed', async () => {
         const separator = row('separator', 'Deadlines', 'butter');
         await render(<GuidanceStack entries={[row('a'), row('b'), separator, row('c'), row('d')]} />);
@@ -144,8 +173,14 @@ describe('PR344 explicit guidance groups', () => {
         const entry = (id: string) => row(id, 'Results', 'mint');
         const view = (identity: string) => <PagedGuidanceGroup identity={identity} title="Results" read={read} entry={entry} />;
         await render(view('session-a'));
+        const local = host.querySelector('nav[aria-label="Results entries"]')!;
+        const pages = host.querySelector('nav[aria-label="Results pages"]')!;
+        expect(local.textContent).toContain('Item 1 of 2');
+        expect(local.querySelectorAll('button')).toHaveLength(2);
+        expect([...local.querySelectorAll('button')].every(node => !node.textContent)).toBe(true);
+        expect(pages.textContent).toContain('Previous page'); expect(pages.textContent).toContain('Next page');
         await click(button('Next entry')); expect(host.textContent).toContain('Reason b'); expect(read).toHaveBeenCalledTimes(1);
-        const serverNext = [...host.querySelectorAll('nav[aria-label="Results pages"] button')].find(b => b.textContent === 'Next')!;
+        const serverNext = [...host.querySelectorAll('nav[aria-label="Results pages"] button')].find(b => b.textContent === 'Next page')!;
         await click(serverNext as HTMLElement); expect(host.textContent).toContain('Reason c'); expect(read).toHaveBeenCalledTimes(2);
         await render(view('session-b')); expect(host.textContent).toContain('Reason a'); expect(read).toHaveBeenCalledTimes(3);
     });
@@ -184,6 +219,22 @@ describe('PR344 F-J presentation invariants',()=>{
 });
 
 describe('PR344 syntax and source fidelity', () => {
+    it('preserves nested syntax rendering, sibling keys and inert source through explicit map callbacks', async () => {
+        const code = '\t<>&\n token!';
+        const tree: RootContent[] = [{ type: 'text', value: '\t<>&\n ' }, {
+            type: 'element', tagName: 'span', properties: { className: ['hljs-keyword', 'bad class'], onClick: 'evil()' },
+            children: [{ type: 'text', value: 'to' }, { type: 'element', tagName: 'span', properties: { className: ['hljs-title'] }, children: [{ type: 'text', value: 'ken' }] }],
+        }, { type: 'element', tagName: 'span', properties: {}, children: [{ type: 'text', value: '!' }] }];
+        const rendered = renderCode(code, tree) as React.ReactNode[];
+        expect(rendered.filter(isValidElement).map(node => node.key)).toEqual(['1', '2']);
+        const children = isValidElement<{ children: React.ReactNode[] }>(rendered[1]) ? rendered[1].props.children : [];
+        expect(children.filter(isValidElement).map(node => node.key)).toEqual(['1']);
+        await render(<pre><code>{rendered}</code></pre>);
+        expect(host.querySelector('code')?.textContent).toBe(code);
+        expect(host.querySelector('.hljs-keyword > .hljs-title')?.textContent).toBe('ken');
+        expect(host.querySelector('[onclick], script, img, .bad')).toBeNull();
+        expect(renderCode('different source', tree)).toBe('different source');
+    });
     it('opts Lesson body/text materials and preview into 80ch while preserving the shared Markdown default', async () => {
         await render(<><LiveLessonContent markdown="Lesson body prose." materials={[{ id: 'text', title: 'Text material', publicationStatus: 'published', materialType: 'text', textContent: 'Lesson material prose.' }]}
             download={vi.fn()} isCurrent={() => true} /><MarkdownRenderer markdown="Assignment or authoring prose." />

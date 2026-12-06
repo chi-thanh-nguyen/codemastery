@@ -4979,14 +4979,14 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         assert.equal(await resultsRegion.getByRole('link',{name:'View result',exact:true}).getAttribute('href'),`/courses/${course}/attempts/${attempt}?quizId=${quiz}`);
                         const colours=await repliesRegion.locator('[data-guidance-tone]').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundColor));
                         assert.equal(new Set(colours).size,1,'Adjacent replies match main intensity');
-                        const next=repliesRegion.getByRole('navigation',{name:'Replies pages'}).getByRole('button',{name:'Next',exact:true});
+                        const next=repliesRegion.getByRole('navigation',{name:'Replies pages'}).getByRole('button',{name:'Next page',exact:true});
                         let requested;const started=new Promise(resolve=>{requested=resolve;});holdPage=requested;
                         await next.focus();await next.click();await waitForAcknowledgement(started);
                         assert(await next.evaluate(node=>document.activeElement===node));assert.equal(await next.getAttribute('aria-disabled'),'true');
                         releasePage();holdPage=undefined;
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
                         assert(await next.evaluate(node=>document.activeElement===node));
-                        await repliesRegion.getByRole('button',{name:'Previous',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
+                        await repliesRegion.getByRole('button',{name:'Previous page',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
                         failReplyPage=true;await next.focus();await next.click();
                         await repliesRegion.getByRole('alert').waitFor();
                         assert(await next.evaluate(node=>document.activeElement===node),'Pager focus survives page failure');
@@ -4996,7 +4996,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         await retry.focus(); await retry.press('Enter');
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
                         assert(await repliesRegion.getByRole('heading',{name:'Replies',exact:true}).evaluate(node=>document.activeElement===node),'retry keeps keyboard focus in the group after its control disappears');
-                        await repliesRegion.getByRole('button',{name:'Previous',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
+                        await repliesRegion.getByRole('button',{name:'Previous page',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
                         if(target!=='/home') assert(requests.filter(row=>row.path==='/api/me/up-next/results').at(-1).query.courseId===course);
                         const last=repliesRegion.getByRole('link',{name:'Open discussion',exact:true}).last();await last.scrollIntoViewIfNeeded();
                         await page.waitForFunction(()=>{const nodes=document.querySelectorAll('section[aria-label="Replies"] [data-guidance-action]'),node=nodes[nodes.length-1];if(!node)return false;const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !!hit&&(hit===node||node.contains(hit));});
@@ -5010,7 +5010,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         assert(await repliesRegion.getByRole('heading', { name: 'Replies', exact: true }).evaluate(node => document.activeElement === node), 'a disappearing pager returns its focus to the group heading');
                         resourceRows.replies = originalReplies;
                         await goto(target);
-                        const nextAgain = repliesRegion.getByRole('button', { name: 'Next', exact: true });
+                        const nextAgain = repliesRegion.getByRole('button', { name: 'Next page', exact: true });
                         let acknowledge;
                         const observed = new Promise(resolve => { acknowledge = resolve; });
                         holdPage = acknowledge;
@@ -5027,7 +5027,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         }
                         for (const intent of ['explicit blur', 'Tab']) {
                             await goto(target);
-                            const pendingNext = repliesRegion.getByRole('button', { name: 'Next', exact: true });
+                            const pendingNext = repliesRegion.getByRole('button', { name: 'Next page', exact: true });
                             let acknowledgeIntent, departedFocus;
                             const observedIntent = new Promise(resolve => { acknowledgeIntent = resolve; });
                             holdPage = acknowledgeIntent;

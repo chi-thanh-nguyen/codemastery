@@ -55,9 +55,9 @@ export function renderCode(code: string, tree: RootContent[] | null): ReactNode 
             if (node.type !== 'element' || node.tagName !== 'span') throw new Error('Unexpected syntax node');
             const names = node.properties.className;
             const className = Array.isArray(names) ? names.filter((value): value is string => typeof value === 'string' && /^[\w-]+$/.test(value)).join(' ') : undefined;
-            return <span key={index} className={className}>{node.children.map(render)}</span>;
+            return <span key={index} className={className}>{node.children.map((child, childIndex) => render(child, childIndex))}</span>;
         };
-        return tree.map(render);
+        return tree.map((node, index) => render(node, index));
     } catch { return code; }
 }
 

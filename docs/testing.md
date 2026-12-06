@@ -19,11 +19,14 @@ In `frontend/`, run the focused component/security regressions:
 npm test -- src/shared/components/refinements.test.tsx src/shared/components/MarkdownRenderer.test.tsx src/shared/components/presentation.test.tsx
 ```
 
-They cover split/merge/reorder identity and focus, worker queue cancellation,
+They cover split/merge/reorder identity and focus, including incoming-order merge
+ties and removal of a focused selected-entry action; nested syntax source/keys; worker queue cancellation,
 timeout/failure fallback, source/clipboard fidelity, Markdown security and the
 Lesson-only 80ch opt-in versus the shared 70ch default. `npm run test:browser -- --pr344 --engine all` uses the existing pinned
 Playwright installation for public/auth, production Lesson and Instructor consumers,
-responsive edges and Light/Dark/System. `--case "FJ surfaces"` selects native-frame composition, full-bar completion centring, connector continuity, landing hierarchy and typed inbox checks with controlled provider responses. Actual YouTube playback and its third-party network behavior require a separate live-provider check. `--playwright` selects an existing module;
+responsive edges and Light/Dark/System. `--case "guidance navigation"` checks
+entry versus page controls on Home, Course, Lesson and Teaching, including
+44 px targets, source order, singletons, page resets and enlarged text. `--case "FJ surfaces"` selects native-frame composition, full-bar completion centring, connector continuity, landing hierarchy and typed inbox checks with controlled provider responses. Actual YouTube playback and its third-party network behavior require a separate live-provider check. `--playwright` selects an existing module;
 `--out` keeps captures outside the source tree. The existing `--layout` selection
 checks sticky clearance and aligned Reader/aside edges.
 

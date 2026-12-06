@@ -1,6 +1,6 @@
 import { Component, useId, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode, Ref } from 'react';
-import { Box, Button, ButtonBase, Typography, useTheme } from '@mui/material';
+import { Box, ButtonBase, IconButton, Tooltip, Typography, useTheme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import { cardHoverSx } from './Tile';
 import type { PresentationIconName } from './PresentationIcon';
@@ -44,11 +44,11 @@ function reconcileGroups(previous: Group[], entries: GuidanceEntryData[], nextKe
         if (first.group !== before.group || first.tone !== before.tone || (!first.group && first.id !== before.id)) return [];
         const ids = new Set(group.entries.map(entry => entry.id));
         const overlap = run.filter(entry => ids.has(entry.id)).length;
-        return overlap ? [{ next, old, overlap, selected: run.some(entry => entry.id === group.selected), focused: group.key === focused }] : [];
+        return overlap ? [{ next, old, overlap, position: run.findIndex(entry => ids.has(entry.id)), selected: run.some(entry => entry.id === group.selected), focused: group.key === focused }] : [];
     }));
     // A split follows the selection; a merge retains the focused group's selection first.
     candidates.sort((a, b) => Number(b.focused) - Number(a.focused) || Number(b.selected) - Number(a.selected)
-        || b.overlap - a.overlap || a.old - b.old || a.next - b.next);
+        || a.position - b.position || b.overlap - a.overlap || a.old - b.old || a.next - b.next);
     const matches = new Map<number, Group>(), used = new Set<number>();
     for (const candidate of candidates) {
         if (matches.has(candidate.next) || used.has(candidate.old)) continue;
@@ -120,13 +120,15 @@ function GuidanceGroup({ group, onSelect }: { group: Group; onSelect: (id: strin
     const index = Math.max(0, entries.findIndex(entry => entry.id === selected));
     return <GuidanceEntry entry={entries[index]} contentId={panelId} groupId={group.key}
         navigation={entries.length > 1 && <Box component="nav" aria-label={`${entries[0].group} entries`}
-            sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', mt: 1,
+            sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1,
                 '& [aria-disabled="true"]': { color: 'text.disabled' } }}>
-            <Button aria-label="Previous entry" aria-controls={panelId} aria-disabled={index === 0}
-                onClick={() => { if (index > 0) onSelect(entries[index - 1].id); }} startIcon={<PresentationIcon name="chevron-left" />}>Previous</Button>
-            <Typography role="status" variant="caption"><span className="cm-visually-hidden">{entries[index].type}. </span>{index + 1} of {entries.length}</Typography>
-            <Button aria-label="Next entry" aria-controls={panelId} aria-disabled={index === entries.length - 1}
-                onClick={() => { if (index + 1 < entries.length) onSelect(entries[index + 1].id); }} endIcon={<PresentationIcon name="chevron-right" />}>Next</Button>
+            <Typography role="status" variant="caption" sx={{ flex: '1 1 auto', fontVariantNumeric: 'tabular-nums' }}><span className="cm-visually-hidden">{entries[index].type}. </span>Item {index + 1} of {entries.length}</Typography>
+            <Box sx={{ display: 'flex', gap: .5 }}>
+                <Tooltip title="Previous entry"><IconButton aria-label="Previous entry" aria-controls={panelId} aria-disabled={index === 0}
+                    sx={{ width: 44, height: 44 }} onClick={() => { if (index > 0) onSelect(entries[index - 1].id); }}><PresentationIcon name="chevron-left" /></IconButton></Tooltip>
+                <Tooltip title="Next entry"><IconButton aria-label="Next entry" aria-controls={panelId} aria-disabled={index === entries.length - 1}
+                    sx={{ width: 44, height: 44 }} onClick={() => { if (index + 1 < entries.length) onSelect(entries[index + 1].id); }}><PresentationIcon name="chevron-right" /></IconButton></Tooltip>
+            </Box>
         </Box>} />;
 }
 
@@ -138,6 +140,7 @@ export function GuidanceEntry({ entry, component = 'li', navigation, contentId, 
     const animate = motionPolicy !== 'always';
     const tone = tones[entry.tone];
     return <Box component={component} data-guidance-group={groupId} data-card={entry.action ? 'guidance-action' : 'guidance-info'} data-guidance-tone={entry.tone} data-guidance-surface={entry.tone} data-guidance-intensity="tint" sx={{ ...cardHoverSx(!!entry.action, motionPolicy), bgcolor: tone.tint, borderRadius: `${radius.lg}px`, p: 2, minWidth: 0 }}>
+        {navigation}
         <Box id={contentId} ref={contentRef} data-guidance-content={contentId ? true : undefined} tabIndex={contentId ? -1 : undefined} sx={{ minWidth: 0 }}>
         {/* A long meta (a course title) wraps to its own line instead of squeezing the type label. */}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.25, rowGap: .25, px: .5, mb: 1.5, minHeight: 28 }}>
@@ -146,7 +149,7 @@ export function GuidanceEntry({ entry, component = 'li', navigation, contentId, 
             {entry.meta && <Typography component="span" sx={{ fontSize: '0.8125rem', fontWeight: 500, color: roles.text.strongSecondary, ml: 'auto', maxWidth: '100%', overflowWrap: 'anywhere' }}>{entry.meta}</Typography>}
         </Box>
         <Box data-guidance-body sx={{ bgcolor: tone.soft, borderRadius: `${radius.md}px`, px: 2, py: 1.75, overflowWrap: 'anywhere', '& p': { m: 0 } }}>{entry.body}</Box>
-        {entry.action && <ButtonBase data-guidance-action component="a" href={entry.action.href ?? '#'}
+        {entry.action && <ButtonBase key={entry.id} data-guidance-action component="a" href={entry.action.href ?? '#'}
             onClick={(event: MouseEvent) => {
                 const action = entry.action;
                 if (!action?.onClick || event.defaultPrevented) return;
@@ -170,6 +173,5 @@ export function GuidanceEntry({ entry, component = 'li', navigation, contentId, 
             {entry.action.label}<PresentationIcon name="arrow-right" sx={{ fontSize: 18 }} />
         </ButtonBase>}
         </Box>
-        {navigation}
     </Box>;
 }

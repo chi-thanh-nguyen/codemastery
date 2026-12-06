@@ -43,7 +43,7 @@ beforeEach(()=>{
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();document.body.innerHTML='';vi.restoreAllMocks();vi.resetAllMocks();vi.unstubAllGlobals();});
 function Destination(){return <output data-testid="destination">{useLocation().pathname}</output>;}
 async function mount(element=<LiveLessonPage courseId={c} lessonId={a} readers={readers}/>){await act(async()=>root.render(<StrictMode><ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter>{element}<Destination/></MemoryRouter></AuthContext.Provider></ThemeProvider></StrictMode>));}
-const button=(name:string)=>[...document.querySelectorAll<HTMLButtonElement>('button, a')].find(x=>x.textContent===name)!;
+const button=(name:string)=>[...document.querySelectorAll<HTMLButtonElement>('button, a')].find(x=>(x.getAttribute('aria-label') ?? x.textContent)===name)!;
 async function click(name:string){await act(async()=>button(name).dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})));}
 function Hook(){hook=useCourseLearning(c,readers);return <span>{hook.progress?.completedLessons}</span>;}
 it('renders real Markdown/text in order, skill states and advisory prerequisites; visits only committed content once in StrictMode',async()=>{
@@ -244,7 +244,7 @@ it.each(['course','lesson'])('FE09 %s uses the server target, title, reason, neu
     await mount(page==='course'?<LiveCourseLearningPage courseId={c} readers={readers}/>:<LiveLessonPage courseId={c} lessonId={a} readers={readers}/>);
     expect(api.b8ReadPracticeRecommendation).toHaveBeenLastCalledWith(c,page==='course'?b:a,expect.objectContaining({isCurrent:expect.any(Function)}));
     expect(host.textContent).toContain('Second');expect(host.textContent).toContain(advice().recommendation!.reason);
-    await click('Next');
+    await click('Next entry');
     const link=host.querySelector<HTMLAnchorElement>('a[href$="/quizzes/'+c+'"]');expect(link?.textContent).toContain('Start practice');
     expect(host.textContent).toContain('Server-selected Quiz');expect(host.textContent).toContain(practiceRec.reason);expect(host.querySelector('[data-tone="neutral"]')?.textContent).toBe('Medium');
     expect(host.textContent).toContain('Mastery states reflect the latest submitted quiz evidence for each skill.');expect(host.querySelector('reason')).toBeNull();expect(api.completeCourseLesson).not.toHaveBeenCalled();
@@ -278,7 +278,7 @@ it.each(['course','lesson'])('FE09 %s guidance read failure is non-blocking and 
 it('FE09 practice error differs from null and retries only the advisory GET',async()=>{
     vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockRejectedValue(new ApiError('http','unavailable',404));await mount();
     expect(host.textContent).toContain("Couldn't load recommended practice.");const projections=vi.mocked(readers.readProjection).mock.calls.length;
-    enablePractice();await click('Retry practice');await click('Next');expect(host.textContent).toContain('Server-selected Quiz');expect(readers.readProjection).toHaveBeenCalledTimes(projections);
+    enablePractice();await click('Retry practice');await click('Next entry');expect(host.textContent).toContain('Server-selected Quiz');expect(readers.readProjection).toHaveBeenCalledTimes(projections);
     expect(api.completeCourseLesson).not.toHaveBeenCalled();
 });
 it('FE09 successful null omits practice but preserves guidance mastery explanation',async()=>{
@@ -298,7 +298,7 @@ it.each(['mode','unknown-skill','wrong-lesson-skill','state','name'])('FE09 mism
     await click('Retry practice');expect(host.querySelector('article')).toBe(content);expect(host.textContent).toContain('Actual text');expect(api.recordCourseVisit).toHaveBeenCalledOnce();
     expect(host.textContent).toContain('Loading adaptive guidance');expect(host.textContent).not.toContain(r.quizTitle);
     await act(async()=>pending.resolve(progress));
-    expect(host.textContent).not.toContain('Retry practice');if(bad!=='mode')await click('Next');expect(host.textContent).toContain(bad==='mode'?'Adaptive guidance is off for this course.':r.quizTitle);
+    expect(host.textContent).not.toContain('Retry practice');if(bad!=='mode')await click('Next entry');expect(host.textContent).toContain(bad==='mode'?'Adaptive guidance is off for this course.':r.quizTitle);
     expect(api.completeCourseLesson).not.toHaveBeenCalled();
 });
 it.each(['course','lesson'])('FE09 CR08 %s retry refreshes authoritative snapshots and converges after concurrent mastery changes',async page=>{
@@ -388,7 +388,7 @@ import {GuidanceStack} from '../../../shared/components/GuidanceStack';
 it('FE09 unavailable destinations leave advice readable and expose no navigational action',async()=>{
     vi.spyOn(destinationPolicy,'isDestinationLive').mockReturnValue(false);const entries=createLearningGuidance(c,course,advice(),practiceRec,vi.fn());
     expect(entries).toHaveLength(2);expect(entries.every(entry=>entry.action===undefined)).toBe(true);await mount(<GuidanceStack entries={entries}/>);
-    expect(host.textContent).toContain(advice().recommendation!.reason);await click('Next');expect(host.textContent).toContain(practiceRec.reason);expect(host.textContent).toContain('Practice is not available yet.');expect(host.querySelector('a')).toBeNull();
+    expect(host.textContent).toContain(advice().recommendation!.reason);await click('Next entry');expect(host.textContent).toContain(practiceRec.reason);expect(host.textContent).toContain('Practice is not available yet.');expect(host.querySelector('a')).toBeNull();
 });
 
 
