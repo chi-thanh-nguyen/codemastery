@@ -8,7 +8,7 @@ import { decodeString } from 'micromark-util-decode-string';
 import type { Nodes, Definition } from 'mdast';
 import { CodeBlock } from './CodeBlock';
 import { useAppLinkClick } from '../hooks/useNavigationHistory';
-import { codeFontStack, roles } from '../../app/theme/theme';
+import { codeFontStack, presentationTokens, radius, roles } from '../../app/theme/theme';
 
 /** An authored link to the parser's destination; an in-app path opens in the application without a document load. */
 function MarkdownLink({ href, title, children }: { href: string; title?: string | null; children: ReactNode }) {
@@ -50,7 +50,8 @@ export function markdownHref(raw: string): string | null {
 }
 
 /** CommonMark + tables only. HTML nodes are text, images are links, never HTML strings. */
-export function MarkdownRenderer({ markdown }: { markdown: string }) {
+export function MarkdownRenderer({ markdown, proseMeasure = 'standard' }: { markdown: string; proseMeasure?: 'standard' | 'lesson' }) {
+    const measure = proseMeasure === 'lesson' ? presentationTokens.lessonProseMeasure : '70ch';
     const tree = useMemo(() => fromMarkdown(markdown, { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] }), [markdown]);
     const definitions = new Map<string, Definition>();
     // Depth-first document order preserves CommonMark's first-definition precedence. mdast has
@@ -93,5 +94,5 @@ export function MarkdownRenderer({ markdown }: { markdown: string }) {
             default: return null;
         }
     };
-    return <Box sx={{ overflowWrap: 'anywhere', minWidth: 0, color: 'text.primary', fontSize: '1.0625rem', lineHeight: 1.7, '& p, & ul, & ol, & blockquote': { maxWidth: '70ch' }, '& p': { lineHeight: 1.7 }, '& blockquote': { ml: 2, pl: 2, borderLeft: `1px solid ${roles.line.strong}` } }}>{render(tree)}</Box>;
+    return <Box data-markdown={proseMeasure} sx={{ overflowWrap: 'anywhere', minWidth: 0, color: 'text.primary', fontSize: '1.0625rem', lineHeight: 1.7, '& p, & ul, & ol, & blockquote': { maxWidth: measure }, '& p': { lineHeight: 1.7 }, '& blockquote': { ml: 2, mr: 0, p: 2, bgcolor: roles.bg.fill, borderRadius: `${radius.sm}px` } }}>{render(tree)}</Box>;
 }

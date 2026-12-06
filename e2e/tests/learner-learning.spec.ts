@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { request as playwrightRequest } from '@playwright/test';
 import { expect, expectLearningAuthorization, watchAuthorization, expectNoPageOverflow, newAccount, registerThroughApi, signIn, target, test } from '../fixtures/auth-fixture';
 
-/** FE08 production routes with actual REST/PostgreSQL/MinIO; no response interception. */
+/** FE08 uses actual REST/PostgreSQL/MinIO; only the synthetic external provider is controlled. */
 test('FE08 canonical path, real Lesson materials, visits, completion, themes and recovery',{tag:'@catalogue-writer'},async({page,request,catalogue},info)=>{
     test.skip(!target.fixture,'Creates resources only in the disposable fixture.');test.setTimeout(180000);
     const auth=watchAuthorization(page);
@@ -22,17 +22,35 @@ test('FE08 canonical path, real Lesson materials, visits, completion, themes and
     expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);await catalogue.recordPopulation();
     expect((await request.put(url(`/courses/${course.id}/membership`),{headers:own})).status()).toBe(200);
     await signIn(page,learner);await page.goto(`/courses/${course.id}/learn`);await expect(page.getByRole('link',{name:'Start course',exact:true})).toBeVisible();await page.getByRole('button',{name:'Outline',exact:true}).click();
-    const provider:string[]=[];page.on('request',r=>{if(new URL(r.url()).hostname.includes('youtube'))provider.push(r.url());});
+    const videoUrl='https://www.youtube-nocookie.com/embed/synthetic_FE08';
+    const provider:{url:string;authorization:string|undefined;referer:string|undefined}[]=[],completions:string[]=[];
+    // Synthetic content has no playable third-party asset. Keep its iframe response local;
+    // actual provider playback is a separate verification, never an E2E fixture assumption.
+    await page.route(videoUrl,route=>route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Synthetic provider</title>'}));
+    page.on('request',r=>{
+        if(new URL(r.url()).origin==='https://www.youtube-nocookie.com')provider.push({url:r.url(),authorization:r.headers().authorization,referer:r.headers().referer});
+        if(new URL(r.url()).pathname.endsWith('/completion'))completions.push(r.url());
+    });
     const visit=page.waitForResponse(r=>r.request().method()==='PUT'&&new URL(r.url()).pathname===`/api/courses/${course.id}/resume`);
     await page.getByRole('link',{name:'Start course',exact:true}).click();expect((await visit).status()).toBe(200);
-    await expect(page.locator('main strong').first()).toHaveText('Read this');await expect(page.getByText('Actual text material',{exact:true})).toBeVisible();await expect(page.getByText('Learning basics',{exact:true})).toBeVisible();expect(provider).toEqual([]);await expect(page.locator('iframe')).toHaveCount(0);await expect(page.locator('main script')).toHaveCount(0);
+    await expect(page.locator('main strong').first()).toHaveText('Read this');await expect(page.getByText('Actual text material',{exact:true})).toBeVisible();await expect(page.getByText('Learning basics',{exact:true})).toBeVisible();await expect(page.locator('main script')).toHaveCount(0);
+    const frame=page.locator('iframe[title="Video material"]');
+    await expect(frame).toHaveAttribute('src',videoUrl);await expect(frame).toHaveAttribute('loading','lazy');
+    await expect(frame).toHaveAttribute('allow','encrypted-media; fullscreen');await expect(frame).toHaveAttribute('allowfullscreen','');
+    await expect(frame).toHaveAttribute('referrerpolicy','strict-origin-when-cross-origin');
+    await expect(page.getByRole('button',{name:/Load external video/})).toHaveCount(0);
+    await expect(page.getByRole('link',{name:'Open video on YouTube'})).toHaveAttribute('href','https://www.youtube.com/watch?v=synthetic_FE08');
+    await frame.scrollIntoViewIfNeeded();await expect.poll(()=>provider.length).toBe(1);
+    expect(provider).toEqual([{url:videoUrl,authorization:undefined,referer:new URL(target.base).origin+'/'}]);
+    const size=await frame.boundingBox();expect(size!.width).toBeGreaterThanOrEqual(200);expect(size!.height).toBeGreaterThanOrEqual(200);
+    expect(completions).toEqual([]);expect((await (await request.get(url(`/courses/${course.id}/progress`),{headers:own})).json()).completedLessons).toBe(0);
     const check=async(width:number,height=960)=>{await page.setViewportSize({width,height});await page.evaluate(()=>scrollTo(0,0));await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await expectNoPageOverflow(page);const rect=await page.getByRole('button',{name:'Mark as complete',exact:true}).boundingBox();expect(rect).not.toBeNull();expect(rect!.y).toBeGreaterThanOrEqual(0);expect(rect!.y+rect!.height).toBeLessThanOrEqual(height);};
     for(const preference of ['Light','Dark','System']){await page.setViewportSize({width:1440,height:960});await page.getByRole('button',{name:/^Theme:/}).click();await page.getByRole('menuitemradio',{name:new RegExp(`^${preference}`)}).click();await page.emulateMedia({colorScheme:'dark'});await expect(page.locator('html')).toHaveAttribute('data-color-scheme',preference==='Light'?'light':'dark');for(const width of [360,768,1024,1280,1440,1600]){await check(width);if(width===360||width===1600)await page.screenshot({path:info.outputPath(`fe08-${preference}-${width}.png`),fullPage:true});}if(preference==='System'){await page.emulateMedia({colorScheme:'light'});await expect(page.locator('html')).toHaveAttribute('data-color-scheme','light');}}
     await check(1280,720);await check(390,844);
     await page.getByRole('button',{name:'Course outline',exact:true}).click();await expect(page.getByRole('button',{name:'Close course outline'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Course outline',exact:true})).toBeFocused();
     const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'Download Slides'}).click();const result=await downloaded;expect(result.suggestedFilename()).toMatch(/\.pdf$/);const stream=await result.createReadStream(),chunks:Buffer[]=[];for await(const part of stream!)chunks.push(part);expect(Buffer.concat(chunks)).toEqual(bytes);
     await page.getByRole('button',{name:'Mark as complete',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.getByText('Lesson completed',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Next lesson',exact:true})).toBeEnabled();
-    await page.goto(`/courses/${course.id}/learn`);await expect(page.getByRole('link',{name:'Resume',exact:true})).toBeVisible();await expect(page.getByText('1 of 2 lessons · 50%',{exact:true})).toBeVisible();
+    await page.goto(`/courses/${course.id}/learn`);await expect(page.getByRole('link',{name:'Resume',exact:true})).toBeVisible();await expect(page.getByText('1 of 2 lessons · 50%',{exact:true})).toBeVisible();await expect(page.locator('iframe')).toHaveCount(0);
     await page.goto('/my-courses');await expect(page.getByRole('link',{name:course.title,exact:true})).toHaveAttribute('href',`/courses/${course.id}/learn`);await expect(page.getByText('1 of 2 lessons · 50%',{exact:true})).toBeVisible();
     await page.goto(`/courses/${course.id}/lessons/${second.id}`);await expect(page.getByRole('heading',{level:1,name:'Second lesson'})).toBeVisible();await page.reload();await expect(page.getByRole('heading',{level:1,name:'Second lesson'})).toBeVisible();await page.getByRole('button',{name:'Mark as complete',exact:true}).click();await expect(page.getByText('Lesson completed',{exact:true})).toBeVisible();await page.goto(`/courses/${course.id}/learn`);await expect(page.getByText("You've completed every lesson in this course.",{exact:false})).toBeVisible();await expect(page.getByRole('link',{name:'Resume',exact:true})).toHaveCount(0);
     expect((await request.put(url(`${base}/lessons/${second.id}/publication`),{headers:teacher,data:{publicationStatus:'hidden'}})).status()).toBe(200);await page.goto(`/courses/${course.id}/lessons/${second.id}`);await expect(page.getByRole('heading',{name:'Lesson not available'})).toBeVisible();

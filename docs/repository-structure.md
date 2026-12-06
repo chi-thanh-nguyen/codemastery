@@ -2005,7 +2005,10 @@ files within existing directories:
 
 - `frontend/src/features/auth/components/PasswordField.tsx`: shared native-compatible
   password geometry and visibility control.
-- `frontend/src/shared/components/codeHighlight.tsx`: bounded local syntax AST adapter.
+- `frontend/src/shared/components/codeHighlight.tsx`: local syntax job owner and safe AST adapter.
+- `frontend/src/shared/components/codeHighlight.worker.ts`: same-origin grammar worker,
+  added under the Leader's PR #344 independent-review/remediation delegation to
+  keep adversarial tokenization off the UI thread.
 - `frontend/public/code-highlighting-NOTICES.txt`: distributed highlighting dependency licenses.
 - `frontend/src/shared/components/refinements.test.tsx`: focused component/security regressions.
 - `frontend/src/shared/components/refinements.browser.cjs`: focused responsive,

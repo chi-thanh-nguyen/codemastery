@@ -1,33 +1,55 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { createLowlight } from 'lowlight';
 import type { RootContent } from 'hast';
-import bash from 'highlight.js/lib/languages/bash';
-import c from 'highlight.js/lib/languages/c';
-import cpp from 'highlight.js/lib/languages/cpp';
-import csharp from 'highlight.js/lib/languages/csharp';
-import css from 'highlight.js/lib/languages/css';
-import java from 'highlight.js/lib/languages/java';
-import javascript from 'highlight.js/lib/languages/javascript';
-import json from 'highlight.js/lib/languages/json';
-import python from 'highlight.js/lib/languages/python';
-import sql from 'highlight.js/lib/languages/sql';
-import typescript from 'highlight.js/lib/languages/typescript';
-import xml from 'highlight.js/lib/languages/xml';
 
-// Only grammars used by current course content, plus JSON. No detection, dynamic assets or network.
-const highlighter = createLowlight({ bash, c, cpp, csharp, css, java, javascript, json, python, sql, typescript, xml });
-highlighter.registerAlias({ bash: ['sh', 'shell'], cpp: ['c++'], csharp: ['c#'], javascript: ['js-nolint'], typescript: ['tsx'] });
+interface Work { id: number; code: string; language: string; complete: (tree: RootContent[] | null) => void }
+const queue: Work[] = [];
+let worker: Worker | undefined, current: Work | undefined, timer: ReturnType<typeof setTimeout> | undefined, sequence = 0;
 
-/** AST-only output: accept text and span classes, never tags, attributes or HTML supplied by the source. */
-export function highlightCode(code: string, language?: string): ReactNode {
-    const name = language?.trim().toLowerCase().split(/\s+/)[0];
-    // Large samples remain complete plain text rather than monopolizing the main thread with tokenization.
-    if (!name || !highlighter.registered(name) || code.length > 50_000) return code;
+function stopWorker() {
+    clearTimeout(timer); timer = undefined;
+    worker?.terminate(); worker = undefined;
+}
+function finish(tree: RootContent[] | null) {
+    const job = current; current = undefined;
+    clearTimeout(timer); timer = undefined;
+    job?.complete(tree);
+    startNext();
+}
+function startNext() {
+    if (current) return;
+    current = queue.shift();
+    if (!current) { stopWorker(); return; }
     try {
-        const tree = highlighter.highlight(name, code);
+        if (!worker) {
+            const instance = new Worker(new URL('./codeHighlight.worker.ts', import.meta.url), { type: 'module' });
+            worker = instance;
+            instance.onmessage = (event: MessageEvent<{ id: number; tree: RootContent[] | null }>) => {
+                if (worker === instance && event.data.id === current?.id) finish(event.data.tree);
+            };
+            const fail = (event: Event) => { event.preventDefault(); if (worker === instance) { stopWorker(); finish(null); } };
+            instance.onerror = fail; instance.onmessageerror = fail;
+        }
+        // Includes module startup. A stalled grammar is terminated, not awaited on the UI thread.
+        timer = setTimeout(() => { stopWorker(); finish(null); }, 1000);
+        worker.postMessage({ id: current.id, code: current.code, language: current.language });
+    } catch { stopWorker(); finish(null); }
+}
+function requestHighlight(code: string, language: string, complete: Work['complete']) {
+    const job = { id: sequence++, code, language, complete };
+    queue.push(job); startNext();
+    return () => {
+        if (current === job) { current = undefined; stopWorker(); startNext(); }
+        else { const index = queue.indexOf(job); if (index >= 0) queue.splice(index, 1); }
+    };
+}
+
+/** Accept only source-preserving text/spans; even an invalid worker result cannot inject HTML. */
+export function renderCode(code: string, tree: RootContent[] | null): ReactNode {
+    try {
+        if (!Array.isArray(tree)) return code;
         const text = (node: RootContent): string => node.type === 'text' ? node.value : node.type === 'element' ? node.children.map(text).join('') : '';
-        if (tree.children.map(text).join('') !== code) return code;
+        if (tree.map(text).join('') !== code) return code;
         const render = (node: RootContent, index: number): ReactNode => {
             if (node.type === 'text') return node.value;
             if (node.type !== 'element' || node.tagName !== 'span') throw new Error('Unexpected syntax node');
@@ -35,9 +57,13 @@ export function highlightCode(code: string, language?: string): ReactNode {
             const className = Array.isArray(names) ? names.filter((value): value is string => typeof value === 'string' && /^[\w-]+$/.test(value)).join(' ') : undefined;
             return <span key={index} className={className}>{node.children.map(render)}</span>;
         };
-        return tree.children.map(render);
+        return tree.map(render);
     } catch { return code; }
 }
 
-/** Loaded only for an eligible code block; initialization/import failure keeps the complete plain source. */
-export function HighlightedCode({code,language}:{code:string;language?:string}) { return useMemo(()=>highlightCode(code,language),[code,language]); }
+/** One cancellable queued job per mounted sample; stale results never replace another source. */
+export function HighlightedCode({ code, language }: { code: string; language: string }) {
+    const [result, setResult] = useState<{ code: string; language: string; tree: RootContent[] | null }>();
+    useEffect(() => requestHighlight(code, language, tree => setResult({ code, language, tree })), [code, language]);
+    return result?.code === code && result.language === language ? renderCode(code, result.tree) : code;
+}

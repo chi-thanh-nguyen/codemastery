@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Component, useId, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode, Ref } from 'react';
 import { Box, Button, ButtonBase, Typography, useTheme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
@@ -29,91 +29,116 @@ export interface GuidanceStackProps {
     titleId?: string;
 }
 
+interface Group { key: number; entries: GuidanceEntryData[]; selected: string }
+
+/** Match surviving entries, never the ordinal of a repeated family or its first row. */
+function reconcileGroups(previous: Group[], entries: GuidanceEntryData[], nextKey: number, focused?: number) {
+    const runs: GuidanceEntryData[][] = [];
+    for (const entry of entries) {
+        const prior = runs.at(-1);
+        if (entry.group && prior?.[0].group === entry.group && prior[0].tone === entry.tone) prior.push(entry);
+        else runs.push([entry]);
+    }
+    const candidates = runs.flatMap((run, next) => previous.flatMap((group, old) => {
+        const first = run[0], before = group.entries[0];
+        if (first.group !== before.group || first.tone !== before.tone || (!first.group && first.id !== before.id)) return [];
+        const ids = new Set(group.entries.map(entry => entry.id));
+        const overlap = run.filter(entry => ids.has(entry.id)).length;
+        return overlap ? [{ next, old, overlap, selected: run.some(entry => entry.id === group.selected), focused: group.key === focused }] : [];
+    }));
+    // A split follows the selection; a merge retains the focused group's selection first.
+    candidates.sort((a, b) => Number(b.focused) - Number(a.focused) || Number(b.selected) - Number(a.selected)
+        || b.overlap - a.overlap || a.old - b.old || a.next - b.next);
+    const matches = new Map<number, Group>(), used = new Set<number>();
+    for (const candidate of candidates) {
+        if (matches.has(candidate.next) || used.has(candidate.old)) continue;
+        matches.set(candidate.next, previous[candidate.old]); used.add(candidate.old);
+    }
+    const groups = runs.map((run, index) => {
+        const prior = matches.get(index);
+        return { key: prior?.key ?? nextKey++, entries: run,
+            selected: run.some(entry => entry.id === prior?.selected) ? prior!.selected : run[0].id };
+    });
+    return { entries, groups, nextKey };
+}
+
+type FocusSnapshot = { control: Element; group: string | null } | null;
+/** React's pre-mutation snapshot also covers a connected node blurred by a DOM move/removal. */
+class GuidanceList extends Component<{ children: ReactNode; label: string }, object, FocusSnapshot> {
+    private readonly list = { current: null as HTMLUListElement | null };
+    focusedGroup() {
+        const active = document.activeElement;
+        return this.list.current?.contains(active) ? active?.closest('[data-guidance-group]')?.getAttribute('data-guidance-group') : undefined;
+    }
+    getSnapshotBeforeUpdate(): FocusSnapshot {
+        const control = document.activeElement;
+        return control && this.list.current?.contains(control)
+            ? { control, group: this.focusedGroup() ?? null } : null;
+    }
+    componentDidUpdate(_props: unknown, _state: unknown, snapshot: FocusSnapshot) {
+        if (!snapshot || !document.hasFocus() || document.activeElement !== document.body) return;
+        const list = this.list.current;
+        const group = [...list?.querySelectorAll<HTMLElement>('[data-guidance-group]') ?? []]
+            .find(node => node.dataset.guidanceGroup === snapshot.group);
+        const target = snapshot.control instanceof HTMLElement && list?.contains(snapshot.control)
+            ? snapshot.control : group?.querySelector<HTMLElement>('[data-guidance-content]')
+                ?? list?.querySelector<HTMLElement>('[data-guidance-content]') ?? list;
+        target?.focus({ preventScroll: true });
+    }
+    render() {
+        return <Box ref={this.list} component="ul" tabIndex={-1} aria-label={this.props.label}
+            sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2 }}>{this.props.children}</Box>;
+    }
+}
+
 /** Stacked, colour-coded guidance entries for the contextual aside (DESIGN.md › Guidance Stack). */
 export function GuidanceStack({ title, entries, emptyText = 'Nothing else needs your attention.', headingLevel = 'h2', titleId }: GuidanceStackProps) {
-    const groups: GuidanceEntryData[][] = [];
-    for (const entry of entries) {
-        const prior = groups.at(-1);
-        if (entry.group && prior?.[0].group === entry.group && prior[0].tone === entry.tone) prior.push(entry);
-        else groups.push([entry]);
+    const list = useRef<GuidanceList>(null);
+    const [snapshot, setSnapshot] = useState(() => reconcileGroups([], entries, 0));
+    let current = snapshot;
+    if (snapshot.entries !== entries) {
+        const focused = list.current?.focusedGroup();
+        current = reconcileGroups(snapshot.groups, entries, snapshot.nextKey, focused == null ? undefined : Number(focused));
+        setSnapshot(current);
     }
-    const occurrences = new Map<string, number>();
     return <Box>
         {title && <Typography component={headingLevel} variant="h2" id={titleId} sx={{ mb: 3 }}>{title}</Typography>}
-        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2 }}>
-            {groups.map(group => {
-                const family = group[0].group ? `${group[0].group}|${group[0].tone}` : `entry|${group[0].id}`;
-                const occurrence = occurrences.get(family) ?? 0; occurrences.set(family, occurrence + 1);
-                return <GuidanceGroup key={`${family}|${occurrence}`} entries={group} />;
-            })}
+        <GuidanceList ref={list} label={title ?? 'Guidance'}>
+            {current.groups.map(group => <GuidanceGroup key={group.key} group={group} onSelect={selected => {
+                setSnapshot(value => ({ ...value, groups: value.groups.map(item => item.key === group.key ? { ...item, selected } : item) }));
+            }} />)}
             {entries.length === 0 && <Box component="li" sx={{ border: `1.5px dashed ${roles.line.strong}`, borderRadius: `${radius.lg}px`, px: 2.5, py: 2.5, textAlign: 'center', color: 'text.secondary' }}>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>{emptyText}</Typography>
             </Box>}
-        </Box>
+        </GuidanceList>
     </Box>;
 }
 
 /** Local card navigation never reads a resource or changes its server page. No timed rotation. */
-function GuidanceGroup({ entries }: { entries: GuidanceEntryData[] }) {
-    const [selected, setSelected] = useState(entries[0].id);
+function GuidanceGroup({ group, onSelect }: { group: Group; onSelect: (id: string) => void }) {
+    const { entries, selected } = group, panelId = useId();
     const index = Math.max(0, entries.findIndex(entry => entry.id === selected));
-    const panelId = useId(), panel = useRef<HTMLDivElement>(null);
-    const focusedControl = useRef<HTMLElement | null>(null);
-    const navigation = useRef<HTMLElement>(null), removingControl = useRef<HTMLElement | null>(null);
-    const navigationRef = useCallback((node: HTMLElement | null) => {
-        if (!node && navigation.current?.contains(focusedControl.current)) removingControl.current = focusedControl.current;
-        navigation.current = node;
-    }, []);
-    useLayoutEffect(() => {
-        const relinquish = (event: Event) => {
-            if (event.target !== focusedControl.current) focusedControl.current = null;
-        };
-        const blur = () => { focusedControl.current = null; };
-        const relinquishBlur = (event: FocusEvent) => {
-            if (event.target === focusedControl.current && focusedControl.current?.isConnected
-                && removingControl.current !== focusedControl.current) focusedControl.current = null;
-        };
-        document.addEventListener('focusin', relinquish);
-        document.addEventListener('pointerdown', relinquish, true);
-        document.addEventListener('focusout', relinquishBlur, true);
-        window.addEventListener('blur', blur);
-        return () => {
-            document.removeEventListener('focusin', relinquish);
-            document.removeEventListener('pointerdown', relinquish, true);
-            document.removeEventListener('focusout', relinquishBlur, true);
-            window.removeEventListener('blur', blur);
-        };
-    }, []);
-    useLayoutEffect(() => {
-        if (!entries.some(entry => entry.id === selected)) setSelected(entries[0].id);
-        removingControl.current = null;
-        if (focusedControl.current && !focusedControl.current.isConnected) {
-            focusedControl.current = null;
-            if (document.hasFocus() && document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
-        }
-    });
-    return <GuidanceEntry entry={entries[index]} contentId={panelId} contentRef={panel}
-        navigation={entries.length > 1 && <Box ref={navigationRef} component="nav" aria-label={`${entries[0].group} entries`}
-            onFocusCapture={event => { focusedControl.current = event.target as HTMLElement; }}
+    return <GuidanceEntry entry={entries[index]} contentId={panelId} groupId={group.key}
+        navigation={entries.length > 1 && <Box component="nav" aria-label={`${entries[0].group} entries`}
             sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', mt: 1,
                 '& [aria-disabled="true"]': { color: 'text.disabled' } }}>
             <Button aria-label="Previous entry" aria-controls={panelId} aria-disabled={index === 0}
-                onClick={() => { if (index > 0) setSelected(entries[index - 1].id); }} startIcon={<PresentationIcon name="chevron-left" />}>Previous</Button>
+                onClick={() => { if (index > 0) onSelect(entries[index - 1].id); }} startIcon={<PresentationIcon name="chevron-left" />}>Previous</Button>
             <Typography role="status" variant="caption"><span className="cm-visually-hidden">{entries[index].type}. </span>{index + 1} of {entries.length}</Typography>
             <Button aria-label="Next entry" aria-controls={panelId} aria-disabled={index === entries.length - 1}
-                onClick={() => { if (index + 1 < entries.length) setSelected(entries[index + 1].id); }} endIcon={<PresentationIcon name="chevron-right" />}>Next</Button>
+                onClick={() => { if (index + 1 < entries.length) onSelect(entries[index + 1].id); }} endIcon={<PresentationIcon name="chevron-right" />}>Next</Button>
         </Box>} />;
 }
 
-export function GuidanceEntry({ entry, component = 'li', navigation, contentId, contentRef }: {
+export function GuidanceEntry({ entry, component = 'li', navigation, contentId, contentRef, groupId }: {
     entry: GuidanceEntryData; component?: 'li' | 'div'; navigation?: ReactNode; contentId?: string;
-    contentRef?: Ref<HTMLDivElement>;
+    contentRef?: Ref<HTMLDivElement>; groupId?: number;
 }) {
     const motionPolicy = useTheme().motion?.reducedMotion;
     const animate = motionPolicy !== 'always';
     const tone = tones[entry.tone];
-    return <Box component={component} data-card={entry.action ? 'guidance-action' : 'guidance-info'} data-guidance-tone={entry.tone} data-guidance-surface={entry.tone} data-guidance-intensity="tint" sx={{ ...cardHoverSx(!!entry.action, motionPolicy), bgcolor: tone.tint, borderRadius: `${radius.lg}px`, p: 2, minWidth: 0 }}>
-        <Box id={contentId} ref={contentRef} tabIndex={contentId ? -1 : undefined} sx={{ minWidth: 0 }}>
+    return <Box component={component} data-guidance-group={groupId} data-card={entry.action ? 'guidance-action' : 'guidance-info'} data-guidance-tone={entry.tone} data-guidance-surface={entry.tone} data-guidance-intensity="tint" sx={{ ...cardHoverSx(!!entry.action, motionPolicy), bgcolor: tone.tint, borderRadius: `${radius.lg}px`, p: 2, minWidth: 0 }}>
+        <Box id={contentId} ref={contentRef} data-guidance-content={contentId ? true : undefined} tabIndex={contentId ? -1 : undefined} sx={{ minWidth: 0 }}>
         {/* A long meta (a course title) wraps to its own line instead of squeezing the type label. */}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.25, rowGap: .25, px: .5, mb: 1.5, minHeight: 28 }}>
             <PresentationIcon name={entry.icon} sx={{ fontSize: 20, color: tone.strong }} />

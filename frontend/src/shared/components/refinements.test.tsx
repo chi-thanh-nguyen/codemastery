@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appTheme, codePalette, themeRoles } from '../../app/theme/theme';
+import { appTheme, codePalette, presentationTokens, radius, roles, themeRoles } from '../../app/theme/theme';
 import { CodeBlock } from './CodeBlock';
 import { GuidanceStack, type GuidanceEntryData } from './GuidanceStack';
 import { PagedGuidanceGroup } from './PagedGuidanceGroup';
@@ -14,11 +14,26 @@ import { LandingFooter, LandingRestoringView } from '../../features/catalogue/pa
 import { LandingPage } from '../../features/catalogue/pages/LandingPage';
 import { PathSpine, type SpineNode } from './PathSpine';
 import { NotificationItem, notificationPresentation } from '../../features/interaction/components/NotificationItem';
+import { tokenizeCode } from './codeHighlight.worker';
+import { LessonContent, LiveLessonContent } from '../../features/learning/components/LessonContent';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+/** Exercise the real grammar/AST path; real worker scheduling and responsiveness are browser-checked. */
+class GrammarWorker {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    onmessageerror: ((event: Event) => void) | null = null;
+    terminated = false;
+    postMessage({ id, code, language }: { id: number; code: string; language: string }) {
+        queueMicrotask(() => {
+            if (!this.terminated) this.onmessage?.(new MessageEvent('message', { data: { id, tree: tokenizeCode(code, language) } }));
+        });
+    }
+    terminate() { this.terminated = true; }
+}
 let host: HTMLDivElement, root: ReturnType<typeof createRoot>;
-beforeEach(() => { host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); });
+beforeEach(() => { vi.stubGlobal('Worker', GrammarWorker); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const render = async (node: React.ReactNode) => act(async () => { root.render(<MemoryRouter><ThemeProvider theme={appTheme} defaultMode="light" storageManager={null}>{node}</ThemeProvider></MemoryRouter>); await import('./codeHighlight'); });
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (node: HTMLElement) => act(async () => node.click());
@@ -27,6 +42,49 @@ const row = (id: string, group = 'Recommendations', tone: GuidanceEntryData['ton
 });
 
 describe('PR344 explicit guidance groups', () => {
+    it('keeps a later same-family group selected when an earlier group is removed', async () => {
+        const separator = row('separator', 'Deadlines', 'butter');
+        await render(<GuidanceStack entries={[row('a'), row('b'), separator, row('c'), row('d')]} />);
+        await click(host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]')[1]);
+        const next = host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]')[1]; next.focus();
+        await render(<GuidanceStack entries={[row('c'), row('d')]} />);
+        expect(host.textContent).toContain('Reason d');
+        expect(document.activeElement).toBe(next);
+    });
+    it('moves a split group identity with its surviving selected entry', async () => {
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c'), row('d')]} />);
+        await click(button('Next entry')); await click(button('Next entry')); await click(button('Next entry'));
+        const next = button('Next entry'); next.focus();
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('separator', 'Deadlines', 'butter'), row('c'), row('d')]} />);
+        expect([...host.querySelectorAll('[data-guidance-body]')].map(el => el.textContent)).toEqual(['Reason a', 'Reason separator', 'Reason d']);
+        expect(document.activeElement).toBe(next);
+        expect(next.closest('li')?.textContent).toContain('Reason d');
+    });
+    it('retains the focused selection when two same-family groups merge', async () => {
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('separator', 'Deadlines', 'butter'), row('c'), row('d')]} />);
+        const next = host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]')[1];
+        await click(next); next.focus();
+        await render(<GuidanceStack entries={[row('a'), row('b'), row('c'), row('d')]} />);
+        expect(host.textContent).toContain('Reason d'); expect(document.activeElement).toBe(next);
+    });
+    it('retains both selected identities when disjoint same-family groups exchange positions', async () => {
+        const separator = row('separator', 'Deadlines', 'butter');
+        await render(<GuidanceStack entries={[row('a'), row('b'), separator, row('c'), row('d')]} />);
+        for (const next of host.querySelectorAll<HTMLButtonElement>('button[aria-label="Next entry"]')) await click(next);
+        await render(<GuidanceStack entries={[row('c'), row('d'), separator, row('a'), row('b')]} />);
+        expect([...host.querySelectorAll('[data-guidance-body]')].map(el => el.textContent)).toEqual(['Reason d', 'Reason separator', 'Reason b']);
+    });
+    it('recovers an owned action removed by incoming data, including an entire group', async () => {
+        vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        await render(<GuidanceStack entries={[row('a'), row('b')]} />);
+        host.querySelector<HTMLAnchorElement>('a')!.focus();
+        await render(<GuidanceStack entries={[{ ...row('a'), action: undefined }, row('b')]} />);
+        expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+        await render(<GuidanceStack entries={[row('a')]} />); host.querySelector<HTMLAnchorElement>('a')!.focus();
+        await render(<GuidanceStack entries={[]} />);
+        expect(document.activeElement).not.toBe(document.body);
+        expect(document.activeElement?.textContent).toContain('Nothing else needs your attention.');
+    });
     it('retains surviving selection and focus when the first entry disappears', async () => {
         await render(<GuidanceStack entries={[row('a'), row('b'), row('c')]} />);
         await click(button('Next entry')); await click(button('Next entry'));
@@ -126,6 +184,64 @@ describe('PR344 F-J presentation invariants',()=>{
 });
 
 describe('PR344 syntax and source fidelity', () => {
+    it('opts Lesson body/text materials and preview into 80ch while preserving the shared Markdown default', async () => {
+        await render(<><LiveLessonContent markdown="Lesson body prose." materials={[{ id: 'text', title: 'Text material', publicationStatus: 'published', materialType: 'text', textContent: 'Lesson material prose.' }]}
+            download={vi.fn()} isCurrent={() => true} /><MarkdownRenderer markdown="Assignment or authoring prose." />
+            <LessonContent blocks={[{ kind: 'paragraph', text: 'Lesson preview prose.' }]} /></>);
+        expect([...host.querySelectorAll('[data-markdown] > p')].map(p => getComputedStyle(p).maxWidth)).toEqual([presentationTokens.lessonProseMeasure, presentationTokens.lessonProseMeasure, '70ch']);
+        const preview = [...host.querySelectorAll('p')].find(p => p.textContent === 'Lesson preview prose.')!;
+        expect(getComputedStyle(preview).maxWidth).toBe(presentationTokens.lessonProseMeasure);
+    });
+    it('uses the specified filled Markdown quote surface without a colored border', async () => {
+        await render(<MarkdownRenderer markdown="> A quoted explanation." />);
+        const quote = host.querySelector('blockquote')!, style = getComputedStyle(quote);
+        expect(quote.textContent).toBe('A quoted explanation.');
+        expect(style.backgroundColor).toBe(roles.bg.fill); expect(style.borderRadius).toBe(`${radius.sm}px`);
+        expect(Number.parseFloat(style.borderLeftWidth) || 0).toBe(0);
+    });
+    it.each(['missing', 'startup error', 'message error', 'timeout'])('keeps the source intact on worker %s', async failure => {
+        const { HighlightedCode } = await import('./codeHighlight');
+        const workers: GrammarWorker[] = [];
+        vi.stubGlobal('Worker', failure === 'missing' ? undefined : class extends GrammarWorker {
+            constructor() { super(); workers.push(this); }
+            postMessage() { /* The test owns completion. */ }
+        });
+        vi.useFakeTimers();
+        try {
+            await render(<pre><HighlightedCode code="const intact = 1;" language="js" /></pre>);
+            expect(host.querySelector('pre')?.textContent).toBe('const intact = 1;');
+            await act(async () => {
+                if (failure === 'startup error') workers[0].onerror?.(new Event('error'));
+                if (failure === 'message error') workers[0].onmessageerror?.(new Event('messageerror'));
+                if (failure === 'timeout') vi.advanceTimersByTime(1000);
+            });
+            expect(host.querySelector('pre')?.textContent).toBe('const intact = 1;'); expect(host.querySelector('span')).toBeNull();
+            if (workers.length) expect(workers[0].terminated).toBe(true);
+        } finally { vi.useRealTimers(); }
+    });
+    it('serializes grammar work, cancels queued/unmounted jobs and ignores superseded messages', async () => {
+        const { HighlightedCode } = await import('./codeHighlight');
+        const workers: Array<GrammarWorker & { jobs: Array<{ id: number; code: string; language: string }> }> = [];
+        vi.stubGlobal('Worker', class extends GrammarWorker {
+            jobs: Array<{ id: number; code: string; language: string }> = [];
+            constructor() { super(); workers.push(this); }
+            postMessage(job: typeof this.jobs[number]) { this.jobs.push(job); }
+        });
+        const view = (code: string, queued: boolean) => <><pre><HighlightedCode code={code} language="js" /></pre>
+            {queued && <pre><HighlightedCode code="queued" language="js" /></pre>}</>;
+        await render(view('old', true)); expect(workers).toHaveLength(1); expect(workers[0].jobs).toHaveLength(1);
+        await render(view('old', false)); // Cancelling the waiting sample creates no worker.
+        expect(workers).toHaveLength(1);
+        await render(view('new', false)); expect(workers[0].terminated).toBe(true); expect(workers).toHaveLength(2);
+        await act(async () => workers[0].onmessage?.(new MessageEvent('message', { data: { id: workers[0].jobs[0].id, tree: [{ type: 'text', value: 'old' }] } })));
+        expect(host.querySelector('pre')?.textContent).toBe('new');
+        await act(async () => workers[1].onmessage?.(new MessageEvent('message', { data: { id: workers[1].jobs[0].id, tree: [{ type: 'element', tagName: 'span', properties: { className: ['hljs-keyword'] }, children: [{ type: 'text', value: 'new' }] }] } })));
+        expect(host.querySelector('.hljs-keyword')?.textContent).toBe('new'); expect(workers[1].terminated).toBe(true);
+        await render(view('unmounted', false)); const last = workers.at(-1)!;
+        await render(null); expect(last.terminated).toBe(true);
+        await act(async () => last.onmessage?.(new MessageEvent('message', { data: { id: last.jobs[0].id, tree: [{ type: 'text', value: 'unmounted' }] } })));
+        expect(host.querySelector('pre')).toBeNull();
+    });
     it.each(['failure', 'unexpected node', 'source mismatch'])('falls back to intact text on highlighter %s', async kind => {
         vi.doMock('lowlight', () => ({ createLowlight: () => ({ registerAlias: () => undefined, registered: () => true,
             highlight: () => {
@@ -134,7 +250,10 @@ describe('PR344 syntax and source fidelity', () => {
                     : [{ type: 'element', tagName: 'img', properties: { src: 'https://evil.test' }, children: [{ type: 'text', value: 'source' }] }] };
             } }) }));
         vi.resetModules();
-        try { const { highlightCode } = await import('./codeHighlight'); expect(highlightCode('source', 'js')).toBe('source'); }
+        try {
+            const { tokenizeCode } = await import('./codeHighlight.worker'), { renderCode } = await import('./codeHighlight');
+            expect(renderCode('source', tokenizeCode('source', 'js'))).toBe('source');
+        }
         finally { vi.doUnmock('lowlight'); vi.resetModules(); }
     });
     it.each([

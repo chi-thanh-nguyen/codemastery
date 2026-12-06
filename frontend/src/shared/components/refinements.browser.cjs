@@ -9,7 +9,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
     const near = (a, b, label) => assert(Math.abs(a - b) < 1.5, `${label}: ${a} vs ${b}`);
     const run = async (name, width, preference, role, body) => {
         if (caseFilter && !name.includes(caseFilter)) return;
-        const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+        const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width <= 390, colorScheme: 'dark', reducedMotion: 'reduce' });
         const api = createExploratoryApi(role, { recommendedPractice: true }), requests = [], external = [], assets = [];
         await context.addInitScript(value => {
             localStorage.setItem('codemastery.theme', value);
@@ -42,6 +42,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             await run(`public password ${width} ${preference}`, width, preference, null, async ({ page, open, assets }) => {
                 await open('/'); await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor(); const footer = page.getByRole('contentinfo'); await footer.scrollIntoViewIfNeeded();
                 assert.equal(await footer.count(), 1); assert.equal(await footer.getByRole('link').count(), 6);
+                const targets=await footer.getByRole('link').evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return{label:el.textContent,width:r.width,height:r.height};}));
+                assert(targets.every(target=>target.width>=44&&target.height>=44),`footer targets: ${JSON.stringify(targets)}`);
                 await noOverflow(page); await page.screenshot({ path: path.join(dir, `footer-${width}-${preference}.png`), fullPage: true });
                 for (const route of [390, 1440].includes(width) ? ['/login', '/register', '/reset-password#token=' + 'A'.repeat(43)] : ['/login']) {
                     await open(route); assert.equal(await page.getByRole('contentinfo').count(), 0);
@@ -56,12 +58,12 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     }
                     await noOverflow(page);
                 }
-                assert(!assets.some(value=>value.includes('/codeHighlight-')),'public and auth surfaces do not load syntax grammars');
+                assert(!assets.some(value=>value.includes('/codeHighlight')),'public and auth surfaces do not load syntax adapters or grammar workers');
                 return { width, preference };
             });
             await run(`lesson guidance ${width} ${preference}`, width, preference, 'Learner', async ({ page, api, requests, open }) => {
                 const { ids } = api, code = 'const message = "' + 'source '.repeat(70) + '";\n// preserved comment\n\tconsole.log(message);';
-                api.lesson.contentMarkdown = '# Reading\n\n' + 'A prose paragraph about programming. '.repeat(35) + '\n\n```js\n' + code + '\n```\n\n| Name | Detail |\n| --- | --- |\n| long | ' + 'table-content-'.repeat(100) + ' |\n\n' + 'A final reading paragraph.\n\n'.repeat(40);
+                api.lesson.contentMarkdown = '# Reading\n\n' + 'A prose paragraph about programming. '.repeat(35) + '\n\n- ' + 'A list item about program structure. '.repeat(25) + '\n\n```js\n' + code + '\n```\n\n| Name | Detail |\n| --- | --- |\n| long | ' + 'table-content-'.repeat(100) + ' |\n\n' + '> A quoted explanation.\n\n' + 'unbroken'.repeat(80) + '\n\n' + 'A final reading paragraph.\n\n'.repeat(40);
                 api.lesson.materials.push({ id: '00000000-0000-4000-8011-000000000099', title: 'Video material', publicationStatus: 'published', materialType: 'external_video', externalVideoUrl: 'https://www.youtube-nocookie.com/embed/abc123' });
                 await open(`/courses/${ids.course}/lessons/${ids.lesson}`);
                 const article = page.locator('main article'), pre = article.locator('pre').first(); await pre.waitFor(); await pre.locator('.hljs-keyword').first().waitFor();
@@ -70,23 +72,56 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 assert.equal(await pre.locator('.hljs-comment').first().evaluate(el => getComputedStyle(el).color), 'rgb(106, 153, 85)');
                 const m = await article.evaluate(el => {
                     const r = el.getBoundingClientRect(), grid = el.parentElement, g = grid.getBoundingClientRect(), s = getComputedStyle(grid), columns = s.gridTemplateColumns.split(' ').map(Number.parseFloat);
-                    const left = columns.length > 1 ? g.left + columns[0] + Number.parseFloat(s.columnGap) : g.left, p = el.querySelector('p').getBoundingClientRect(), b = el.querySelector('[aria-label="Lesson actions"]').getBoundingClientRect();
-                    return { width: r.width, track: g.right - left, left: r.left, right: r.right, prose: p.width, barLeft: b.left, barRight: b.right };
+                    const left = columns.length > 1 ? g.left + columns[0] + Number.parseFloat(s.columnGap) : g.left;
+                    const paragraph=el.querySelector('[data-markdown="lesson"] > p'),p=paragraph.getBoundingClientRect(),b=el.querySelector('[aria-label="Lesson actions"]').getBoundingClientRect();
+                    const probe=document.createElement('i');probe.style.cssText='position:absolute;width:80ch;height:0';paragraph.append(probe);const cap=probe.getBoundingClientRect().width;probe.remove();
+                    const material=el.querySelector('section[aria-label="Worked examples"] [data-markdown="lesson"] > p').getBoundingClientRect();
+                    return { width: r.width, track: g.right - left, left: r.left, right: r.right, prose: p.width,proseLeft:p.left,proseCap:cap,materialProse:material.width,rich:el.querySelector('pre').getBoundingClientRect().width, barLeft: b.left, barRight: b.right };
                 });
                 near(m.width, Math.min(1120, m.track), 'reader uses available width'); near(m.barLeft, m.left, 'bar left'); near(m.barRight, m.right, 'bar right');
+                near(m.prose,Math.min(m.width,m.proseCap),'actual Lesson prose uses bounded 80ch');near(m.materialProse,m.prose,'text-material prose shares the Lesson measure');
+                near(m.proseLeft,m.left,'prose and rich content keep their left edge');near(m.rich,m.width,'code retains full rich-content width');
                 if (width === 1440) assert(m.width > 1000 && m.prose < m.width, 'wide rich content, measured prose');
                 assert(await pre.evaluate(el => el.scrollWidth > el.clientWidth));
                 const cell=await article.locator('td > div').last().evaluate(el=>({width:el.getBoundingClientRect().width,max:Number.parseFloat(getComputedStyle(el).maxWidth)}));
                 assert(cell.width<=cell.max+1,'table content obeys its 70ch maximum');
+                const quote=await article.locator('blockquote').evaluate(el=>{
+                    const probe=document.createElement('i');probe.style.backgroundColor='var(--mui-palette-roles-bg-fill)';el.append(probe);
+                    const style=getComputedStyle(el),expected=getComputedStyle(probe).backgroundColor;probe.remove();
+                    return{background:style.backgroundColor,expected,border:Number.parseFloat(style.borderLeftWidth),radius:Number.parseFloat(style.borderRadius)};
+                });
+                assert.equal(quote.background,quote.expected);assert.equal(quote.border,0);assert(quote.radius>0,'Markdown quote follows the filled rounded design surface');
                 await pre.scrollIntoViewIfNeeded(); await page.getByRole('button', { name: 'Copy code', exact: true }).first().click(); await page.waitForFunction(value=>window.__copiedCode===value,code); assert.equal(await page.evaluate(() => window.__copiedCode), code);
                 assert.equal(await pre.evaluate(el => getComputedStyle(el.parentElement).backgroundColor), 'rgb(31, 31, 31)');
                 const nav = page.getByRole('navigation', { name: 'Recommendations entries' }); await nav.scrollIntoViewIfNeeded();
                 const before = requests.length, next = nav.getByRole('button', { name: 'Next entry' }); await next.focus(); await next.press('Enter');
                 await page.getByText('Recommended practice', { exact: true }).waitFor(); assert.equal(requests.length, before, 'no local navigation request'); assert(await next.evaluate(el => el === document.activeElement));
                 assert.equal(await page.getByRole('link', { name: 'Start practice', exact: true }).getAttribute('href'), `/courses/${ids.course}/quizzes/${ids.quiz}`);
+                if([320,1440].includes(width)){
+                    await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+                    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await noOverflow(page);
+                    const escaped=await article.evaluate(el=>{const r=el.getBoundingClientRect();return[...el.querySelectorAll('[data-markdown="lesson"] p,[data-markdown="lesson"] > ul,[data-markdown="lesson"] > blockquote')].filter(node=>{const b=node.getBoundingClientRect();return b.left<r.left-1||b.right>r.right+1;}).length;});
+                    assert.equal(escaped,0,'enlarged Lesson prose remains inside the reader');
+                    await page.evaluate(()=>document.documentElement.style.fontSize='');
+                }
                 await noOverflow(page); await page.evaluate(() => scrollTo(0, 0)); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))); await page.screenshot({ path: path.join(dir, `lesson-${width}-${preference}.png`), fullPage: true }); return m;
             });
         }
+        for(const role of ['Learner','Instructor'])await run(`prose isolation ${role}`,1440,'light',role,async({page,api,open})=>{
+            if(role==='Learner')await open(`/courses/${api.ids.course}/assignments/${api.ids.assignment}`);
+            else{
+                await open(`/teach/courses/${api.ids.course}/lessons/${api.ids.lesson}`);
+                await page.getByRole('button',{name:'Preview',exact:true}).click();
+            }
+            const markdown=page.locator('main [data-markdown="standard"]').first();await markdown.waitFor();
+            assert.equal(await page.locator('main [data-markdown="lesson"]').count(),0,'non-Reader consumers do not opt into the Lesson measure');
+            const measure=await markdown.evaluate(el=>{
+                const p=el.querySelector('p'),probe=document.createElement('i');probe.style.cssText='position:absolute;width:70ch;height:0';p.append(probe);
+                const result={width:p.getBoundingClientRect().width,available:el.getBoundingClientRect().width,cap:probe.getBoundingClientRect().width};probe.remove();return result;
+            });
+            near(measure.width,Math.min(measure.available,measure.cap),'shared Markdown stays at bounded 70ch');
+            return{...measure,...await noOverflow(page)};
+        });
         for(const [width,preference] of [[320,'light'],[390,'dark'],[768,'system'],[1024,'light'],[1200,'dark'],[1440,'system']]) {
             await run(`FJ surfaces ${width} ${preference}`,width,preference,'Learner',async({page,api,open,requests})=>{
                 api.base.state.restore=false;
@@ -98,6 +133,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 api.base.state.restore=true;
                 const {ids}=api,c=`/api/courses/${ids.course}`;
                 let done=false,skipped=false,finish;
+                const heldCompletion=new Promise(resolve=>{finish=resolve;});
+                try {
                 const lessonIds=[1,2,3].map(n=>`00000000-0000-4000-8003-${String(n).padStart(12,'0')}`);
                 const progress=()=>({courseId:ids.course,title:'Introduction to Programming',membershipStatus:'active',completedLessons:done||skipped?1:0,totalLessons:3,progressPercentage:done||skipped?33:0,isComplete:false,nextLessonId:lessonIds[done||skipped?1:0],lessons:lessonIds.map((lessonId,i)=>({lessonId,completed:i===0&&(done||skipped),masterySkipped:i===0&&skipped}))});
                 await page.route('**/api/**',async route=>{
@@ -105,7 +142,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     if(p.startsWith('/api/me/notifications/')&&route.request().method()==='PUT')return api.base.handle(route);
                     if(p===`${c}/progress`)return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(progress())});
                     if(p===`${c}/adaptive-guidance`)return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({courseId:ids.course,adaptiveEnabled:true,placementOffered:false,placementQuizId:null,currentRecommendation:{type:'remedial',targetLessonId:ids.lesson,reason:'Review this example.',recommendedAt:'2026-12-06T08:00:00Z',targetCompleted:done||skipped},lessons:lessonIds.map(lessonId=>({lessonId,unmasteredPrerequisiteSkillIds:[]}))})});
-                    if(p===`${c}/lessons/${ids.lesson}/completion`){await new Promise(resolve=>{finish=resolve;});done=true;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(progress())});}
+                    if(p===`${c}/lessons/${ids.lesson}/completion`){await heldCompletion;done=true;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(progress())});}
                     return route.fallback();
                 });
                 api.lesson.materials.push({id:'00000000-0000-4000-8011-000000000099',title:'Video material',publicationStatus:'published',materialType:'external_video',externalVideoUrl:'https://www.youtube-nocookie.com/embed/abc123'});
@@ -143,8 +180,88 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await page.locator('[data-notification-type="CONTENT"][data-notification-read="true"]').waitFor();
                 assert(await page.locator('#notification-updates').evaluate(el=>el===document.activeElement),'keyboard read keeps stable results focus');
                 return {initial,saving,completed,counted,edges,rows};
+                } finally { finish(); }
             });
         }
+        await run('password touch and shared visibility',390,'dark',null,async({page,open})=>{
+            for(const route of ['/login','/register','/reset-password#token='+'A'.repeat(43)]){
+                await open(route);
+                const fields=page.locator('input[autocomplete$="password"]');
+                for(const field of await fields.all()){
+                    await field.fill('A valid long password 42');await field.focus();
+                    const toggle=field.locator('..').getByRole('button');
+                    await toggle.tap();assert(await field.evaluate(el=>el===document.activeElement),'touch toggle retains input focus');
+                    assert.deepEqual(await fields.evaluateAll(nodes=>nodes.map(el=>el.type)),Array(await fields.count()).fill('text'));
+                    await toggle.tap();assert.equal(await field.getAttribute('type'),'password');
+                }
+            }
+            return noOverflow(page);
+        });
+        for(const [width,preference] of [[390,'dark'],[1440,'light']])await run(`Path Spine all-completed and non-contiguous ${width}`,width,preference,'Learner',async({page,api,open})=>{
+            const lessons=[1,2,3].map(n=>`00000000-0000-4000-8003-${String(n).padStart(12,'0')}`);
+            let mask=[true,true,true];
+            await page.route('**/api/courses/*/progress',route=>{
+                const count=mask.filter(Boolean).length;
+                return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({courseId:api.ids.course,title:'Introduction to Programming',membershipStatus:'active',completedLessons:count,totalLessons:3,progressPercentage:Math.floor(count/3*100),isComplete:count===3,nextLessonId:lessons.find((_,i)=>!mask[i])??null,lessons:lessons.map((lessonId,i)=>({lessonId,completed:mask[i],masterySkipped:false}))})});
+            });
+            const captures=[];
+            for(const completed of [[true,true,true],[true,false,true],[false,true,false]]){
+                mask=completed;await open(`/courses/${api.ids.course}/learn`);await page.locator('[data-path-segment]').first().waitFor();
+                const measure=await page.locator('ol[aria-label^="Lessons in"]').evaluateAll(lists=>{
+                    const token=document.createElement('i'),pathToken=document.createElement('i');token.style.color='var(--mui-palette-roles-tone-mint-strong)';pathToken.style.color='var(--mui-palette-roles-accent-path)';lists[0].append(token,pathToken);const mint=getComputedStyle(token).color,blue=getComputedStyle(pathToken).color;token.remove();pathToken.remove();
+                    return{mint,blue,chapters:lists.map(list=>[...list.children].map(row=>{const dot=row.children[row.children.length-2].firstElementChild.getBoundingClientRect();return{node:row.dataset.node,center:dot.x+dot.width/2,segments:[...row.querySelectorAll('[data-path-segment]')].map(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return{side:el.dataset.pathSegment,left:r.x,right:r.right,top:r.y,bottom:r.bottom,color:s.backgroundColor,image:s.backgroundImage};})};}))};
+                });
+                assert.equal(measure.chapters.flat().length,3);
+                let ordinal=0;
+                for(const rows of measure.chapters)for(let i=0;i<rows.length;i++,ordinal++){
+                    const row=rows[i];assert.equal(row.node==='done',completed[ordinal],'node completion comes from the authoritative progress mask');
+                    assert.equal(row.segments.length,Number(i>0)+Number(i<rows.length-1),'no stray segment crosses a chapter boundary');
+                    for(const segment of row.segments){const start=segment.side==='incoming'?ordinal-1:ordinal;near((segment.left+segment.right)/2,row.center,'connector is centred on node');
+                        if(completed[start]){assert.equal(segment.image,'none');assert.equal(segment.color,measure.mint);}else assert(segment.image.includes(measure.blue),`unfinished edge uses blue dash: ${JSON.stringify({segment,blue:measure.blue,completed,start})}`);}
+                    if(i<rows.length-1){const outgoing=row.segments.find(s=>s.side==='outgoing'),incoming=rows[i+1].segments.find(s=>s.side==='incoming');near(outgoing.bottom,incoming.top,'completed/dashed halves are continuous');near(outgoing.left,incoming.left,'incoming/outgoing align');}
+                }
+                captures.push(measure);
+            }
+            return captures;
+        });
+        await run('syntax worker responsiveness and cancellation',390,'dark','Learner',async({page,api,open})=>{
+            await page.addInitScript(()=>{
+                const NativeWorker=Worker;
+                window.__syntaxWork={started:0,active:0,maxActive:0,gap:0};
+                window.Worker=class extends NativeWorker {
+                    stopped=false;
+                    constructor(...args){super(...args);const s=window.__syntaxWork;s.started++;s.active++;s.maxActive=Math.max(s.maxActive,s.active);}
+                    terminate(){if(!this.stopped){this.stopped=true;window.__syntaxWork.active--;}super.terminate();}
+                };
+                let prior=performance.now();setInterval(()=>{const now=performance.now();if(window.__syntaxWork.active)window.__syntaxWork.gap=Math.max(window.__syntaxWork.gap,now-prior);prior=now;},20);
+            });
+            const source='a'.repeat(49_000);
+            api.lesson.contentMarkdown=['ts','csharp','cpp','c'].map(language=>'```'+language+'\n'+source+'\n```').join('\n\n')+'\n\n```js\nconst ready = 1;\n```';
+            await open(`/courses/${api.ids.course}/lessons/${api.ids.lesson}`);
+            await page.waitForFunction(()=>window.__syntaxWork.active>0);
+            await page.getByRole('button',{name:'Course outline',exact:true}).click({timeout:1000});
+            await page.getByRole('button',{name:'Close course outline',exact:true}).waitFor({timeout:1000});await page.keyboard.press('Escape');
+            await page.locator('pre .hljs-keyword').waitFor({timeout:15_000});
+            await page.waitForFunction(()=>window.__syntaxWork.started>0&&window.__syntaxWork.active===0);
+            assert.deepEqual(await page.locator('main pre code').allTextContents(),[source,source,source,source,'const ready = 1;']);
+            const work=await page.evaluate(()=>window.__syntaxWork);
+            assert.equal(work.maxActive,1,'grammar jobs share a single active worker');
+            assert(work.gap<1000,`UI thread stayed responsive: ${JSON.stringify(work)}`);
+            await page.getByRole('button',{name:'Copy code',exact:true}).first().click();assert.equal(await page.evaluate(()=>window.__copiedCode),source);
+            await page.reload();await page.waitForFunction(()=>window.__syntaxWork.active>0);
+            await page.getByRole('link',{name:'Introduction to Programming',exact:true}).click();
+            await page.waitForFunction(()=>window.__syntaxWork.active===0);
+            return work;
+        });
+        await run('syntax worker load failure',390,'dark','Learner',async({page,api,open})=>{
+            const source='const intact = "worker unavailable";';api.lesson.contentMarkdown='```js\n'+source+'\n```';
+            const failed=page.waitForEvent('requestfailed',request=>request.url().includes('/codeHighlight.worker-'));
+            await page.route('**/codeHighlight.worker-*.js',route=>route.abort());
+            await open(`/courses/${api.ids.course}/lessons/${api.ids.lesson}`);await failed;
+            assert.equal(await page.locator('main pre code').textContent(),source);
+            await page.getByRole('button',{name:'Copy code',exact:true}).click();assert.equal(await page.evaluate(()=>window.__copiedCode),source);
+            return noOverflow(page);
+        });
         await run('syntax import failure',390,'dark','Learner',async({page,api,open})=>{
             const source='const intact = "<script>plain source</script>";';
             api.lesson.contentMarkdown='```js\n'+source+'\n```';

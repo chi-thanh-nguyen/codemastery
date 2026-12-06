@@ -1110,8 +1110,13 @@ manifest/lockfile versions compatible with lowlight's 11.11.x dependency and Nod
 TypeScript and XML/HTML grammars are registered, including their aliases and the
 current content's `js-nolint` alias. Grammar metadata after the fenced language
 is not executable. Missing/unsupported languages, errors, source mismatch and
-samples over 50,000 UTF-16 units use complete plain text. The limit bounds
-synchronous presentation work, never content storage, display or clipboard text.
+samples over 50,000 UTF-16 units use complete plain text. This size prefilter is
+not a tokenization-time bound. Under the Leader's PR #344 independent-review and
+remediation delegation, tokenization runs in one same-origin module Worker at a
+time, with a 1,000 ms per-job budget including startup. Timeout or worker failure
+terminates that worker and retains plain source; no automatic retry of that sample.
+Unmount/replacement cancels queued or active work. Storage, display and Copy remain
+complete, and no new dependency, remote service, blob URL or code execution is added.
 
 [Lowlight](https://github.com/wooorm/lowlight) supplies a syntax tree. Only text and
 span classes are rendered as React elements; no raw HTML, injected attributes,
@@ -1129,6 +1134,15 @@ language catalogue. The Dark Modern palette is an approximation of grammar scope
 Package licenses are distributed in `frontend/public/code-highlighting-NOTICES.txt`. This is a supporting frontend
 dependency decision, with no architecture, API, data ownership or adaptive change.
 
+**Lesson prose amendment — 6 December 2026.** The Leader's explicit PR #344
+follow-up delegates the Reader measure and supporting implementation. Under
+[DESIGN D19-1](../../DESIGN.md#design-decisions-of-r19-6-december-2026), the Lesson
+owner opts `MarkdownRenderer` into 80ch paragraphs, lists and quotes for its body
+and text materials. The shared default remains 70ch, including assignment and
+authoring previews; table-cell wrappers remain 8ch–70ch and rich content retains
+its column width. This is a presentation refinement only: parsing, source/Copy,
+HTML/URL/image security, API/data ownership and approval gates are unchanged.
+
 ## PR #344 guidance presentation — CT16-GUIDANCE-2026-12-06-r1
 
 **DELEGATED_APPROVED** under the same bounded instruction. Frontend entry adapters
@@ -1144,6 +1158,13 @@ Recommendations and practice can share a Recommendations card; deadlines, result
 replies, each teaching-attention kind and task notices stay distinct. Loading,
 errors and blocking warnings are not converted into hidden entries. Session/route
 ownership still remounts the consumer; server-page changes reset local selection.
+The same independent-review delegation clarifies local identity: surviving entry
+IDs, not family ordinals, match groups. A split follows its surviving selection;
+a merge prefers the focused group's surviving selection, then source order.
+If a focused action/group disappears, the synchronous pre-mutation snapshot
+recovers to its surviving group content, the first remaining group, or the empty
+list. Prior blur, outside interaction, unmount or route replacement grants no
+later focus claim.
 [DESIGN D17-3](../../DESIGN.md#design-decisions-of-r17-6-december-2026) owns controls and focus.
 
 <a id="batch-1-conditional-settings-client-handoff--f1f4"></a>

@@ -11,7 +11,7 @@ import codeVietnamese from './jetbrains-mono-vietnamese-wght.woff2';
 import brandLatin from './poppins-latin-800.woff2';
 
 /**
- * "The Lit Path" design tokens — DESIGN.md revision DESIGN-2026-12-06-r18 (Reader width and Dark Modern code,
+ * "The Lit Path" design tokens — DESIGN.md revision DESIGN-2026-12-06-r19 (Reader/prose width and Dark Modern code,
  * retaining identity avatars, layered guidance and bounded interaction feedback). Values are normative in the DESIGN.md frontmatter; this file is their single
  * frontend source. Visual reference studied (not copied): "E-learning Platform —
  * Learning Plan Dashboard" by Bogdan Nikitin for Nixtio (Dribbble shot 23956256).
@@ -270,9 +270,10 @@ export const presentationTokens = {
     /**
      * Width policy (DESIGN.md › Layout › Width policy): `contentMax` caps the workspace; `narrowWidth` is the
      * single-column record page (results, history, notifications, assignment, grading); `formWidth` is the Form
-     * archetype; `readingWidth` is the Reader's column (prose inside it keeps its own 70ch measure).
+     * archetype; `readingWidth` is the Reader's column; `lessonProseMeasure` caps its running text only.
      */
     asideWidth: 320, asideWidthWide: 360, outlineWidth: 240, readingWidth: 1120, formWidth: 720, narrowWidth: 960, contentMax: 1440,
+    lessonProseMeasure: '80ch',
     drawerWidth: 304, reachWidth: 88, reachHeight: 14,
     /**
      * Logo mark height in the top bars (64 px bar below 600 px, 80 px from 600 px); the wordmark is
