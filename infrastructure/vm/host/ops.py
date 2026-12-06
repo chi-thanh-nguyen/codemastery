@@ -558,10 +558,11 @@ def deployment_environment(cfg, source_dir, release, log_path):
         yield execution
 
 
-def read_private_environment(path, modes=(0o600,), what="runtime environment"):
-    """Validate custody and copy from the same non-following file descriptor."""
+@contextmanager
+def private_directory(path, what):
+    """Hold an admitted owner-only directory, using the deployment custody policy."""
     uid = os.geteuid()
-    parent = os.path.realpath(os.path.dirname(os.path.abspath(path)))
+    parent = os.path.realpath(os.path.abspath(path))
     directory = None
     try:
         directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
@@ -577,22 +578,28 @@ def read_private_environment(path, modes=(0o600,), what="runtime environment"):
         current = os.fstat(directory)
         if current.st_uid != uid or stat.S_IMODE(current.st_mode) != 0o700:
             refuse("%s custody requires an owner-only 0700 directory" % what)
+        yield directory
+    except OSError:
+        refuse("%s custody could not be verified" % what)
+    finally:
+        if directory is not None:
+            os.close(directory)
+
+
+def read_private_environment(path, modes=(0o600,), what="runtime environment"):
+    """Validate custody and copy from the same non-following file descriptor."""
+    with private_directory(os.path.dirname(os.path.abspath(path)), what) as directory:
         descriptor = os.open(os.path.basename(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
                              dir_fd=directory)
         try:
             current = os.fstat(descriptor)
-            if (not stat.S_ISREG(current.st_mode) or current.st_uid != uid
+            if (not stat.S_ISREG(current.st_mode) or current.st_uid != os.geteuid()
                     or stat.S_IMODE(current.st_mode) not in modes or current.st_nlink != 1):
                 refuse("%s custody requires a regular file with an admitted mode and one link" % what)
             with os.fdopen(descriptor, "rb", closefd=False) as handle:
                 return handle.read()
         finally:
             os.close(descriptor)
-    except OSError:
-        refuse("%s custody could not be verified" % what)
-    finally:
-        if directory is not None:
-            os.close(directory)
 
 
 def tail(path, n=40):
@@ -1151,6 +1158,18 @@ def pending_tls_pair(cfg, installed, work):
     return pair
 
 
+def sync_tls_path(path, directory=False):
+    """Order pair persistence before the pending issuance can be forgotten."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    if directory:
+        flags |= os.O_DIRECTORY
+    fd = os.open(path, flags)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def op_tls_renew(args):
     """ADR009 section 9.3: renew only when due, stopping only the frontend, atomic replacement, readback."""
     cfg = config()
@@ -1167,9 +1186,14 @@ def op_tls_renew(args):
         if not args.staging:
             work = stack.enter_context(tempfile.TemporaryDirectory(prefix="cm-tls-pair-"))
             pair = pending_tls_pair(cfg, status["installed"], work)
+            os.makedirs(state("tls"), mode=0o700, exist_ok=True)
+            # A custody refusal must not manufacture an unknown CA outcome or
+            # stop ingress. Use the same policy as pending and deployment reads.
+            with private_directory(state("tls"), "pending TLS issuance"):
+                pass
         host = cfg["origin"][len("https://"):]
         acme = os.path.join(cfg["acme_home"], "acme.sh")
-        if not os.path.isfile(acme):
+        if pair is None and not os.path.isfile(acme):
             refuse("acme.sh is not installed at %s" % acme)
         found = recovery.Docker().project_containers(PROJECT)
         fe = found.get("frontend")
@@ -1189,7 +1213,6 @@ def op_tls_renew(args):
         backup = os.path.join(cfg["tls_backup_root"], "tls-%s" % utc_now().strftime("%Y%m%dT%H%M%SZ"))
         live_chain, live_key = os.path.join(cfg["tls_dir"], "fullchain.pem"), os.path.join(cfg["tls_dir"], "privkey.pem")
         result = {"operation": "tls-renew", "staging": bool(args.staging)}
-        log("stopping only the frontend for %s" % ("pending certificate installation" if pair else "the TLS-ALPN-01 challenge"))
         replaced = False
         failure = None
         new_files = []
@@ -1197,12 +1220,14 @@ def op_tls_renew(args):
         def restore_previous():
             for name in ("fullchain.pem", "privkey.pem"):
                 shutil.copy2(os.path.join(backup, name), os.path.join(cfg["tls_dir"], name + ".restore"))
+                sync_tls_path(os.path.join(cfg["tls_dir"], name + ".restore"))
                 os.rename(os.path.join(cfg["tls_dir"], name + ".restore"), os.path.join(cfg["tls_dir"], name))
             os.chown(live_key, 101, 0)
             os.chmod(live_key, 0o400)
+            sync_tls_path(live_key)
+            sync_tls_path(cfg["tls_dir"], directory=True)
 
-        def start_and_verify():
-            run(["docker", "start", fe])
+        def verify_frontend():
             recovery._wait(lambda: (recovery.Docker().state(fe).get("Health") or {}).get("Status") == "healthy",
                            cfg["wait_timeout"], "frontend health after renewal")
             rc, _ = frontend_exec(found, "nginx", "-t")
@@ -1213,11 +1238,39 @@ def op_tls_renew(args):
                 refuse("the frontend does not serve the installed certificate")
             return served
 
+        def start_and_verify():
+            run(["docker", "start", fe])
+            return verify_frontend()
+
+        def finish_pending():
+            # Also settle persistence after an interrupted older installation.
+            for path in (live_key, live_chain):
+                sync_tls_path(path)
+            sync_tls_path(cfg["tls_dir"], directory=True)
+            os.unlink(state("tls", "pending.json"))
+            sync_tls_path(state("tls"), directory=True)
+
+        if pair is not None and file_leaf(pair[0])["sha256"] == status["installed"]["sha256"]:
+            # Only acknowledgment is outstanding. Check the exact installed
+            # bytes too: a running nginx may still have an earlier key in RAM.
+            try:
+                for live, issued in zip((live_chain, live_key), pair):
+                    with open(live, "rb") as a, open(issued, "rb") as b:
+                        if a.read() != b.read():
+                            refuse("installed TLS pair differs from pending issuance; operator intervention required")
+                served = verify_frontend()
+                finish_pending()
+            except (OSError, ssl.SSLError, ValueError) as exc:
+                refuse("pending TLS completion failed (%s); ingress unchanged, inspect private state" % type(exc).__name__)
+            result.update({"result": "RENEWED", "served": served})
+            tls_status(cfg)
+            return emit(result)
+
+        log("stopping only the frontend for %s" % ("pending certificate installation" if pair else "the TLS-ALPN-01 challenge"))
         try:
             run(["docker", "stop", "--time", str(cfg["stop_timeout"]), fe])
             if pair is None:
                 if not args.staging:
-                    os.makedirs(state("tls"), mode=0o700, exist_ok=True)
                     # An interrupted/failed ACME command can already have issued
                     # a certificate. Never replay that external effect blindly.
                     write_private(state("tls", "pending.json"), dump_json({
@@ -1257,11 +1310,14 @@ def op_tls_renew(args):
                 shutil.copyfile(pair[1], tmp_key)
                 os.chown(tmp_key, 101, 0)
                 os.chmod(tmp_key, 0o400)
+                sync_tls_path(tmp_key)
+                sync_tls_path(tmp_chain)
                 # Both old files are backed up. Mark before the first rename so a
                 # failure between the two replacements also rolls the pair back.
                 replaced = True
                 os.rename(tmp_key, live_key)
                 os.rename(tmp_chain, live_chain)
+                sync_tls_path(cfg["tls_dir"], directory=True)
                 result["previous_pair"] = backup
         except (RecoveryError, OSError, subprocess.TimeoutExpired) as exc:
             failure = exc
@@ -1293,7 +1349,7 @@ def op_tls_renew(args):
         if failure is not None:
             refuse("renewal failed (%s); previous frontend health and TLS verified" % type(failure).__name__)
         if not args.staging:
-            os.unlink(state("tls", "pending.json"))
+            finish_pending()
         result.update({"result": "STAGING_CHALLENGE_PASS" if args.staging else "RENEWED", "served": served})
         tls_status(cfg)
         return emit(result)

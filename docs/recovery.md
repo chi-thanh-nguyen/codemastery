@@ -58,9 +58,12 @@ python3 infrastructure/vm/host/recovery.py cache-release <package-directory> \
   --source <exact-clean-release-source-checkout> --recovery-store <VM-image-store>
 ```
 
-Use the VM's `image_store` from Deployment's read-only Plan (`containerd` or
-`graphdriver`), and cache both the currently installed release and the update.
-This command copies the flat package into an owner-only temporary directory,
+Use the VM's `image_store` from Deployment's Plan (`containerd` or `graphdriver`),
+and cache both the currently installed release and the update. The Plan operation
+does not deploy the application, but its driver installs the selected tooling
+revision on the VM before returning JSON; obtaining it requires that separate
+authorization. `check-images` below is the read-only workstation step.
+`cache-release` copies the flat package into an owner-only temporary directory,
 authenticates that snapshot's `release.json` before running the release's own
 online verifier, checks its complete package/admission and archive, then loads
 identical images under manifest-specific recovery tags. Verification, rewriting
@@ -178,7 +181,10 @@ provenance, origin, installed/issued leaf identities, key match, SAN, trusted ch
 and validity above 30 days, then installs the same private snapshot without ACME.
 Loose files in `renewal-staging` alone never authorize reuse. An interrupted success
 whose issued leaf is already installed completes readback and pending cleanup only
-with a running frontend. If interruption leaves ingress stopped, `tls-renew` refuses
+with a running frontend: it checks the installed pair bytes, health, nginx and trusted
+served leaf without stopping ingress, reinstalling the pair or calling ACME. A failed
+check preserves the pending record and leaves ingress untouched. If interruption
+leaves ingress stopped, `tls-renew` refuses
 without restarting it and preserves pending state; the operator must escalate to
 the Project Leader for a separately authorized recovery decision before retrying.
 
@@ -190,6 +196,11 @@ Before a production attempt, verify `/etc/codemastery/renewal-staging` is owned 
 the tool's user (root) with mode 0700, its key is 0600 and its chain is 0600 or 0644;
 both files must be regular, root-owned and single-linked, with operator-controlled
 ancestors. Output that fails custody or pair validation retains an unconfirmed marker.
+The production pending-state directory is checked before stopping ingress; unsafe
+custody refuses without creating an unconfirmed-outcome marker or calling ACME.
+Both replacement files are synced before rename and the TLS directory is synced
+after both renames. Successful readback and durable installed pair precede pending
+cleanup, including when completing an interrupted success.
 
 The operator must reconcile private ACME output and issuance evidence under the
 operation lock before resolving that state; do not print the record, discard it

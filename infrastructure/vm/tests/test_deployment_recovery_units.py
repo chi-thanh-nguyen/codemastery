@@ -662,17 +662,16 @@ class TLSPendingRenewal(unittest.TestCase):
             self.assertEqual(acme.call_count, 1)
 
     def test_unknown_acme_outcome_and_invalid_issued_pair_never_replay(self):
-        for failure in ("exit", "timeout", "pair", "key_mode", "state_mode"):
+        for failure in ("exit", "timeout", "pair", "key_mode"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
                 if failure == "exit": acme.return_value.returncode = 1
                 if failure == "timeout": acme.side_effect = subprocess.TimeoutExpired("acme", 600)
                 if failure == "pair": ops.validate_pair.side_effect = recovery.RecoveryError("untrusted pair")
                 if failure == "key_mode": Path(ops.TLS_STAGING, "privkey.pem").chmod(0o644)
-                if failure == "state_mode": Path(d, "tls").mkdir(mode=0o755)
                 with self.assertRaises(recovery.RecoveryError):
                     ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
                 count = acme.call_count
-                self.assertEqual(count, 0 if failure == "state_mode" else 1)
+                self.assertEqual(count, 1)
                 ops.run.reset_mock()
                 with self.assertRaises(recovery.RecoveryError):
                     ops.op_tls_renew(SimpleNamespace(force=True, staging=False))
@@ -686,9 +685,101 @@ class TLSPendingRenewal(unittest.TestCase):
             recovery.write_private(str(Path(d, "fullchain.pem")), b"new-chain")
             recovery.write_private(str(Path(d, "privkey.pem")), b"new-key")
             ops.tls_status.return_value = {"renewal_due": False, "installed": {"sha256": rec["issued_leaf"]}}
-            self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "RENEWED")
+            with mock.patch.object(ops.shutil, "copyfile", wraps=ops.shutil.copyfile) as copy:
+                self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "RENEWED")
+                copy.assert_not_called()
             acme.assert_not_called()
+            ops.run.assert_not_called()
+            ops.frontend_exec.assert_called_once()
+            ops.served_certificate.assert_called_once()
             self.assertFalse(path.exists())
+            self.assertFalse(list(Path(d).glob("tls-*")))
+
+    def test_installed_pending_failure_keeps_ingress_and_record_untouched(self):
+        for defect in ("health", "nginx", "served", "key", "stopped", "sync"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+                path, rec = self.make_pending(d, cfg)
+                recovery.write_private(str(Path(d, "fullchain.pem")), b"new-chain")
+                recovery.write_private(str(Path(d, "privkey.pem")), b"bad-key" if defect == "key" else b"new-key")
+                ops.tls_status.return_value = {"renewal_due": False, "installed": {"sha256": rec["issued_leaf"]}}
+                if defect == "health": ops.recovery._wait.side_effect = recovery.RecoveryError("unhealthy")
+                if defect == "nginx": ops.frontend_exec.return_value = (1, "")
+                if defect == "served": ops.served_certificate.side_effect = lambda *a: {"sha256": rec["previous_leaf"]}
+                if defect == "stopped": ops.recovery.Docker.return_value.state.return_value = {"Running": False}
+                before = path.read_bytes()
+                with mock.patch.object(ops, "sync_tls_path", wraps=ops.sync_tls_path) as sync:
+                    if defect == "sync": sync.side_effect = OSError("injected completion sync failure")
+                    with self.assertRaises(recovery.RecoveryError):
+                        ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(Path(d, "fullchain.pem").read_bytes(), b"new-chain")
+                ops.run.assert_not_called()
+                acme.assert_not_called()
+
+    def test_unsafe_state_directory_refuses_before_outage_without_false_marker(self):
+        for defect in ("0755", "0777", "foreign-owner", "unsafe-ancestor"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+                directory = Path(d, "tls")
+                directory.mkdir(mode=int(defect, 8) if defect in ("0755", "0777") else 0o700)
+                if defect == "unsafe-ancestor": Path(d).chmod(0o777)
+                real_stat, inode = os.fstat, directory.stat().st_ino
+                def fstat(fd):
+                    value = real_stat(fd)
+                    if defect == "foreign-owner" and value.st_ino == inode:
+                        fields = list(value)
+                        fields[4] = os.geteuid() + 1
+                        return os.stat_result(fields)
+                    return value
+                with mock.patch.object(ops.os, "fstat", side_effect=fstat):
+                    with self.assertRaises(recovery.RecoveryError):
+                        ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+                ops.run.assert_not_called()
+                acme.assert_not_called()
+                self.assertFalse((directory / "pending.json").exists())
+                Path(d).chmod(0o700)
+                directory.chmod(0o700)
+                self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "RENEWED")
+                self.assertEqual(acme.call_count, 1)
+
+    def test_pair_durability_precedes_pending_cleanup_and_sync_failure_keeps_retry(self):
+        for fail in (None, "fullchain.pem.new", "privkey.pem.new", "directory"):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+                events, injected = [], []
+                real_sync, real_rename, real_unlink = os.fsync, os.rename, os.unlink
+                def sync(fd):
+                    current = os.fstat(fd)
+                    for name in ("fullchain.pem.new", "privkey.pem.new", "directory"):
+                        p = Path(d) if name == "directory" else Path(d, name)
+                        if p.exists() and (p.stat().st_dev, p.stat().st_ino) == (current.st_dev, current.st_ino):
+                            events.append(("sync", name))
+                            if name == fail and not injected:
+                                injected.append(name)
+                                raise OSError("injected durability failure")
+                    return real_sync(fd)
+                def rename(src, dst):
+                    events.append(("rename", Path(src).name))
+                    return real_rename(src, dst)
+                def unlink(path, **kwargs):
+                    if str(path) == str(Path(d, "tls", "pending.json")): events.append(("unlink", "pending"))
+                    return real_unlink(path, **kwargs)
+                with mock.patch.object(ops.os, "fsync", side_effect=sync), \
+                        mock.patch.object(ops.os, "rename", side_effect=rename), \
+                        mock.patch.object(ops.os, "unlink", side_effect=unlink):
+                    if fail:
+                        with self.assertRaises(recovery.RecoveryError):
+                            ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+                        self.assertTrue(injected)
+                        self.assertTrue(Path(d, "tls", "pending.json").exists())
+                        self.assertEqual(Path(d, "fullchain.pem").read_bytes(), b"old-chain")
+                        self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+                        self.assertNotIn(("unlink", "pending"), events)
+                    else:
+                        self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "RENEWED")
+                        for name in ("fullchain.pem.new", "privkey.pem.new"):
+                            self.assertIn(("sync", name), events)
+                            self.assertLess(events.index(("sync", name)), events.index(("rename", name)))
+                        self.assertLess(events.index(("rename", "fullchain.pem.new")), events.index(("sync", "directory")))
+                        self.assertLess(events.index(("sync", "directory")), events.index(("unlink", "pending")))
 
     def test_staging_cannot_consume_or_replace_production_pending_state(self):
         with tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
