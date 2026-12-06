@@ -111,8 +111,10 @@ async function revealRecommendedPractice(page: import('@playwright/test').Page) 
 /** Traverse the unified, owner-read Guidance sequence without assuming page sizes or global counts. */
 async function revealGuidanceDestination(page: Page, title: string, href: string) {
     const region = page.getByRole('region', { name: title, exact: true });
+    const content = region.locator('[aria-busy]').first();
     const destination = region.locator(`a[href="${href}"]`);
     for (;;) {
+        await expect(content).toHaveAttribute('aria-busy', 'false');
         await expect(region.locator('[aria-busy="true"]')).toHaveCount(0);
         await expect(region.getByRole('list', { name: 'Guidance', exact: true })).toBeVisible();
         if (await destination.count()) { await expect(destination).toBeVisible(); return destination; }
@@ -121,8 +123,13 @@ async function revealGuidanceDestination(page: Page, title: string, href: string
         if (!await navigation.count() || !await next.isEnabled()) {
             throw new Error(`${title}: destination ${href} missing after all entries and pages`);
         }
-        const position = navigation.getByRole('status'), before = await position.innerText();
-        await next.click(); await expect(position).not.toHaveText(before);
+        // Singleton or filtered-empty pages can have identical visible counts.
+        const before = await content.evaluate(node => [node.dataset.guidancePage, node.dataset.guidanceSelected]);
+        await next.click();
+        await expect(async () => {
+            await expect(content).toHaveAttribute('aria-busy', 'false');
+            expect(await content.evaluate(node => [node.dataset.guidancePage, node.dataset.guidanceSelected])).not.toEqual(before);
+        }).toPass();
     }
 }
 

@@ -186,7 +186,7 @@ it('Previous cancels an in-flight recommendation page and its late result cannot
     const signal=calls('/me/recommendations')[1][1].signal as AbortSignal;
     await click('Previous entry',section('Up next'));expect(signal.aborted).toBe(true);
     await act(async()=>slow.resolve(json(page([row],20,21,1))));
-    expect(section('Up next').textContent).toContain('page 1 of 2');expect(section('Up next').textContent).not.toContain('Actual target');
+    expect(section('Up next').querySelector('[data-guidance-page]')?.getAttribute('data-guidance-page')).toBe('0');expect(section('Up next').textContent).not.toContain('Actual target');
     expect(calls('/me/recommendations')).toHaveLength(3);expect(calls('/me/courses')).toHaveLength(1);
 });
 it('recovers to an empty population without inventing a page and preserves focus within the group',async()=>{

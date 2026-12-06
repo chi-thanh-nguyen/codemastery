@@ -228,13 +228,14 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             await run(`guidance navigation ${consumer} ${width} ${preference}`, width, preference, consumer === 'teaching' ? 'Instructor' : 'Learner', async ({ page, api, open, requests }) => {
                 const teaching = consumer === 'teaching', title = teaching ? 'Ungraded submissions' : 'Results', size = teaching ? 5 : 3;
                 const endpoint = teaching ? '/api/me/teaching/grading' : '/api/me/up-next/results';
+                const entryTitle = n => `${teaching ? 'Course' : 'Result'} ${n}${n === 1 ? ': Review expressions, decisions and the reasoning behind each programming step' : ''}`;
                 await page.route(`**${endpoint}*`, route => {
                     const url = new URL(route.request().url()), current = +(url.searchParams.get('page') || 0);
                     const rows = (current ? [size + 1] : Array.from({ length: size }, (_, index) => index + 1)).map(n => {
                         const id = `00000000-0000-4000-8099-${String(n).padStart(12, '0')}`;
-                        return teaching ? { courseId: id, courseTitle: `Course ${n}`, count: n }
+                        return teaching ? { courseId: id, courseTitle: entryTitle(n), count: n }
                             : { id, courseId: api.ids.course, courseTitle: 'Introduction to Programming', resourceId: id, quizId: api.ids.quiz,
-                                kind: 'QUIZ_RESULT', title: `Result ${n}`, occurredAt: '2026-12-06T08:00:00Z', scorePercentage: 70 + n, body: null };
+                                kind: 'QUIZ_RESULT', title: entryTitle(n), occurredAt: '2026-12-06T08:00:00Z', scorePercentage: 70 + n, body: null };
                     });
                     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: rows, page: current, size, totalPages: 2, totalElements: size + 1 }) });
                 });
@@ -242,26 +243,41 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await open(target);
                 const section = page.getByRole('region', { name: title, exact: true });
                 const local = section.getByRole('navigation', { name: `${title} entries`, exact: true });
+                await local.waitFor();
                 assert.equal(await section.getByRole('navigation').count(), 1, 'one navigation mechanism');
-                await local.getByText(`Item 1 of ${size}`, { exact: false }).waitFor();
+                await local.getByText(`1 of ${size}`, { exact: true }).waitFor();
                 const before = requests.filter(value => value.startsWith(endpoint)).length;
                 const next = local.getByRole('button', { name: 'Next entry', exact: true });
-                await next.focus(); await next.press('Enter');
-                await section.getByText(teaching ? 'Course 2' : 'Result 2', { exact: true }).waitFor();
+                await next.focus();
+                await page.evaluate(() => document.fonts.ready);
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                const firstPagerTop = await local.evaluate(node => node.getBoundingClientRect().top);
+                await next.press('Enter');
+                await section.getByText(entryTitle(2), { exact: true }).waitFor();
                 assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before, 'local entry selection never reads a page');
                 assert(await next.evaluate(node => node === document.activeElement));
                 const geometry = await section.evaluate(el => {
-                    const card = el.querySelector('[data-guidance-surface]'), nav = el.querySelector('nav');
-                    return { cardBottom: card.getBoundingClientRect().bottom, pagerTop: nav.getBoundingClientRect().top,
+                    const card = el.querySelector('[data-guidance-surface]'), nav = el.querySelector('nav'), cr = card.getBoundingClientRect(), nr = nav.getBoundingClientRect();
+                    return { cardBottom: cr.bottom, pagerTop: nr.top, cardWidth: cr.width, pagerWidth: nr.width, cardCenter: cr.x + cr.width / 2, pagerCenter: nr.x + nr.width / 2,
                         targets: [...el.querySelectorAll('nav button')].map(node => { const r = node.getBoundingClientRect(); return { width: r.width, height: r.height }; }) };
                 });
                 assert(geometry.pagerTop >= geometry.cardBottom, 'the unified navigation stays below the card');
+                near(geometry.pagerCenter, geometry.cardCenter, 'the compact navigation cluster is centred');
+                assert(geometry.pagerWidth < geometry.cardWidth, 'navigation does not stretch across its card');
+                near(geometry.pagerTop, firstPagerTop, 'switching from the taller entry retains footer position');
+                const palette = await next.evaluate(node => {
+                    const token = document.createElement('span'); token.style.backgroundColor = 'var(--mui-palette-roles-control-secondary-background)'; token.style.borderColor = 'var(--mui-palette-roles-control-secondary-border)'; node.append(token);
+                    const style = getComputedStyle(node), expected = getComputedStyle(token);
+                    const result = { background: style.backgroundColor, expectedBackground: expected.backgroundColor, border: style.borderColor, expectedBorder: expected.borderColor, borderWidth: style.borderWidth, radius: style.borderRadius }; token.remove(); return result;
+                });
+                assert.equal(palette.background, palette.expectedBackground); assert.equal(palette.border, palette.expectedBorder); assert.equal(palette.borderWidth, '1px');
+                assert(Number.parseFloat(palette.radius) >= 22 || palette.radius === '50%', JSON.stringify(palette));
                 assert(geometry.targets.every(value => value.width >= 44 && value.height >= 44), JSON.stringify(geometry));
                 for (let index = 3; index <= size; index++) {
-                    await next.press('Enter'); await section.getByText(teaching ? `Course ${index}` : `Result ${index}`, { exact: true }).waitFor();
+                    await next.press('Enter'); await section.getByText(entryTitle(index), { exact: true }).waitFor();
                 }
                 await next.press('Enter');
-                await section.getByText(teaching ? 'Course 6' : 'Result 4', { exact: true }).waitFor();
+                await section.getByText(entryTitle(size + 1), { exact: true }).waitFor();
                 assert.equal(await section.getByRole('navigation').count(), 1, 'singleton server pages retain boundary navigation');
                 assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 1);
                 assert(await next.evaluate(node => node === document.activeElement), 'the same control retains focus across page reads');
@@ -270,17 +286,37 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 1, 'last item is guarded');
                 const previous = local.getByRole('button', { name: 'Previous entry', exact: true });
                 await previous.press('Enter');
-                await section.getByText(teaching ? `Course ${size}` : `Result ${size}`, { exact: true }).waitFor();
+                await section.getByText(entryTitle(size), { exact: true }).waitFor();
                 assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 2);
                 for (let index = size - 1; index >= 1; index--) {
-                    await previous.press('Enter'); await section.getByText(teaching ? `Course ${index}` : `Result ${index}`, { exact: true }).waitFor();
+                    await previous.press('Enter'); await section.getByText(entryTitle(index), { exact: true }).waitFor();
                 }
                 assert.equal(await previous.getAttribute('aria-disabled'), 'true');
                 assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 2, 'backward local selection never reads');
                 if (width === 320 || width === 1440) {
                     await page.evaluate(() => document.documentElement.style.fontSize = '200%');
+                    // ResizeObserver-driven header/column measurements settle after the font change.
+                    // Keep the same strict viewport oracle; persistent clipping still fails this wait.
+                    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1 &&
+                        [...document.querySelectorAll('main pre, footer a, input, [data-guidance-surface]')].every(node => {
+                            const rect = node.getBoundingClientRect(); return !rect.width || rect.left >= -1 && rect.right <= innerWidth + 1;
+                        }));
                     await noOverflow(page);
                     await page.evaluate(() => document.documentElement.style.fontSize = '');
+                    await page.waitForFunction(label => {
+                        const region = [...document.querySelectorAll('section[aria-label]')].find(node => node.getAttribute('aria-label') === label);
+                        const card = region.querySelector('[data-guidance-surface]').getBoundingClientRect(), nav = region.querySelector('nav').getBoundingClientRect();
+                        return Math.abs(nav.top - card.bottom - 12) < 1.5;
+                    }, title);
+                }
+                if (width === 1440) {
+                    for (const arrow of [previous, next]) {
+                        await arrow.hover();
+                        // Observe beyond the former Tooltip's hover delay, including the disabled boundary.
+                        await page.waitForTimeout(500);
+                        assert.equal(await page.getByRole('tooltip').count(), 0, 'Guidance arrows retain accessible names without hover labels');
+                        assert.equal(await arrow.getAttribute('title'), null);
+                    }
                 }
                 await section.scrollIntoViewIfNeeded();
                 await page.screenshot({ path: path.join(dir, `guidance-${consumer}-${width}-${preference}.png`), fullPage: true });
@@ -292,6 +328,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await open('/');
                 const hero = page.getByRole('region', { name: 'Learn programming at the pace of what you actually know.', exact: true });
                 assert.equal(await page.locator('h1').textContent(), 'Learn programming at the pace of what you actually know.');
+                assert.equal(await page.locator('header nav').count(), 0, 'the Hero CTA supplies Catalogue access without duplicate header navigation');
                 assert.equal(await hero.getByRole('link', { name: 'Browse courses', exact: true }).count(), 1);
                 assert.equal(await hero.getByRole('link', { name: 'Browse courses', exact: true }).getAttribute('href'), '/courses');
                 assert.equal(await hero.getByRole('link', { name: 'Create account', exact: true }).isVisible(), width < 600);
@@ -315,7 +352,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     assert.equal(await graph.locator('.react-flow__node button').count(), 5);
                     const nodeBounds = await graph.locator('.react-flow__node button').evaluateAll(nodes => nodes.map(node => {
                         const r = node.getBoundingClientRect(), canvas = node.closest('[role="group"]').getBoundingClientRect();
-                        return { inside: r.left >= canvas.left && r.right <= canvas.right + 1 && r.top >= canvas.top && r.bottom <= canvas.bottom + 1, font: parseFloat(getComputedStyle(node.querySelector('span')).fontSize) * r.width / node.offsetWidth };
+                        return { inside: r.left >= canvas.left && r.right <= canvas.right + 1 && r.top >= canvas.top && r.bottom <= canvas.bottom + 1, font: Number.parseFloat(getComputedStyle(node.querySelector('span')).fontSize) * r.width / node.offsetWidth };
                     }));
                     assert(nodeBounds.every(node => node.inside && node.font >= 13), JSON.stringify(nodeBounds));
                     await page.waitForFunction(() => { const glyphs = document.querySelectorAll('.react-flow__node button svg'); return glyphs.length === 5 && [...glyphs].every(node => getComputedStyle(node).visibility === 'visible'); });
@@ -412,6 +449,13 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     await page.waitForTimeout(100); assert.equal(await page.evaluate(() => scrollY), atBottom, 'overscroll does not chain to the Reader');
                     await page.screenshot({ path: path.join(dir, `PR343-aside-${consumer}-${height}-${preference}.png`), fullPage: true });
                     if (consumer === 'lesson' && height === 900) {
+                        const offset = await aside.evaluate(node => node.scrollTop);
+                        for (const viewport of [{ width: 1199, height: 900 }, { width: 1440, height: 180 }]) {
+                            await page.setViewportSize(viewport);
+                            await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-contextual-scroll]')).overflowY === 'visible');
+                            await page.setViewportSize({ width, height });
+                            await page.waitForFunction(value => Math.abs(document.querySelector('[data-contextual-scroll]').scrollTop - value) < 3, offset);
+                        }
                         await page.locator('article').hover(); await page.mouse.wheel(0, 400);
                         await page.waitForFunction(value => scrollY > value + 20, atBottom);
                         const discussion = page.getByRole('link', { name: 'Open discussion', exact: true }).first();
@@ -427,6 +471,23 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 return noOverflow(page);
             });
         }
+        await run('PR343 review responsive map toggle focus', 1440, 'light', null, async ({ page, open }) => {
+            await open('/');
+            const toggle = page.getByRole('button', { name: 'Show list', exact: true });
+            await toggle.focus(); await page.keyboard.press('Enter');
+            assert(await page.getByRole('button', { name: 'Show map', exact: true }).evaluate(node => node === document.activeElement));
+            await page.setViewportSize({ width: 899, height: 900 });
+            await page.waitForFunction(() => document.activeElement?.textContent === 'Mastery Map');
+            await page.setViewportSize({ width: 1440, height: 900 });
+            const skill = page.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('button', { name: /^Expressions/ });
+            await skill.focus();
+            await page.setViewportSize({ width: 899, height: 900 });
+            assert(await skill.evaluate(node => node === document.activeElement), 'a surviving list selection keeps focus');
+            await page.setViewportSize({ width: 1440, height: 900 });
+            const outside = page.locator('header').getByRole('link', { name: 'Sign in', exact: true });
+            await outside.focus(); await page.setViewportSize({ width: 899, height: 900 });
+            assert(await outside.evaluate(node => node === document.activeElement), 'removing an unfocused toggle does not steal outside focus');
+        });
         await run('PR343 graph resize and application defaults', 1440, 'light', 'Learner', async ({ page, api, open }) => {
             api.base.state.restore = false; await open('/');
             const node = page.getByRole('button', { name: /^Loops, Weak/ }); await node.waitFor(); await node.focus();

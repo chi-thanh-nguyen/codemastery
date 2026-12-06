@@ -175,7 +175,7 @@ describe('PR344 explicit guidance groups', () => {
         await render(view('session-a'));
         const nav = host.querySelector('nav[aria-label="Results entries"]')!;
         expect(host.querySelectorAll('nav')).toHaveLength(1);
-        expect(nav.textContent).toContain('Item 1 of 2 · page 1 of 2');
+        expect(nav.querySelector('[role="status"]')?.textContent).toBe('1 of 2');
         expect(nav.querySelectorAll('button')).toHaveLength(2);
         expect([...nav.querySelectorAll('button')].every(node => !node.textContent)).toBe(true);
         expect(host.querySelector('[data-guidance-surface]')!.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -389,24 +389,53 @@ describe('PR344 password and public footer', () => {
 });
 
 describe('PR343 unified resource navigation', () => {
+    it.each(['next', 'previous'])('retains the resolved boundary entry after a same-page read: %s', async direction => {
+        const pages = [['a', 'b'], ['c', 'd']];
+        const read = vi.fn(async (page: number) => ({ content: pages[page], totalPages: 2 }));
+        const entry = (id: string) => row(id, 'Results', 'mint');
+        const view = (reader = read) => <PagedGuidanceGroup identity="resource" title="Results" read={reader} entry={entry} />;
+        await render(view());
+        await click(button('Next entry')); await click(button('Next entry'));
+        if (direction === 'previous') await click(button('Previous entry'));
+        const selected = direction === 'previous' ? 'b' : 'c';
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe(`Reason ${selected}`);
+        const reread = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b', 'new'] : ['new', 'c', 'd'], totalPages: 2 }));
+        await render(view(reread));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe(`Reason ${selected}`);
+        expect(reread).toHaveBeenCalledTimes(1);
+    });
+    it('enters the last eligible entry when a Previous boundary read recovers shrinking bounds', async () => {
+        let shrunk = false;
+        const read = vi.fn(async (page: number) => shrunk
+            ? { content: page === 0 ? ['a', 'b'] : [], totalPages: 1 }
+            : { content: [['a', 'b'], ['c'], ['d']][page], totalPages: 3 });
+        await render(<PagedGuidanceGroup identity="resource" title="Results" read={read} entry={id => row(id, 'Results', 'mint')} />);
+        await click(button('Next entry')); await click(button('Next entry')); await click(button('Next entry'));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason d');
+        shrunk = true; await click(button('Previous entry'));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason b');
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 2, 1, 0]);
+        await click(button('Previous entry'));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason a');
+    });
     it('retains every eligible item and its semantic family across filtered-empty and mixed pages', async () => {
         const pages = [['a', 'hidden', 'b'], ['hidden'], ['c', 'd']];
         const read = vi.fn(async (page: number) => ({ content: pages[page], totalPages: 3 }));
         const entry = (id: string) => id === 'hidden' ? null : row(id, id === 'c' ? 'Reply' : 'Result', id === 'c' ? 'sky' : 'mint');
         await render(<PagedGuidanceGroup identity="resource" title="Task updates" read={read} entry={entry} />);
         expect(read.mock.calls.map(call => call[0])).toEqual([0]);
-        expect(host.textContent).toContain('Item 1 of 2 · page 1 of 3');
+        expect(host.textContent).toContain('1 of 2');
         await click(button('Next entry')); expect(host.textContent).toContain('Reason b');
         expect(read).toHaveBeenCalledTimes(1);
-        await click(button('Next entry')); expect(host.textContent).toContain('No eligible items · page 2 of 3');
-        expect(host.textContent).not.toContain('Item 1 of 0');
+        await click(button('Next entry')); expect(host.textContent).toContain('No eligible items');
+        expect(host.textContent).not.toContain('1 of 0');
         await click(button('Next entry')); expect(host.textContent).toContain('Reason c');
         expect(host.querySelector('[data-guidance-tone]')?.getAttribute('data-guidance-tone')).toBe('sky');
         await click(button('Next entry')); expect(host.textContent).toContain('Reason d');
         expect(button('Next entry').getAttribute('aria-disabled')).toBe('true');
         await click(button('Next entry')); expect(read).toHaveBeenCalledTimes(3);
         await click(button('Previous entry')); expect(host.textContent).toContain('Reason c');
-        await click(button('Previous entry')); expect(host.textContent).toContain('No eligible items · page 2 of 3');
+        await click(button('Previous entry')); expect(host.textContent).toContain('No eligible items');
         await click(button('Previous entry')); expect(host.textContent).toContain('Reason b');
         expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 2, 1, 0]);
         await click(button('Previous entry')); expect(host.textContent).toContain('Reason a');

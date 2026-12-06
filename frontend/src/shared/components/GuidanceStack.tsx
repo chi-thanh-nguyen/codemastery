@@ -1,10 +1,10 @@
-import { Component, useId, useRef, useState } from 'react';
+import { Component, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode, Ref } from 'react';
-import { Box, ButtonBase, IconButton, Tooltip, Typography, useTheme } from '@mui/material';
+import { Box, ButtonBase, IconButton, Typography, useTheme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import { cardHoverSx } from './Tile';
 import type { PresentationIconName } from './PresentationIcon';
-import { motion, radius, tones, roles, shadow } from '../../app/theme/theme';
+import { control, motion, radius, tones, roles, shadow } from '../../app/theme/theme';
 import type { Tone } from '../../app/theme/theme';
 
 export interface GuidanceAction { label: string; onClick?: () => void; href?: string }
@@ -114,17 +114,46 @@ export function GuidanceStack({ title, entries, emptyText = 'Nothing else needs 
     </Box>;
 }
 
-/** One stable, focusable pair below the card; resource owners supply boundary reads when needed. */
+/** Reserve the largest observed card at this width; taller unseen content can still grow naturally. */
+export function GuidanceViewport({ children, reserve }: { children: ReactNode; reserve: boolean }) {
+    const content = useRef<HTMLDivElement>(null);
+    const [minimum, setMinimum] = useState(0);
+    useLayoutEffect(() => {
+        const element = content.current;
+        if (!reserve || !element) { setMinimum(0); return; }
+        let width = 0, height = 0, typography = '';
+        const measure = () => {
+            const rect = element.getBoundingClientRect();
+            if (!rect.width) return;
+            const style = getComputedStyle(element), font = `${style.fontSize}|${style.fontFamily}|${style.lineHeight}`;
+            if (Math.abs(rect.width - width) > .5 || font !== typography) { width = rect.width; typography = font; height = 0; }
+            height = Math.max(height, Math.ceil(rect.height));
+            setMinimum(value => value === height ? value : height);
+        };
+        measure();
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+        observer?.observe(element);
+        const fontsChanged = () => { height = 0; measure(); };
+        document.fonts?.addEventListener('loadingdone', fontsChanged);
+        return () => { observer?.disconnect(); document.fonts?.removeEventListener('loadingdone', fontsChanged); };
+    }, [reserve]);
+    return <Box sx={{ minHeight: reserve ? minimum : undefined }}><Box ref={content} sx={{ display: 'flow-root' }}>{children}</Box></Box>;
+}
+
+const navigationButtonSx = { ...control.secondary, width: 44, height: 44, borderRadius: '50%', flexShrink: 0,
+    '&[aria-disabled="true"]': { color: roles.control.disabled.text, '&:hover': { backgroundColor: roles.control.secondary.background } },
+    '& svg': { fontSize: 20 } };
+
+/** One compact, focusable pair below the card; resource owners supply boundary reads when needed. */
 export function GuidanceNavigation({ label, status, previous, next, controls, navRef }: {
     label: string; status: string; previous?: () => void; next?: () => void; controls?: string; navRef?: Ref<HTMLElement>;
 }) {
-    return <Box ref={navRef} component="nav" aria-label={label} sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1,
-        '& [aria-disabled="true"]': { color: 'text.disabled' } }}>
-        <Tooltip title="Previous entry"><IconButton aria-label="Previous entry" aria-controls={controls} aria-disabled={!previous}
-            sx={{ width: 44, height: 44, flexShrink: 0 }} onClick={() => previous?.()}><PresentationIcon name="chevron-left" /></IconButton></Tooltip>
-        <Typography role="status" variant="caption" sx={{ flex: 1, textAlign: 'center', fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>{status}</Typography>
-        <Tooltip title="Next entry"><IconButton aria-label="Next entry" aria-controls={controls} aria-disabled={!next}
-            sx={{ width: 44, height: 44, flexShrink: 0 }} onClick={() => next?.()}><PresentationIcon name="chevron-right" /></IconButton></Tooltip>
+    return <Box ref={navRef} component="nav" aria-label={label} sx={{ display: 'flex', alignItems: 'center', width: 'fit-content', maxWidth: '100%', mx: 'auto', gap: 1, mt: 1.5 }}>
+        <IconButton aria-label="Previous entry" aria-controls={controls} aria-disabled={!previous}
+            sx={navigationButtonSx} onClick={() => previous?.()}><PresentationIcon name="chevron-left" /></IconButton>
+        <Typography role="status" variant="caption" sx={{ minWidth: 0, textAlign: 'center', fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>{status}</Typography>
+        <IconButton aria-label="Next entry" aria-controls={controls} aria-disabled={!next}
+            sx={navigationButtonSx} onClick={() => next?.()}><PresentationIcon name="chevron-right" /></IconButton>
     </Box>;
 }
 
@@ -133,9 +162,9 @@ function GuidanceGroup({ group, onSelect }: { group: Group; onSelect: (id: strin
     const { entries, selected } = group, panelId = useId();
     const index = Math.max(0, entries.findIndex(entry => entry.id === selected));
     return <Box component="li" data-guidance-group={group.key} sx={{ minWidth: 0 }}>
-        <GuidanceEntry component="div" entry={entries[index]} contentId={panelId} />
+        <GuidanceViewport reserve={entries.length > 1}><GuidanceEntry component="div" entry={entries[index]} contentId={panelId} /></GuidanceViewport>
         {entries.length > 1 && <GuidanceNavigation label={`${entries[0].group} entries`} controls={panelId}
-            status={`Item ${index + 1} of ${entries.length}`}
+            status={`${index + 1} of ${entries.length}`}
             previous={index > 0 ? () => onSelect(entries[index - 1].id) : undefined}
             next={index + 1 < entries.length ? () => onSelect(entries[index + 1].id) : undefined} />}
     </Box>;

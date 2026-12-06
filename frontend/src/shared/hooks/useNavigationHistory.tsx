@@ -337,7 +337,8 @@ export function useEntryScroll(name: string, enabled: boolean) {
             ? (restoring = true, restoreScroll(target, () => { restoring = false; }, element, memory.active)) : undefined;
         const save = () => { if (!restoring && memory.active()) store.set(name, element.scrollTop); };
         element.addEventListener('scroll', save, { passive: true });
-        return () => { save(); cancel?.(); element.removeEventListener('scroll', save); };
+        // Layout reflow may already have clamped the DOM offset; retain the last scroll event's value.
+        return () => { cancel?.(); element.removeEventListener('scroll', save); };
     }, [store, memory, name, enabled]);
     return ref;
 }

@@ -1012,8 +1012,8 @@ async function runEngine(playwright, engine, baseUrl) {
                 assert(scripts.some((s) => /ExampleMasteryMap/.test(s)), scripts.join(','));
                 assert(!scripts.some((s) => /PreviewApp/.test(s)));
                 assert.deepEqual(landingApi.state.requests, ['POST /api/auth/refresh']);
-                const links = await landing.getByRole('navigation', { name: 'Main navigation' }).getByRole('link').evaluateAll((list) => list.map((a) => [a.textContent, a.getAttribute('href')]));
-                assert.deepEqual(links, [['Catalogue', '/courses']]);
+                assert.equal(await landing.locator('header nav').count(), 0);
+                assert.equal(await landing.getByRole('link', { name: 'Browse courses', exact: true }).getAttribute('href'), '/courses');
                 assert.equal(await landing.locator('header a[href="/login"]').textContent(), 'Sign in');
                 assert.equal(await landing.locator('header a[href="/register"]').textContent(), 'Create account');
                 await landing.screenshot({ path: path.join(dir, 'landing-1280.png'), fullPage: true });
@@ -1173,7 +1173,7 @@ async function runEngine(playwright, engine, baseUrl) {
                     const header = page.locator('header').first();
                     assert(await header.getByRole('link', { name: 'Sign in' }).isVisible());
                     assert(await header.getByRole('button', { name: /^Theme: / }).isVisible());
-                    assert(!(await header.locator('nav').getByRole('link', { name: 'Catalogue' }).isVisible()), 'Catalogue is hidden below 900 px (D15-1)');
+                    assert.equal(await header.locator('nav').count(), 0, 'Landing uses its Hero CTA instead of duplicate Catalogue navigation (D21-4)');
                     assert(await page.getByRole('main').getByRole('link', { name: 'Browse courses' }).isVisible());
                     assert(await page.getByRole('main').getByRole('link', { name: 'Create account' }).isVisible());
                 } finally { await page.goto(url('/courses')); await ready(page); }
@@ -3990,14 +3990,11 @@ async function runRefinementEngine(playwright, engine, baseUrl) {
             for (const width of [320, 600, 900, 1440]) await run(`landing grouping ${width}px ${preference}`, { width, height: 900 }, preference, async page => {
                 await goto(page, '/');
                 await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
-                assert.deepEqual(await page.locator('header nav').locator('a').allTextContents(), ['Catalogue']);
+                assert.equal(await page.locator('header nav').count(), 0);
                 const controls = page.locator('header :is(a,button):visible');
                 const names = await controls.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : n.textContent.trim()));
-                assert.deepEqual(names, width >= 900 ? ['Catalogue', 'Theme', 'Sign in', 'Create account'] : width >= 600 ? ['Theme', 'Sign in', 'Create account'] : ['Theme', 'Sign in']);
-                if (width >= 900) {
-                    const group = await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox(), brand = await page.locator('header [data-wordmark]').boundingBox();
-                    assert(group.x - brand.x - brand.width <= 40, 'Catalogue directly follows the wordmark');
-                }
+                assert.deepEqual(names, width >= 600 ? ['Theme', 'Sign in', 'Create account'] : ['Theme', 'Sign in']);
+                assert.equal(await page.getByRole('link', { name: 'Browse courses', exact: true }).getAttribute('href'), '/courses');
                 await page.locator('header button[aria-label^="Theme:"]').focus(); await page.keyboard.press('Enter');
                 const system = page.getByRole('menuitemradio', { name: 'System', exact: true }); await system.waitFor();
                 assert.equal(await system.textContent(), 'System');

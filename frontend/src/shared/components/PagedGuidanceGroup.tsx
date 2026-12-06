@@ -1,7 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
-import { GuidanceNavigation, GuidanceStack, type GuidanceEntryData } from './GuidanceStack';
+import { GuidanceNavigation, GuidanceStack, GuidanceViewport, type GuidanceEntryData } from './GuidanceStack';
 import { LoadingView } from './StatusViews';
 import type { PagedReadOptions } from '../types/apiTypes';
 
@@ -27,8 +27,15 @@ export function GuidanceSequence({ title, entries, page = 0, pages = 1, loading,
     emptyText = 'No items to show.', headingLevel = 'h3', children }: SequenceProps) {
     const [selection, select] = useState<{ page: number; id?: string; edge?: 'last' }>({ page });
     const index = selection.page === page ? Math.max(0, entries.findIndex(item => item.id === selection.id)) : 0;
-    const selected = selection.page === page && !selection.id && selection.edge === 'last' ? entries.length - 1 : index;
+    // An unresolved boundary follows bounds recovery until an eligible entry arrives.
+    const selected = selection.id === undefined && selection.edge === 'last' ? entries.length - 1 : index;
     const current = entries[Math.max(0, selected)];
+    const currentId = current?.id;
+    useLayoutEffect(() => {
+        if (!loading && !error && currentId !== undefined && (selection.page !== page || selection.id !== currentId)) {
+            select({ page, id: currentId });
+        }
+    }, [loading, error, currentId, page, selection]);
     const contentId = useId();
     const heading = useRef<HTMLHeadingElement>(null), pager = useRef<HTMLElement>(null), retry = useRef<HTMLButtonElement>(null);
     const focusOwner = useRef<HTMLElement | null>(null), removingOwner = useRef<HTMLElement | null>(null);
@@ -87,17 +94,17 @@ export function GuidanceSequence({ title, entries, page = 0, pages = 1, loading,
     const hasPrevious = !!previous || !loading && !error && !!current && selected > 0;
     const hasNext = !loading && !error && (!!next || !!current && selected + 1 < entries.length);
     const status = loading ? 'Loading entries…' : error ? 'Entries could not be loaded.' : current
-        ? `Item ${selected + 1} of ${entries.length}${pages > 1 ? ` · page ${page + 1} of ${pages}` : ''}`
-        : pages > 1 ? `No eligible items · page ${page + 1} of ${pages}` : emptyText;
+        ? `${selected + 1} of ${entries.length}`
+        : pages > 1 ? 'No eligible items' : emptyText;
     return <Box component="section" aria-label={title} sx={{ mt: headingLevel === 'h2' ? 0 : 3 }} onFocusCapture={event => {
         const target = event.target as HTMLElement;
         focusOwner.current = pager.current?.contains(target) || retry.current === target ? target : null;
     }}>
         <Typography ref={heading} tabIndex={-1} component={headingLevel} variant={headingLevel === 'h2' ? 'h2' : 'h4'} sx={{ mb: headingLevel === 'h2' ? 3 : 2 }}>{title}</Typography>
-        <Box id={contentId} aria-busy={!!loading}>
-            <GuidanceStack entries={!loading && !error && current ? [current] : []} emptyText={loading
+        <Box id={contentId} aria-busy={!!loading} data-guidance-page={page} data-guidance-selected={current?.id}>
+            <GuidanceViewport reserve={pages > 1 || page > 0 || entries.length > 1}><GuidanceStack entries={!loading && !error && current ? [current] : []} emptyText={loading
                 ? <LoadingView message={`Loading ${title.toLowerCase()}…`} count={1} /> : error
-                    ? <Alert severity="warning" action={onRetry && <Button ref={retryRef} onClick={onRetry}>Try again</Button>}>{error}</Alert> : emptyText} />
+                    ? <Alert severity="warning" action={onRetry && <Button ref={retryRef} onClick={onRetry}>Try again</Button>}>{error}</Alert> : emptyText} /></GuidanceViewport>
         </Box>
         {(pages > 1 || page > 0 || entries.length > 1) && <GuidanceNavigation navRef={pagerRef} label={`${title} entries`} controls={contentId}
             status={status} previous={hasPrevious ? () => move(-1) : undefined} next={hasNext ? () => move(1) : undefined} />}

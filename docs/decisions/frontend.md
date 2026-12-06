@@ -1188,7 +1188,12 @@ Item toolbar/resource pager and page-reset presentation, together with DESIGN
 D20-1; [D21-1](../../DESIGN.md#design-decisions-of-r21-7-december-2026) owns the
 footer presentation. Within-page selection performs no read. At a boundary, the
 same control requests one adjacent owner page, selecting its first eligible entry
-for Next or last for Previous. Empty filtered/null-recommendation pages keep their
+for Next or last for Previous, retaining that direction through bounds recovery.
+Successful reads resolve selection to an entry ID that survives re-reads while
+still eligible. The Leader’s follow-up removes arrow hover tooltips; accessible
+names remain. The later compact-navigation follow-up changes only presentation:
+secondary circles, current-page counts without a server-page suffix and observed-height reservation;
+boundary reads, ordering and all pending/error states remain as specified. Empty filtered/null-recommendation pages keep their
 empty state and available directions; no eager crawl or invented global total.
 Task updates remain one owner-ordered stream; each selected notice retains its
 original semantic family and action. Separate resource groups stay independent.
@@ -1211,7 +1216,8 @@ The existing CT16 Navigation history/session memory also holds its numeric scrol
 offset per location and aside. Restoration shares the document’s bounded wait and
 user-cancellation policy, waits for asynchronously loaded content and stops on
 session replacement. New history entries start at zero; Back/Forward may restore
-only that entry’s offset. No storage, navigation provider, wheel interception,
+only that entry’s offset. Breakpoint and short-viewport reflow preserve the saved
+offset when nested scrolling is temporarily disabled. No storage, navigation provider, wheel interception,
 server-data cache or competing restoration system is added. The document, Lesson
 action bar and Course Outline retain their owners.
 
@@ -1230,7 +1236,9 @@ applies only to this public example; application maps retain their geometry and
 viewport ownership. Graph/list selection is local presentation, never a write or
 learner-specific read. DESIGN owns its responsive geometry and copy.
 
-Session restoration, lazy loading, public destinations, academic origin, licensing
+The Leader’s subsequent header follow-up omits S25’s Catalogue link because the
+Hero CTA already opens `/courses`; the footer and application navigation retain
+their Catalogue links. Session restoration, lazy loading, public destinations, academic origin, licensing
 and route activation remain effective. Author implementation and verification do
 not constitute independent acceptance, protected integration or release.
 
@@ -2004,7 +2012,7 @@ session, expiry, 401 handling, guards and every API call are unchanged.
 
 | Component | Disposition | Basis |
 | --- | --- | --- |
-| S25 landing page at `/` | Activated | Static content; public navigation (Catalogue, Sign in, Create account) and skip link; the fixed public example is titled “Mastery Map” in its own lazily loaded chunk (`ExampleMasteryMap`), with accessible illustration labels and a list below 900 px (S25 / D21-4). A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
+| S25 landing page at `/` | Activated | Static content; public Catalogue access through the Hero CTA/footer, Sign in, Create account and skip link; the fixed public example is titled “Mastery Map” in its own lazily loaded chunk (`ExampleMasteryMap`), with accessible illustration labels and a list below 900 px (S25 / D21-4). A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
 | Public navigation | Activated | Logo → `/` for visitors, → start page when signed in; Catalogue for everyone; Sign in / Create account (drawer footer below 900 px); the sign-in and registration logo links to `/`. |
 | S6 Learner home at `/home` | Activated (active memberships only) | Learner-only guard; reads `GET /api/me/courses?status=active` (CT22.membership). Rows link to course detail. Resume, progress and Up next are not rendered: CT22 progress/resume, Adaptive, Assessment and Interaction are pending; the full design stays in `/preview`. |
 | F2 session-ended notice | Activated | After a session present in this tab ends without signing out (timer, resume/focus checks or a current-session 401), `/login` shows “Your session ended. Sign in again to continue.” once. Observed in the router from `useAuth()`; the provider and session policy are untouched. Not shown after sign-out or for a fresh document. |

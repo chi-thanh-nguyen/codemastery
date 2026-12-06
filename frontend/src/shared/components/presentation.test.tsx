@@ -1852,14 +1852,14 @@ describe('paged guidance group lifecycle', () => {
         await click(button('Next entry')); await click(button('Previous entry'));
         await act(async () => finish(pageOf(1)));
         expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0]);
-        expect(host.textContent).toContain('page 1 of 2');
+        expect(host.querySelector('[data-guidance-page]')?.getAttribute('data-guidance-page')).toBe('0');
     });
     it('can return to the previous page after a failed next-page request', async () => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
         const read = vi.fn().mockResolvedValueOnce(pageOf(0)).mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(pageOf(0));
         await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
         await click(button('Next entry')); expect(host.textContent).toContain('Entries could not be loaded.');
-        await click(button('Previous entry')); expect(host.textContent).toContain('page 1 of 2');
+        await click(button('Previous entry')); expect(host.querySelector('[data-guidance-page]')?.getAttribute('data-guidance-page')).toBe('0');
     });
     it('starts a new first page when an identity returns without remounting', async () => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
@@ -1870,7 +1870,7 @@ describe('paged guidance group lifecycle', () => {
         await render(view('B'));
         await render(view('A'));
         expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0, 0]);
-        expect(host.textContent).toContain('page 1 of 2');
+        expect(host.querySelector('[data-guidance-page]')?.getAttribute('data-guidance-page')).toBe('0');
     });
     it.each([0, 1])('keeps focus at the group when recovery removes the pager (%i pages)', async total => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
@@ -1924,7 +1924,7 @@ describe('paged guidance group lifecycle', () => {
         expect(host.textContent).toContain('Entries could not be loaded.');
         expect(read).toHaveBeenCalledTimes(2);
         await click(button('Try again'));
-        expect(host.textContent).toContain('page 2 of 2');
+        expect(host.querySelector('[data-guidance-page]')?.getAttribute('data-guidance-page')).toBe('1');
         expect(read).toHaveBeenCalledTimes(3);
         let resolveOld!: (value: ReturnType<typeof pageOf>) => void;
         const oldRead = vi.fn(() => new Promise<ReturnType<typeof pageOf>>(resolve => { resolveOld = resolve; }));

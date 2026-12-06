@@ -27,6 +27,11 @@ export default function ExampleMasteryMap() {
     const narrow = useMediaQuery(useTheme().breakpoints.down('md'));
     const showList = narrow || listView;
     const heading = useRef<HTMLHeadingElement>(null), view = useRef<HTMLDivElement>(null), recoverFocus = useRef(false);
+    const toggle = useRef<HTMLButtonElement>(null);
+    const toggleRef = useCallback((node: HTMLButtonElement | null) => {
+        if (!node && toggle.current === document.activeElement) recoverFocus.current = true;
+        toggle.current = node;
+    }, []);
     const viewRef = useCallback((node: HTMLDivElement | null) => {
         if (!node && view.current?.contains(document.activeElement)) recoverFocus.current = true;
         view.current = node;
@@ -35,11 +40,11 @@ export default function ExampleMasteryMap() {
         if (!recoverFocus.current) return;
         recoverFocus.current = false;
         if (document.hasFocus() && document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
-    }, [showList]);
+    }, [showList, narrow]);
     return <Box>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap', mb: 1.5, px: .5 }}>
             <Typography ref={heading} tabIndex={-1} component="h2" variant="h4">Mastery Map</Typography>
-            {!narrow && <Button size="small" onClick={() => setListView(value => !value)}>{listView ? 'Show map' : 'Show list'}</Button>}
+            {!narrow && <Button ref={toggleRef} size="small" onClick={() => setListView(value => !value)}>{listView ? 'Show map' : 'Show list'}</Button>}
         </Box>
         <Box key={showList ? 'list' : 'map'} ref={viewRef} onKeyDown={event => {
             if (event.key === 'Escape' && selected) { event.stopPropagation(); setSelected(null); }

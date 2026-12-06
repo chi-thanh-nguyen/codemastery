@@ -1354,7 +1354,7 @@ link supplies the accessible name ("CodeMastery home").
   - **Technique (7 November 2026):** nothing is painted. The bell path is a CSS mask layer (`REACH_MASK`, 88 × 15) subtracted from the header with `mask-composite: exclude` (`-webkit-mask-composite: xor`), so the bar's own ink is cut and the opening is transparent. The canvas begins 14 px under the bar (`margin-top: -14px`, `padding-top: 14px`), and its outline is a `clip-path` (`canvasOutlinePath`) whose visible top corners start exactly at the bar's bottom edge; the opening therefore shows the canvas itself, continuous with the canvas below, with no seam, overlap line or fill colour to match. Because nothing is painted, the technique works unchanged in the dark scheme. When the page scrolls under the sticky bar, whatever passes underneath (a tile, text) shows through the opening.
   - It is decorative (no element, nothing focusable), re-centres when the window, the labels or the web fonts move the item (`ResizeObserver` on the header, the bar and its slots, plus font loading), and the active item also has `aria-current="page"` and a white label. The header exposes `data-canvas-reach`, `data-reach-for` and `data-reach-x` for tests.
 - **Main column.** Max content width 1440 px inside the canvas; horizontal padding 32 px (≥ 900), 24 px (600–899), 16 px (< 600). Page top padding 40 px (≥ 900), 24 px below.
-- **Aside panel.** On pages that have one, a right column inside the canvas, `bg.fill`, full canvas height, 320 px at 1200–1535 px and 360 px at ≥ 1536 px, with `rounded.xl` on its outer corners and no border. Below 1200 px the aside's content moves into the main column at the position each screen specifies. At ≥ 1200 px, its content sticks below the measured header with 24 px clearance and scrolls natively within the remaining viewport (D21-3), with 16 px bottom clearance. Only genuinely overflowing content contains vertical overscroll and becomes a labelled keyboard focus target; short content lets wheel/trackpad input reach the document. When the header leaves less than two 44 px targets, the column uses natural document scrolling. Below 1200 px there is no nested height limit or scroll containment. A stacked aside is as tall as its content and follows the content by the page's bottom padding: rows never stretch to fill a short page (D14-5). It spans the content column it follows, so a page whose content is a centred narrower column (the Reader) gives the stacked aside that column's width and edges.
+- **Aside panel.** On pages that have one, a right column inside the canvas, `bg.fill`, full canvas height, 320 px at 1200–1535 px and 360 px at ≥ 1536 px, with `rounded.xl` on its outer corners and no border. Below 1200 px the aside's content moves into the main column at the position each screen specifies. At ≥ 1200 px, its content sticks below the measured header with 24 px clearance and scrolls natively within the remaining viewport (D21-3), with 16 px bottom clearance. Only genuinely overflowing content contains vertical overscroll and becomes a labelled keyboard focus target; short content lets wheel/trackpad input reach the document. When the header leaves less than two 44 px targets, the column uses natural document scrolling. Below 1200 px there is no nested height limit or scroll containment. Responsive reflow preserves the last saved per-entry aside offset for a return to bounded scrolling. A stacked aside is as tall as its content and follows the content by the page's bottom padding: rows never stretch to fill a short page (D14-5). It spans the content column it follows, so a page whose content is a centred narrower column (the Reader) gives the stacked aside that column's width and edges.
 
 ### Grid and spacing
 
@@ -1574,8 +1574,12 @@ family share one outer card, with one entry shown at a time (D17-3). Remedial an
 Recommended practice belong to Recommendations and both use Lilac. Resource
 Deadlines, Results, Replies and each Teaching attention kind stay independent;
 colour alone never groups entries. For multiple entries, one footer **below**
-the card or resource group holds two 44 px chevrons, “Previous entry” / “Next entry”,
-and one polite position status (D21-1, superseding D20-1). The primary card action
+the card or resource group centres one compact cluster: two 44 × 44 px secondary
+circle buttons using the shared secondary-control surface, hairline and hover
+tokens, separated from a polite, tabular-numeral status by 8 px gaps; the cluster
+is 12 px below the card viewport. It uses its content width, with wrapping status text on
+narrow screens (D21-1, superseding D20-1). “Previous entry” / “Next entry”
+are accessible labels only; the Leader’s PR #343 follow-up removes their hover tooltips. The primary card action
 stays separate. Local groups move only within their contiguous group. Resource
 sequences use the same controls within a page, then read the next page at the
 boundary; going back enters the preceding page at its last eligible item. Resource
@@ -1583,15 +1587,23 @@ ordering, sizes, destination admission and independent retries remain unchanged.
 Task updates traverse their owner-ordered stream while each selected notice keeps
 its own semantic family and fields; no cross-resource grouping or ranking occurs.
 
-The position names the eligible item on the current page and, when relevant, its
-server-page position. It never turns raw resource totals into an eligible global
-count. Filtered-empty/null-recommendation pages show their empty state and retain
+The position reads “1 of 2” for eligible entries on the current page. The Leader’s
+follow-up removes the server-page suffix; counts reset to that page’s eligible
+entries at a boundary. Raw resource totals never become an eligible global count. Filtered-empty/null-recommendation pages show their empty state and retain
 available boundary navigation; each activation reads at most one page. There is
 no eager page crawl, timed rotation or wrapping. Singletons on a single page omit
 navigation. Bounds stay focusable, guarded and `aria-disabled`. Pending reads
 prevent repeated forward activation but allow Previous to cancel and go back;
 failed reads retain explicit retry and the available Previous direction. Shrinking
-bounds re-read the last valid page, or page zero for an empty population.
+bounds re-read the last valid page, or page zero for an empty population, retaining
+the traversal direction. A successful boundary read resolves selection to an entry
+ID, which survives later reads while that entry remains eligible.
+
+Each navigable group reserves the tallest card height already observed at its
+current width, including across resource loading/retry states. Shorter cards keep
+the footer position; unseen taller content can expand naturally. Width/typography changes, font loading or a new group instance
+reset the reservation; singletons without navigation need no reserved viewport. No
+card is clipped, no hidden duplicate content is rendered and no extra page is read.
 
 Focus stays on the activated navigation control across reads. Removing it or a
 retry control recovers to its group heading only while it still owns focus. Entry
@@ -2907,10 +2919,13 @@ Audit timestamps wrap at the date/time boundary while retaining the exact instan
 
 A signed-in visitor is sent to their start page instead (after the session
 restore completes; during it the page shows "Restoring your session…"). Its own
-ink header (no canvas reach): lockup and Catalogue primary navigation grouped
-on the left, with Theme, Sign in and the white Create account small pill in a
-separate utility group on the right (D15-1). DOM, tab and reading order agree,
-the authentication actions stay adjacent, and Create account stays rightmost. Below 900 px Catalogue is hidden; below 600 px Create account is also hidden (the hero holds "Create account" and "Browse courses"), so
+ink header (no canvas reach): lockup on the left, with Theme, Sign in and the
+white Create account small pill in a utility group on the right. D21-4 supersedes
+only D15-1’s S25 Catalogue item: it duplicates the Hero’s “Browse courses” CTA to
+`/courses`, so the header omits it; footer and application navigation retain their
+Catalogue links. DOM, tab and reading order agree, authentication actions stay
+adjacent, and Create account stays rightmost. Below 600 px Create account is hidden
+(the Hero holds “Create account” and “Browse courses”), so
 the header keeps the lockup, the Theme button and "Sign in" and never scrolls at
 320 px. The wordmark is hidden below 360 px; enlarged text may wrap utility
 rows, preserving every control and its target. Ink hero:
@@ -2934,7 +2949,9 @@ recommendations. Selection works by pointer or keyboard, Escape clears it and
 both graph/list views preserve it. The list is automatic below 900 px, where fitting the graph would shrink its
 labels, and available through one quiet Show list / Show map control above that. Only the illustration
 refits on container resize, retaining the focused node while the graph stays
-mounted; a breakpoint that replaces a focused view recovers to the map heading. Application maps keep their
+mounted; a breakpoint that replaces a focused view or removes the focused view
+toggle recovers to the map heading. Surviving list controls and outside focus stay
+where they are. Application maps keep their
 220 × 72 px geometry and user viewport. The graph remains a lazy chunk; the caption
 states that mastery follows submitted quiz evidence, not lesson completion (D21-4). Below, a
 canvas section with top corners: “How a course works” is a noninteractive ordered
@@ -3562,15 +3579,16 @@ verification does not establish independent acceptance or protected integration.
 ### Design decisions of r21 (7 December 2026)
 
 **Authority:** the Leader’s PR #343 implementation/remediation instruction and its
-same-day Hero-restoration and subsequent illustrative-map refinement follow-ups. These are delegated design/frontend
+same-day Hero-restoration, illustrative-map refinement, review remediation and
+Guidance-tooltip/compact-navigation and Landing-header follow-ups. These are delegated design/frontend
 selections, not independent review, personal Leader acceptance or release.
 
 | ID | Decision | Scope and retained constraints |
 | --- | --- | --- |
-| D21-1 | One Previous/Next footer traverses eligible entries and resource-page boundaries | Supersedes D20-1 and only D17-3’s separate pagination presentation. Preserves owner reads/order/sizes, independent groups, semantic families, native actions, identity, focus, retry and cancellation; CT16 Guidance r2 owns lifecycle details. |
+| D21-1 | One compact centred Previous/Next footer traverses eligible entries and resource-page boundaries | Supersedes D20-1 and only D17-3’s separate pagination presentation. Preserves owner reads/order/sizes, independent groups, semantic families, native actions, identity, focus, retry and cancellation; CT16 Guidance r2 owns lifecycle details. |
 | D21-2 | Ordinary text links consume shared semantic Link styling, including links on tinted asides | Corrects unstyled Lesson skill links; leaves navigation, tile/action and on-chrome roles distinct. No routing or security change. |
 | D21-3 | Desktop contextual content scrolls independently beneath the measured sticky header | Shared Page behavior for overflowing asides; document scrolling and the Course Outline remain independent. Below 1200 px or without a usable viewport gap, content returns to natural document flow. Offsets use existing session/history memory only. Aside surfaces and palettes are unchanged. |
-| D21-4 | Keep S25’s original two-column Hero; make its Mastery Map a compact, truthful product illustration | The Leader’s map-refinement continuation supersedes the earlier title-only restriction, retaining the restored Hero; the subsequent follow-up removes Conditionals and the visible illustration subtitle. Shared graph opt-ins improve public node readability and resize fitting only; the remaining synthetic skills, domain state meanings, prerequisite selection, an equivalent list and brief explanation communicate mastery without invented recommendations. Headline, academic/licensing disclosures, lazy loading, authentication and application-map defaults remain unchanged. |
+| D21-4 | Keep S25’s original two-column Hero; make its Mastery Map a compact, truthful product illustration | The Leader’s Landing-header follow-up supersedes only D15-1’s duplicate S25 Catalogue item; the Hero CTA and footer retain `/courses` access. The map-refinement continuation supersedes the earlier title-only restriction, retaining the restored Hero; the subsequent follow-up removes Conditionals and the visible illustration subtitle. Shared graph opt-ins improve public node readability and resize fitting only; the remaining synthetic skills, domain state meanings, prerequisite selection, an equivalent list and brief explanation communicate mastery without invented recommendations. Headline, academic/licensing disclosures, lazy loading, authentication and application-map defaults remain unchanged. |
 
 ### Contract reconciliation record (r8)
 

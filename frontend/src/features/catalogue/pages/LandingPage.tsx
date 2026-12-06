@@ -87,9 +87,6 @@ export function LandingPage({ exampleMap }: LandingPageProps) {
             '&:focus': { top: 12 } }}>Skip to main content</Box>
         <Box component="header" sx={{ ...headerSx, ...onChrome }}>
             <BrandWordmark size={presentationTokens.brandMark} hideTextBelow={360} />
-            <Box component="nav" aria-label="Main navigation" sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center' }}>
-                <Button component={Link} to="/courses" variant="text" color="inherit" sx={{ color: roles.text.onChrome }}>Catalogue</Button>
-            </Box>
             <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: { xs: .5, sm: 1.5 } }}>
                 <ThemeControl />
                 <Button component={Link} to="/login" variant="text" color="inherit" sx={{ color: roles.text.onChrome, px: { xs: 1.25, sm: 2 } }}>Sign in</Button>

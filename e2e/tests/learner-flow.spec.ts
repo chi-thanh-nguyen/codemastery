@@ -162,18 +162,23 @@ test.describe('public landing and Learner start', () => {
         await expect(page.getByRole('heading', { level: 1, name: 'Learn programming at the pace of what you actually know.' })).toBeVisible();
         const header = page.getByRole('banner');
         const nav = header.getByRole('navigation', { name: 'Main navigation' });
-        // D15-1 keeps authentication and Theme together outside primary navigation.
-        // Catalogue collapses below 900 px; Create account leaves the header below 600 px.
+        // D21-4 omits duplicate Catalogue navigation; Theme and authentication stay together.
+        // Create account leaves the header below 600 px.
         const width = page.viewportSize()?.width ?? 1280;
-        if (width < 900) await expect(nav).toHaveCount(0);
-        else await expect(nav.getByRole('link', { name: 'Catalogue' })).toHaveAttribute('href', '/courses');
+        await expect(nav).toHaveCount(0);
         if (width < 600) await expect(header.getByRole('link', { name: 'Create account' })).toHaveCount(0);
         else await expect(header.getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
         await expect(header.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
         await expect(header.getByRole('button', { name: /^Theme: / })).toBeVisible();
         await expect(page.getByRole('main').getByRole('link', { name: 'Browse courses' })).toHaveAttribute('href', '/courses');
-        await expect(page.getByRole('main').getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
-        await expect(page.getByText('Illustration · not learner data')).toBeVisible();
+        const hero = page.getByRole('region', { name: 'Learn programming at the pace of what you actually know.', exact: true });
+        if (width < 600) await expect(hero.getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
+        else await expect(hero.getByRole('link', { name: 'Create account' })).toHaveCount(0);
+        await expect(hero.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
+        await expect(hero.getByText('Illustration · not learner data', { exact: true })).toHaveCount(0);
+        await expect(hero.getByText('Conditionals', { exact: true })).toHaveCount(0);
+        if (width < 900) await expect(hero.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('button')).toHaveCount(5);
+        else await expect(hero.locator('.react-flow__node button')).toHaveCount(5);
         await expectNoPageOverflow(page);
         // ADR014: the only request is one bearer-less session check against the (absent) refresh cookie.
         expect(api).toEqual([{ method: 'POST', path: '/api/auth/refresh', bearer: false }]);
