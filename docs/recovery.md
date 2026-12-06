@@ -44,6 +44,61 @@ and its Entra login valid. Inspect `ledger/publisher.log`, launchd's last exit c
 and `recovery.py status`; an invocation interval of 900 seconds is not a recovery
 guarantee. Keychain/token/restore failures must not advance acknowledgement.
 
+Set private `restore_test.postgres_image` to `"captured"` to select each verified,
+producer-signed point's exact PostgreSQL image, including retained predecessor
+points. A pinned image remains supported. Missing images fail qualification;
+the publisher never pulls or builds during restore.
+
+Before preparing an update, download its admitted draft assets with `gh release
+download` and cache their images on the workstation:
+
+```bash
+python3 infrastructure/vm/host/recovery.py cache-release <package-directory> \
+  --version <release-version> --tooling <exact-clean-release-tooling-checkout> \
+  --source <exact-clean-release-source-checkout> --recovery-store <VM-image-store>
+```
+
+Use the VM's `image_store` from Deployment's Plan (`containerd` or `graphdriver`),
+and cache both the currently installed release and the update. The Plan operation
+does not deploy the application, but its driver installs the selected tooling
+revision on the VM before returning JSON; obtaining it requires that separate
+authorization. `check-images` below is the read-only workstation step.
+`cache-release` copies the flat package into an owner-only temporary directory,
+authenticates that snapshot's `release.json` before running the release's own
+online verifier, checks its complete package/admission and archive, then loads
+identical images under manifest-specific recovery tags. Verification, rewriting
+and loading consume that private snapshot; changes to the input package cannot
+replace verified bytes. Links and special package files are refused. Both source
+and tooling checkouts must stay clean and under trusted operator control.
+
+`CACHED` requires the VM store's exact image IDs to resolve locally as themselves.
+A different store's config/index ID is not a substitute; an incompatible engine
+refuses before loading. Keep a compatible local engine and all images needed by
+retained points; do not switch stores or delete predecessor images to make a
+candidate pass. Existing release tags, packages and images remain intact. The
+command neither deploys nor changes publisher configuration.
+
+Before **Prepare**, save a fresh Plan response from the pinned operator SSH path
+and check the current PostgreSQL, MinIO and MinIO-client IDs on the workstation:
+
+```bash
+python3 infrastructure/vm/host/recovery.py check-images --plan <saved-VM-plan.json>
+```
+
+`AVAILABLE` means those exact current IDs resolve locally without pull/build; it
+is not a restore receipt or deployment authority. A candidate's cache result alone
+does not establish predecessor availability. Repeat this read-only check if the
+VM images or workstation engine change, and retain images referenced by older
+signed points. Do not take a maintenance hold after a failed check.
+
+An offline VM or unavailable Azure authentication remains a failed publication
+attempt with both-copy ages from the local ledger reported and no acknowledgement.
+Configured Azure without a qualified point is `MISSING`, including offline;
+`NOT_CONFIGURED` means no destination was configured and no cloud point exists.
+`status` needs no Azure login/network and exits nonzero for `MISSING`, `BREACH` or
+`CLOCK_ERROR` in either copy. These ages are recorded custody evidence, not live
+Azure availability; a missing capture or expired cloud point cannot become success.
+
 The approved cloud target is private `cmrecovery1391772534/recovery`, East Asia,
 Hot/Standard_LRS. In private `config.json`, set `azure.account` and `azure.container`;
 use Entra data access scoped to the container, HTTPS/TLS 1.2+, shared-key/public
@@ -112,6 +167,53 @@ identity. `minio_escrow` names an absolute owner-only JSON file from authorized
 custody with `root_user`, `root_password`, `app_user`, `app_password`, `bucket`.
 The helper image must be locally available and provide GNU tar (default
 `ubuntu:24.04`). Never invent credentials, print the escrow or commit it.
+
+TLS renewal eligibility uses the exact certificate expiry (at most 30 × 24
+hours remaining), rechecked with the freeze under the shared operation lock.
+Only an admitted renewal passes `--force` to acme.sh; this prevents its separate
+schedule from skipping a due challenge after ingress stops. Operator `--force`
+and staging still respect the freeze. A validated production issuance is retained
+in root-only `/var/lib/codemastery/tls/pending.json` (0700 directory, 0600 file,
+including its private key) until installation, frontend health, nginx and trusted
+served-leaf readback pass. A local failure restores the previous pair and keeps
+that pending issuance. Under the same lock and freeze gate, retry revalidates its
+provenance, origin, installed/issued leaf identities, key match, SAN, trusted chain
+and validity above 30 days, then installs the same private snapshot without ACME.
+Loose files in `renewal-staging` alone never authorize reuse. An interrupted success
+whose issued leaf is already installed completes readback and pending cleanup only
+with a running frontend: it checks the installed pair bytes, health, nginx and trusted
+served leaf without stopping ingress, reinstalling the pair or calling ACME. A failed
+check preserves the pending record and leaves ingress untouched. If interruption
+leaves ingress stopped, `tls-renew` refuses
+without restarting it and preserves pending state; the operator must escalate to
+the Project Leader for a separately authorized recovery decision before retrying.
+
+An ACME failure/timeout or failure before the issued pair is fully validated leaves
+an unconfirmed-outcome marker, because CA issuance may already have happened.
+Invalid provenance, unsafe custody, an expired/near-expiry pending pair or an
+unconfirmed outcome refuses before another outage/challenge, including `--force`.
+Before a production attempt, verify `/etc/codemastery/renewal-staging` is owned by
+the tool's user (root) with mode 0700, its key is 0600 and its chain is 0600 or 0644;
+both files must be regular, root-owned and single-linked, with operator-controlled
+ancestors. Output that fails custody or pair validation retains an unconfirmed marker.
+The production pending-state directory is checked before stopping ingress; unsafe
+custody refuses without creating an unconfirmed-outcome marker or calling ACME.
+Both replacement files are synced before rename and the TLS directory is synced
+after both renames. Successful readback and durable installed pair precede pending
+cleanup, including when completing an interrupted success.
+
+The operator must reconcile private ACME output and issuance evidence under the
+operation lock before resolving that state; do not print the record, discard it
+merely to retry, or infer production provenance from file existence/expiry. Repairing
+a launch/configuration failure alone does not clear the marker. This runbook defines
+no marker-clear or promotion procedure: preserve the record and private output, and
+escalate to the Project Leader for a separately authorized recovery decision.
+Production renewal, including `--force`, remains blocked until that reconciliation;
+this instruction grants no service restart, state mutation or new issuance authority.
+Staging uses a separate throw-away home and cannot create or consume production
+pending state. Pair rollback, private temporary-file cleanup and served-leaf readback
+remain required. These local fixtures do not qualify real production ACME/VM behavior.
+
 Bootstrap installs capture/TLS-renewal timers disabled. Actual VM staging renewal
 and capture/publication qualification must precede their separate enablement.
 
