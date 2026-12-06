@@ -177,18 +177,31 @@ that pending issuance. Under the same lock and freeze gate, retry revalidates it
 provenance, origin, installed/issued leaf identities, key match, SAN, trusted chain
 and validity above 30 days, then installs the same private snapshot without ACME.
 Loose files in `renewal-staging` alone never authorize reuse. An interrupted success
-whose issued leaf is already installed still completes readback and pending cleanup.
+whose issued leaf is already installed completes readback and pending cleanup only
+with a running frontend. If interruption leaves ingress stopped, `tls-renew` refuses
+without restarting it and preserves pending state; the operator must escalate to
+the Project Leader for a separately authorized recovery decision before retrying.
 
 An ACME failure/timeout or failure before the issued pair is fully validated leaves
 an unconfirmed-outcome marker, because CA issuance may already have happened.
 Invalid provenance, unsafe custody, an expired/near-expiry pending pair or an
 unconfirmed outcome refuses before another outage/challenge, including `--force`.
+Before a production attempt, verify `/etc/codemastery/renewal-staging` is owned by
+the tool's user (root) with mode 0700, its key is 0600 and its chain is 0600 or 0644;
+both files must be regular, root-owned and single-linked, with operator-controlled
+ancestors. Output that fails custody or pair validation retains an unconfirmed marker.
+
 The operator must reconcile private ACME output and issuance evidence under the
 operation lock before resolving that state; do not print the record, discard it
-merely to retry, or infer production provenance from file existence/expiry. Staging
-uses a separate throw-away home and cannot create or consume production pending
-state. Pair rollback, private temporary-file cleanup and served-leaf readback remain
-required. These local fixtures do not qualify real production ACME/VM behavior.
+merely to retry, or infer production provenance from file existence/expiry. Repairing
+a launch/configuration failure alone does not clear the marker. This runbook defines
+no marker-clear or promotion procedure: preserve the record and private output, and
+escalate to the Project Leader for a separately authorized recovery decision.
+Production renewal, including `--force`, remains blocked until that reconciliation;
+this instruction grants no service restart, state mutation or new issuance authority.
+Staging uses a separate throw-away home and cannot create or consume production
+pending state. Pair rollback, private temporary-file cleanup and served-leaf readback
+remain required. These local fixtures do not qualify real production ACME/VM behavior.
 
 Bootstrap installs capture/TLS-renewal timers disabled. Actual VM staging renewal
 and capture/publication qualification must precede their separate enablement.
