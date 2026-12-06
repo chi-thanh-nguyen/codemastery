@@ -7,7 +7,7 @@ they are skipped, and say so, when only LibreSSL is available.
 """
 import base64
 import copy
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import datetime
 import hashlib
@@ -418,6 +418,10 @@ class TLSRenewalRegression(unittest.TestCase):
                                     ("issued-chain", "new-chain"), ("issued-key", "new-key")):
                     with open(os.path.join(d, name), "w") as f:
                         f.write(value)
+                issued = Path(d, "issued")
+                issued.mkdir(mode=0o700)
+                recovery.write_private(str(issued / "fullchain.pem"), b"new-chain")
+                recovery.write_private(str(issued / "privkey.pem"), b"new-key")
                 copyfile, rename = shutil.copyfile, os.rename
                 def copy(src, dst, **kw):
                     if src == "/etc/codemastery/renewal-staging/fullchain.pem": src = os.path.join(d, "issued-chain")
@@ -429,8 +433,8 @@ class TLSRenewalRegression(unittest.TestCase):
                     return rename(src, dst)
                 def leaf(path):
                     with open(path) as f: return {"sha256": f.read()}
-                with mock.patch.object(ops, "config", return_value=cfg), \
-                        mock.patch.object(ops, "tls_status", return_value={"renewal_due": True}), \
+                with mock.patch.multiple(ops, STATE=d, TLS_STAGING=str(issued), config=mock.Mock(return_value=cfg),
+                                         tls_status=mock.Mock(return_value={"renewal_due": True, "installed": {"sha256": "old-chain"}})), \
                         mock.patch.object(ops, "Lock"), mock.patch.object(ops.recovery, "Docker") as docker, \
                         mock.patch.object(ops, "run"), mock.patch.object(ops.subprocess, "run") as acme, \
                         mock.patch.object(ops, "validate_pair"), mock.patch.object(ops.recovery, "_wait"), \
@@ -506,6 +510,303 @@ class TLSRenewalRegression(unittest.TestCase):
                 with self.assertRaises(recovery.RecoveryError):
                     ops.op_tls_renew(SimpleNamespace(staging=True, force=False))
                 self.assertEqual(health.call_count, 3)  # even a failed stop may have stopped the ingress
+
+
+class TLSPendingRenewal(unittest.TestCase):
+    @contextmanager
+    def renewal(self, directory):
+        cfg = {"acme_home": directory, "origin": "https://codemastery.app", "stop_timeout": 1,
+               "wait_timeout": 1, "tls_backup_root": directory, "tls_dir": directory}
+        staging = Path(directory, "issued")
+        staging.mkdir(mode=0o700)
+        for name, data in (("acme.sh", b""), ("fullchain.pem", b"old-chain"), ("privkey.pem", b"old-key")):
+            recovery.write_private(str(Path(directory, name)), data)
+        for name, data in (("fullchain.pem", b"new-chain"), ("privkey.pem", b"new-key")):
+            recovery.write_private(str(staging / name), data)
+        real_copy = shutil.copyfile
+        def copy(src, dst, **kwargs):
+            if str(src).startswith("/etc/codemastery/renewal-staging/"):
+                src = staging / Path(src).name
+            return real_copy(src, dst, **kwargs)
+        def leaf(path):
+            return {"sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest()}
+        installed = leaf(Path(directory, "fullchain.pem"))
+        with ExitStack() as stack:
+            for name, value in (("config", mock.Mock(return_value=cfg)), ("STATE", directory),
+                                ("RUN_DIR", directory), ("FREEZE", str(Path(directory, "freeze"))),
+                                ("utc_now", mock.Mock(side_effect=[now() + datetime.timedelta(seconds=i) for i in range(100)])),
+                                ("TLS_STAGING", str(staging)), ("tls_status", mock.Mock(return_value={
+                                    "renewal_due": True, "installed": installed})),
+                                ("run", mock.Mock()), ("validate_pair", mock.Mock()),
+                                ("frontend_exec", mock.Mock(return_value=(0, ""))),
+                                ("served_certificate", mock.Mock(side_effect=lambda *a: leaf(Path(directory, "fullchain.pem")))),
+                                ("file_leaf", mock.Mock(side_effect=leaf)), ("emit", mock.Mock(side_effect=lambda x: x))):
+                stack.enter_context(mock.patch.object(ops, name, value, create=True))
+            stack.enter_context(mock.patch.object(ops.os, "chown"))
+            stack.enter_context(mock.patch.object(ops.shutil, "copyfile", side_effect=copy))
+            stack.enter_context(mock.patch.object(ops.recovery, "_wait"))
+            docker = stack.enter_context(mock.patch.object(ops.recovery, "Docker"))
+            docker.return_value.project_containers.return_value = {"frontend": "fe"}
+            docker.return_value.state.return_value = {"Running": True}
+            acme = stack.enter_context(mock.patch.object(ops.subprocess, "run"))
+            acme.return_value.returncode = 0
+            yield cfg, acme
+
+    def test_readback_failure_retry_installs_prior_issuance_without_acme(self):
+        with tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+            ops.served_certificate.side_effect = [recovery.RecoveryError("new pair readback failed"),
+                                                 {"sha256": ops.file_leaf(Path(d, "fullchain.pem"))["sha256"]}]
+            args = SimpleNamespace(force=False, staging=False)
+            with self.assertRaisesRegex(recovery.RecoveryError, "readback failed"):
+                ops.op_tls_renew(args)
+            self.assertEqual(Path(d, "fullchain.pem").read_bytes(), b"old-chain")
+            self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+            ops.served_certificate.side_effect = lambda *a: ops.file_leaf(Path(d, "fullchain.pem"))
+            self.assertEqual(ops.op_tls_renew(args)["result"], "RENEWED")
+            self.assertEqual(acme.call_count, 1, "installation retry must not force another production issuance")
+            self.assertEqual(Path(d, "fullchain.pem").read_bytes(), b"new-chain")
+            self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"new-key")
+            self.assertFalse(Path(d, "tls", "pending.json").exists())
+            for call in ops.validate_pair.call_args_list:
+                self.assertFalse(Path(call.args[1]).exists(), "private snapshot must be removed")
+
+    def make_pending(self, directory, cfg, source="validated-production-acme"):
+        path = Path(directory, "tls", "pending.json")
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        rec = {"schema": "codemastery-tls-pending/v1", "origin": cfg["origin"], "source": source,
+               "previous_leaf": hashlib.sha256(b"old-chain").hexdigest(),
+               "issued_leaf": hashlib.sha256(b"new-chain").hexdigest(),
+               "fullchain": base64.b64encode(b"new-chain").decode(),
+               "private_key": base64.b64encode(b"new-key").decode()}
+        recovery.write_private(str(path), recovery.dump_json(rec))
+        return path, rec
+
+    def test_invalid_pending_refuses_before_outage_or_issuance(self):
+        for defect in ("origin", "source", "previous_leaf", "issued_leaf", "schema", "private_key",
+                       "same_leaf", "mode", "parent_mode", "symlink", "hardlink", "fifo", "directory", "validation"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+                path, rec = self.make_pending(d, cfg)
+                if defect in rec:
+                    rec[defect] = "invalid"
+                    recovery.write_private(str(path), recovery.dump_json(rec))
+                elif defect == "same_leaf":
+                    rec["issued_leaf"] = rec["previous_leaf"]
+                    recovery.write_private(str(path), recovery.dump_json(rec))
+                elif defect == "mode": path.chmod(0o644)
+                elif defect == "parent_mode": path.parent.chmod(0o755)
+                elif defect == "symlink":
+                    path.rename(path.with_suffix(".real"))
+                    path.symlink_to(path.with_suffix(".real"))
+                elif defect == "hardlink": os.link(path, path.with_suffix(".link"))
+                elif defect == "fifo":
+                    path.unlink()
+                    os.mkfifo(path, 0o600)
+                elif defect == "directory":
+                    path.unlink()
+                    path.mkdir()
+                elif defect == "validation": ops.validate_pair.side_effect = recovery.RecoveryError("invalid pair")
+                before = len(os.listdir("/dev/fd"))
+                with self.assertRaises(recovery.RecoveryError):
+                    ops.op_tls_renew(SimpleNamespace(force=True, staging=False))
+                self.assertEqual(len(os.listdir("/dev/fd")), before)
+                ops.run.assert_not_called()
+                acme.assert_not_called()
+                self.assertEqual(Path(d, "fullchain.pem").read_bytes(), b"old-chain")
+                self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+
+    def test_pending_retry_respects_freeze_lock_and_validates_private_snapshot(self):
+        for freeze, lock_busy in ((True, False), (False, True), (False, False)):
+            with self.subTest(freeze=freeze, lock_busy=lock_busy), tempfile.TemporaryDirectory() as d, \
+                    self.renewal(d) as (cfg, acme):
+                path, _ = self.make_pending(d, cfg)
+                if freeze: Path(d, "freeze").touch()
+                fd = os.open(Path(d, "operations.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+                try:
+                    if lock_busy: ops.fcntl.flock(fd, ops.fcntl.LOCK_EX | ops.fcntl.LOCK_NB)
+                    args = SimpleNamespace(force=True, staging=False)
+                    if freeze or lock_busy:
+                        with self.assertRaises(recovery.RecoveryError): ops.op_tls_renew(args)
+                        ops.run.assert_not_called()
+                        ops.validate_pair.assert_not_called()
+                        self.assertTrue(path.exists())
+                    else:
+                        def validate(cfg, chain, key):
+                            self.assertEqual(Path(chain).read_bytes(), b"new-chain")
+                            self.assertEqual(Path(key).read_bytes(), b"new-key")
+                            self.assertEqual(Path(key).stat().st_mode & 0o777, 0o600)
+                            self.assertEqual(Path(key).parent.stat().st_mode & 0o777, 0o700)
+                            # Neither the saved record nor acme.sh output can
+                            # change the private pair used for installation.
+                            path.write_text("{}")
+                            Path(ops.TLS_STAGING, "privkey.pem").write_bytes(b"substituted-key")
+                        ops.validate_pair.side_effect = validate
+                        self.assertEqual(ops.op_tls_renew(args)["result"], "RENEWED")
+                        self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"new-key")
+                    acme.assert_not_called()
+                finally:
+                    os.close(fd)
+
+    def test_partial_installation_retry_keeps_one_issuance(self):
+        with tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+            real_rename = os.rename
+            def rename(src, dst):
+                if src == str(Path(d, "fullchain.pem.new")): raise OSError("injected chain rename failure")
+                return real_rename(src, dst)
+            with mock.patch.object(ops.os, "rename", side_effect=rename), self.assertRaises(recovery.RecoveryError):
+                ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+            self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+            self.assertTrue(Path(d, "tls", "pending.json").exists())
+            self.assertFalse(Path(d, "fullchain.pem.new").exists())
+            self.assertFalse(Path(d, "privkey.pem.new").exists())
+            self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "RENEWED")
+            self.assertEqual(acme.call_count, 1)
+
+    def test_unknown_acme_outcome_and_invalid_issued_pair_never_replay(self):
+        for failure in ("exit", "timeout", "pair", "key_mode", "state_mode"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+                if failure == "exit": acme.return_value.returncode = 1
+                if failure == "timeout": acme.side_effect = subprocess.TimeoutExpired("acme", 600)
+                if failure == "pair": ops.validate_pair.side_effect = recovery.RecoveryError("untrusted pair")
+                if failure == "key_mode": Path(ops.TLS_STAGING, "privkey.pem").chmod(0o644)
+                if failure == "state_mode": Path(d, "tls").mkdir(mode=0o755)
+                with self.assertRaises(recovery.RecoveryError):
+                    ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+                count = acme.call_count
+                self.assertEqual(count, 0 if failure == "state_mode" else 1)
+                ops.run.reset_mock()
+                with self.assertRaises(recovery.RecoveryError):
+                    ops.op_tls_renew(SimpleNamespace(force=True, staging=False))
+                self.assertEqual(acme.call_count, count)
+                ops.run.assert_not_called()
+                self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+
+    def test_interrupted_success_rechecks_pending_even_when_no_longer_due(self):
+        with tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+            path, rec = self.make_pending(d, cfg)
+            recovery.write_private(str(Path(d, "fullchain.pem")), b"new-chain")
+            recovery.write_private(str(Path(d, "privkey.pem")), b"new-key")
+            ops.tls_status.return_value = {"renewal_due": False, "installed": {"sha256": rec["issued_leaf"]}}
+            self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "RENEWED")
+            acme.assert_not_called()
+            self.assertFalse(path.exists())
+
+    def test_staging_cannot_consume_or_replace_production_pending_state(self):
+        with tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+            path, _ = self.make_pending(d, cfg)
+            before = path.read_bytes()
+            self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=True))["result"],
+                             "STAGING_CHALLENGE_PASS")
+            argv = acme.call_args.args[0]
+            self.assertEqual(argv[argv.index("--server") + 1], "letsencrypt_test")
+            home = argv[argv.index("--home") + 1]
+            self.assertNotEqual(home, cfg["acme_home"])
+            self.assertFalse(Path(home).exists())
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+
+
+
+@unittest.skipUnless(OPENSSL3, "OpenSSL 3 is required for real pending-certificate validation")
+class TLSPendingCrypto(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.home = tempfile.TemporaryDirectory()
+        cls.directory = Path(cls.home.name)
+        cls.binary = recovery.openssl_bin()[0]
+        def openssl(*args):
+            subprocess.run([cls.binary] + list(args), cwd=cls.directory, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+        openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+                "-keyout", "ca.key", "-out", "ca.pem", "-days", "365", "-subj", "/CN=Disposable TLS Test CA",
+                "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+        cls.pairs = {}
+        for name, host, days in (("valid", "codemastery.app", 90), ("wrong_host", "other.invalid", 90),
+                                 ("near_expiry", "codemastery.app", 30)):
+            openssl("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+                    "-keyout", name + ".key", "-out", name + ".csr", "-subj", "/CN=" + host,
+                    "-addext", "subjectAltName=DNS:" + host, "-addext", "basicConstraints=critical,CA:FALSE",
+                    "-addext", "keyUsage=critical,digitalSignature", "-addext", "extendedKeyUsage=serverAuth")
+            openssl("x509", "-req", "-in", name + ".csr", "-CA", "ca.pem", "-CAkey", "ca.key",
+                    "-set_serial", str(len(cls.pairs) + 2), "-days", str(days), "-copy_extensions", "copy",
+                    "-out", name + ".pem")
+            cls.pairs[name] = ((cls.directory / (name + ".pem")).read_bytes() +
+                               (cls.directory / "ca.pem").read_bytes(), (cls.directory / (name + ".key")).read_bytes())
+        openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+                "-keyout", "untrusted.key", "-out", "untrusted.pem", "-days", "90", "-subj", "/CN=codemastery.app",
+                "-addext", "subjectAltName=DNS:codemastery.app")
+        cls.pairs["untrusted"] = ((cls.directory / "untrusted.pem").read_bytes(),
+                                  (cls.directory / "untrusted.key").read_bytes())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.home.cleanup()
+
+    @contextmanager
+    def trust_fixture(self):
+        real_run = ops.run
+        def run(argv, **kwargs):
+            argv = list(argv)
+            if "-CAfile" in argv:
+                argv[argv.index("-CAfile") + 1] = str(self.directory / "ca.pem")
+            return real_run(argv, **kwargs)
+        with mock.patch.object(ops, "run", side_effect=run):
+            yield
+
+    def test_pending_revalidates_real_key_hostname_trust_expiry_and_identity(self):
+        for defect in (None, "wrong_host", "near_expiry", "untrusted", "wrong_key", "identity"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as d, self.trust_fixture():
+                chain, key = self.pairs[defect if defect in self.pairs else "valid"]
+                if defect == "wrong_key": key = self.pairs["wrong_host"][1]
+                (Path(d) / "tls").mkdir(mode=0o700)
+                work = Path(d, "snapshot")
+                work.mkdir(mode=0o700)
+                # Fingerprint the actual DER leaf; metadata alone cannot admit it.
+                cert = Path(d, "leaf.pem")
+                cert.write_bytes(chain)
+                issued = ops.file_leaf(str(cert))["sha256"]
+                rec = {"schema": "codemastery-tls-pending/v1", "origin": "https://codemastery.app",
+                       "source": "validated-production-acme", "previous_leaf": "0" * 64,
+                       "issued_leaf": "f" * 64 if defect == "identity" else issued,
+                       "fullchain": base64.b64encode(chain).decode(), "private_key": base64.b64encode(key).decode()}
+                recovery.write_private(str(Path(d, "tls", "pending.json")), recovery.dump_json(rec))
+                with mock.patch.object(ops, "STATE", d):
+                    invoke = lambda: ops.pending_tls_pair({"origin": rec["origin"]}, {"sha256": "0" * 64}, str(work))
+                    if defect is None:
+                        pair = invoke()
+                        self.assertEqual(Path(pair[0]).read_bytes(), chain)
+                        self.assertEqual(Path(pair[1]).read_bytes(), key)
+                        self.assertEqual(Path(pair[1]).stat().st_mode & 0o777, 0o600)
+                    else:
+                        with self.assertRaises(recovery.RecoveryError): invoke()
+
+    def test_real_tls_readback_of_validated_private_pair(self):
+        import socket
+        with tempfile.TemporaryDirectory() as d, self.trust_fixture():
+            chain, key = self.pairs["valid"]
+            pair = ops.tls_pair_snapshot({"origin": "https://codemastery.app"}, d, chain, key)
+            server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server.load_cert_chain(*pair)
+            client = ssl.create_default_context(cafile=str(self.directory / "ca.pem"))
+            failures = []
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                listener.listen(1)
+                listener.settimeout(5)
+                def serve():
+                    try:
+                        with listener.accept()[0] as raw, server.wrap_socket(raw, server_side=True): pass
+                    except BaseException as exc: failures.append(exc)
+                thread = threading.Thread(target=serve, daemon=True)
+                thread.start()
+                try:
+                    with mock.patch.object(ops.ssl, "create_default_context", return_value=client):
+                        served = ops.served_certificate("127.0.0.1", "codemastery.app", port=listener.getsockname()[1])
+                    self.assertEqual(served["sha256"], ops.file_leaf(pair[0])["sha256"])
+                    self.assertIn("codemastery.app", served["san"])
+                finally:
+                    thread.join(6)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(failures, [])
 
 
 class VerificationRegression(unittest.TestCase):

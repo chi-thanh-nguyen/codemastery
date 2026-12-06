@@ -169,8 +169,26 @@ TLS renewal eligibility uses the exact certificate expiry (at most 30 × 24
 hours remaining), rechecked with the freeze under the shared operation lock.
 Only an admitted renewal passes `--force` to acme.sh; this prevents its separate
 schedule from skipping a due challenge after ingress stops. Operator `--force`
-and staging still respect the freeze. Pair validation, rollback and served-leaf
-readback remain required.
+and staging still respect the freeze. A validated production issuance is retained
+in root-only `/var/lib/codemastery/tls/pending.json` (0700 directory, 0600 file,
+including its private key) until installation, frontend health, nginx and trusted
+served-leaf readback pass. A local failure restores the previous pair and keeps
+that pending issuance. Under the same lock and freeze gate, retry revalidates its
+provenance, origin, installed/issued leaf identities, key match, SAN, trusted chain
+and validity above 30 days, then installs the same private snapshot without ACME.
+Loose files in `renewal-staging` alone never authorize reuse. An interrupted success
+whose issued leaf is already installed still completes readback and pending cleanup.
+
+An ACME failure/timeout or failure before the issued pair is fully validated leaves
+an unconfirmed-outcome marker, because CA issuance may already have happened.
+Invalid provenance, unsafe custody, an expired/near-expiry pending pair or an
+unconfirmed outcome refuses before another outage/challenge, including `--force`.
+The operator must reconcile private ACME output and issuance evidence under the
+operation lock before resolving that state; do not print the record, discard it
+merely to retry, or infer production provenance from file existence/expiry. Staging
+uses a separate throw-away home and cannot create or consume production pending
+state. Pair rollback, private temporary-file cleanup and served-leaf readback remain
+required. These local fixtures do not qualify real production ACME/VM behavior.
 
 Bootstrap installs capture/TLS-renewal timers disabled. Actual VM staging renewal
 and capture/publication qualification must precede their separate enablement.

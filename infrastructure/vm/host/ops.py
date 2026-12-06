@@ -66,6 +66,7 @@ CONF_KEYS = {"origin", "env_file", "wait_timeout", "tls_dir", "tls_backup_root",
 DEFAULT_CAPACITY = {"image_expansion_factor": 3, "margin_bytes": 1 << 30, "min_free_inodes": 100000}
 TLS_RENEW_DAYS = 30           # ADR009 section 9.3: attempt renewal at <= 30 days
 TLS_WARN_DAYS = (30, 14, 7)   # warnings at 30/14/7 days
+TLS_STAGING = "/etc/codemastery/renewal-staging"
 
 
 def log(message):
@@ -557,7 +558,7 @@ def deployment_environment(cfg, source_dir, release, log_path):
         yield execution
 
 
-def read_private_environment(path):
+def read_private_environment(path, modes=(0o600,), what="runtime environment"):
     """Validate custody and copy from the same non-following file descriptor."""
     uid = os.geteuid()
     parent = os.path.realpath(os.path.dirname(os.path.abspath(path)))
@@ -567,7 +568,7 @@ def read_private_environment(path):
         for part in parent.split(os.sep):
             current = os.fstat(directory)
             if current.st_uid not in (0, uid) or (current.st_mode & 0o022 and not current.st_mode & stat.S_ISVTX):
-                refuse("runtime environment custody requires operator-controlled ancestors")
+                refuse("%s custody requires operator-controlled ancestors" % what)
             if part:
                 child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
                                 dir_fd=directory)
@@ -575,17 +576,20 @@ def read_private_environment(path):
                 directory = child
         current = os.fstat(directory)
         if current.st_uid != uid or stat.S_IMODE(current.st_mode) != 0o700:
-            refuse("runtime environment custody requires an owner-only 0700 directory")
+            refuse("%s custody requires an owner-only 0700 directory" % what)
         descriptor = os.open(os.path.basename(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
                              dir_fd=directory)
-        with os.fdopen(descriptor, "rb") as handle:
-            current = os.fstat(handle.fileno())
+        try:
+            current = os.fstat(descriptor)
             if (not stat.S_ISREG(current.st_mode) or current.st_uid != uid
-                    or stat.S_IMODE(current.st_mode) != 0o600 or current.st_nlink != 1):
-                refuse("runtime environment custody requires a regular owner-only 0600 file with one link")
-            return handle.read()
+                    or stat.S_IMODE(current.st_mode) not in modes or current.st_nlink != 1):
+                refuse("%s custody requires a regular file with an admitted mode and one link" % what)
+            with os.fdopen(descriptor, "rb", closefd=False) as handle:
+                return handle.read()
+        finally:
+            os.close(descriptor)
     except OSError:
-        refuse("runtime environment custody could not be verified")
+        refuse("%s custody could not be verified" % what)
     finally:
         if directory is not None:
             os.close(directory)
@@ -1116,17 +1120,53 @@ def validate_pair(cfg, fullchain, key, staging=False):
         refuse("the renewed certificate is not valid for more than %d days" % TLS_RENEW_DAYS)
 
 
+def tls_pair_snapshot(cfg, work, chain, key):
+    """Validate and install the same private bytes, including on installation retries."""
+    pair = (os.path.join(work, "fullchain.pem"), os.path.join(work, "privkey.pem"))
+    for path, data in zip(pair, (chain, key)):
+        write_private(path, data)
+    validate_pair(cfg, *pair)
+    return pair
+
+
+def pending_tls_pair(cfg, installed, work):
+    """Only this tool's successful, validated production issuance can become pending."""
+    path = state("tls", "pending.json")
+    if not os.path.lexists(path):
+        return None
+    rec = recovery.load_json_bytes(read_private_environment(path, what="pending TLS issuance"), "pending TLS issuance")
+    if (not isinstance(rec, dict) or rec.get("schema") != "codemastery-tls-pending/v1"
+            or rec.get("origin") != cfg["origin"] or rec.get("source") != "validated-production-acme"
+            or installed["sha256"] not in (rec.get("previous_leaf"), rec.get("issued_leaf"))
+            or rec.get("previous_leaf") == rec.get("issued_leaf")):
+        refuse("pending TLS issuance provenance differs; inspect the private state before retrying")
+    try:
+        chain, key = (base64.b64decode(rec[name], validate=True) for name in ("fullchain", "private_key"))
+    except (KeyError, TypeError, ValueError):
+        refuse("pending TLS issuance has invalid pair encoding")
+    pair = tls_pair_snapshot(cfg, work, chain, key)
+    leaf = file_leaf(pair[0])["sha256"]
+    if leaf != rec.get("issued_leaf"):
+        refuse("pending TLS issuance identity differs")
+    return pair
+
+
 def op_tls_renew(args):
     """ADR009 section 9.3: renew only when due, stopping only the frontend, atomic replacement, readback."""
     cfg = config()
-    with Lock("tls-renew"):
+    with Lock("tls-renew"), ExitStack() as stack:
         # Decide under the same lock as replacement: a queued caller must see
         # a preceding renewal or a newly established change freeze.
         status = tls_status(cfg)
-        if not status["renewal_due"] and not args.force and not args.staging:
+        has_pending = not args.staging and os.path.lexists(state("tls", "pending.json"))
+        if not status["renewal_due"] and not args.force and not args.staging and not has_pending:
             return emit({"operation": "tls-renew", "result": "NOT_DUE", "days_left": status["installed"]["days_left"]})
         if os.path.exists(FREEZE):
             refuse("a demo/change freeze is active (%s); no challenge outage is allowed" % FREEZE)
+        pair = None
+        if not args.staging:
+            work = stack.enter_context(tempfile.TemporaryDirectory(prefix="cm-tls-pair-"))
+            pair = pending_tls_pair(cfg, status["installed"], work)
         host = cfg["origin"][len("https://"):]
         acme = os.path.join(cfg["acme_home"], "acme.sh")
         if not os.path.isfile(acme):
@@ -1145,14 +1185,14 @@ def op_tls_renew(args):
                     "--keylength", "ec-256", "--server", "letsencrypt_test", "--force"]
         staged = (os.path.join(work_home, host + "_ecc", "fullchain.cer"), os.path.join(work_home, host + "_ecc",
                                                                                          host + ".key")) \
-            if work_home else ("/etc/codemastery/renewal-staging/fullchain.pem",
-                               "/etc/codemastery/renewal-staging/privkey.pem")
+            if work_home else (os.path.join(TLS_STAGING, "fullchain.pem"), os.path.join(TLS_STAGING, "privkey.pem"))
         backup = os.path.join(cfg["tls_backup_root"], "tls-%s" % utc_now().strftime("%Y%m%dT%H%M%SZ"))
         live_chain, live_key = os.path.join(cfg["tls_dir"], "fullchain.pem"), os.path.join(cfg["tls_dir"], "privkey.pem")
         result = {"operation": "tls-renew", "staging": bool(args.staging)}
-        log("stopping only the frontend to free TCP 443 for the TLS-ALPN-01 challenge")
+        log("stopping only the frontend for %s" % ("pending certificate installation" if pair else "the TLS-ALPN-01 challenge"))
         replaced = False
         failure = None
+        new_files = []
 
         def restore_previous():
             for name in ("fullchain.pem", "privkey.pem"):
@@ -1175,19 +1215,46 @@ def op_tls_renew(args):
 
         try:
             run(["docker", "stop", "--time", str(cfg["stop_timeout"]), fe])
-            r = subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
-            if r.returncode != 0:
-                refuse("acme.sh renewal failed (exit %d)" % r.returncode)
-            validate_pair(cfg, staged[0], staged[1], staging=bool(args.staging))
+            if pair is None:
+                if not args.staging:
+                    os.makedirs(state("tls"), mode=0o700, exist_ok=True)
+                    # An interrupted/failed ACME command can already have issued
+                    # a certificate. Never replay that external effect blindly.
+                    write_private(state("tls", "pending.json"), dump_json({
+                        "schema": "codemastery-tls-pending/v1", "origin": cfg["origin"],
+                        "source": "production-acme-outcome-unconfirmed",
+                        "previous_leaf": status["installed"]["sha256"]}))
+                    read_private_environment(state("tls", "pending.json"), what="pending TLS issuance")
+                r = subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+                if r.returncode != 0:
+                    refuse("acme.sh renewal failed (exit %d)" % r.returncode)
+                if args.staging:
+                    validate_pair(cfg, *staged, staging=True)
+                else:
+                    chain = read_private_environment(staged[0], modes=(0o600, 0o644), what="issued TLS chain")
+                    key = read_private_environment(staged[1], what="issued TLS key")
+                    pair = tls_pair_snapshot(cfg, work, chain, key)
+                    leaf = file_leaf(pair[0])["sha256"]
+                    if leaf == status["installed"]["sha256"]:
+                        refuse("production issuance did not produce a distinct certificate")
+                    # Persist only after successful ACME and full validation. This
+                    # private record survives local installation/rollback failures;
+                    # arbitrary files in renewal-staging are never retry evidence.
+                    write_private(state("tls", "pending.json"), dump_json({
+                        "schema": "codemastery-tls-pending/v1", "origin": cfg["origin"],
+                        "source": "validated-production-acme", "previous_leaf": status["installed"]["sha256"],
+                        "issued_leaf": leaf, "fullchain": base64.b64encode(chain).decode("ascii"),
+                        "private_key": base64.b64encode(key).decode("ascii")}))
             if not args.staging:
                 os.makedirs(backup, mode=0o700)
                 for src in (live_chain, live_key):
                     shutil.copy2(src, os.path.join(backup, os.path.basename(src)))
                 tmp_chain, tmp_key = live_chain + ".new", live_key + ".new"
-                shutil.copyfile(staged[0], tmp_chain)
+                new_files = [tmp_chain, tmp_key]
+                shutil.copyfile(pair[0], tmp_chain)
                 os.chown(tmp_chain, 0, 0)
                 os.chmod(tmp_chain, 0o644)
-                shutil.copyfile(staged[1], tmp_key)
+                shutil.copyfile(pair[1], tmp_key)
                 os.chown(tmp_key, 101, 0)
                 os.chmod(tmp_key, 0o400)
                 # Both old files are backed up. Mark before the first rename so a
@@ -1201,6 +1268,13 @@ def op_tls_renew(args):
         finally:
             if work_home:
                 shutil.rmtree(work_home, ignore_errors=True)
+            for path in new_files:
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
+                except OSError as exc:
+                    failure = failure or exc
         if failure is not None and replaced:
             restore_previous()
             replaced = False
@@ -1218,6 +1292,8 @@ def op_tls_renew(args):
             refuse("frontend recovery/readback failed (%s); renewal is not qualified" % type(exc).__name__)
         if failure is not None:
             refuse("renewal failed (%s); previous frontend health and TLS verified" % type(failure).__name__)
+        if not args.staging:
+            os.unlink(state("tls", "pending.json"))
         result.update({"result": "STAGING_CHALLENGE_PASS" if args.staging else "RENEWED", "served": served})
         tls_status(cfg)
         return emit(result)
