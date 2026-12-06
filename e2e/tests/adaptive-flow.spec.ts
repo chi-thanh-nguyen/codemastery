@@ -108,6 +108,32 @@ async function revealRecommendedPractice(page: import('@playwright/test').Page) 
     }).toPass({timeout:10000});
 }
 
+/** Find an authoritative destination through local cards and independent server pages. */
+async function revealGuidanceDestination(page: Page, title: string, href: string) {
+    const region = page.getByRole('region', { name: title, exact: true });
+    const destination = region.locator(`a[href="${href}"]`);
+    for (;;) {
+        await expect(region.getByRole('list', { name: 'Guidance', exact: true })).toBeVisible();
+        if (await destination.count()) { await expect(destination).toBeVisible(); return destination; }
+        for (const navigation of await region.getByRole('navigation').all()) {
+            if (!(await navigation.getAttribute('aria-label'))?.endsWith(' entries')) continue;
+            const next = navigation.getByRole('button', { name: 'Next entry', exact: true });
+            while (await next.isEnabled()) {
+                const position = navigation.getByRole('status'), before = await position.innerText();
+                await next.click(); await expect(position).not.toHaveText(before);
+                if (await destination.count()) { await expect(destination).toBeVisible(); return destination; }
+            }
+        }
+        const pager = region.getByRole('navigation', { name: `${title} pages`, exact: true });
+        const nextPage = pager.getByRole('button', { name: 'Next page', exact: true });
+        if (!await pager.count() || !await nextPage.isEnabled()) {
+            throw new Error(`${title}: destination ${href} missing after all entries and pages`);
+        }
+        const position = pager.getByRole('status'), before = await position.innerText();
+        await nextPage.click(); await expect(position).not.toHaveText(before);
+    }
+}
+
 /** Real CT33/CT25/Assessment transaction witness, entirely inside the lifecycle-owned disposable stack. */
 test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: '@catalogue-writer' }, async ({ page, request, catalogue }, info) => {
     test.skip(!target.fixture, 'Requires this run’s disposable backend and synthetic data.');
@@ -1696,6 +1722,18 @@ test('PR340 course Learners context and authoritative notification destinations'
         for (const lessonId of lessons) await publication(`${owner}/lessons/${lessonId}/publication`, true);
         courses.push({ id: course.id, title: course.title, lessons });
     }
+    // Five real earlier-title rows force the target beyond the first Teaching page.
+    // Both projects share the Instructor, so prior-project task notices also remain valid.
+    for (let index = 0; index < 5; index++) {
+        const earlier = await create('/instructor/courses', { title: `A-PR344 grading ${index} ${randomUUID()}`, description: 'Disposable preceding teaching context.', prerequisiteDescription: null });
+        catalogue.track(earlier.id, teacher.headers);
+        await publication(`/instructor/courses/${earlier.id}/publication`, true);
+        expect((await request.put(api(`/courses/${earlier.id}/membership`), { headers: learners[0].headers })).status()).toBe(200);
+        const task = await create(`/courses/${earlier.id}/assignments`, { title: `Earlier task ${index}`, instructions: 'Submit the PDF.', deadlineAt: new Date(Date.now() + 86400000).toISOString(), lessonId: null });
+        await publication(`/courses/${earlier.id}/owned-assignments/${task.id}/publication`, true);
+        expect((await request.put(api(`/courses/${earlier.id}/assignments/${task.id}/submission`), { headers: learners[0].headers,
+            multipart: { file: { name: 'earlier.pdf', mimeType: 'application/pdf', buffer: completionPdf() } } })).status()).toBe(201);
+    }
     await catalogue.recordPopulation();
     const [course] = courses, own = learners[0].headers, base = `/courses/${course.id}`;
     const skill = await create(`${base}/skills`, { name: 'Notification skill', description: null });
@@ -1713,6 +1751,7 @@ test('PR340 course Learners context and authoritative notification destinations'
     expect((await request.put(api(`${base}/assignments/${assignment.id}/submission`), { headers: own, multipart: { file: { name: 'activity.pdf', mimeType: 'application/pdf', buffer: completionPdf() } } })).status()).toBe(201);
     const pending = await read('/me/teaching/grading?size=100&page=0', teacher.headers);
     expect(pending.content).toContainEqual({ courseId: course.id, courseTitle: course.title, count: 1 });
+    expect(pending.content.findIndex((row: { courseId: string }) => row.courseId === course.id)).toBeGreaterThanOrEqual(5);
     expect((await read('/me/notifications/activity?size=100&page=0', teacher.headers)).content).toContainEqual(expect.objectContaining({ type: 'GRADING', destination: { kind: 'GRADING', courseId: course.id, resourceId: assignment.id } }));
     for (const path of ['/me/teaching/grading', '/me/teaching/questions', '/me/teaching/readiness']) {
         expect((await request.get(api(path), { headers: own })).status()).toBe(403);
@@ -1772,7 +1811,9 @@ test('PR340 course Learners context and authoritative notification destinations'
         await expect(page.getByRole('button', { name: 'Learners', exact: true })).toHaveAttribute('aria-pressed', 'false');
     }
     await page.goto('/teach');
+    await revealGuidanceDestination(page, 'Ungraded submissions', `/teach/grading?courseId=${course.id}`);
     await expect(page.getByRole('region', { name: 'Ungraded submissions', exact: true }).locator('[data-card]').filter({ hasText: course.title }).getByText('1 waiting', { exact: true })).toBeVisible();
+    await revealGuidanceDestination(page, 'Task updates', `/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}`);
     await expect(page.getByRole('region', { name: 'Task updates', exact: true }).locator(`a[href="/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}"]`)).toHaveAttribute('href', `/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}`);
     await page.getByRole('region', { name: 'Task updates', exact: true }).locator(`a[href="/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}"]`).click();
     await expect(page.getByRole('combobox', { name: 'Course', exact: true })).toHaveText(course.title);

@@ -284,6 +284,10 @@ DOM/history/global state. Assertions should exercise requests, visible states,
 navigation and denied effects rather than freeze incidental implementation details.
 Guidance focus regressions distinguish owned committed removal from explicit blur and
 document departure; the completion harness includes Chromium Tab out of desktop Home.
+The PR340 context/destination E2E journey traverses local Guidance entries and
+independent server pages by authoritative href. Earlier-title ungraded Courses
+place its target beyond the first Teaching page; prior-project notices remain
+valid. Keep the exact Course/count, destination, role and read-state assertions.
 
 ### FE23 reporting verification
 
