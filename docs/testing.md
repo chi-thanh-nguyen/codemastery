@@ -11,6 +11,25 @@ Implementation facts were reviewed at
 `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; dated execution records below retain their
 own revisions.
 
+## Password, Reader and guidance presentation
+
+In `frontend/`, run the focused component/security regressions:
+
+```bash
+npm test -- src/shared/components/refinements.test.tsx src/shared/components/MarkdownRenderer.test.tsx src/shared/components/presentation.test.tsx
+```
+
+They cover grouped-entry navigation, source/clipboard fidelity and Markdown security. `npm run test:browser -- --pr344 --engine all` uses the existing pinned
+Playwright installation for public/auth, production Lesson and Instructor consumers,
+responsive edges and Light/Dark/System. `--playwright` selects an existing module;
+`--out` keeps captures outside the source tree. The existing `--layout` selection
+checks sticky clearance and aligned Reader/aside edges.
+
+These controlled-response browser checks do not establish native Safari Password
+AutoFill/password-generation integration, real backend persistence, assistive
+technology output or independent acceptance. Verify native Safari with its actual
+password-manager decoration; Playwright WebKit is not a substitute for that check.
+
 ## Manual deployment regressions
 
 CI VM and Release qualify upload/image/environment binding, conditional headers,

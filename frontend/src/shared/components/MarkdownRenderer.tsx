@@ -75,7 +75,7 @@ export function MarkdownRenderer({ markdown }: { markdown: string }) {
             case 'emphasis': return <em>{children(node)}</em>;
             case 'strong': return <strong>{children(node)}</strong>;
             case 'inlineCode': return <Box component="code" sx={{ fontFamily: codeFontStack, bgcolor: roles.bg.fill, px: .5 }}>{node.value}</Box>;
-            case 'code': return <CodeBlock code={node.value} caption={node.lang ?? undefined} />;
+            case 'code': return <CodeBlock code={node.value} language={node.lang ?? undefined} caption={node.lang ?? undefined} />;
             case 'blockquote': return <blockquote>{children(node)}</blockquote>;
             case 'list': return node.ordered ? <ol start={node.start ?? undefined}>{children(node)}</ol> : <ul>{children(node)}</ul>;
             case 'listItem': return <li>{children(node)}</li>;
@@ -86,7 +86,7 @@ export function MarkdownRenderer({ markdown }: { markdown: string }) {
             case 'linkReference': { const def = definitions.get(node.identifier); return link(def?.url, children(node), def?.title); }
             case 'imageReference': { const def = definitions.get(node.identifier); return link(def?.url, node.alt || 'Image', def?.title); }
             case 'definition': return null;
-            case 'table': return <TableContainer tabIndex={0} role="region" aria-label="Markdown table"><Table>
+            case 'table': return <TableContainer tabIndex={0} role="region" aria-label="Markdown table"><Table sx={{ minWidth: '100%', width: 'max-content', '& th, & td': { minWidth: '8ch', maxWidth: '70ch' } }}>
                 <TableHead><TableRow>{node.children[0]?.children.map((cell, i) => <TableCell key={i} align={node.align?.[i] ?? undefined}>{children(cell)}</TableCell>)}</TableRow></TableHead>
                 <TableBody>{node.children.slice(1).map((row, i) => <TableRow key={i}>{row.children.map((cell, j) => <TableCell key={j} align={node.align?.[j] ?? undefined}>{children(cell)}</TableCell>)}</TableRow>)}</TableBody>
             </Table></TableContainer>;

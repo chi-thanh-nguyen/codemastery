@@ -1,22 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
-import { Alert, Box, Button, CircularProgress, IconButton, InputAdornment, Link as TextLink, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Link as TextLink, TextField, Typography } from '@mui/material';
 import { Link, useNavigate } from 'react-router';
 import { AuthLayout } from '../../../layouts/AuthLayout';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError, formFailure } from '../../../shared/types/apiTypes';
 import { canonicalEmail, loginInput } from '../types/authTypes';
-import { PresentationIcon } from '../../../shared/components/PresentationIcon';
+import { PasswordField } from '../components/PasswordField';
 import { clearCorrectedField, recoveryLinkSx, useBlurRevalidation } from './ForgotPasswordPage';
 
 export interface FormFailure { message: string; fields: Record<string, string> }
-
-/** Show/hide toggle for password fields. */
-export function PasswordVisibility({ visible, onToggle }: { visible: boolean; onToggle: () => void }) {
-    return <InputAdornment position="end"><IconButton aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={onToggle} edge="end" sx={{ mr: -.5 }}>
-        <PresentationIcon name={visible ? 'eye-off' : 'eye'} sx={{ fontSize: 20 }} />
-    </IconButton></InputAdornment>;
-}
 
 export interface LoginViewProps {
     email: string;
@@ -45,9 +38,8 @@ export function LoginView({ email, password, onEmailChange, onPasswordChange, on
             {failure && <Alert ref={summaryRef} tabIndex={-1} severity="error">{failure.message}</Alert>}
             <TextField id="login-email" name="email" label="Email address" type="email" autoComplete="email" required fullWidth
                 value={email} onChange={(event) => onEmailChange(event.target.value)} onBlur={onEmailBlur} error={!!failure?.fields.email} helperText={failure?.fields.email} />
-            <TextField id="login-password" name="password" label="Password" type={visible ? 'text' : 'password'} autoComplete="current-password" required fullWidth
-                value={password} onChange={(event) => onPasswordChange(event.target.value)} error={!!failure?.fields.password} helperText={failure?.fields.password}
-                slotProps={{ input: { endAdornment: <PasswordVisibility visible={visible} onToggle={() => setVisible((value) => !value)} /> } }} />
+            <PasswordField id="login-password" name="password" label="Password" visible={visible} onToggle={() => setVisible(value => !value)} autoComplete="current-password" required fullWidth
+                value={password} onChange={(event) => onPasswordChange(event.target.value)} error={!!failure?.fields.password} helperText={failure?.fields.password} />
             {recovery && <Box sx={{ mt: -1 }}>{recovery}</Box>}
             <Button type="submit" fullWidth variant="contained" disabled={loading} sx={{ mt: .5 }}>Sign in</Button>
             {loading && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

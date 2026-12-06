@@ -1996,3 +1996,21 @@ restoration ([CT16-NAVIGATION r1](decisions/frontend.md#pr-345-navigation--ct16-
 Its tests extend the existing `routes/index.test.tsx`, `presentation.test.tsx` and
 `presentation.browser.cjs`. No directory, dependency, module or immutable reference
 changes.
+
+
+## PR #344 presentation additions — 6 December 2026
+
+The Leader's explicit PR #344 delegation authorizes these necessary supporting
+files within existing directories:
+
+- `frontend/src/features/auth/components/PasswordField.tsx`: shared native-compatible
+  password geometry and visibility control.
+- `frontend/src/shared/components/codeHighlight.tsx`: bounded local syntax AST adapter.
+- `frontend/public/code-highlighting-NOTICES.txt`: distributed highlighting dependency licenses.
+- `frontend/src/shared/components/refinements.test.tsx`: focused component/security regressions.
+- `frontend/src/shared/components/refinements.browser.cjs`: focused responsive,
+  theme and production-consumer checks, selected through the existing browser harness.
+
+[CT37 Markdown r2 and CT16 Guidance r1](decisions/frontend.md#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2)
+record the bounded contract/dependency choices. Existing architecture, directories,
+feature ownership and immutable reference artifacts are unchanged.

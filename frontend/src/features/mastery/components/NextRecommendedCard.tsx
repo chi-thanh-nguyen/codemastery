@@ -8,7 +8,7 @@ import type { RecommendationView } from '../types/masteryTypes';
 export function recommendationEntry(recommendation: RecommendationView, onOpen?: (lessonId: string) => void, lessonHref?: (lessonId: string) => string): GuidanceEntryData {
     const meta = recommendationMeta[recommendation.type];
     return {
-        id: recommendation.id, tone: 'lilac', icon: meta.icon, type: `Recommended · ${meta.label}`, meta: recommendation.createdAtLabel,
+        id: recommendation.id, group: 'Recommendations', tone: 'lilac', icon: meta.icon, type: `Recommended · ${meta.label}`, meta: recommendation.createdAtLabel,
         body: <>
             <Typography sx={{ fontWeight: 600 }}>{recommendation.targetLessonTitle}</Typography>
             <Typography variant="body2" sx={{ mt: .5, color: 'text.secondary', whiteSpace: 'pre-wrap' }}>{recommendation.reason}</Typography>

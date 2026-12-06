@@ -22,7 +22,7 @@ export function activityEntry(row: NotificationItemModel, role: Parameters<typeo
     const href = notificationHref(row.destination, role);
     if (!href) return null;
     const { label, ...view } = presentation[row.type];
-    return { id: row.id, ...view, body: <><Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{row.message}</Typography>
+    return { id: row.id, group: view.type, ...view, body: <><Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{row.message}</Typography>
         <Typography component="time" variant="caption" dateTime={row.createdAt} sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>
             {new Date(row.createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</Typography></>,
         action: { href, label, onClick: () => navigate(href) } };

@@ -151,7 +151,7 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
                         { id: 'b', node: 'current', content: <Tile><Typography variant="h4" component="p">Current lesson</Typography></Tile> },
                         { id: 'c', node: 'recommended', content: <Tile><Typography variant="h4" component="p">Recommended review</Typography></Tile> },
                         { id: 'd', node: 'todo', content: <Tile><Typography variant="h4" component="p">Not started</Typography></Tile> }] }]} />
-                    <CodeBlock code={'for i in range(3):\n    print(i)'} caption="Code block" />
+                    <CodeBlock language="python" code={'for i in range(3):\n    print(i)'} caption="Code block" />
                 </Box>
                 <Box>
                     <GuidanceStack title="Guidance Stack" headingLevel="h3" entries={[{ id: 'g1', tone: 'lilac', icon: 'route', type: 'Recommended · Remedial', meta: 'Thu 5 Nov', body: <Typography>Review If Statements before continuing.</Typography>, action: { label: 'Open lesson', onClick: () => notify('Guidance action (sample).') } }]} />

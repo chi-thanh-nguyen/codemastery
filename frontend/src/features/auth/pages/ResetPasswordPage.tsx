@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Box, Button, Link as TextLink, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Link as TextLink, Typography } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { AuthLayout } from '../../../layouts/AuthLayout';
 import { PasswordChecklist } from '../components/RegisterForm';
-import { PasswordVisibility } from './LoginPage';
+import { PasswordField } from '../components/PasswordField';
 import { PendingStatus, pendingSubmitProps, RecoveryErrorSummary, RecoveryFailureAlert, recoveryFailureOf, recoveryLinkSx, useBlurRevalidation } from './ForgotPasswordPage';
 import type { RecoveryFailure } from './ForgotPasswordPage';
 import { confirmPasswordReset } from '../api/authApi';
@@ -91,11 +91,11 @@ export function ResetPasswordPage({ onSubmit, state, signInLink, requestNewLink,
         }}>
             {state === 'error' && !failureSuperseded && <RecoveryFailureAlert failure={failure} alertRef={alert} />}
             {Object.keys(errors).length > 0 && <RecoveryErrorSummary />}
-            <Box><TextField inputRef={passwordInput} name="password" label="New password" type={visible ? 'text' : 'password'} autoComplete="new-password" required fullWidth value={password} onChange={(event) => setPassword(event.target.value)} onBlur={() => afterBlur(revalidate)}
+            <Box><PasswordField inputRef={passwordInput} name="password" label="New password" visible={visible} onToggle={() => setVisible(value => !value)} autoComplete="new-password" required fullWidth value={password} onChange={(event) => setPassword(event.target.value)} onBlur={() => afterBlur(revalidate)}
                 error={!!errors.password} helperText={errors.password ?? 'At least 15 Unicode characters, at most 72 UTF-8 bytes.'}
-                slotProps={{ htmlInput: { 'aria-describedby': 'reset-password-helper-text reset-password-rules' }, input: { endAdornment: <PasswordVisibility visible={visible} onToggle={() => setVisible((value) => !value)} /> } }} id="reset-password" />
+                describedBy="reset-password-helper-text reset-password-rules" id="reset-password" />
                 <PasswordChecklist password={password} id="reset-password-rules" /></Box>
-            <TextField inputRef={confirmInput} name="confirmPassword" label="Confirm new password" type={visible ? 'text' : 'password'} autoComplete="new-password" required fullWidth value={confirm} onChange={(event) => setConfirm(event.target.value)} onBlur={() => afterBlur(revalidate)} error={!!errors.confirm} helperText={errors.confirm} />
+            <PasswordField inputRef={confirmInput} name="confirmPassword" label="Confirm new password" visible={visible} onToggle={() => setVisible(value => !value)} autoComplete="new-password" required fullWidth value={confirm} onChange={(event) => setConfirm(event.target.value)} onBlur={() => afterBlur(revalidate)} error={!!errors.confirm} helperText={errors.confirm} />
             <Button ref={submit} type="submit" variant="contained" fullWidth {...pendingSubmitProps(pending)}>{pending ? 'Resetting…' : 'Reset password'}</Button>
         </Box>
         <PendingStatus message={pending ? 'Resetting your password…' : undefined} />

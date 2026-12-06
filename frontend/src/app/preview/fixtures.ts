@@ -88,10 +88,10 @@ export const sampleRecommendation: RecommendationView = {
 export const lessonBlocks: Record<string, LessonBlock[]> = {
     l7: [
         { kind: 'paragraph', text: 'A for loop repeats the same steps once for every item in a sequence. Instead of writing print three times, you describe the step once and let Python repeat it.' },
-        { kind: 'code', code: 'for name in ["Ana", "Binh", "Chi"]:\n    print("Hello,", name)', caption: 'The indented line runs once for each name.' },
+        { kind: 'code', language: 'python', code: 'for name in ["Ana", "Binh", "Chi"]:\n    print("Hello,", name)', caption: 'The indented line runs once for each name.' },
         { kind: 'heading', text: 'Counting with range' },
         { kind: 'paragraph', text: 'range(n) produces the numbers 0 up to, but not including, n. It is the usual way to repeat something a fixed number of times.' },
-        { kind: 'code', code: 'for i in range(3):\n    print(i)\n# prints 0, 1 and 2 on separate lines' },
+        { kind: 'code', language: 'python', code: 'for i in range(3):\n    print(i)\n# prints 0, 1 and 2 on separate lines' },
         { kind: 'list', items: ['The loop variable (here, i) changes on every repetition.', 'Everything indented under the for line belongs to the loop.', 'The loop ends after the last item.'] },
         { kind: 'note', text: 'If a loop gives one result too many or too few, check where range starts and stops. This is called an off-by-one mistake.' },
     ],

@@ -13,7 +13,7 @@ export function LessonContent({ blocks }: { blocks: LessonBlock[] }) {
         {blocks.map((block, index) => {
             if (block.kind === 'heading') return <Typography key={index} component="h2" variant="h3" sx={{ mt: 5, mb: 2 }}>{block.text}</Typography>;
             if (block.kind === 'list') return <Box key={index} component="ul" sx={{ pl: 3, mb: 2.5, '& li': { mb: 1 } }}>{block.items.map((item) => <Typography key={item} component="li" variant="reading">{item}</Typography>)}</Box>;
-            if (block.kind === 'code') return <CodeBlock key={index} code={block.code} caption={block.caption} />;
+            if (block.kind === 'code') return <CodeBlock key={index} code={block.code} language={block.language} caption={block.caption} />;
             if (block.kind === 'note') return <Box key={index} sx={{ bgcolor: roles.tone.sky.tint, borderRadius: `${radius.md}px`, p: 2, mb: 2.5, display: 'flex', gap: 1.5 }}>
                 <PresentationIcon name="info" sx={{ color: roles.accent.linkOnTint, fontSize: 20, mt: .25 }} /><Typography variant="reading" component="p" sx={{ m: '0 !important' }}>{block.text}</Typography>
             </Box>;

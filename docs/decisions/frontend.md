@@ -1057,7 +1057,7 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 - **No HTML path.** Source is parsed to a syntax tree and rendered as React elements in `frontend/src/shared/components/MarkdownRenderer.tsx`. Raw HTML in the source (block or inline) is never interpreted: it is displayed as literal text. No `dangerouslySetInnerHTML`, `innerHTML` or HTML-string rendering is used anywhere in the path, so no HTML sanitiser is needed.
 - **Links.** A link target is accepted only if it is (a) an absolute URL whose scheme is exactly `https` or `http`, or (b) a relative reference limited to a root-relative path (`/` followed by a character other than `/` or `\`) or an in-page fragment (`#…`). Everything else renders as plain text, including `javascript:`, `data:`, `vbscript:`, `file:` and any other scheme, protocol-relative `//host` and backslash forms (`\host`, `/\host`). The check runs after decoding character references and percent-encoding and removing whitespace and control characters, compares the scheme case-insensitively, and uses the standard URL parser rather than string prefixes, so encoded or obfuscated variants (for example `jav&#x61;script:` or `%6Aavascript:`) cannot pass. External links carry `rel="noopener noreferrer"`.
 - **Images.** Markdown images are not loaded; they render as a link labelled by their alt text whose target follows the same link rule (otherwise the alt text is plain text), so lesson text makes no third-party requests.
-- **Structure.** Markdown headings start at `h2` under the lesson's `h1`; fenced code renders with `CodeBlock` (no execution, no highlighting dependency); tables use the shared table style.
+- **Structure.** Markdown headings start at `h2` under the lesson's `h1`; fenced code renders with `CodeBlock` (no execution; the original no-highlighting restriction is superseded only by [r2](#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2)); tables use the shared table style.
 - **Backend.** Stores and returns Markdown source only; no server-side HTML rendering.
 - **Verification.** Renderer tests must cover `<script>`, event-handler attributes, raw HTML blocks, `javascript:` and `data:` links and images.
 
@@ -1066,6 +1066,57 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 **Alternatives considered.** HTML string plus a sanitiser (rejected: keeps an HTML injection path and adds a dependency); plain text only (rejected: loses the approved text-material formatting); an in-house parser (not chosen here: maintenance and correctness risk; still allowed if it meets every rule above).
 
 **Owners for review.** Course (CO09), frontend lane, Leader. **Unlocks.** FE08 lesson rendering and the FE14 Markdown preview tab (still gated on their other contracts).
+
+## PR #344 local syntax highlighting — CT37-MARKDOWN-2026-12-06-r2
+
+**DELEGATED_APPROVED.** The Project Leader's explicit PR #344 instruction of
+6 December 2026, section 4, authorizes this bounded amendment and its implementation.
+It supersedes only r1's no-highlighting-dependency restriction. The earlier parser
+selection remains in force; its no-highlighter statement is a historical description.
+Independent review, CODEOWNERS, protected integration and release remain separate.
+
+Fenced code retains CommonMark's language identifier and source. `CodeBlock` uses
+`lowlight` 3.3.0 (MIT) with direct `highlight.js` 11.11.1 (BSD-3-Clause), exact
+manifest/lockfile versions compatible with lowlight's 11.11.x dependency and Node
+24/Vite. Only Bash, C, C++, C#, CSS, Java, JavaScript, JSON, Python, SQL,
+TypeScript and XML/HTML grammars are registered, including their aliases and the
+current content's `js-nolint` alias. Grammar metadata after the fenced language
+is not executable. Missing/unsupported languages, errors, source mismatch and
+samples over 50,000 UTF-16 units use complete plain text. The limit bounds
+synchronous presentation work, never content storage, display or clipboard text.
+
+[Lowlight](https://github.com/wooorm/lowlight) supplies a syntax tree. Only text and
+span classes are rendered as React elements; no raw HTML, injected attributes,
+automatic detection, execution, CDN, remote grammar or semantic-language service
+is used. The source and Copy receipt lifecycle remain unchanged. URL admission,
+literal raw HTML, image-as-link policy, CSP, external-video activation, backend
+contracts and all other CT37 security/privacy invariants remain effective.
+
+A handwritten lexer was rejected for multi-language correctness and maintenance;
+HTML-string highlighters would violate the existing no-HTML path; TextMate/WASM
+editor engines add unnecessary assets and initialization for static lesson blocks.
+The selected grammars cover the checked-in course fences without bundling the full
+language catalogue. The Dark Modern palette is an approximation of grammar scopes;
+[DESIGN D17-4](../../DESIGN.md#design-decisions-of-r17-6-december-2026) owns presentation.
+Package licenses are distributed in `frontend/public/code-highlighting-NOTICES.txt`. This is a supporting frontend
+dependency decision, with no architecture, API, data ownership or adaptive change.
+
+## PR #344 guidance presentation — CT16-GUIDANCE-2026-12-06-r1
+
+**DELEGATED_APPROVED** under the same bounded instruction. Frontend entry adapters
+name their functional group. Only adjacent entries with the same explicit group
+and semantic family share an outer card; absent group keys stay separate. Local
+Previous/Next entry selection never fetches, reorders or merges server pages.
+The current entry retains its original fields and action. Singleton groups omit
+controls; there is no timed rotation or cross-course ranking.
+
+CT16-UP-NEXT-RESOURCES and CT16-TEACHING-ATTENTION keep their original resource
+reads, sizes, ordering, independent paging/retry, cancellation and feature ownership.
+Recommendations and practice can share a Recommendations card; deadlines, results,
+replies, each teaching-attention kind and task notices stay distinct. Loading,
+errors and blocking warnings are not converted into hidden entries. Session/route
+ownership still remounts the consumer; server-page changes reset local selection.
+[DESIGN D17-3](../../DESIGN.md#design-decisions-of-r17-6-december-2026) owns controls and focus.
 
 <a id="batch-1-conditional-settings-client-handoff--f1f4"></a>
 

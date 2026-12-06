@@ -41,6 +41,43 @@ export function LandingRestoringView() {
     </Box>;
 }
 
+/** S25 only: project identity and real destinations, without implying institutional sponsorship. */
+export function LandingFooter() {
+    const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 44, color: roles.chrome.muted,
+        textDecoration: 'none', '&:hover': { color: roles.text.onChrome, textDecoration: 'underline' } };
+    return <Box component="footer" aria-label="About CodeMastery" sx={{ color: roles.text.onChrome, ...onChrome }}>
+        <Box sx={{ maxWidth: 1440, mx: 'auto', px: { xs: 2, sm: 4 }, pt: 5, pb: 3, boxSizing: 'border-box' }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'minmax(0, 2fr) repeat(2, minmax(0, 1fr))' }, columnGap: 6, rowGap: 3 }}>
+                <Box sx={{ minWidth: 0, gridColumn: { sm: '1 / -1', md: 'auto' } }}>
+                    <BrandWordmark size={32} />
+                    <Typography variant="body2" sx={{ mt: 2, color: roles.chrome.muted, maxWidth: '48ch' }}>Mastery-based programming learning, with course lessons, practice and explained recommendations.</Typography>
+                    <Typography variant="body2" sx={{ mt: 1, color: roles.chrome.muted, maxWidth: '48ch' }}>A Software Engineering project developed at Ho Chi Minh City University of Technology (HCMUT).</Typography>
+                </Box>
+                <Box component="nav" aria-label="Platform">
+                    <Typography component="h2" variant="body1" sx={{ fontWeight: 600, mb: 1 }}>Platform</Typography>
+                    <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                        {[['Catalogue', '/courses'], ['Sign in', '/login'], ['Create account', '/register']].map(([label, href]) =>
+                            <Box component="li" key={href}><Box component={Link} to={href} sx={linkSx}>{label}</Box></Box>)}
+                    </Box>
+                </Box>
+                <Box component="nav" aria-label="Project">
+                    <Typography component="h2" variant="body1" sx={{ fontWeight: 600, mb: 1 }}>Project</Typography>
+                    <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                        {[['GitHub repository', 'https://github.com/chi-thanh-nguyen/codemastery'],
+                            ['Documentation', 'https://github.com/chi-thanh-nguyen/codemastery/tree/main/docs'],
+                            ['Source code license', 'https://github.com/chi-thanh-nguyen/codemastery/blob/main/LICENSE']].map(([label, href]) =>
+                            <Box component="li" key={href}><Box component="a" href={href} rel="noopener noreferrer" sx={linkSx}>{label}</Box></Box>)}
+                    </Box>
+                </Box>
+            </Box>
+            <Box sx={{ mt: 3, pt: 2, borderTop: `1px solid ${roles.chrome.raised}`, display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between' }}>
+                <Typography variant="caption" sx={{ color: roles.chrome.muted }}>© 2026 CodeMastery contributors. Source code: MIT.</Typography>
+                <Typography variant="caption" sx={{ color: roles.chrome.muted }}>Learning materials and third-party assets retain their own licenses.</Typography>
+            </Box>
+        </Box>
+    </Box>;
+}
+
 /**
  * S25 Public landing page at `/` for visitors without a session. Public navigation:
  * Catalogue, Sign in and Create account. No testimonials, statistics or logos.
@@ -96,5 +133,6 @@ export function LandingPage({ exampleMap }: LandingPageProps) {
                 </Box>
             </Box>
         </Box>
+        <LandingFooter />
     </Box>;
 }

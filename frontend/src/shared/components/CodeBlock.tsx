@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, ButtonBase, Tooltip, Typography } from '@mui/material';
+import { highlightCode, syntaxSx } from './codeHighlight';
 import { PresentationIcon } from './PresentationIcon';
 import { codeFontStack, radius, roles } from '../../app/theme/theme';
 
-/** Code panel (DESIGN.md › Code and Markdown content). Text only; nothing is executed. */
-export function CodeBlock({ code, caption }: { code: string; caption?: string }) {
+/** Code panel (DESIGN.md › Code and Markdown content). Syntax spans only; nothing is executed. */
+export function CodeBlock({ code, caption, language }: { code: string; caption?: string; language?: string }) {
+    const highlighted = useMemo(() => highlightCode(code, language), [code, language]);
     const [copied, setCopied] = useState(false), [busy, setBusy] = useState(false);
     const [message, setMessage] = useState(''), [failed, setFailed] = useState(false);
     const sample = useRef<HTMLPreElement>(null), operation = useRef<{ showFeedback: boolean } | null>(null);
@@ -42,10 +44,10 @@ export function CodeBlock({ code, caption }: { code: string; caption?: string })
         if (operation.current) operation.current.showFeedback = false;
         setCopied(false);
     };
-    return <Box component="figure" sx={{ m: 0, my: 3 }}>
+    return <Box component="figure" sx={{ m: 0, my: 3, minWidth: 0, maxWidth: '100%' }}>
         <Box sx={{ position: 'relative', bgcolor: roles.bg.code, borderRadius: `${radius.sm}px`, color: roles.text.code, boxShadow: `inset 0 0 0 1px ${roles.line.code}` }}>
-            <Box component="pre" ref={sample} tabIndex={0} aria-label={caption ? `Code: ${caption}` : 'Code sample'} sx={{ m: 0, p: 2.5, pr: 7, overflowX: 'auto', fontFamily: codeFontStack, fontSize: '0.9375rem', lineHeight: 1.6,
-                '&:focus-visible': { outline: `2px solid ${roles.focus.onChrome}`, outlineOffset: 2 } }}><code>{code}</code></Box>
+            <Box component="pre" ref={sample} tabIndex={0} aria-label={caption ? `Code: ${caption}` : 'Code sample'} sx={{ ...syntaxSx, m: 0, p: 2.5, pr: 7, overflowX: 'auto', fontFamily: codeFontStack, fontSize: '0.9375rem', lineHeight: 1.6,
+                '&:focus-visible': { outline: `2px solid ${roles.focus.onChrome}`, outlineOffset: 2 } }}><code>{highlighted}</code></Box>
             <Tooltip title={copied ? 'Copied' : 'Copy code'} onClose={dismissFeedback}>
                 <ButtonBase aria-label={copied ? 'Code copied' : 'Copy code'} aria-busy={busy || undefined} onClick={() => void copy()}
                     onBlur={dismissFeedback} onMouseLeave={dismissFeedback} onKeyDown={event => { if (event.key === 'Escape') dismissFeedback(); }} sx={{ position: 'absolute', top: 8, right: 8, width: 40, height: 40, borderRadius: '50%', color: roles.text.onChrome, '&:hover': { bgcolor: roles.chrome.raised },
