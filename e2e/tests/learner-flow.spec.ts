@@ -258,13 +258,17 @@ test.describe('public landing and Learner start', () => {
         await page.clock.fastForward('15:05');
         await expect(page).toHaveURL(/\/login$/);
         await expect(page.getByRole('status').filter({ hasText: 'Your session ended. Sign in again to continue.' })).toBeVisible();
-        // Shown once: leaving and returning to Sign in does not repeat it. (Signing in again here would
-        // compare the server's real-time token with the fast-forwarded browser clock, so it is not attempted.)
-        await page.getByRole('link', { name: 'Browse courses' }).click();
-        await expect(page).toHaveURL(/\/courses$/);
+        // Shown once: leaving and returning to Sign in does not repeat it.
+        await page.getByRole('link', { name: 'CodeMastery home', exact: true }).click();
+        await expect(page).toHaveURL(new RegExp('/$'));
         await page.getByRole('link', { name: 'Sign in', exact: true }).first().click();
         await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
         await expect(page.getByText('Your session ended')).toHaveCount(0);
+        // A fresh server token remains usable after the device clock has advanced.
+        await page.locator('#login-email').fill(learner.email);
+        await page.locator('#login-password').fill(learner.password);
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await expect(page).toHaveURL(/\/profile$/);
     });
 });
 

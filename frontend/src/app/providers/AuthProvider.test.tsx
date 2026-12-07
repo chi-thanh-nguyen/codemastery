@@ -276,9 +276,37 @@ describe('real provider concurrency, expiry and projection', () => {
         }); }
         expect(auth.user).toBeNull(); expect(host.textContent).toBe('Anonymous'); expect(fetcher).toHaveBeenCalledTimes(1);
     });
-    it('uses JWT expiry earlier than receipt plus lifetime', async () => {
-        await mount(); const now = Math.floor(Date.now() / 1000); fetcher.mockResolvedValueOnce(json(response('A', 'Learner', { iat: now - 899, exp: now + 1 })));
-        await act(async () => { await auth.login(payload); }); await act(async () => vi.advanceTimersByTime(1000)); expect(auth.isAuthenticated).toBe(false);
+    it('deducts time spent awaiting the login response instead of granting a new lifetime at receipt', async () => {
+        const monotonic=vi.spyOn(performance,'now').mockReturnValue(10),work=deferred(),issued=response();
+        await mount();fetcher.mockReturnValueOnce(work.promise);
+        let pending!:Promise<unknown>;
+        await act(async()=>{pending=auth.login(payload);});
+        monotonic.mockReturnValue(898_010);
+        await act(async()=>{work.resolve(json(issued));await pending;});
+        await act(async()=>vi.advanceTimersByTime(999));expect(auth.isAuthenticated).toBe(true);
+        await act(async()=>vi.advanceTimersByTime(1));expect(auth.isAuthenticated).toBe(false);
+    });
+    it.each([-7_200_000,7_200_000])('accepts a fresh server response when the device clock differs by %s ms', async offset=>{
+        const issued=response();vi.setSystemTime(Date.now()+offset);
+        await mount();fetcher.mockResolvedValueOnce(json(issued));
+        await act(async()=>{await auth.login(payload);});expect(auth.isAuthenticated).toBe(true);
+        fetcher.mockResolvedValueOnce(json({ok:true}));
+        await expect(request('/me/courses',{method:'GET',auth:'authenticated',expectedStatus:200,decode:value=>value})).resolves.toEqual({ok:true});
+    });
+    it('rejects a login response whose complete request budget has already elapsed', async()=>{
+        const monotonic=vi.spyOn(performance,'now').mockReturnValue(0),work=deferred(),issued=response();
+        await mount();fetcher.mockReturnValueOnce(work.promise);
+        let pending!:Promise<unknown>;
+        await act(async()=>{pending=auth.login(payload).catch(error=>error);});
+        monotonic.mockReturnValue(899_000);
+        await act(async()=>work.resolve(json(issued)));
+        expect(await pending).toMatchObject({kind:'protocol'});expect(auth.user).toBeNull();
+    });
+    it.each([-7_200_000,7_200_000])('accepts login when the device adjusts its wall clock by %s ms during the request', async offset=>{
+        const issued=response(),work=deferred();await mount();fetcher.mockReturnValueOnce(work.promise);
+        let pending!:Promise<unknown>;
+        await act(async()=>{pending=auth.login(payload);});vi.setSystemTime(Date.now()+offset);
+        await act(async()=>{work.resolve(json(issued));await pending;});expect(auth.isAuthenticated).toBe(true);
     });
     it.each([
         (r: ReturnType<typeof response>) => ({ ...r, tokenType: 'Basic' }), (r: ReturnType<typeof response>) => ({ ...r, expiresIn: -1 }),
@@ -287,7 +315,7 @@ describe('real provider concurrency, expiry and projection', () => {
     ])('rejects malformed login DTO %# before installing', async (mutate) => {
         await mount(); fetcher.mockResolvedValueOnce(json(mutate(response()))); await act(async () => { await expect(auth.login(payload)).rejects.toMatchObject({ kind: 'protocol' }); }); expect(auth.user).toBeNull();
     });
-    it.each([{ iss: 'other' }, { aud: 'other' }, { sub: '00000000-0000-4000-8000-000000000002' }, { iat: 1, exp: 901 }, { iat: 0, exp: 899 }, { exp: '900' }])('rejects JWT claim/lifetime %#', (claims) => { expect(() => decodeLoginResponse(response('A', 'Learner', claims))).toThrow(); });
+    it.each([{ iss: 'other' }, { aud: 'other' }, { sub: '00000000-0000-4000-8000-000000000002' }, { iat: -1, exp: 899 }, { iat: 0, exp: 899 }, { exp: '900' }])('rejects JWT claim/lifetime %#', (claims) => { expect(() => decodeLoginResponse(response('A', 'Learner', claims))).toThrow(); });
     it('StrictMode cleanup clears timers/binding and fresh mount starts anonymous', async () => {
         await mount(undefined, true); await signIn(); await act(async () => root.unmount()); root = createRoot(host); expect(vi.getTimerCount()).toBe(0);
         await expect(request('/courses', { method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: (v) => v })).rejects.toMatchObject({ status: 401 }); await mount(undefined, true); expect(auth.user).toBeNull(); expect(localStorage.length + sessionStorage.length).toBe(0);
@@ -520,6 +548,17 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         await act(async () => { await request('/me/courses', { method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: (v) => v }); });
         return (fetcher.mock.calls.at(-1)![1].headers as Headers).get('Authorization');
     };
+    it.each([-7_200_000,7_200_000])('restores and renews a server session with device offset %s ms', async offset=>{
+        const initial=session(),serverNow=Date.now();
+        vi.setSystemTime(serverNow+offset);fetcher.mockResolvedValueOnce(json(initial));
+        await mountHybrid();await settle();expect(auth.isAuthenticated).toBe(true);
+        const generation=auth.generation;
+        const issued=Math.floor((serverNow+839_000)/1000);
+        fetcher.mockResolvedValueOnce(json(response('Person A','Learner',{sid:sidA,iat:issued,exp:issued+900})));
+        await act(async()=>vi.advanceTimersByTime(839_000));await settle();
+        expect(calls('/api/auth/refresh')).toHaveLength(2);
+        expect(auth.isAuthenticated).toBe(true);expect(auth.generation).toBe(generation);
+    });
 
     it('restores on load from the cookie with one credentialed refresh, also under StrictMode, and stores nothing', async () => {
         const work = deferred(); fetcher.mockReturnValueOnce(work.promise);

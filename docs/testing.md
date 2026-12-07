@@ -684,6 +684,11 @@ admission and opposite-order account/session races. Use actual User/session lock
 and independent committed reads for concurrency claims.
 
 Frontend tests must distinguish old/public/current 401s and session generations.
+Auth timing regressions hold server JWT timestamps fixed while changing device
+clocks, exercise login/bootstrap/renewal, and deduct request/coordination delay
+without extending the issued lifetime. The real-backend mailbox suite uses the
+same newly registered account with normal, slow and fast browser clocks; backend
+future-iat/expired-token rejection remains a separate unchanged oracle.
 Cross-tab sign-out wins over a pending restore; an explicit sign-in wins over an
 older restore/renewal. A failed superseding sign-in must still recover from the
 cookie rather than abandon renewal. Assert later requests and scheduled renewal,

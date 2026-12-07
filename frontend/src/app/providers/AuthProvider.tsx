@@ -137,6 +137,8 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
      * the generation, so mounted pages and their requests stay current; anything else is a replacement.
      */
     const install = useCallback((response: LoginResponse, replace: boolean, keep?: AbortController) => {
+        // Date.now is only the local timer coordinate; remaining lifetime comes
+        // from the request's monotonic budget, never a client/server epoch comparison.
         const expiresAt = loginExpiresAt(response, Date.now()), sid = accessSessionId(response.accessToken);
         const current = session.current;
         if (!replace && current && current.user.id === response.user.id && current.sid === sid) {

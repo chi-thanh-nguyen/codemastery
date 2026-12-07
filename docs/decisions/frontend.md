@@ -6,6 +6,23 @@ CT16 records are scoped technical decisions. ADR004 establishes the effectivenes
 
 ## Decision and revision map
 
+### Auth response timing — CT16-AUTH-CLOCK-2026-12-08-r1
+
+The Leader's 8 December PR #360 instruction authorizes verification and repair of
+device-dependent sign-in refusal after registration. This bounded clarification
+refines only the frontend receipt/expiry projection; backend JWT validation,
+PT15M lifetime, zero skew, session authority and API representations stay unchanged.
+
+Successful login/refresh issues a fresh token. The browser validates its fixed
+profile and `exp - iat = expiresIn = 900`, without comparing server epochs with
+the device wall clock. A private monotonic deadline starts before request dispatch;
+its budget deducts one second for the issuer's whole-second truncation. Network,
+body and coordination time consume that budget. Installation projects only the
+remaining budget onto the existing local timer coordinate; it never restarts the
+lifetime at receipt or installation. An exhausted budget is refused. No timing
+metadata enters the wire DTO or persistent storage. Backend signature, future-iat,
+expiry and current-session checks remain authoritative for every protected call.
+
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
 | [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
@@ -547,7 +564,7 @@ checks is required because abort can race with already-resolved promises.
 | --- | --- |
 | [CT16.auth — memory session and concurrency](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1743-L1790) | CT16-2026-10-24-r1; the original no-cookie/no-refresh/client-local-logout scope is superseded only by ADR014. |
 
-AuthProvider owns the memory-only access token and validated user snapshot; useAuth exposes it to features. Each authenticated request captures a monotonic generation and may publish data or invalidate authentication only while that generation remains current. Features also reject superseded same-session request identities. Login attempts use increasing identifiers: only the latest live attempt may install a validated response; a failed replacement login preserves an unrelated valid session. Logout invalidates pending work immediately. No token/user snapshot enters persistent storage, URL, history or logs. Conservative UI expiry is the earlier of receipt time plus expiresIn and decoded exp, checked before sends and on resume; only the backend authorizes. AUTH-SESSION/CT16-SESSION below provide the later cookie bootstrap/renewal/logout mechanism and F04/F05/N02/A01 precedence; all other generation, cancellation and privacy obligations remain.
+AuthProvider owns the memory-only access token and validated user snapshot; useAuth exposes it to features. Each authenticated request captures a monotonic generation and may publish data or invalidate authentication only while that generation remains current. Features also reject superseded same-session request identities. Login attempts use increasing identifiers: only the latest live attempt may install a validated response; a failed replacement login preserves an unrelated valid session. Logout invalidates pending work immediately. No token/user snapshot enters persistent storage, URL, history or logs. Conservative UI expiry uses the request-bound budget above, checked before sends and on resume; only the backend authorizes. AUTH-SESSION/CT16-SESSION below provide the later cookie bootstrap/renewal/logout mechanism and F04/F05/N02/A01 precedence; all other generation, cancellation and privacy obligations remain.
 
 The bearer must be valid at dispatch. Response/body completion checks the live
 expiry of the same session generation: in-place renewal can preserve pending

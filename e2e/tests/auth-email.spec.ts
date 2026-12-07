@@ -3,6 +3,40 @@ import { mailbox, registrationProof } from '../fixtures/mailbox';
 
 // Proofs are read through Node and never attached to traces, screenshots or reports.
 test.use({ trace: 'off', screenshot: 'off' });
+test('accepts the same newly registered account with different device clocks', async ({ browser, request }) => {
+    const account = newAccount('Clock');
+    const proof = await registrationProof(target.api, account.email);
+    expect((await request.post(new URL('/api/auth/register', target.api).href, { data: { ...account, ...proof } })).status()).toBe(201);
+    for (const offsetMs of [0, -7_200_000, 7_200_000]) {
+        const ownedHttps = new URL(target.base).protocol === 'https:' && new URL(target.base).hostname === '127.0.0.1';
+        const device = test.info().project.use;
+        const context = await browser.newContext({ ignoreHTTPSErrors: ownedHttps, viewport: device.viewport,
+            isMobile: device.isMobile, hasTouch: device.hasTouch, userAgent: device.userAgent,
+            deviceScaleFactor: device.deviceScaleFactor });
+        try {
+            await context.addInitScript(offset => {
+                const wallTime = Date.now.bind(Date);
+                Date.now = () => wallTime() + offset;
+            }, offsetMs);
+            const page = await context.newPage();
+            await gotoAfterRestore(page, '/login');
+            await page.locator('#login-email').fill(account.email);
+            await page.locator('#login-password').fill(account.password);
+            const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/login');
+            const protectedAccess = page.waitForResponse(r => ['/api/me/courses', '/api/me/course-progress'].includes(new URL(r.url()).pathname));
+            await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+            const result = await response;
+            expect(result.status()).toBe(200);
+            test.info().annotations.push({ type: 'clock-evidence', description: JSON.stringify({ offsetMs, loginStatus: result.status() }) });
+            await expect(page, `valid server login with device offset ${offsetMs}`).toHaveURL(new RegExp('/home$'));
+            expect((await protectedAccess).status()).toBe(200);
+            const restoredAccess = page.waitForResponse(r => ['/api/me/courses', '/api/me/course-progress'].includes(new URL(r.url()).pathname));
+            await page.reload();
+            await expect(page, `cookie restore with device offset ${offsetMs}`).toHaveURL(new RegExp('/home$'));
+            expect((await restoredAccess).status()).toBe(200);
+        } finally { await context.close(); }
+    }
+});
 test('verifies mailbox ownership before account creation through the form', async ({ page }, info) => {
     const account = newAccount('Email');
     await gotoAfterRestore(page, '/register');

@@ -285,9 +285,10 @@ late responses from superseded generations, never restore a logged-out session
 from an in-flight login, and discard private results after logout. A failed public
 login does not clear an unrelated current session. A late 401
 from an old session must not clear a newer login. 403 preserves the session;
-network/5xx failures are not authentication failures. The UI timer uses receipt
-time plus expiresIn as an upper bound, also stops at the JWT exp (decoded only for
-UI scheduling), and checks expiry before sends/on resume; server validation is
+network/5xx failures are not authentication failures. The UI timer conservatively
+bounds the fresh JWT lifetime using the request's elapsed budget under
+[CT16-AUTH-CLOCK-2026-12-08-r1](frontend.md#auth-response-timing--ct16-auth-clock-2026-12-08-r1),
+and checks expiry before sends/on resume; server validation is
 authoritative. No retry of mutations or silent renewal. Browser-controlled state
 and role guards never authorize backend access. These are approved CT01 session
 requirements on consumers; the delegation does not approve CT16's remaining
