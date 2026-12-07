@@ -710,9 +710,13 @@ and `AuthEmailSettingsTest`; these fixtures never activate a production bypass.
 
 `infrastructure/testing/auth-email/` supplies a lifecycle-owned SMTP sink that
 requires STARTTLS and AUTH, with per-run synthetic credentials and certificates.
+It runs as non-root. Its transport probes require remote rejection of TLS 1.0/1.1,
+verified TLS 1.2/1.3, and refusal of plaintext/unauthenticated/wrong-key submission.
 Runtime-role/ingress tests and managed sample-data use the same fixture. The
 runtime-role test also exercises 50 concurrent synthetic requests; that isolated
 capacity check does not establish provider throughput or a production SLA.
+Deploy configuration rejection tests run with Python optimization both disabled
+and enabled; quota, TTL and secret-independence checks must not rely on `assert`.
 
 The disposable E2E stack defaults to owned loopback HTTPS, with a temporary
 frontend certificate, same-origin API proxy and verified backend-to-SMTP trust.

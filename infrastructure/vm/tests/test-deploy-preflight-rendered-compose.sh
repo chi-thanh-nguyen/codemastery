@@ -188,9 +188,12 @@ key, value = changes[mutation]
 values[key] = value
 path.write_text("\n".join(k + "=" + v for k, v in values.items()) + "\n")
 PYEMAIL
-  if output="$(preflight 2>&1)"; then echo "Accepted invalid Auth email configuration: $mutation" >&2; exit 1; fi
-  [[ "$output" == *'Invalid Auth email'* || "$output" == *'REGISTRATION_EMAIL_ENABLED'* || "$output" == *'selected Resend'* || "$output" == *'independent'* ]] \
-    || { echo "Wrong Auth email rejection: $mutation" >&2; exit 1; }
+  # Security admission must remain effective when Python assertion code is removed.
+  for optimization in 0 1; do
+    if output="$(PYTHONOPTIMIZE="$optimization" preflight 2>&1)"; then echo "Accepted invalid Auth email configuration: $mutation (optimization=$optimization)" >&2; exit 1; fi
+    [[ "$output" == *'Invalid Auth email'* || "$output" == *'REGISTRATION_EMAIL_ENABLED'* || "$output" == *'selected Resend'* || "$output" == *'independent'* ]] \
+      || { echo "Wrong Auth email rejection: $mutation" >&2; exit 1; }
+  done
 done
 printf '%s\n' '  accepted selected-provider email bindings and refused rendered/configuration drift (no SMTP connection)'
 bash -c 'source "$1"; write_smoke_env "$2" "$3"' _ \

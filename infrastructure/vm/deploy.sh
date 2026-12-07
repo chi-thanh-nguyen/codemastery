@@ -381,12 +381,15 @@ try:
     d, m, rd, rm = (int(values.get(k) or default) for k, default in
         (("AUTH_EMAIL_DAILY_LIMIT", "90"), ("AUTH_EMAIL_MONTHLY_LIMIT", "2700"),
          ("AUTH_EMAIL_RECOVERY_DAILY_RESERVE", "20"), ("AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE", "600")))
-    assert 1 <= rd < d <= 100 and rd <= rm < m <= 3000 and d <= m
-    assert values.get("PASSWORD_RESET_TOKEN_TTL", "PT30M") == "PT30M"
+    if not (1 <= rd < d <= 100 and rd <= rm < m <= 3000 and d <= m):
+        raise ValueError()
+    if values.get("PASSWORD_RESET_TOKEN_TTL", "PT30M") != "PT30M":
+        raise ValueError()
     if values.get("REGISTRATION_EMAIL_ENABLED") == "true":
-        assert values["REGISTRATION_OTP_SECRET"].lower() != values["JWT_SECRET"].lower()
-        assert values["REGISTRATION_OTP_SECRET"] != values.get("SMTP_PASSWORD")
-except (ValueError, KeyError, AssertionError):
+        if (values["REGISTRATION_OTP_SECRET"].lower() == values["JWT_SECRET"].lower()
+                or values["REGISTRATION_OTP_SECRET"] == values.get("SMTP_PASSWORD")):
+            raise ValueError()
+except (ValueError, KeyError):
     sys.exit(1)
 PYEMAIL
 

@@ -109,6 +109,50 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
         assertEquals(Boolean.TRUE,tx.execute(status->email.reserveRecovery(address(),time.get())));
         create(a,handle,code);
     }
+    @Test void aProofCannotAuthorizeAnotherEmailAndBothOwnersCanStillFinish() {
+        String a=address(),b=address(),ha=start(a),ca=delivered.get(a),hb=start(b),cb=delivered.get(b);
+        assertThrows(BusinessRuleException.class,()->create(b,ha,ca));
+        assertThrows(BusinessRuleException.class,()->create(a,hb,cb));
+        assertTrue(users.findByEmail(a).isEmpty());assertTrue(users.findByEmail(b).isEmpty());
+        create(a,ha,ca);create(b,hb,cb);
+        assertTrue(users.findByEmail(a).isPresent());assertTrue(users.findByEmail(b).isPresent());
+    }
+    @Test void resendPreservesCommittedWrongGuesses() {
+        String a=address(),handle=start(a),code=delivered.get(a);
+        String wrong=code.equals("000000")?"000001":"000000";
+        for(int n=0;n<3;n++) assertThrows(BusinessRuleException.class,()->create(a,handle,wrong));
+        advance(61);email.request(a,handle);
+        String latest=delivered.get(a),nextWrong=latest.equals("000000")?"000001":"000000";
+        assertEquals(3,jdbc.queryForObject("SELECT failures FROM registration_challenges WHERE email=?",Integer.class,a));
+        assertEquals(2,jdbc.queryForObject("SELECT sends FROM registration_challenges WHERE email=?",Integer.class,a));
+        for(int n=0;n<2;n++) assertThrows(BusinessRuleException.class,()->create(a,handle,nextWrong));
+        assertThrows(BusinessRuleException.class,()->create(a,handle,latest));
+        assertTrue(users.findByEmail(a).isEmpty());
+    }
+    @Test void concurrentWrongGuessesCommitExactlyTheChallengeLimit() throws Exception {
+        String a=address(),handle=start(a),code=delivered.get(a),wrong=code.equals("000000")?"000001":"000000";
+        ExecutorService workers=Executors.newFixedThreadPool(8);
+        CountDownLatch gate=new CountDownLatch(1);
+        try {
+            var pending=new ArrayList<Future<?>>();
+            for(int n=0;n<20;n++) pending.add(workers.submit(()->{
+                gate.await();assertThrows(BusinessRuleException.class,()->create(a,handle,wrong));return null;
+            }));
+            gate.countDown();for(Future<?> task:pending) task.get(15,TimeUnit.SECONDS);
+            assertEquals(5,jdbc.queryForObject("SELECT failures FROM registration_challenges WHERE email=?",Integer.class,a));
+            assertThrows(BusinessRuleException.class,()->create(a,handle,code));
+            assertTrue(users.findByEmail(a).isEmpty());
+        } finally {workers.shutdownNow();assertTrue(workers.awaitTermination(15,TimeUnit.SECONDS));}
+    }
+    @Test void monthlyAdmissionSurvivesDayRolloverAndExpiresOnlyOutsideItsWindow() {
+        var day=LocalDate.ofInstant(time.get(),ZoneOffset.UTC);
+        jdbc.update("INSERT INTO auth_email_budgets VALUES (?,600,2100)",day.minusDays(31));
+        start(address());assertTrue(delivered.isEmpty());
+        assertEquals(Boolean.FALSE,tx.execute(status->email.reserveRecovery(address(),time.get())));
+        advance(86400);
+        String a=address(),handle=start(a);create(a,handle,delivered.get(a));
+        assertEquals(Boolean.TRUE,tx.execute(status->email.reserveRecovery(address(),time.get())));
+    }
     @Test void fullQuotaAlsoPreventsRecoveryReservation() {
         jdbc.update("INSERT INTO public.auth_email_budgets VALUES ('2026-12-07',90,0)");
         assertEquals(Boolean.FALSE,tx.execute(status->email.reserveRecovery(address(),time.get())));
