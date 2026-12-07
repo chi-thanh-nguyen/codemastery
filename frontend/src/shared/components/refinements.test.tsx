@@ -7,8 +7,9 @@ import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appTheme, codePalette, presentationTokens, radius, roles, themeRoles } from '../../app/theme/theme';
 import { CodeBlock } from './CodeBlock';
-import { GuidanceStack, type GuidanceEntryData } from './GuidanceStack';
+import { GuidanceStack, GuidanceViewport, type GuidanceEntryData } from './GuidanceStack';
 import { PagedGuidanceGroup } from './PagedGuidanceGroup';
+import { ApiError } from '../types/apiTypes';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { PasswordField } from '../../features/auth/components/PasswordField';
 import { LandingFooter, LandingRestoringView } from '../../features/catalogue/pages/LandingPage';
@@ -168,21 +169,24 @@ describe('PR344 explicit guidance groups', () => {
         const outside = host.querySelector<HTMLButtonElement>('[data-outside]')!; outside.focus();
         await render(view([row('a')])); expect(document.activeElement).toBe(outside);
     });
-    it('separates local entries from independent server page reads and resets on identity changes', async () => {
-        const read = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b'] : ['c', 'd'], totalPages: 2 }));
+    it('uses one footer with bounded prefetch and cache-hit revalidation', async () => {
+        const read = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b'] : ['c', 'd'], page, size: 2, totalElements: 4, totalPages: 2 }));
         const entry = (id: string) => row(id, 'Results', 'mint');
-        const view = (identity: string) => <PagedGuidanceGroup identity={identity} title="Results" read={read} entry={entry} />;
+        const view = (identity: string) => <PagedGuidanceGroup identity={identity} title="Results" read={read} entry={entry} allRowsEligible />;
         await render(view('session-a'));
-        const local = host.querySelector('nav[aria-label="Results entries"]')!;
-        const pages = host.querySelector('nav[aria-label="Results pages"]')!;
-        expect(local.textContent).toContain('Item 1 of 2');
-        expect(local.querySelectorAll('button')).toHaveLength(2);
-        expect([...local.querySelectorAll('button')].every(node => !node.textContent)).toBe(true);
-        expect(pages.textContent).toContain('Previous page'); expect(pages.textContent).toContain('Next page');
-        await click(button('Next entry')); expect(host.textContent).toContain('Reason b'); expect(read).toHaveBeenCalledTimes(1);
-        const serverNext = [...host.querySelectorAll('nav[aria-label="Results pages"] button')].find(b => b.textContent === 'Next page')!;
-        await click(serverNext as HTMLElement); expect(host.textContent).toContain('Reason c'); expect(read).toHaveBeenCalledTimes(2);
-        await render(view('session-b')); expect(host.textContent).toContain('Reason a'); expect(read).toHaveBeenCalledTimes(3);
+        const nav = host.querySelector('nav[aria-label="Results entries"]')!;
+        expect(host.querySelectorAll('nav')).toHaveLength(1);
+        expect(nav.querySelector('[role="status"]')?.textContent).toBe('1 of 4');
+        expect(nav.querySelectorAll('button')).toHaveLength(2);
+        expect([...nav.querySelectorAll('button')].every(node => !node.textContent)).toBe(true);
+        expect(host.querySelector('[data-guidance-surface]')!.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        await click(button('Next entry')); expect(host.textContent).toContain('Reason b'); expect(read).toHaveBeenCalledTimes(2);
+        await click(button('Next entry')); expect(host.textContent).toContain('Reason c'); expect(read).toHaveBeenCalledTimes(3);
+        expect(nav.querySelector('[role="status"]')?.textContent).toBe('3 of 4');
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason b'); expect(read).toHaveBeenCalledTimes(4);
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason a'); expect(read).toHaveBeenCalledTimes(4);
+        expect(host.querySelector('nav')).toBe(nav);
+        await render(view('session-b')); expect(host.textContent).toContain('Reason a'); expect(read).toHaveBeenCalledTimes(6);
     });
 });
 
@@ -383,5 +387,286 @@ describe('PR344 password and public footer', () => {
         expect(host.textContent).toContain('Ho Chi Minh City University of Technology (HCMUT)');
         expect(host.textContent).toContain('2026 CodeMastery contributors'); expect(host.textContent).toContain('retain their own licenses');
         await render(<LandingRestoringView />); expect(host.querySelector('footer')).toBeNull();
+    });
+});
+
+describe('PR343 unified resource navigation', () => {
+    it.each(['pending', 'failed'])('withdraws page-zero actions when fresh bounds are empty and recovery is %s', async phase => {
+        let empty = false;
+        const read = vi.fn((page: number) => {
+            if (!empty) return page ? Promise.reject(new ApiError('network', 'Unavailable')) : Promise.resolve({ content: ['old'], totalPages: 2 });
+            if (page) return Promise.resolve({ content: [], totalPages: 0 });
+            return phase === 'failed' ? Promise.reject(new ApiError('network', 'Unavailable')) : new Promise<{ content: string[]; totalPages: number }>(() => {});
+        });
+        await render(<PagedGuidanceGroup identity="empty-recovery" title="Results" read={read} entry={id => row(id)} />);
+        empty = true; await click(button('Next entry'));
+        expect(host.textContent).toContain('Reason old');
+        expect(host.querySelector('[data-guidance-action]')).toBeNull();
+    });
+    it('revalidates an interrupted cached activation after cancelling the following miss', async () => {
+        type Page = { content: string[]; totalPages: number };
+        const pending: { page: number; signal: AbortSignal; finish: (data: Page) => void }[] = [];
+        let activations = 0;
+        const read = vi.fn((page: number, options: { signal: AbortSignal }) => {
+            if (page === 0 || page === 1 && ++activations === 1) return Promise.resolve({ content: page ? ['b', 'c'] : ['a'], totalPages: 3 });
+            return new Promise<Page>(finish => pending.push({ page, signal: options.signal, finish }));
+        });
+        await render(<PagedGuidanceGroup identity="interrupted" title="Results" read={read} entry={id => row(id)} />);
+        await click(button('Next entry'));
+        expect(host.textContent).toContain('Reason b');
+        const interrupted = pending.find(task => task.page === 1)!;
+        await click(button('Next entry')); await click(button('Next entry'));
+        expect(host.querySelector('[aria-busy="true"]')).not.toBeNull();
+        expect(interrupted.signal.aborted).toBe(true);
+        await click(button('Previous entry'));
+        expect(host.textContent).toContain('Reason c');
+        expect(pending.find(task => task.page === 2)!.signal.aborted).toBe(true);
+        expect(read.mock.calls.filter(([page]) => page === 1)).toHaveLength(3);
+        await act(async () => interrupted.finish({ content: ['obsolete'], totalPages: 3 }));
+        expect(host.textContent).not.toContain('obsolete');
+        await act(async () => pending.filter(task => task.page === 1).at(-1)!.finish({ content: ['fresh-b', 'c'], totalPages: 3 }));
+        await click(button('Previous entry'));
+        expect(host.querySelector('[data-guidance-action]')?.getAttribute('href')).toBe('/courses/fresh-b');
+    });
+    it.each(['pending', 'failed'])('allows an earlier valid page during %s bounds recovery without resuming the removed snapshot', async phase => {
+        let shrink = false, recoverySignal!: AbortSignal;
+        const read = vi.fn((page: number, options: { signal: AbortSignal }) => {
+            if (!shrink && page === 3) return Promise.reject(new ApiError('network', 'Unavailable'));
+            if (shrink && page === 1) {
+                recoverySignal = options.signal;
+                return phase === 'failed' ? Promise.reject(new ApiError('network', 'Unavailable')) : new Promise<{ content: string[]; totalPages: number }>(() => {});
+            }
+            return Promise.resolve({ content: shrink ? page === 0 ? ['fresh-a', 'fresh-b'] : [] : [`page-${page}`], totalPages: shrink ? 2 : 4 });
+        });
+        await render(<PagedGuidanceGroup identity="recovery-fallback" title="Results" read={read} entry={id => row(id)} />);
+        await click(button('Next entry')); await click(button('Next entry'));
+        shrink = true; await click(button('Next entry'));
+        expect(host.textContent).toContain('Reason page-2');
+        expect(host.querySelector('[data-guidance-action]')).toBeNull();
+        expect(button('Previous entry').getAttribute('aria-disabled')).toBe('false');
+        const ownedRecovery = recoverySignal;
+        await click(button('Previous entry'));
+        expect(ownedRecovery.aborted).toBe(true);
+        expect(host.querySelector('[data-guidance-page]')?.getAttribute('data-guidance-page')).toBe('0');
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason fresh-b');
+    });
+    it('resets reserved card height when root rem size changes while inherited element metrics stay fixed', async () => {
+        const prior = document.documentElement.style.fontSize;
+        let height = 100, notify!: ResizeObserverCallback;
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width: 300, height } as DOMRect));
+        vi.stubGlobal('ResizeObserver', class { constructor(callback: ResizeObserverCallback) { notify = callback; } observe() {} disconnect() {} });
+        try {
+            document.documentElement.style.fontSize = '16px';
+            await render(<div style={{ fontSize: '16px' }}><GuidanceViewport reserve><div data-test-card style={{ fontSize: '1rem' }}>Guidance</div></GuidanceViewport></div>);
+            const viewport = host.querySelector('[data-test-card]')!.parentElement!.parentElement!;
+            expect(getComputedStyle(viewport).minHeight).toBe('100px');
+            document.documentElement.style.fontSize = '32px'; height = 200;
+            await act(async () => notify([], {} as ResizeObserver));
+            expect(getComputedStyle(viewport).minHeight).toBe('200px');
+            document.documentElement.style.fontSize = '16px'; height = 198;
+            await act(async () => notify([], {} as ResizeObserver));
+            // WebKit can report the root change before descendant rem layout finishes.
+            height = 100;
+            await act(async () => notify([], {} as ResizeObserver));
+            expect(getComputedStyle(viewport).minHeight).toBe('100px');
+        } finally { document.documentElement.style.fontSize = prior; }
+    });
+    it('retains prior-card height while accepting current content changes and discarding old typography geometry', async () => {
+        const prior = document.documentElement.style.fontSize;
+        let height = 100, notify!: ResizeObserverCallback;
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width: 300, height } as DOMRect));
+        vi.stubGlobal('ResizeObserver', class { constructor(callback: ResizeObserverCallback) { notify = callback; } observe() {} disconnect() {} });
+        const view = (id: string, text = 'Guidance') => <GuidanceViewport reserve><div data-guidance-entry={id}>{text}</div></GuidanceViewport>;
+        try {
+            document.documentElement.style.fontSize = '16px';
+            await render(view('tall'));
+            const viewport = host.querySelector('[data-guidance-entry]')!.parentElement!.parentElement!;
+            await render(view('short')); height = 50; await act(async () => notify([], {} as ResizeObserver));
+            expect(getComputedStyle(viewport).minHeight).toBe('100px');
+            height = 150; await act(async () => notify([], {} as ResizeObserver));
+            expect(getComputedStyle(viewport).minHeight).toBe('150px');
+            await render(view('short', 'Updated current content')); height = 50;
+            await act(async () => notify([], {} as ResizeObserver));
+            expect(getComputedStyle(viewport).minHeight).toBe('100px');
+            document.documentElement.style.fontSize = '32px'; await render(view('new-font-and-entry')); height = 80;
+            await act(async () => notify([], {} as ResizeObserver));
+            expect(getComputedStyle(viewport).minHeight).toBe('80px');
+        } finally { document.documentElement.style.fontSize = prior; }
+    });
+    it('shows a warmed boundary immediately while revalidating, then uses only the fresh response position and destination', async () => {
+        let finish!: (value: { content: string[]; page: number; size: number; totalElements: number; totalPages: number }) => void;
+        let reads = 0;
+        const read = vi.fn((page: number) => page === 1 && ++reads === 2 ? new Promise<Parameters<typeof finish>[0]>(resolve => { finish = resolve; })
+            : Promise.resolve({ content: page ? ['d'] : ['a', 'b', 'c'], page, size: 3, totalElements: 4, totalPages: 2 }));
+        await render(<PagedGuidanceGroup identity="warm" title="Deadlines" read={read} entry={id => row(id)} allRowsEligible />);
+        await click(button('Next entry')); await click(button('Next entry'));
+        const nav = host.querySelector('nav'), next = button('Next entry'); next.focus();
+        await click(next);
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason d');
+        expect(host.querySelector('[aria-busy="true"]')).toBeNull();
+        expect(host.textContent).not.toContain('Loading');
+        expect(host.querySelector('nav')).toBe(nav); expect(document.activeElement).toBe(next);
+        expect(host.querySelector('nav [role="status"]')?.textContent).toBe('4 of 4');
+        await act(async () => finish({ content: ['fresh-d', 'e'], page: 1, size: 3, totalElements: 5, totalPages: 2 }));
+        expect(host.querySelector('nav [role="status"]')?.textContent).toBe('4 of 5');
+        expect(host.querySelector('[data-guidance-action]')?.getAttribute('href')).toBe('/courses/fresh-d');
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 1, 0]);
+    });
+    it('bounds prefetch to immediate neighbours, never crawls speculative pages, and evicts distant snapshots', async () => {
+        const read = vi.fn(async (page: number) => ({ content: [`item-${page}`], totalPages: 1000 }));
+        await render(<PagedGuidanceGroup identity="bounded" title="Results" read={read} entry={id => row(id)} />);
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1]);
+        await click(button('Next entry')); expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 1, 2]);
+        await click(button('Next entry')); expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 1, 2, 2, 3]);
+        await click(button('Previous entry')); expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 1, 2, 2, 3, 1, 0]);
+    });
+    it('invalidates incompatible cached bounds before a held shrink recovery and cannot resume the removed page', async () => {
+        let shrink = false, finish!: (value: { content: string[]; page: number; size: number; totalElements: number; totalPages: number }) => void;
+        const read = vi.fn((page: number) => shrink && page === 0 ? new Promise<Parameters<typeof finish>[0]>(resolve => { finish = resolve; })
+            : Promise.resolve({ content: shrink ? [] : page ? ['d'] : ['a', 'b', 'c'], page, size: 3, totalElements: shrink ? 2 : 4, totalPages: shrink ? 1 : 2 }));
+        await render(<PagedGuidanceGroup identity="shrinking" title="Deadlines" read={read} entry={id => row(id)} allRowsEligible />);
+        await click(button('Next entry')); await click(button('Next entry'));
+        shrink = true; await click(button('Next entry'));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason d');
+        expect(host.querySelector('[aria-busy="true"]')).not.toBeNull();
+        expect(host.querySelector('nav [role="status"]')?.textContent).toBe('Loading entries…');
+        expect(button('Previous entry').getAttribute('aria-disabled')).toBe('true');
+        expect(button('Next entry').getAttribute('aria-disabled')).toBe('true');
+        await click(button('Previous entry'));
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 1, 0]);
+        await act(async () => finish({ content: ['fresh-a', 'fresh-b'], page: 0, size: 3, totalElements: 2, totalPages: 1 }));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason fresh-a');
+        expect(host.querySelector('nav [role="status"]')?.textContent).toBe('1 of 2');
+    });
+    it('keeps speculative failure quiet and retains the current card on an explicit miss until retry succeeds', async () => {
+        let fail = true;
+        const read = vi.fn(async (page: number) => {
+            if (page && fail) throw new ApiError('network', 'Unavailable');
+            return { content: page ? ['c'] : ['a', 'b'], totalPages: 2 };
+        });
+        await render(<PagedGuidanceGroup identity="failure" title="Results" read={read} entry={id => row(id)} />);
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+        await click(button('Next entry')); await click(button('Next entry'));
+        expect(host.textContent).toContain('Reason b'); expect(host.querySelector('[role="alert"]')).not.toBeNull();
+        fail = false; await click([...host.querySelectorAll('button')].find(node => node.textContent === 'Try again')!);
+        expect(host.textContent).toContain('Reason c'); expect(host.querySelector('[role="alert"]')).toBeNull();
+    });
+    it.each([403, 404])('clears cached and displayed content after foreground access refusal %s', async status => {
+        let refuse = false;
+        const read = vi.fn(async (page: number) => {
+            if (refuse) throw new ApiError('http', 'Unavailable', status);
+            return { content: page ? ['b'] : ['a'], totalPages: 2 };
+        });
+        await render(<PagedGuidanceGroup identity="refusal" title="Results" read={read} entry={id => row(id)} />);
+        refuse = true; await click(button('Next entry'));
+        expect(host.querySelector('[data-guidance-body]')).toBeNull(); expect(host.querySelector('[role="alert"]')).not.toBeNull();
+        expect(button('Previous entry').getAttribute('aria-disabled')).toBe('false');
+        await click(button('Previous entry'));
+        expect(host.querySelector('[data-guidance-body]')).toBeNull();
+    });
+    it('aborts speculative work on identity replacement and never admits its late data into the new session', async () => {
+        let finish!: (value: { content: string[]; totalPages: number }) => void, signal!: AbortSignal;
+        const oldRead = vi.fn((page: number, options: { signal: AbortSignal }) => page === 0 ? Promise.resolve({ content: ['old'], totalPages: 2 })
+            : new Promise<{ content: string[]; totalPages: number }>(resolve => { signal = options.signal; finish = resolve; }));
+        const entry = (id: string) => row(id);
+        await render(<PagedGuidanceGroup identity="old" title="Results" read={oldRead} entry={entry} />);
+        const read = vi.fn(async () => ({ content: ['new'], totalPages: 1 }));
+        await render(<PagedGuidanceGroup identity="new" title="Results" read={read} entry={entry} />);
+        expect(signal.aborted).toBe(true);
+        await act(async () => finish({ content: ['obsolete'], totalPages: 2 }));
+        expect(host.textContent).toContain('Reason new'); expect(host.textContent).not.toContain('obsolete');
+    });
+    it('uses a global ordinal through a partial final page in both directions, with bounded prefetch and fresh activation reads', async () => {
+        const read = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b', 'c'] : ['d'], page, size: 3, totalElements: 4, totalPages: 2 }));
+        await render(<PagedGuidanceGroup identity="global" title="Deadlines" read={read} entry={id => row(id, 'Deadlines', 'butter')} allRowsEligible />);
+        const status = () => host.querySelector('nav [role="status"]')?.textContent;
+        expect(status()).toBe('1 of 4');
+        for (const expected of ['2 of 4', '3 of 4', '4 of 4']) { await click(button('Next entry')); expect(status()).toBe(expected); }
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason d');
+        expect(button('Next entry').getAttribute('aria-disabled')).toBe('true');
+        for (const expected of ['3 of 4', '2 of 4', '1 of 4']) { await click(button('Previous entry')); expect(status()).toBe(expected); }
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 1, 0]);
+    });
+    it('does not combine counts from different response snapshots or substitute a filtered raw total', async () => {
+        const read = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b', 'c'] : ['d', 'e', 'f'], page, size: 3, totalElements: page === 0 ? 4 : 7, totalPages: page === 0 ? 2 : 3 }));
+        const entry = (id: string) => row(id, 'Results', 'mint');
+        await render(<PagedGuidanceGroup identity="changing" title="Results" read={read} entry={entry} allRowsEligible />);
+        await click(button('Next entry')); await click(button('Next entry')); await click(button('Next entry'));
+        expect(host.querySelector('nav [role="status"]')?.textContent).toBe('4 of 7');
+        await render(<PagedGuidanceGroup identity="filtered" title="Results" read={read} entry={id => id === 'b' ? null : entry(id)} />);
+        expect(host.querySelector('nav [role="status"]')?.textContent).toBe('Browse items');
+        expect(host.textContent).not.toMatch(/\d of \d/);
+    });
+    it.each(['next', 'previous'])('retains the resolved boundary entry after a same-page read: %s', async direction => {
+        const pages = [['a', 'b'], ['c', 'd']];
+        const read = vi.fn(async (page: number) => ({ content: pages[page], totalPages: 2 }));
+        const entry = (id: string) => row(id, 'Results', 'mint');
+        const view = (reader = read) => <PagedGuidanceGroup identity="resource" title="Results" read={reader} entry={entry} />;
+        await render(view());
+        await click(button('Next entry')); await click(button('Next entry'));
+        if (direction === 'previous') await click(button('Previous entry'));
+        const selected = direction === 'previous' ? 'b' : 'c';
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe(`Reason ${selected}`);
+        const reread = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b', 'new'] : ['new', 'c', 'd'], totalPages: 2 }));
+        await render(view(reread));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe(`Reason ${selected}`);
+        expect(reread.mock.calls.map(call => call[0])).toEqual(direction === 'previous' ? [0, 1] : [1, 0]);
+    });
+    it('enters the last eligible entry when a Previous boundary read recovers shrinking bounds', async () => {
+        let shrunk = false;
+        const read = vi.fn(async (page: number) => shrunk
+            ? { content: page === 0 ? ['a', 'b'] : [], totalPages: 1 }
+            : { content: [['a', 'b'], ['c'], ['d']][page], totalPages: 3 });
+        await render(<PagedGuidanceGroup identity="resource" title="Results" read={read} entry={id => row(id, 'Results', 'mint')} />);
+        await click(button('Next entry')); await click(button('Next entry')); await click(button('Next entry'));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason d');
+        shrunk = true; await click(button('Previous entry'));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason b');
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 1, 2, 2, 1, 0]);
+        await click(button('Previous entry'));
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason a');
+    });
+    it('retains every eligible item and its semantic family across filtered-empty and mixed pages', async () => {
+        const pages = [['a', 'hidden', 'b'], ['hidden'], ['c', 'd']];
+        const read = vi.fn(async (page: number) => ({ content: pages[page], totalPages: 3 }));
+        const entry = (id: string) => id === 'hidden' ? null : row(id, id === 'c' ? 'Reply' : 'Result', id === 'c' ? 'sky' : 'mint');
+        await render(<PagedGuidanceGroup identity="resource" title="Task updates" read={read} entry={entry} />);
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1]);
+        expect(host.textContent).toContain('Browse items');
+        await click(button('Next entry')); expect(host.textContent).toContain('Reason b');
+        expect(read).toHaveBeenCalledTimes(2);
+        await click(button('Next entry')); expect(host.textContent).toContain('No eligible items');
+        expect(host.textContent).not.toContain('1 of 0');
+        await click(button('Next entry')); expect(host.textContent).toContain('Reason c');
+        expect(host.querySelector('[data-guidance-tone]')?.getAttribute('data-guidance-tone')).toBe('sky');
+        await click(button('Next entry')); expect(host.textContent).toContain('Reason d');
+        expect(button('Next entry').getAttribute('aria-disabled')).toBe('true');
+        await click(button('Next entry')); expect(read).toHaveBeenCalledTimes(5);
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason c');
+        await click(button('Previous entry')); expect(host.textContent).toContain('No eligible items');
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason b');
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 1, 2, 2, 1, 0, 0]);
+        await click(button('Previous entry')); expect(host.textContent).toContain('Reason a');
+        expect(button('Previous entry').getAttribute('aria-disabled')).toBe('true');
+    });
+    it('guards repeated boundary activation while retaining a cancellable previous direction and discarding obsolete reads', async () => {
+        let finish!: (value: { content: string[]; totalPages: number }) => void;
+        let signal!: AbortSignal;
+        const read = vi.fn((page: number, options: { signal: AbortSignal }) => page === 0
+            ? Promise.resolve({ content: ['a', 'b'], totalPages: 2 })
+            : new Promise<{ content: string[]; totalPages: number }>(resolve => { signal = options.signal; finish = resolve; }));
+        await render(<PagedGuidanceGroup identity="resource" title="Results" read={read} entry={id => row(id, 'Results', 'mint')} />);
+        await click(button('Next entry'));
+        const next = button('Next entry');
+        await act(async () => { next.click(); next.click(); next.click(); });
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1]);
+        expect(host.textContent).toContain('Reason b');
+        expect(host.querySelector('[data-guidance-body]')).not.toBeNull();
+        expect(host.querySelector('.MuiSkeleton-root')).toBeNull();
+        await click(button('Previous entry')); expect(signal.aborted).toBe(true);
+        expect(host.textContent).toContain('Reason b');
+        await act(async () => finish({ content: ['obsolete'], totalPages: 2 }));
+        expect(host.textContent).not.toContain('obsolete');
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1]);
     });
 });

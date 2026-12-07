@@ -403,20 +403,21 @@ function LearnerResourceActivity({ courseId }: { courseId?: string }) {
             action: { label: row.kind === 'DEADLINE' ? 'Open assignment' : result ? 'View result' : 'Open discussion', href, onClick: () => { void navigate(href); } } };
     }, [navigate]);
     return <Box data-resource-up-next>{groups.map(group => <PagedGuidanceGroup key={group.title} title={group.title} identity={`${generation}|${location.key}|${courseId ?? ''}`}
-        read={group.read} entry={entry} isCurrent={isCurrent} />)}</Box>;
+        read={group.read} entry={entry} isCurrent={isCurrent} allRowsEligible />)}</Box>;
 }
 
 const ATTENTION_GROUPS: {
     title: string; label: string; read: typeof readTeachingGrading; href: (row: TeachingAttentionRow) => string;
+    allRowsEligible: boolean;
     view: (row: TeachingAttentionRow) => Pick<GuidanceEntryData, 'tone' | 'icon' | 'type' | 'body'> | null;
 }[] = [
-    { title: 'Ungraded submissions', label: 'Open grading', read: readTeachingGrading,
+    { title: 'Ungraded submissions', label: 'Open grading', read: readTeachingGrading, allRowsEligible: true,
         href: row => `${ROUTE_PATHS.TEACH_GRADING}?${new URLSearchParams({ courseId: row.courseId })}`,
         view: row => ({ tone: 'butter', icon: 'assignment', type: 'Ungraded submissions', body: <Typography>{row.count} waiting</Typography> }) },
-    { title: 'Unanswered questions', label: 'Open questions', read: readTeachingQuestions,
+    { title: 'Unanswered questions', label: 'Open questions', read: readTeachingQuestions, allRowsEligible: true,
         href: row => generatePath(ROUTE_PATHS.TEACH_QA, { courseId: row.courseId }),
         view: row => ({ tone: 'sky', icon: 'message', type: 'Unanswered questions', body: <Typography>{row.count} awaiting your reply</Typography> }) },
-    { title: 'Adaptive readiness', label: 'Review readiness', read: readTeachingReadiness,
+    { title: 'Adaptive readiness', label: 'Review readiness', read: readTeachingReadiness, allRowsEligible: false,
         href: row => generatePath(ROUTE_PATHS.TEACH_COURSE_SKILLS, { courseId: row.courseId }),
         view: row => row.problems?.length ? { tone: 'lilac', icon: 'route', type: 'Adaptive mode not ready',
             body: <Box>{row.problems.map(problem => <Typography key={problem}>{problem}</Typography>)}</Box> } : null },
@@ -434,7 +435,7 @@ function TeachingAttention() {
     }), [navigate]);
     return <Box component="section" aria-label="Needs attention"><Typography variant="h2">Needs attention</Typography>
         {ATTENTION_GROUPS.map((group, index) => <PagedGuidanceGroup key={group.title} title={group.title} identity={String(generation)} read={group.read}
-            entry={entries[index]} isCurrent={isCurrent} emptyText="No items need attention on this page." />)}
+            entry={entries[index]} isCurrent={isCurrent} allRowsEligible={group.allRowsEligible} emptyText="No items need attention." />)}
         <NotificationActivity title="Task updates" />
     </Box>;
 }

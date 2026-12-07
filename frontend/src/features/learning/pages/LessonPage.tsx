@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Box, Button, Drawer, IconButton, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Alert, Box, Button, Drawer, IconButton, Link as TextLink, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Page, useStickyBarFocusClearance } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import type { Crumb } from '../../../shared/components/PageHeader';
@@ -80,13 +80,13 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
         if(done && document.activeElement===document.body)completionStatus.current?.focus({preventScroll:true});
     },[]); // Mount only: the flag belongs to the remount it requested.
     const outline = <CourseOutline lessonHref={lessonHref} compact chapters={chapters} view="outline" currentLessonId={lesson.id} onOpenLesson={(id) => { setOutlineOpen(false); onOpenLesson(id); }} />;
-    const aside = <Box sx={{ display: 'grid', gap: 3 }}>
+    const aside = <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         {skillFeedback}
         {(lesson.skills.length>0) && <Box component="section" aria-labelledby="lesson-skills">
             <Typography id="lesson-skills" component="h2" variant="h4" sx={{ mb: 1.5 }}>Skills in this lesson</Typography>
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
                 {lesson.skills.map((skill) => <Box component="li" key={skill.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                    <Typography sx={{ fontWeight: 600 }}>{skill.href?<Box component={Link} to={skill.href} sx={{display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</Box>:skill.name}</Typography><MasteryTag state={skill.state} />
+                    <Typography sx={{ fontWeight: 600 }}>{skill.href?<TextLink component={Link} to={skill.href} sx={{color:roles.accent.linkOnTint,display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</TextLink>:skill.name}</Typography><MasteryTag state={skill.state} />
                 </Box>)}
             </Box>
             <Typography variant="caption" sx={{ display: 'block', mt: 1.5, color: 'text.secondary' }}>Completing a lesson doesn't change skill mastery. Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>
@@ -124,7 +124,7 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                         if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
                     }
                     setWarningsDismissed(true);
-                }}>You haven't mastered {prerequisiteSkills.map((skill,i)=><Box component="span" key={skill.id}>{i>0&&', '}{skill.href?<Box component={Link} to={skill.href} sx={{display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</Box>:skill.name}</Box>)} yet. This lesson builds on it. You can continue anyway.</Alert>}
+                }}>You haven't mastered {prerequisiteSkills.map((skill,i)=><Box component="span" key={skill.id}>{i>0&&', '}{skill.href?<TextLink component={Link} to={skill.href} sx={{color:roles.accent.linkOnTint,display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</TextLink>:skill.name}</Box>)} yet. This lesson builds on it. You can continue anyway.</Alert>}
                 {liveContent ?? <LessonContent blocks={lesson.blocks??[]} />}
                 {lesson.video && <Box component="figure" sx={{ m: 0, my: 4 }}>
                     <Box sx={{ aspectRatio: '16 / 9', bgcolor: roles.bg.frame, borderRadius: `${radius.md}px`, display: 'grid', placeItems: 'center', color: roles.text.onChrome, textAlign: 'center', p: 3 }}>
@@ -132,7 +132,7 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                             <Typography variant="caption" sx={{ color: roles.chrome.muted }}>Videos play from the instructor's external link. CodeMastery doesn't host video.</Typography></Box>
                     </Box>
                     <Typography component="figcaption" variant="caption" sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>
-                        {lesson.video.title} · <Box component="a" href={lesson.video.url} target="_blank" rel="noreferrer noopener" sx={{ color: roles.accent.link }}>Open video in a new tab</Box>
+                        {lesson.video.title} · <TextLink href={lesson.video.url} target="_blank" rel="noreferrer noopener" sx={{ color: roles.accent.link }}>Open video in a new tab</TextLink>
                     </Typography>
                 </Box>}
                 {discussion && <Box id="discussion" tabIndex={-1} sx={{ mt: 6, scrollMarginTop: 12 }}>{discussion}</Box>}

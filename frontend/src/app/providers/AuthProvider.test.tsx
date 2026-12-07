@@ -161,9 +161,9 @@ describe('CT01 input predicates through FE03 boundaries', () => {
         expect(host.textContent).toContain('Account created. Sign in to continue.'); expect(auth.user).toBeNull();
     });
     it('rejects registration 200 and never publishes success', async () => { await mount(<RegisterPage />); await fillRegister(); fetcher.mockResolvedValueOnce(json(user(), 200)); await submit(); expect(host.querySelector('[role="alert"]')?.textContent).toContain('invalid response'); expect(auth.user).toBeNull(); });
-    it.each(['', 'short', '😀'.repeat(30)])('login forwards unsuitable credentials unchanged %#', async (password) => {
+    it.each(['short', '😀'.repeat(30)])('login forwards unsuitable credentials unchanged %#', async (password) => {
         await mount(<LoginPage />); await change('email', payload.email); await change('password', password); fetcher.mockResolvedValueOnce(json(null, 401)); await submit();
-        expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ email: 'learner@example.com', password }); expect(host.querySelector('[role="alert"]')?.textContent).toContain('Authentication failed'); expect(fetcher).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ email: 'learner@example.com', password }); expect(host.querySelector('[role="alert"]')?.textContent).toBe('Incorrect email address or password. Please try again.'); expect(fetcher).toHaveBeenCalledTimes(1);
     });
 });
 describe('real provider concurrency, expiry and projection', () => {
@@ -243,6 +243,62 @@ describe('real provider concurrency, expiry and projection', () => {
     });
 });
 describe('real Auth UI observable states', () => {
+    it.each(['Unknown account', 'Wrong password', 'Locked account'])('keeps credential feedback identical and field-free despite diagnostic %s', async detail => {
+        await mount(<LoginPage />); await change('email', payload.email); await change('password', 'short');
+        fetcher.mockResolvedValueOnce(json({ type: 'about:blank', title: 'Unauthorized', status: 401, detail, instance: '/api/auth/login', errors: [{ field: 'email', code: 'Email', message: detail }] }, 401, 'application/problem+json'));
+        await submit();
+        expect(host.querySelector('[role="alert"]')?.textContent).toBe('Incorrect email address or password. Please try again.');
+        expect(host.querySelector('[aria-invalid="true"]')).toBeNull(); expect(host.innerHTML).not.toContain(detail);
+        expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+    it('requires a sign-in password locally without applying registration strength rules', async () => {
+        await mount(<LoginPage />); await change('email', payload.email); await submit();
+        expect(fetcher).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(host.querySelector('[name="password"]'));
+        expect(host.textContent).toContain('Enter your password.');
+        await change('password', 'short');
+        await act(async () => { const input = host.querySelector<HTMLInputElement>('[name="password"]')!; input.focus(); input.blur(); });
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+        fetcher.mockResolvedValueOnce(json(null, 401)); await submit();
+        expect(JSON.parse(fetcher.mock.calls[0][1].body).password).toBe('short');
+        expect(host.textContent).toContain('Incorrect email address or password. Please try again.');
+    });
+    it('admits a registration email conflict only for the decoded registration operation and retains it until correction', async () => {
+        await mount(<RegisterPage />); await fillRegister();
+        fetcher.mockResolvedValueOnce(json({ type: 'about:blank', title: 'Conflict', status: 409, detail: 'PRIVATE DIAGNOSTIC', instance: '/api/auth/register' }, 409, 'application/problem+json'));
+        await submit();
+        const email = host.querySelector<HTMLInputElement>('[name="email"]')!;
+        expect(email.getAttribute('aria-invalid')).toBe('true');
+        await act(async () => { email.focus(); email.blur(); });
+        expect(email.getAttribute('aria-invalid')).toBe('true');
+        expect(host.textContent).toContain('Sign in or use a different email address.');
+        await change('email', 'another@example.test'); await act(async () => { email.focus(); email.blur(); });
+        expect(email.getAttribute('aria-invalid')).toBe('false');
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+        expect(fetcher).toHaveBeenCalledTimes(1); expect(host.innerHTML).not.toContain('PRIVATE DIAGNOSTIC');
+    });
+    it('does not attach an old registration conflict to a replacement email typed while pending', async () => {
+        await mount(<RegisterPage />); await fillRegister();
+        const work = deferred(); fetcher.mockReturnValueOnce(work.promise); await submit();
+        await change('email', 'replacement@example.test');
+        await act(async () => work.resolve(json({ type: 'about:blank', title: 'Conflict', status: 409, detail: 'PRIVATE', instance: '/api/auth/register' }, 409, 'application/problem+json')));
+        expect(host.querySelector('[name="email"]')?.getAttribute('aria-invalid')).toBe('false');
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain('The submitted email address');
+    });
+    it.each(['login', 'register'].flatMap(kind => ['outside', 'blur'].map(mode => [kind, mode])))('does not reacquire %s focus after %s leaves focus on the body', async (kind, mode) => {
+        await mount(kind === 'login' ? <LoginPage /> : <RegisterPage />);
+        if (kind === 'login') { await change('email', payload.email); await change('password', payload.password); } else await fillRegister();
+        const work = deferred(); fetcher.mockReturnValueOnce(work.promise);
+        await act(async () => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus());
+        await submit();
+        await act(async () => {
+            if (mode === 'outside') host.querySelector<HTMLAnchorElement>('a')!.focus();
+            (document.activeElement as HTMLElement).blur();
+        });
+        expect(document.activeElement).toBe(document.body);
+        await act(async () => work.resolve(json(null, 500)));
+        expect(host.querySelector('[role="alert"]')).not.toBeNull(); expect(document.activeElement).toBe(document.body);
+    });
     it('revalidates an already-invalid sign-in email on blur without adding a new blur error or sending a request', async () => {
         await mount(<LoginPage />);
         const email = host.querySelector<HTMLInputElement>('[name="email"]')!;
@@ -270,22 +326,22 @@ describe('real Auth UI observable states', () => {
     it.each(['login', 'register'])('keeps %s action/progress names while pending', async (kind) => {
         await mount(kind === 'login' ? <LoginPage /> : <RegisterPage />); const work = deferred(); fetcher.mockReturnValueOnce(work.promise);
         if (kind === 'login') { await change('email', payload.email); await change('password', payload.password); } else await fillRegister(); await submit();
-        const button = host.querySelector<HTMLButtonElement>('button[type="submit"]')!; expect(button.disabled).toBe(true); expect(button.textContent).toBe(kind === 'login' ? 'Sign in' : 'Create account');
+        const button = host.querySelector<HTMLButtonElement>('button[type="submit"]')!; expect(button.disabled).toBe(false); expect(button.getAttribute('aria-disabled')).toBe('true'); expect(button.textContent).toBe(kind === 'login' ? 'Sign in' : 'Create account');
         const bar = host.querySelector('[role="progressbar"]')!; expect(document.getElementById(bar.getAttribute('aria-labelledby')!)?.textContent).toBe(kind === 'login' ? 'Signing in…' : 'Creating your account…');
         await act(async () => work.resolve(json(null, 503))); expect(button.disabled).toBe(false); expect(host.querySelector('[role="progressbar"]')).toBeNull(); expect(fetcher).toHaveBeenCalledTimes(1);
     });
     it('associates safe server errors and focuses affected input', async () => {
         await mount(<RegisterPage />); await fillRegister(); await act(async () => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus()); fetcher.mockResolvedValueOnce(json({ type: 'about:blank', title: 'Bad Request', status: 400, detail: '<script>PRIVATE SENTINEL</script>', instance: '/api/auth/register', errors: [{ field: 'email', code: 'Email', message: 'PRIVATE SENTINEL' }] }, 400, 'application/problem+json')); await submit();
-        const input = host.querySelector<HTMLInputElement>('[name="email"]')!; expect(input.getAttribute('aria-invalid')).toBe('true'); expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Please check this field.'); expect(document.activeElement).toBe(input); expect(host.innerHTML).not.toContain('PRIVATE SENTINEL'); expect(host.querySelector('script')).toBeNull();
+        const input = host.querySelector<HTMLInputElement>('[name="email"]')!; expect(input.getAttribute('aria-invalid')).toBe('true'); expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Enter a valid ASCII email address.'); expect(document.activeElement).toBe(input); expect(host.innerHTML).not.toContain('PRIVATE SENTINEL'); expect(host.querySelector('script')).toBeNull();
     });
     it('focuses local validation and leaves focus alone for late errors', async () => {
-        await mount(<LoginPage />); await submit(); expect(document.activeElement).toBe(host.querySelector('[name="email"]')); await change('email', payload.email);
+        await mount(<LoginPage />); await submit(); expect(document.activeElement).toBe(host.querySelector('[name="email"]')); await change('email', payload.email); await change('password', payload.password);
         const work = deferred(); fetcher.mockReturnValueOnce(work.promise); await submit(); const link = host.querySelector<HTMLAnchorElement>('a[href="/register"]')!; await act(async () => link.focus()); await act(async () => work.resolve(json(null, 401))); expect(document.activeElement).toBe(link);
     });
     it('renders local general fallback without leaking diagnostics/password or logging', async () => {
         const log = vi.spyOn(console, 'log'), error = vi.spyOn(console, 'error'); await mount(<LoginPage />); await change('email', payload.email); await change('password', payload.password);
         fetcher.mockResolvedValueOnce(new Response('<html>PRIVATE SENTINEL</html>', { status: 503, headers: { 'Content-Type': 'text/html' } })); await submit();
-        expect(host.querySelector('[role="alert"]')?.textContent).toBe('The request could not be completed.'); expect(host.textContent).not.toContain(payload.password); expect(host.innerHTML).not.toContain('PRIVATE SENTINEL'); expect(log).not.toHaveBeenCalled(); expect(error).not.toHaveBeenCalled(); expect(localStorage.length + sessionStorage.length).toBe(0);
+        expect(host.querySelector('[role="alert"]')?.textContent).toBe('Something went wrong on our side. Try again in a moment.'); expect(host.textContent).not.toContain(payload.password); expect(host.innerHTML).not.toContain('PRIVATE SENTINEL'); expect(log).not.toHaveBeenCalled(); expect(error).not.toHaveBeenCalled(); expect(localStorage.length + sessionStorage.length).toBe(0);
     });
 });
 
@@ -951,7 +1007,7 @@ describe('CT02 password-reset REST client (FE06 part 1)', () => {
         expect(fetcher).toHaveBeenCalledTimes(1);
     });
     it.each(['\u212a@example.com', 'a@example.com\u00a0', '\ufeffa@example.com', '\u00e9@example.com', 'not-an-email', '', '   '])('rejects reset-request email %# before transport', (email) => {
-        expect(thrown(() => requestPasswordReset({ email }))).toMatchObject({ kind: 'validation', fields: { email: 'Enter a valid ASCII email address.' } });
+        expect(thrown(() => requestPasswordReset({ email }))).toMatchObject({ kind: 'validation', fields: { email: stripInput(email) ? 'Enter a valid ASCII email address.' : 'Enter your email address.' } });
         expect(fetcher).not.toHaveBeenCalled();
     });
     it('confirms with the exact capability and untrimmed password in the POST body only', async () => {

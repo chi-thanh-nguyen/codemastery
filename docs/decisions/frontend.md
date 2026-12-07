@@ -1062,8 +1062,9 @@ independent snapshots share offsets would add requests or silently misjoin rows.
 The mastery client and `useMyRecommendations` in `useMasteryMap.ts` own the CT33
 learner page; the route passes its presentation into Learning. Up next pages keep
 the returned order and null semantics, without intersecting, ranking or reconciling
-them against another endpoint's snapshot. Deliberate paging reads one page at a
-time; no endpoint promises a shared version across requests. This bounded missing
+them against another endpoint's snapshot. The original deliberate, one-page-at-a-
+time read policy is refined by CT16 Guidance r4's bounded adjacent prefetch below;
+no endpoint promises a shared version across requests. This bounded missing
 FE09/FE12 binding leaves course guidance, diagnostic and Map behavior unchanged.
 Learning owns its single public syllabus read for resume titles. Each owner read
 and enrichment has independent cancellation, session ownership and retry.
@@ -1145,7 +1146,9 @@ HTML/URL/image security, API/data ownership and approval gates are unchanged.
 
 ## PR #344 guidance presentation — CT16-GUIDANCE-2026-12-06-r1
 
-**DELEGATED_APPROVED** under the same bounded instruction. Frontend entry adapters
+**DELEGATED_APPROVED** under the same bounded instruction. The r1 navigation
+clauses below are historical where superseded by r2; unaffected grouping, resource
+read and identity obligations remain effective. Frontend entry adapters
 name their functional group. Only adjacent entries with the same explicit group
 and semantic family share an outer card; absent group keys stay separate. Local
 entry selection never fetches, reorders or merges server pages.
@@ -1177,6 +1180,152 @@ paging. Entry actions have entry identity, separate from stable group/navigation
 identity, so removal cannot silently redirect a focused action. This refines
 [D17-3](../../DESIGN.md#design-decisions-of-r17-6-december-2026) without changing
 resource sizes, ordering, destination admission, retry or focus/session ownership.
+
+### Unified Guidance — CT16-GUIDANCE-2026-12-07-r2
+
+**DELEGATED_APPROVED** under the Leader’s explicit PR #343 comprehensive UI/UX
+remediation instruction of 7 December 2026. Supersedes only r1’s separate local
+Item toolbar/resource pager and page-reset presentation, together with DESIGN
+D20-1; [D21-1](../../DESIGN.md#design-decisions-of-r21-7-december-2026) owns the
+footer presentation. Within-page selection performs no read. At a boundary, the
+same control requests one adjacent owner page, selecting its first eligible entry
+for Next or last for Previous, retaining that direction through bounds recovery.
+Successful reads resolve selection to an entry ID that survives re-reads while
+still eligible. The Leader’s follow-up removes arrow hover tooltips; accessible
+names remain. The later compact-navigation follow-up changes only presentation:
+secondary circles and observed-height reservation. Its original current-page
+counter policy is superseded only by r3 below; r4 subsequently refines boundary
+loading and introduces bounded adjacent prefetch. Unaffected ordering and
+error/cancellation rules remain as specified. Empty filtered/null-recommendation pages keep their
+empty state and available directions; no eager crawl or invented global total.
+Task updates remain one owner-ordered stream; each selected notice retains its
+original semantic family and action. Separate resource groups stay independent.
+
+Forward reads cannot be repeated while pending; Previous may cancel and return.
+Failures permit explicit same-page retry or available Previous; shrinking bounds
+re-read the last valid page (zero for an empty population). Navigation identity
+survives reads; removal recovers to the group heading only for its current focus
+owner. Entry action identity stays separate. Replaced readers, routes and sessions
+invalidate stale work before commit. Resource APIs, sizes, ordering, decoders,
+destination admission, security and feature ownership are unchanged. Local-only
+Guidance Stack groups retain r1’s surviving-ID/split/merge selection rules.
+
+### Global Guidance position — CT16-GUIDANCE-2026-12-07-r3
+
+**DELEGATED_APPROVED** by the Leader’s comprehensive PR #343 root-cause audit and
+remediation instruction of 7 December 2026. Supersedes only r2’s current-page
+counter clause; [DESIGN D22-1](../../DESIGN.md#design-decisions-of-r22-7-december-2026)
+owns presentation. For one-to-one resource adapters (Deadlines, Results, Replies,
+Ungraded submissions, Unanswered questions), use the same decoded response’s page,
+size and totalElements for global position/total. The owner explicitly guarantees
+eligibility across all pages; the current adapter output must also retain every
+row. Never combine an old total with a new page or assume an immutable snapshot.
+Filtered/nullable streams (Home Recommendations, readiness, Task updates) expose
+no global total: multi-page navigation says “Browse items”; a complete single
+page may count its actual eligible entries. This counter amendment introduces no
+page accumulation, enlarged page size, eager crawl or extra request; r4 separately
+authorizes bounded adjacent caching/prefetch. All unaffected r2 lifecycle,
+resource/API/security and ownership rules remain binding.
+
+### Smooth Guidance reads — CT16-GUIDANCE-2026-12-07-r4
+
+**DELEGATED_APPROVED** by the Leader’s explicit PR #343 Guidance navigation /
+Your courses alignment follow-up of 7 December 2026, including necessary technical
+contract updates. [DESIGN D23-1](../../DESIGN.md#design-decisions-of-r23-7-december-2026)
+owns presentation. Supersedes only r2/r3’s boundary-only/no-extra-read policy,
+FE33 composition's matching one-page-at-a-time clause and replacement-card loading
+presentation; all unaffected clauses remain binding.
+
+D23-1 also refines r2's observed-height reservation: use the current entry's latest
+geometry plus the prior-card maximum, clearing old geometry on width/font changes.
+Same-entry revalidation/reflow may replace its height; transient layout samples
+must not become a permanent reservation. No hidden duplicate cards or clipping.
+
+The mounted resource owner (shared by Home Recommendations and paged Guidance
+consumers) may retain only the current and immediately adjacent decoded pages.
+After a foreground success, warm missing immediate neighbours within its returned
+bounds. Speculative completion never schedules more reads; speculative failure is
+quiet and explicit navigation/retry can read again. Do not enlarge page sizes,
+combine independent groups, persist snapshots, invent a TTL or infer immutability.
+
+Activate a cached page immediately and revalidate it in the background, reusing
+any in-flight read for that page. On a miss retain the selected card, announce
+loading and guard repeated forward reads. Previous may cancel the miss and resume
+a settled displayed snapshot without replaying its read; an interrupted activation
+must revalidate again. Fresh bounds that remove the displayed page prevent resuming
+it, but Previous may read an earlier page than the valid recovery target, even
+during pending or failed recovery. Fresh responses replace only
+their own page; use their own count/destination fields and preserve an eligible
+selected ID. Changed bounds invalidate incompatible cached neighbours and cancel
+out-of-bounds work; shrinking bounds recover to the last valid page with traversal
+direction preserved. Foreground errors retain explicit retry; 403/404 discards
+cached/displayed data. Session/route/Course/reader replacement or unmount aborts
+and discards the owner’s pages, with late completion guarded before cache/display
+commit. Same-session token renewal does not replace the resource owner. Local-only
+stacks, APIs, sizes, ordering, decoders, destination admission, mutation rules,
+security and feature ownership are unchanged.
+
+### Authentication feedback — CT16-AUTH-FEEDBACK-2026-12-07-r1
+
+**DELEGATED_APPROVED** by the same PR #343 instruction, within presentation only;
+[DESIGN D22-2 / F1](../../DESIGN.md#f1-create-account-sign-in-and-recover-access)
+owns copy and interaction. CT01/CT02/ADR014 predicates, generic credential
+refusals, account-enumeration protection, verification cost and session semantics
+are unchanged. Operation/status plus an admitted ProblemDetail envelope gate
+registration-conflict and server field feedback; only code-owned text is shown.
+Static alert summaries do not draw the shared control focus ring. Their actions
+retain keyboard indicators. The existing auth form helpers own guarded pending
+submit behavior, announcements outside busy forms and one relinquishable focus
+claim per submission, including recovery forms. No async response reacquires a
+claim after the user moves focus away.
+
+### Contextual scrolling — CT16-CONTEXTUAL-SCROLL-2026-12-07-r1
+
+**DELEGATED_APPROVED** by the same PR #343 instruction. Shared Page contextual
+content uses native overflow/sticky behavior at the existing 1200 px aside
+breakpoint; DESIGN D21-3 owns geometry, short-viewport fallback and accessibility.
+Course/Lesson single-column aside grids use zero-minimum tracks so enlarged text
+wraps inside that column instead of creating hidden horizontal overflow.
+The existing CT16 Navigation history/session memory also holds its numeric scroll
+offset per location and aside. Restoration shares the document’s bounded wait and
+user-cancellation policy, waits for asynchronously loaded content and stops on
+session replacement. New history entries start at zero; Back/Forward may restore
+only that entry’s offset. Breakpoint and short-viewport reflow preserve the saved
+offset when nested scrolling is temporarily disabled. No storage, navigation provider, wheel interception,
+server-data cache or competing restoration system is added. The document, Lesson
+action bar and Course Outline retain their owners.
+
+### S25 refinement and public illustration — 7 December 2026
+
+The Leader’s PR #343 delegation and follow-ups authorize DESIGN D21-4. All six
+original skills, including Conditionals, remain; the latest follow-up omits the
+visible illustration subtitle. Graph/list rendering, shared graph/layout,
+viewport and selection follow `main` (`8b998ff5`), with the Mastery Map title and
+Show list / Show map. The read-only list is automatic below 600 px.
+
+The latest quiz-journey refinement supersedes the independent uniform-state deck.
+A scripted seven-step illustration starts with the original mixed snapshot:
+later submitted quizzes improve Loops from Weak to Learning to Mastered, then
+Conditionals from Learning to Mastered; Functions stays Unknown until assessed,
+then moves to Learning and Mastered. Unassessed skills retain their states, as
+CT06.production requires. Existing prerequisite relationships contextualize the
+sequence without hard-blocking access. A “Replay:” prefix in the first caption
+identifies the return to
+the initial illustration; it is not automatic mastery decay. No Lesson completion,
+score, threshold, client calculation, learner read/write or recommendation is
+invented. This changes public presentation only, not quiz-owned mastery policy.
+
+DESIGN S25 owns the sliding state explanation, synchronized graph/step position,
+reserved caption/list height, remaining-time and transition pause/resume, reduced
+motion and document/viewport visibility. The latest copy follow-up omits the general
+mastery footnote and visible journey counter, retaining the per-state explanation.
+The two-column Hero, exact headline, main graph geometry and selection remain effective.
+
+The Leader’s separate header follow-up omits S25’s Catalogue link because the
+Hero CTA already opens `/courses`; the footer and application navigation retain
+their Catalogue links. Session restoration, lazy loading, public destinations, academic origin, licensing
+and route activation remain effective. Author implementation and verification do
+not constitute independent acceptance, protected integration or release.
 
 <a id="batch-1-conditional-settings-client-handoff--f1f4"></a>
 
@@ -1948,7 +2097,7 @@ session, expiry, 401 handling, guards and every API call are unchanged.
 
 | Component | Disposition | Basis |
 | --- | --- | --- |
-| S25 landing page at `/` | Activated | Static content; public navigation (Catalogue, Sign in, Create account) and skip link; the example map is a fixed illustration labelled “Illustration · not learner data” in its own lazily loaded chunk (`ExampleMasteryMap`), below 600 px as a list. A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
+| S25 landing page at `/` | Activated route; PR #343 refinements await protected integration | The existing public route, authentication destinations, skip link and lazy illustration remain activated. PR #343 refines the header, Hero and illustration, including its title, manual list toggle and quiz journey (DESIGN S25 / D21-4); these refinements are implemented on that PR, not yet integrated. A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
 | Public navigation | Activated | Logo → `/` for visitors, → start page when signed in; Catalogue for everyone; Sign in / Create account (drawer footer below 900 px); the sign-in and registration logo links to `/`. |
 | S6 Learner home at `/home` | Activated (active memberships only) | Learner-only guard; reads `GET /api/me/courses?status=active` (CT22.membership). Rows link to course detail. Resume, progress and Up next are not rendered: CT22 progress/resume, Adaptive, Assessment and Interaction are pending; the full design stays in `/preview`. |
 | F2 session-ended notice | Activated | After a session present in this tab ends without signing out (timer, resume/focus checks or a current-session 401), `/login` shows “Your session ended. Sign in again to continue.” once. Observed in the router from `useAuth()`; the provider and session policy are untouched. Not shown after sign-out or for a fresh document. |

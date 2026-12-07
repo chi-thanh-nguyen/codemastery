@@ -48,8 +48,8 @@ export interface CourseLearningPageProps {
 /** S7 Course workspace — canonical path with adaptive markers; recommendations never reorder it. */
 export function CourseLearningPage({ courseTitle, chapters, progress, view, onViewChange, onOpenLesson, onResume, hasResumePoint, sectionNav, diagnostic, guidance, skillCounts, onOpenMap, mapHref, back, primaryLabel, resumeHref, complete, lessonHref, projectionFeedback, activity }: CourseLearningPageProps) {
     const desktop=useMediaQuery(useTheme().breakpoints.up('lg'));
-    const advice=<Box sx={{display:'grid',gap:3,mb:{xs:3,lg:0}}}>{projectionFeedback}{guidance.length>0 ? <GuidanceStack title="Up next" entries={guidance} titleId="course-up-next"/> : activity ? <Typography component="h2" variant="h2">Up next</Typography> : null}{activity}</Box>;
-    const aside = <Box sx={{ display: 'grid', gap: 4 }}>
+    const advice=<Box sx={{display:'grid',gridTemplateColumns:'minmax(0, 1fr)',gap:3,mb:{xs:3,lg:0}}}>{projectionFeedback}{guidance.length>0 ? <GuidanceStack title="Up next" entries={guidance} titleId="course-up-next"/> : activity ? <Typography component="h2" variant="h2">Up next</Typography> : null}{activity}</Box>;
+    const aside = <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 4 }}>
         {desktop && advice}
         {skillCounts && <Box component="section" aria-labelledby="course-skills-summary">
             <Typography id="course-skills-summary" component="h2" variant="h4" sx={{ mb: 1.5 }}>Your skills</Typography>
@@ -59,8 +59,8 @@ export function CourseLearningPage({ courseTitle, chapters, progress, view, onVi
                 </Box>)}
             </Box>
             <Typography variant="caption" sx={{display:'block',mb:2,color:'text.secondary'}}>Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>
-            {mapHref ? <Button component={Link} to={mapHref} variant="outlined" fullWidth startIcon={<PresentationIcon name="map" />}>Open Mastery Map</Button>
-                : onOpenMap && <Button variant="outlined" fullWidth onClick={onOpenMap} startIcon={<PresentationIcon name="map" />}>Open Mastery Map</Button>}
+            {mapHref ? <Button component={Link} to={mapHref} variant="outlined" fullWidth sx={{ whiteSpace: 'normal' }} startIcon={<PresentationIcon name="map" />}>Open Mastery Map</Button>
+                : onOpenMap && <Button variant="outlined" fullWidth sx={{ whiteSpace: 'normal' }} onClick={onOpenMap} startIcon={<PresentationIcon name="map" />}>Open Mastery Map</Button>}
         </Box>}
     </Box>;
     return <Page aside={skillCounts || desktop && (guidance.length || projectionFeedback || activity) ? aside : undefined} asideLabel="Up next and skills">

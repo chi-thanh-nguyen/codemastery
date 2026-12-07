@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 /** Contract-shaped responses exercise real production consumers. Native Safari and backend remain separate. */
-module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi, caseFilter }) => {
+module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi, waitForAcknowledgement, caseFilter }) => {
     const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Native Safari Password AutoFill/generation', 'Real backend', 'Screen readers', 'Physical devices'] };
     let browser;
     try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
@@ -32,15 +32,82 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
     };
     const noOverflow = async page => {
         const m = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth,
-            clipped: [...document.querySelectorAll('main pre, footer a, input, [data-guidance-surface]')].filter(el => {
-                const r = el.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1);
+            clipped: [...document.querySelectorAll('main pre, footer a, input, [data-guidance-surface], [data-contextual-scroll]')].filter(el => {
+                const r = el.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1 || el.matches('[data-guidance-surface], [data-contextual-scroll]') && el.scrollWidth > el.clientWidth + 1);
             }).map(el => el.tagName) }));
         assert(m.scroll <= m.width + 1, JSON.stringify(m)); assert.deepEqual(m.clipped, [], 'no clipped controls'); return m;
     };
     try {
+        for (const preference of ['light', 'dark', 'system']) {
+            await run(`PR343 auth feedback ${preference}`, 390, preference, null, async ({ page, open }) => {
+                await page.route('**/api/auth/login', route => route.fulfill({ status: 401, contentType: 'application/problem+json', body: JSON.stringify({
+                    type: 'about:blank', title: 'Unauthorized', status: 401, detail: 'PRIVATE DIAGNOSTIC', instance: '/api/auth/login',
+                }) }));
+                await open('/login');
+                await page.locator('#login-email').fill('synthetic@example.test');
+                await page.locator('#login-password').fill('short');
+                await page.locator('#login-password').press('Enter');
+                const alert = page.getByRole('alert'); await alert.waitFor();
+                assert(await alert.evaluate(node => node === document.activeElement), 'owned failure focuses the summary');
+                const outline = await alert.evaluate(node => getComputedStyle(node).outlineStyle);
+                assert.equal(outline, 'none', 'static error summary has semantic styling without a brand focus ring');
+                assert.equal((await alert.textContent()).trim(), 'Incorrect email address or password. Please try again.');
+                await page.locator('#login-password').focus();
+                await page.keyboard.press('Tab');
+                assert(await page.evaluate(() => document.activeElement?.matches('button:focus-visible') && getComputedStyle(document.activeElement).outlineStyle !== 'none'), 'interactive keyboard focus remains visible');
+                await noOverflow(page);
+                await page.screenshot({ path: path.join(dir, `auth-feedback-${preference}.png`), fullPage: true });
+            });
+        }
+        for (const form of ['login', 'register', 'forgot-password', 'reset-password']) for (const focusChange of ['outside', 'blur']) {
+            await run(`PR343 auth focus ownership ${form} ${focusChange}`, 1440, 'dark', null, async ({ page, open, requests }) => {
+                const endpoint = form === 'login' || form === 'register' ? `/api/auth/${form}`
+                    : form === 'forgot-password' ? '/api/auth/password-reset-requests' : '/api/auth/password-resets';
+                let release;
+                const pending = new Promise(resolve => { release = resolve; });
+                await page.route(`**${endpoint}`, async route => {
+                    await pending;
+                    return route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({
+                        type: 'about:blank', title: 'Internal Server Error', status: 500, detail: 'PRIVATE DIAGNOSTIC', instance: endpoint,
+                    }) });
+                });
+                await open(`/${form}${form === 'reset-password' ? '#token=' + 'A'.repeat(43) : ''}`);
+                for (const field of await page.locator('input').all()) {
+                    const name = await field.getAttribute('name');
+                    await field.fill(name === 'email' ? 'synthetic@example.test' : name === 'displayName' ? 'Synthetic learner' : 'A valid long password 42');
+                }
+                await page.locator('form button[type="submit"]').click();
+                await page.locator('form[aria-busy="true"]').waitFor();
+                await page.locator('form').evaluate(node => { node.requestSubmit(); node.requestSubmit(); });
+                if (focusChange === 'outside') await page.getByRole('button', { name: /^Theme:/ }).focus();
+                await page.evaluate(() => document.activeElement.blur());
+                release();
+                const alert = page.getByRole('alert'); await alert.waitFor();
+                assert(await page.evaluate(() => document.activeElement === document.body), 'a late failure cannot reclaim deliberately relinquished focus');
+                assert.equal(requests.filter(value => value === endpoint).length, 1, 'pending submissions are not replayed');
+                assert(!(await alert.textContent()).includes('PRIVATE DIAGNOSTIC'));
+            });
+        }
+        for (const form of ['forgot-password', 'reset-password']) for (const submit of ['button', 'input', 'blur']) {
+            await run(`PR343 recovery success ${form} ${submit}`, 1440, 'light', null, async ({ page, open }) => {
+                const forgot = form === 'forgot-password', endpoint = forgot ? '/api/auth/password-reset-requests' : '/api/auth/password-resets';
+                const message = forgot ? 'If an account matches, a password reset link will be sent.' : 'Password reset. Sign in with your new password.';
+                let release; const pending = new Promise(resolve => { release = resolve; });
+                await page.route(`**${endpoint}`, async route => { await pending; return route.fulfill({ status: forgot ? 202 : 200, contentType: 'application/json', body: JSON.stringify({ message }) }); });
+                await open(`/${form}${forgot ? '' : '#token=' + 'A'.repeat(43)}`);
+                for (const field of await page.locator('input').all()) await field.fill(forgot ? 'synthetic@example.test' : 'A valid long password 42');
+                if (submit === 'input') await page.locator('input').last().press('Enter'); else await page.locator('form button[type="submit"]').click();
+                await page.locator('form[aria-busy="true"]').waitFor();
+                if (submit === 'blur') await page.evaluate(() => document.activeElement.blur());
+                release();
+                await page.getByText(message, { exact: true }).waitFor();
+                assert(await page.evaluate(({ forgot, blurred }) => blurred ? document.activeElement === document.body
+                    : forgot ? document.activeElement?.getAttribute('role') === 'status' : document.activeElement?.tagName === 'H1', { forgot, blurred: submit === 'blur' }), 'success recovers owned focus after removal and respects an earlier deliberate blur');
+            });
+        }
         for (const [width, preference] of [[320, 'light'], [390, 'dark'], [768, 'system'], [1024, 'light'], [1199, 'dark'], [1200, 'system'], [1440, 'light'], [1535, 'dark'], [1536, 'system'], [1920, 'light']]) {
             await run(`public password ${width} ${preference}`, width, preference, null, async ({ page, open, assets }) => {
-                await open('/'); await page.getByRole('heading', { name: 'Example map', exact: true }).waitFor(); const footer = page.getByRole('contentinfo'); await footer.scrollIntoViewIfNeeded();
+                await open('/'); await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor(); const footer = page.getByRole('contentinfo'); await footer.scrollIntoViewIfNeeded();
                 assert.equal(await footer.count(), 1); assert.equal(await footer.getByRole('link').count(), 6);
                 const targets=await footer.getByRole('link').evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return{label:el.textContent,width:r.width,height:r.height};}));
                 assert(targets.every(target=>target.width>=44&&target.height>=44),`footer targets: ${JSON.stringify(targets)}`);
@@ -125,7 +192,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
         for(const [width,preference] of [[320,'light'],[390,'dark'],[768,'system'],[1024,'light'],[1200,'dark'],[1440,'system']]) {
             await run(`FJ surfaces ${width} ${preference}`,width,preference,'Learner',async({page,api,open,requests})=>{
                 api.base.state.restore=false;
-                await open('/'); await page.getByRole('heading',{name:'Example map',exact:true}).waitFor();
+                await open('/'); await page.getByRole('heading',{name:'Mastery Map',exact:true}).waitFor();
                 const steps=page.getByRole('list',{name:'How a course works'});
                 assert.equal(await steps.locator('li').count(),3);assert.equal(await steps.locator('svg').count(),3);assert.equal(await steps.locator('[data-node]').count(),0);
                 await page.getByRole('heading',{name:'Follow learner progress',exact:true}).waitFor();await noOverflow(page);
@@ -224,66 +291,567 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             }
             return captures;
         });
-        for (const [width, preference] of [[320, 'light'], [390, 'dark'], [1440, 'system']]) for (const consumer of ['home', 'course', 'lesson', 'teaching']) {
-            await run(`guidance navigation ${consumer} ${width} ${preference}`, width, preference, consumer === 'teaching' ? 'Instructor' : 'Learner', async ({ page, api, open, requests }) => {
-                const teaching = consumer === 'teaching', title = teaching ? 'Ungraded submissions' : 'Results', size = teaching ? 5 : 3;
-                const endpoint = teaching ? '/api/me/teaching/grading' : '/api/me/up-next/results';
-                await page.route(`**${endpoint}*`, route => {
+        for (const width of [390, 1440]) await run(`guidance shrink recovery ${width}`, width, 'system', 'Learner', async ({ page, api, open, requests }) => {
+            const endpoint = '/api/me/up-next/deadlines';
+            let shrink = false, release, warmed, recovering;
+            const hold = new Promise(resolve => { release = resolve; }), warm = new Promise(resolve => { warmed = resolve; }), recovery = new Promise(resolve => { recovering = resolve; });
+            await page.route(`**${endpoint}*`, async route => {
+                const index = Number(new URL(route.request().url()).searchParams.get('page'));
+                if (shrink && index === 0) { recovering(); await hold; }
+                const content = (shrink ? index ? [] : [1, 2] : index ? [4] : [1, 2, 3]).map(n => {
+                    const id = `00000000-0000-4000-8099-${String(n).padStart(12, '0')}`;
+                    return { id, courseId: api.ids.course, courseTitle: 'Programming', resourceId: id, quizId: null, kind: 'DEADLINE', title: `${shrink ? 'Fresh ' : ''}Deadline ${n}`, occurredAt: '2026-12-06T08:00:00Z', scorePercentage: null, body: null };
+                });
+                await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content, page: index, size: 3, totalPages: shrink ? 1 : 2, totalElements: shrink ? 2 : 4 }) });
+                if (!shrink && index === 1) warmed();
+            });
+            try {
+                await open('/home'); await waitForAcknowledgement(warm);
+                const section = page.getByRole('region', { name: 'Deadlines', exact: true }), pager = section.getByRole('navigation');
+                await pager.getByText('1 of 4', { exact: true }).waitFor();
+                const next = pager.getByRole('button', { name: 'Next entry' });
+                await next.click(); await next.click(); await pager.getByText('3 of 4', { exact: true }).waitFor();
+                shrink = true; await next.click(); await waitForAcknowledgement(recovery);
+                await pager.getByText('Loading entries…', { exact: true }).waitFor();
+                assert.equal(await section.getByText('Deadline 4', { exact: true }).count(), 1, 'retain the last displayed card during recovery');
+                assert.equal(await section.locator('[aria-busy="true"]').count(), 1);
+                const count = requests.filter(value => value.startsWith(endpoint)).length, previous = pager.getByRole('button', { name: 'Previous entry' });
+                assert.equal(await previous.getAttribute('aria-disabled'), 'true'); assert.equal(await next.getAttribute('aria-disabled'), 'true');
+                await previous.press('Enter'); assert.equal(requests.filter(value => value.startsWith(endpoint)).length, count, 'removed page cannot be resumed');
+                release(); await pager.getByText('1 of 2', { exact: true }).waitFor(); await section.getByText('Fresh Deadline 1', { exact: true }).waitFor();
+                return { reads: requests.filter(value => value.startsWith(endpoint)).length };
+            } finally { release(); }
+        });
+        for (const [width, preference] of [[320, 'light'], [390, 'dark'], [1440, 'system']]) for (const consumer of ['home', 'course', 'lesson', 'teaching', 'deadlines', 'replies', 'questions']) {
+            await run(`guidance navigation ${consumer} ${width} ${preference}`, width, preference, consumer === 'teaching' || consumer === 'questions' ? 'Instructor' : 'Learner', async ({ page, api, open, requests }) => {
+                const teaching = consumer === 'teaching' || consumer === 'questions', title = teaching ? consumer === 'questions' ? 'Unanswered questions' : 'Ungraded submissions'
+                    : consumer === 'deadlines' ? 'Deadlines' : consumer === 'replies' ? 'Replies' : 'Results', size = teaching ? 5 : 3;
+                const endpoint = teaching ? `/api/me/teaching/${consumer === 'questions' ? 'questions' : 'grading'}` : `/api/me/up-next/${consumer === 'deadlines' || consumer === 'replies' ? consumer : 'results'}`;
+                const entryTitle = n => `${teaching ? 'Course' : 'Result'} ${n}${n === 1 ? ': Review expressions, decisions and the reasoning behind each programming step' : ''}`;
+                let reads = 0, warmed, releaseRefresh, refreshStarted;
+                const warm = new Promise(resolve => { warmed = resolve; });
+                const refresh = new Promise(resolve => { releaseRefresh = resolve; });
+                const started = new Promise(resolve => { refreshStarted = resolve; });
+                await page.route(`**${endpoint}*`, async route => {
                     const url = new URL(route.request().url()), current = +(url.searchParams.get('page') || 0);
+                    const ordinal = current === 1 ? ++reads : 0;
+                    if (ordinal === 2) { refreshStarted(); await refresh; }
                     const rows = (current ? [size + 1] : Array.from({ length: size }, (_, index) => index + 1)).map(n => {
                         const id = `00000000-0000-4000-8099-${String(n).padStart(12, '0')}`;
-                        return teaching ? { courseId: id, courseTitle: `Course ${n}`, count: n }
-                            : { id, courseId: api.ids.course, courseTitle: 'Introduction to Programming', resourceId: id, quizId: api.ids.quiz,
-                                kind: 'QUIZ_RESULT', title: `Result ${n}`, occurredAt: '2026-12-06T08:00:00Z', scorePercentage: 70 + n, body: null };
+                        return teaching ? { courseId: id, courseTitle: entryTitle(n), count: n }
+                            : { id, courseId: api.ids.course, courseTitle: 'Introduction to Programming', resourceId: id, quizId: title === 'Results' ? api.ids.quiz : null,
+                                kind: title === 'Results' ? 'QUIZ_RESULT' : title === 'Deadlines' ? 'DEADLINE' : 'REPLY', title: entryTitle(n), occurredAt: '2026-12-06T08:00:00Z', scorePercentage: title === 'Results' ? 70 + n : null, body: title === 'Replies' ? 'A reply to your question.' : null };
                     });
-                    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: rows, page: current, size, totalPages: 2, totalElements: size + 1 }) });
+                    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: rows, page: current, size, totalPages: 2, totalElements: size + 1 }) });
+                    if (ordinal === 1) warmed();
                 });
-                const target = consumer === 'home' ? '/home' : teaching ? '/teach' : `/courses/${api.ids.course}/${consumer === 'course' ? 'learn' : `lessons/${api.ids.lesson}`}`;
+                const target = teaching ? '/teach' : ['home', 'deadlines', 'replies'].includes(consumer) ? '/home' : `/courses/${api.ids.course}/${consumer === 'course' ? 'learn' : `lessons/${api.ids.lesson}`}`;
+                try {
                 await open(target);
                 const section = page.getByRole('region', { name: title, exact: true });
                 const local = section.getByRole('navigation', { name: `${title} entries`, exact: true });
-                const pages = section.getByRole('navigation', { name: `${title} pages`, exact: true });
-                await local.getByText(`Item 1 of ${size}`, { exact: false }).waitFor();
+                await local.waitFor();
+                assert.equal(await section.getByRole('navigation').count(), 1, 'one navigation mechanism');
+                await local.getByText(`1 of ${size + 1}`, { exact: true }).waitFor();
+                await waitForAcknowledgement(warm);
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 const before = requests.filter(value => value.startsWith(endpoint)).length;
+                assert.equal(before, 2, 'only the current page and one adjacent page are read');
                 const next = local.getByRole('button', { name: 'Next entry', exact: true });
-                await next.focus(); await next.press('Enter');
-                await section.getByText(teaching ? 'Course 2' : 'Result 2', { exact: true }).waitFor();
+                await next.focus();
+                await page.evaluate(() => document.fonts.ready);
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                const firstPagerTop = await local.evaluate(node => node.getBoundingClientRect().top);
+                await next.press('Enter');
+                await section.getByText(entryTitle(2), { exact: true }).waitFor();
                 assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before, 'local entry selection never reads a page');
                 assert(await next.evaluate(node => node === document.activeElement));
                 const geometry = await section.evaluate(el => {
-                    const card = el.querySelector('[data-guidance-surface]'), nav = card.querySelector('nav'), body = card.querySelector('[data-guidance-content]');
-                    const pager = el.querySelector('nav[aria-label$=" pages"]');
-                    return { localBottom: nav.getBoundingClientRect().bottom, contentTop: body.getBoundingClientRect().top,
-                        cardBottom: card.getBoundingClientRect().bottom, pagerTop: pager.getBoundingClientRect().top,
+                    const card = el.querySelector('[data-guidance-surface]'), nav = el.querySelector('nav'), cr = card.getBoundingClientRect(), nr = nav.getBoundingClientRect();
+                    return { cardBottom: cr.bottom, pagerTop: nr.top, cardWidth: cr.width, pagerWidth: nr.width, cardCenter: cr.x + cr.width / 2, pagerCenter: nr.x + nr.width / 2,
                         targets: [...el.querySelectorAll('nav button')].map(node => { const r = node.getBoundingClientRect(); return { width: r.width, height: r.height }; }) };
                 });
-                assert(geometry.localBottom <= geometry.contentTop, 'entry controls precede card content');
-                assert(geometry.pagerTop >= geometry.cardBottom, 'server paging stays outside the card');
+                assert(geometry.pagerTop >= geometry.cardBottom, 'the unified navigation stays below the card');
+                near(geometry.pagerCenter, geometry.cardCenter, 'the compact navigation cluster is centred');
+                assert(geometry.pagerWidth < geometry.cardWidth, 'navigation does not stretch across its card');
+                near(geometry.pagerTop, firstPagerTop, 'switching from the taller entry retains footer position');
+                const palette = await next.evaluate(node => {
+                    const token = document.createElement('span'); token.style.backgroundColor = 'var(--mui-palette-roles-control-secondary-background)'; token.style.borderColor = 'var(--mui-palette-roles-control-secondary-border)'; node.append(token);
+                    const style = getComputedStyle(node), expected = getComputedStyle(token);
+                    const result = { background: style.backgroundColor, expectedBackground: expected.backgroundColor, border: style.borderColor, expectedBorder: expected.borderColor, borderWidth: style.borderWidth, radius: style.borderRadius }; token.remove(); return result;
+                });
+                assert.equal(palette.background, palette.expectedBackground); assert.equal(palette.border, palette.expectedBorder); assert.equal(palette.borderWidth, '1px');
+                assert(Number.parseFloat(palette.radius) >= 22 || palette.radius === '50%', JSON.stringify(palette));
                 assert(geometry.targets.every(value => value.width >= 44 && value.height >= 44), JSON.stringify(geometry));
                 for (let index = 3; index <= size; index++) {
-                    await next.press('Enter'); await section.getByText(teaching ? `Course ${index}` : `Result ${index}`, { exact: true }).waitFor();
+                    await next.press('Enter'); await section.getByText(entryTitle(index), { exact: true }).waitFor();
                 }
+                await section.evaluate(el => {
+                    const samples = [], record = () => samples.push({ card: !!el.querySelector('[data-guidance-surface]'), busy: !!el.querySelector('[aria-busy="true"]'), skeleton: !!el.querySelector('.MuiSkeleton-root'), top: el.querySelector('nav').getBoundingClientRect().top });
+                    const observer = new MutationObserver(record); observer.observe(el, { subtree: true, childList: true, attributes: true }); record();
+                    window.__guidanceTransition = { samples, observer };
+                });
                 await next.press('Enter');
-                await local.getByText(`Item ${size} of ${size}`, { exact: false }).waitFor();
-                assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before, 'the last entry never crosses a server page');
-                const pageNext = pages.getByRole('button', { name: 'Next page', exact: true });
-                await pageNext.focus(); await pageNext.press('Enter');
-                await section.getByText(teaching ? 'Course 6' : 'Result 4', { exact: true }).waitFor();
-                assert.equal(await local.count(), 0, 'singleton pages omit local navigation');
+                await section.getByText(entryTitle(size + 1), { exact: true }).waitFor();
+                await waitForAcknowledgement(started);
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                const samples = await page.evaluate(() => { const value = window.__guidanceTransition; value.observer.disconnect(); return value.samples; });
+                assert(samples.length > 1 && samples.every(sample => sample.card && !sample.busy && !sample.skeleton), JSON.stringify(samples));
+                for (const sample of samples) near(sample.top, firstPagerTop, 'cached boundary keeps footer position');
+                const response = page.waitForResponse(value => new URL(value.url()).pathname === endpoint && new URL(value.url()).searchParams.get('page') === '1');
+                releaseRefresh(); await waitForAcknowledgement((await response).finished());
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                assert.equal(await local.getByRole('status').textContent(), `${size + 1} of ${size + 1}`);
+                assert.equal(await section.getByRole('navigation').count(), 1, 'singleton server pages retain boundary navigation');
                 assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 1);
-                assert(await pageNext.evaluate(node => node === document.activeElement), 'page controls retain focus at their boundary');
-                await pages.getByRole('button', { name: 'Previous page', exact: true }).click();
-                await section.getByText(teaching ? 'Course 1' : 'Result 1', { exact: true }).waitFor();
+                assert(await next.evaluate(node => node === document.activeElement), 'the same control retains focus across page reads');
+                assert.equal(await next.getAttribute('aria-disabled'), 'true');
+                await next.press('Enter');
+                assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 1, 'last item is guarded');
+                const previous = local.getByRole('button', { name: 'Previous entry', exact: true });
+                await previous.press('Enter');
+                await section.getByText(entryTitle(size), { exact: true }).waitFor();
+                assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 2);
+                for (let index = size - 1; index >= 1; index--) {
+                    await previous.press('Enter'); await section.getByText(entryTitle(index), { exact: true }).waitFor();
+                }
+                assert.equal(await previous.getAttribute('aria-disabled'), 'true');
+                assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 2, 'backward local selection never reads');
                 if (width === 320 || width === 1440) {
                     await page.evaluate(() => document.documentElement.style.fontSize = '200%');
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+                    // ResizeObserver-driven header/column measurements settle after the font change.
+                    // Keep the same strict viewport oracle; persistent clipping still fails this wait.
+                    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1 &&
+                        [...document.querySelectorAll('main pre, footer a, input, [data-guidance-surface]')].every(node => {
+                            const rect = node.getBoundingClientRect(); return !rect.width || rect.left >= -1 && rect.right <= innerWidth + 1;
+                        }));
                     await noOverflow(page);
                     await page.evaluate(() => document.documentElement.style.fontSize = '');
+                    await page.waitForFunction(label => {
+                        const region = [...document.querySelectorAll('section[aria-label]')].find(node => node.getAttribute('aria-label') === label);
+                        const card = region.querySelector('[data-guidance-surface]').getBoundingClientRect(), nav = region.querySelector('nav').getBoundingClientRect();
+                        return Math.abs(nav.top - card.bottom - 12) < 1.5;
+                    }, title);
+                }
+                if (width === 1440) {
+                    for (const arrow of [previous, next]) {
+                        await arrow.hover();
+                        // Observe beyond the former Tooltip's hover delay, including the disabled boundary.
+                        await page.waitForTimeout(500);
+                        assert.equal(await page.getByRole('tooltip').count(), 0, 'Guidance arrows retain accessible names without hover labels');
+                        assert.equal(await arrow.getAttribute('title'), null);
+                    }
                 }
                 await section.scrollIntoViewIfNeeded();
                 await page.screenshot({ path: path.join(dir, `guidance-${consumer}-${width}-${preference}.png`), fullPage: true });
                 return { ...geometry, ...await noOverflow(page) };
+                } finally { releaseRefresh(); }
             });
         }
+        for (const [width, preference] of [[320, 'light'], [600, 'dark'], [900, 'system'], [1199, 'light'], [1200, 'dark'], [1440, 'light'], [1920, 'system']]) {
+            await run(`PR343 landing ${width} ${preference}`, width, preference, null, async ({ page, open, requests, assets }) => {
+                await open('/');
+                const hero = page.getByRole('region', { name: 'Learn programming at the pace of what you actually know.', exact: true });
+                assert.equal(await page.locator('h1').textContent(), 'Learn programming at the pace of what you actually know.');
+                assert.equal(await page.locator('header nav').count(), 0, 'the Hero CTA supplies Catalogue access without duplicate header navigation');
+                assert.equal(await hero.getByRole('link', { name: 'Browse courses', exact: true }).count(), 1);
+                assert.equal(await hero.getByRole('link', { name: 'Browse courses', exact: true }).getAttribute('href'), '/courses');
+                assert.equal(await hero.getByRole('link', { name: 'Create account', exact: true }).isVisible(), width < 600);
+                assert.equal(await page.locator('header').getByRole('link', { name: 'Create account', exact: true }).isVisible(), width >= 600);
+                await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
+                assert.equal(await page.getByText('Illustration · not learner data', { exact: true }).count(), 0);
+                assert.equal(await hero.getByText('Mastery follows submitted quiz evidence, not lesson completion.', { exact: true }).count(), 0);
+                assert.equal(await hero.getByText(/^Illustrative quiz journey · \d+ of \d+$/).count(), 0);
+                const graph = page.getByRole('group', { name: 'Example skill map (illustration, not learner data)', exact: true });
+                const mapHeading = hero.getByRole('heading', { name: 'Mastery Map', exact: true });
+                const geometry = await hero.evaluate(node => {
+                    const title = node.querySelector('h1').getBoundingClientRect(), map = node.children[1].getBoundingClientRect();
+                    const copy = node.firstElementChild.getBoundingClientRect();
+                    return { title: { x: title.x, bottom: title.bottom }, map: { x: map.x, top: map.top }, copy: { right: copy.right, bottom: copy.bottom } };
+                });
+                if (width >= 1200) assert(geometry.map.x > geometry.copy.right, `the restored hero puts the map to the right: ${JSON.stringify(geometry)}`);
+                else assert(geometry.map.top >= geometry.copy.bottom, 'the original responsive order stacks the map after the copy');
+                assert.equal(await hero.getByRole('status').count(), 0, 'the original illustration has no selected-skill detail panel');
+                if (width >= 600) {
+                    await page.waitForFunction(() => { const glyphs = document.querySelectorAll('.react-flow__node button svg'); return glyphs.length === 6 && [...glyphs].every(node => getComputedStyle(node).visibility === 'visible'); });
+                    const buttons = graph.locator('.react-flow__node button');
+                    assert.equal(await buttons.count(), 6);
+                    assert.deepEqual(await buttons.first().evaluate(node => [node.offsetWidth, node.offsetHeight]), [220, 72], 'public nodes use the original application geometry');
+                    assert.equal(await graph.getByRole('button', { pressed: true }).count(), 0, 'the original map starts without a selected skill');
+                    const functions = graph.getByRole('button', { name: /^Functions, Unknown/ });
+                    await functions.focus(); await page.keyboard.press('Enter');
+                    await graph.getByRole('button', { name: /^Functions, Unknown/, pressed: true }).waitFor();
+                    assert.equal(await functions.getAttribute('aria-pressed'), 'true');
+                    await page.waitForFunction(() => { const path = document.querySelector('[data-id="output->functions"] path.react-flow__edge-path'); return path && getComputedStyle(path).strokeDasharray === 'none'; });
+                    await page.keyboard.press('Escape');
+                    await graph.getByRole('button', { name: /^Functions, Unknown/, pressed: false }).waitFor();
+                    assert.equal(await functions.getAttribute('aria-pressed'), 'false');
+                    await hero.getByRole('button', { name: 'Show list', exact: true }).click();
+                }
+                const list = hero.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true });
+                assert.equal(await list.getByRole('listitem').count(), 6);
+                assert.equal(await list.getByRole('button').count(), 0, 'the list restores the original read-only rows');
+                for (const name of ['Variables', 'Expressions', 'Output', 'Conditionals', 'Loops', 'Functions']) await list.getByText(name, { exact: true }).waitFor();
+                assert.equal(await list.getByText('Builds on Expressions', { exact: true }).count(), 2);
+                if (width >= 600) {
+                    await hero.getByRole('button', { name: 'Show map', exact: true }).click();
+                    await graph.getByRole('button', { name: /^Loops, Weak/ }).click();
+                    assert.equal(await graph.getByRole('button', { name: /^Loops, Weak/ }).getAttribute('aria-pressed'), 'true');
+                    await hero.getByRole('button', { name: 'Show list', exact: true }).click();
+                    await hero.getByRole('button', { name: 'Show map', exact: true }).click();
+                    assert.equal(await graph.getByRole('button', { name: /^Loops, Weak/ }).getAttribute('aria-pressed'), 'true', 'Show list does not change the original graph selection');
+                }
+                assert.deepEqual(requests, ['/api/auth/refresh'], 'only the public shell restores its session; the illustration reads no learner data');
+                assert(assets.some(value => /ExampleMasteryMap-/.test(value)), 'the illustration remains a lazy chunk');
+                assert(!assets.some(value => /Preview|MasteryMapPage|SkillGraphEditor/.test(value)), 'public showcase does not load private screens');
+                assert.equal(await page.getByRole('link', { name: 'Already an instructor? Sign in', exact: true }).getAttribute('href'), '/login');
+                const instructorLink = page.getByRole('link', { name: 'Already an instructor? Sign in', exact: true });
+                await page.keyboard.press('Tab'); await instructorLink.focus();
+                const focus = await instructorLink.evaluate(node => { const sample = document.createElement('span'); sample.style.color = 'var(--mui-palette-roles-focus-ring)'; node.append(sample); const expected = getComputedStyle(sample).color; sample.remove(); return { color: getComputedStyle(node).outlineColor, expected }; });
+                assert.equal(focus.color, focus.expected, 'canvas links use the canvas focus role');
+
+                await noOverflow(page);
+                await page.locator('main').focus();
+                await page.screenshot({ path: path.join(dir, `PR343-landing-${width}-${preference}.png`), fullPage: true });
+                const count = requests.length;
+                if (preference === 'system') {
+                    await page.emulateMedia({ colorScheme: 'light' }); await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
+                    await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'dark');
+                    assert.equal(requests.length, count, 'theme changes do not refetch illustration data');
+                }
+                if ([320, 1440].includes(width)) {
+                    if (width >= 600) await hero.getByRole('button', { name: 'Show list', exact: true }).click();
+                    await page.evaluate(() => document.documentElement.style.fontSize = '200%'); await noOverflow(page);
+                    const cta = hero.getByRole('link', { name: 'Browse courses', exact: true }); await page.keyboard.press('Tab'); await cta.focus();
+                    assert(await cta.evaluate(node => node.matches(':focus-visible')), 'the course CTA remains keyboard reachable with enlarged text');
+                }
+                return { width, preference };
+            });
+        }
+        for (const [consumer, width, height, preference] of [['lesson', 1440, 900, 'light'], ['lesson', 1440, 500, 'dark'], ['lesson', 1199, 700, 'system'], ['home', 1440, 700, 'system'], ['course', 1440, 700, 'dark']]) {
+            await run(`PR343 aside ${consumer} ${width}x${height} ${preference}`, width, preference, 'Learner', async ({ page, api, open }) => {
+                await page.setViewportSize({ width, height });
+                api.lesson.contentMarkdown = '# Introduction\n\n' + 'Reader prose remains in normal document flow.\n\n'.repeat(100);
+                await page.route('**/api/me/up-next/replies*', route => {
+                    const url = new URL(route.request().url()), index = +(url.searchParams.get('page') || 0);
+                    const content = [1, 2, 3].map(n => ({ id: `00000000-0000-4000-8098-${String(n).padStart(12, '0')}`, courseId: api.ids.course, courseTitle: 'Introduction to Programming', resourceId: api.ids.lesson, quizId: null, kind: 'REPLY', title: `Reply ${n}`, occurredAt: '2026-12-06T08:00:00Z', scorePercentage: null, body: 'A reply from your instructor. ' .repeat(12) }));
+                    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content, page: index, size: 3, totalPages: 1, totalElements: 3 }) });
+                });
+                const target = consumer === 'home' ? '/home' : `/courses/${api.ids.course}/${consumer === 'course' ? 'learn' : `lessons/${api.ids.lesson}`}`;
+                await open(target); await page.getByRole('region', { name: 'Replies', exact: true }).waitFor();
+                const aside = page.locator('aside [data-contextual-scroll]');
+                if (width < 1200) {
+                    assert.equal(await aside.evaluate(node => getComputedStyle(node).overflowY), 'visible');
+                    assert.equal(await aside.getAttribute('tabindex'), null);
+                    const before = await page.evaluate(() => scrollY);
+                    await aside.hover(); await page.mouse.wheel(0, 500);
+                    await page.waitForFunction(value => scrollY > value + 20, before);
+                } else {
+                    await page.waitForFunction(() => { const node = document.querySelector('[data-contextual-scroll]'); return node && node.scrollHeight > node.clientHeight + 50 && node.tabIndex === 0; });
+                    const initial = await aside.evaluate(node => ({ scroll: node.scrollTop, height: node.clientHeight, full: node.scrollHeight, document: scrollY, background: getComputedStyle(node.closest('aside')).backgroundColor, top: node.getBoundingClientRect().top, header: document.querySelector('[data-sticky-header]').getBoundingClientRect().bottom }));
+                    assert(initial.top >= initial.header, 'the scroll region clears the actual sticky header');
+                    await aside.hover(); await page.mouse.wheel(0, 350);
+                    await page.waitForFunction(() => document.querySelector('[data-contextual-scroll]').scrollTop > 20);
+                    assert.equal(await page.evaluate(() => scrollY), initial.document, 'wheel over overflow stays in the aside');
+                    await aside.focus(); await page.keyboard.press('End');
+                    await page.waitForFunction(() => { const el = document.querySelector('[data-contextual-scroll]'); return el.scrollTop >= el.scrollHeight - el.clientHeight - 2; });
+                    await page.waitForTimeout(250);
+                    await aside.hover();
+                    const atBottom = await page.evaluate(() => scrollY); await page.mouse.wheel(0, 500);
+                    await page.waitForTimeout(100); assert.equal(await page.evaluate(() => scrollY), atBottom, 'overscroll does not chain to the Reader');
+                    await page.screenshot({ path: path.join(dir, `PR343-aside-${consumer}-${height}-${preference}.png`), fullPage: true });
+                    if (consumer === 'lesson' && height === 900) {
+                        const offset = await aside.evaluate(node => node.scrollTop);
+                        for (const viewport of [{ width: 1199, height: 900 }, { width: 1440, height: 180 }]) {
+                            await page.setViewportSize(viewport);
+                            await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-contextual-scroll]')).overflowY === 'visible');
+                            await page.setViewportSize({ width, height });
+                            await page.waitForFunction(value => Math.abs(document.querySelector('[data-contextual-scroll]').scrollTop - value) < 3, offset);
+                        }
+                        await page.locator('article').hover(); await page.mouse.wheel(0, 400);
+                        await page.waitForFunction(value => scrollY > value + 20, atBottom);
+                        const discussion = page.getByRole('link', { name: 'Open discussion', exact: true }).first();
+                        await discussion.focus(); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                        const asideTop = await aside.evaluate(node => node.scrollTop);
+                        await discussion.press('Enter');
+                        await page.locator('h1').first().waitFor();
+                        await page.goBack(); await page.getByRole('region', { name: 'Replies', exact: true }).waitFor();
+                        // Content may return through loading; its own history store waits for a usable height.
+                        await page.waitForFunction(value => Math.abs(document.querySelector('[data-contextual-scroll]').scrollTop - value) < 3, asideTop).catch(async error => { throw new Error(`${error.message}; expected ${asideTop}, returned ${JSON.stringify(await aside.evaluate(node => ({ top: node.scrollTop, height: node.clientHeight, full: node.scrollHeight, document: scrollY })))}`); });
+                    }
+                }
+                return noOverflow(page);
+            });
+        }
+        await run('PR343 review responsive map toggle focus', 1440, 'light', null, async ({ page, open }) => {
+            await open('/');
+            const toggle = page.getByRole('button', { name: 'Show list', exact: true });
+            await toggle.focus(); await page.keyboard.press('Enter');
+            assert(await page.getByRole('button', { name: 'Show map', exact: true }).evaluate(node => node === document.activeElement));
+            await page.setViewportSize({ width: 599, height: 900 });
+            await page.waitForFunction(() => document.activeElement?.textContent === 'Mastery Map');
+            await page.setViewportSize({ width: 1440, height: 900 });
+            const heading = page.getByRole('heading', { name: 'Mastery Map', exact: true });
+            await heading.focus(); await page.setViewportSize({ width: 599, height: 900 });
+            assert(await heading.evaluate(node => node === document.activeElement), 'the surviving heading keeps focus');
+            await page.setViewportSize({ width: 1440, height: 900 });
+            const outside = page.locator('header').getByRole('link', { name: 'Sign in', exact: true });
+            await outside.focus(); await page.setViewportSize({ width: 599, height: 900 });
+            assert(await outside.evaluate(node => node === document.activeElement), 'removing an unfocused toggle does not steal outside focus');
+        });
+        await run('PR343 original graph and application defaults', 1440, 'light', 'Learner', async ({ page, api, open }) => {
+            api.base.state.restore = false; await open('/');
+            const node = page.getByRole('button', { name: /^Loops, Weak/ }); await node.waitFor(); await node.focus();
+            const example = page.getByRole('group', { name: 'Example skill map (illustration, not learner data)', exact: true });
+            assert.deepEqual(await node.evaluate(element => [element.offsetWidth, element.offsetHeight]), [220, 72]);
+            await page.waitForFunction(() => document.querySelector('[aria-label="Example skill map (illustration, not learner data)"]').dataset.ready === 'true');
+            const original = await example.locator('.react-flow__viewport').getAttribute('style');
+            await page.setViewportSize({ width: 1200, height: 900 });
+            assert.equal(await example.locator('.react-flow__viewport').getAttribute('style'), original, 'the original graph does not refit on resize');
+            assert(await node.evaluate(element => element === document.activeElement));
+            await page.setViewportSize({ width: 599, height: 900 });
+            await page.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).waitFor();
+            assert(await page.getByRole('heading', { name: 'Mastery Map', exact: true }).evaluate(element => element === document.activeElement));
+            await page.setViewportSize({ width: 1440, height: 900 });
+            api.base.state.restore = true; await open(`/courses/${api.ids.course}/mastery`);
+            const production = page.locator('.react-flow__node button').first(); await production.waitFor();
+            assert.deepEqual(await production.evaluate(node => ({ width: node.offsetWidth, height: node.offsetHeight })), { width: 220, height: 72 });
+            const canvas = page.getByRole('group', { name: 'Skill map for Introduction to Programming', exact: true });
+            const box = await canvas.boundingBox();
+            const transform = () => canvas.locator('.react-flow__viewport').getAttribute('style');
+            const initial = await transform();
+            await page.mouse.move(box.x + box.width - 40, box.y + box.height - 40); await page.mouse.down();
+            await page.mouse.move(box.x + box.width - 120, box.y + box.height - 40, { steps: 5 }); await page.mouse.up();
+            const panned = await transform(); assert.notEqual(panned, initial);
+            await page.setViewportSize({ width: 1200, height: 900 });
+            assert.equal(await transform(), panned, 'application resize preserves the user viewport');
+            return noOverflow(page);
+        });
+        for (const width of [320, 1440]) {
+            await run(`PR343 mastery animation ${width}`, width, width === 320 ? 'dark' : 'light', null, async ({ page, open, requests }) => {
+                // Start static so no unrecorded autoplay phase elapses before the clock is paused.
+                await page.clock.install();
+                await open('/');
+                const example = page.locator('[data-mastery-example]'); await example.waitFor();
+                if (width >= 600) {
+                    await example.locator('[data-ready="true"]').waitFor();
+                    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Example skill map (illustration, not learner data)"] .react-flow__edge-path').length === 5);
+                }
+                await example.scrollIntoViewIfNeeded();
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+                await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
+                await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
+                await page.emulateMedia({ reducedMotion: 'no-preference' });
+                // Flush React Flow's pending measurement after fast-forwarding the clock.
+                await page.clock.runFor(32);
+                if (width >= 600) await page.waitForFunction(() => document.querySelectorAll('[aria-label="Example skill map (illustration, not learner data)"] .react-flow__edge-path').length === 5);
+                const initialExample = Number(await example.getAttribute('data-mastery-example'));
+                const graph = example.getByRole('group', { name: 'Example skill map (illustration, not learner data)', exact: true });
+                const viewport = width >= 600 ? await graph.locator('.react-flow__viewport').getAttribute('style') : null;
+                const geometry = () => graph.evaluate(node => ({
+                    nodes: [...node.querySelectorAll('.react-flow__node')].map(item => [item.dataset.id, item.style.transform]),
+                    // React Flow's DOM measurement has subpixel floating-point noise.
+                    edges: [...node.querySelectorAll('.react-flow__edge')].map(item => [item.dataset.id, item.querySelector('path.react-flow__edge-path').getAttribute('d').replace(/-?\d+(?:\.\d+)?/g, value => String(Math.round(Number(value) * 1000) / 1000))]),
+                }));
+                const originalGeometry = width >= 600 ? await geometry() : null;
+                const exampleHeight = (await example.boundingBox()).height;
+                const journey = example.getByRole('group', { name: 'Illustrative quiz journey', exact: true });
+                const currentCaption = journey.locator('[data-current="true"]');
+                const expected = [
+                    ['Weak', 'Learning', 'Unknown', 'Loops'],
+                    ['Learning', 'Learning', 'Unknown', 'Loops'],
+                    ['Mastered', 'Learning', 'Unknown', 'Loops'],
+                    ['Mastered', 'Mastered', 'Unknown', 'Conditionals'],
+                    ['Mastered', 'Mastered', 'Unknown', 'Functions'],
+                    ['Mastered', 'Mastered', 'Learning', 'Functions'],
+                    ['Mastered', 'Mastered', 'Mastered', 'Functions'],
+                ];
+                await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
+                for (let step = 1; step <= 7; step++) {
+                    const index = (initialExample + step) % 7;
+                    await page.clock.runFor(5000);
+                    // React Flow propagates controlled node data on the following frame.
+                    await page.clock.runFor(32);
+                    assert.equal(await example.getAttribute('data-mastery-example'), String(index));
+                    near((await example.boundingBox()).height, exampleHeight, 'cycling states keeps the illustration height');
+                    const [loops, conditionals, functions, focused] = expected[index];
+                    const states = { Variables: 'Mastered', Expressions: 'Mastered', Output: 'Mastered', Loops: loops, Conditionals: conditionals, Functions: functions };
+                    for (const [name, state] of Object.entries(states)) {
+                        const skill = width >= 600 ? graph.getByRole('button', { name: new RegExp(`^${name}, ${state},`) })
+                            : example.locator(`li[data-skill="${name.toLowerCase()}"]`).getByText(state, { exact: true });
+                        await skill.waitFor({ state: 'attached' });
+                    }
+                    await currentCaption.getByRole('heading', { name: focused, exact: true }).waitFor();
+                    await currentCaption.getByText(states[focused], { exact: true }).waitFor();
+                    if (index === 1) {
+                        const animated = await example.locator('.react-flow__node button > [aria-hidden="true"], li svg').evaluateAll(nodes => nodes.filter(node => getComputedStyle(node).animationName !== 'none').map(node => node.closest('[data-skill], .react-flow__node').getAttribute('data-skill') || node.closest('.react-flow__node').getAttribute('data-id')));
+                        assert.deepEqual(animated, ['loops'], 'only the newly assessed skill receives state motion');
+                    }
+                    assert((await currentCaption.textContent()).includes('Builds on ' + (focused === 'Functions' ? 'Output' : 'Expressions')));
+                    assert.equal(await currentCaption.getAttribute('data-mastery-caption'), String(index));
+                    assert.equal(await journey.getByText(/^Illustrative quiz journey · \d+ of \d+$/).count(), 0);
+                    assert.equal(await journey.getByText('Mastery follows submitted quiz evidence, not lesson completion.', { exact: true }).count(), 0);
+                    if (index === 0) assert((await currentCaption.textContent()).includes('Replay: '), 'the first caption identifies a replay without a footer counter');
+                    if (width >= 600) {
+                        assert.equal(await graph.locator('.react-flow__viewport').getAttribute('style'), viewport, 'state examples never refit the graph');
+                        assert.deepEqual(await geometry(), originalGeometry, 'state transitions preserve every node position and prerequisite path');
+                    }
+                    else {
+                        const rows = await example.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem').evaluateAll(items => items.map(item => {
+                            const [name, tag] = [...item.children].map(node => node.getBoundingClientRect());
+                            return { overlap: name.right > tag.left + 1, right: tag.right, limit: item.getBoundingClientRect().right };
+                        }));
+                        assert(rows.every(row => !row.overlap && row.right <= row.limit + 1), JSON.stringify(rows));
+                    }
+                }
+                // Seek the authored CSS effect to its middle to verify direction and pause,
+                // independently of the JS clock controlling the five-second quiz steps.
+                const departingCaption = journey.locator(`[data-mastery-caption="${(initialExample + 6) % 7}"]`);
+                const transforms = await journey.evaluate(node => {
+                    const slides = [...node.querySelectorAll('[data-mastery-caption]')];
+                    for (const slide of slides) for (const animation of slide.getAnimations()) animation.currentTime = 200;
+                    return slides.filter(slide => slide.getAnimations().length).map(slide => ({ current: slide.dataset.current, x: new DOMMatrixReadOnly(getComputedStyle(slide).transform).m41 }));
+                });
+                assert(transforms.some(slide => slide.current === 'true' && slide.x > 0), JSON.stringify(transforms));
+                assert(transforms.some(slide => slide.current === 'false' && slide.x < 0), JSON.stringify(transforms));
+                await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
+                for (const slide of [currentCaption, departingCaption]) assert.equal(await slide.evaluate(node => getComputedStyle(node).animationPlayState), 'paused');
+                const paused = await currentCaption.evaluate(async node => { const animation = node.getAnimations()[0]; await animation.ready; return animation.currentTime; });
+                await page.clock.runFor(12000);
+                near(await currentCaption.evaluate(node => node.getAnimations()[0].currentTime), paused, 'Pause freezes the sliding caption');
+                assert.equal(await example.getAttribute('data-mastery-example'), String(initialExample), 'Pause stops automatic changes');
+                // A fresh static mount starts a known full dwell; frame flushing in the journey above must not
+                // become an assumed timer phase for this independent remaining-time oracle.
+                await page.emulateMedia({ reducedMotion: 'reduce' });
+                await page.clock.resume(); // let bootstrap/Suspense mount before freezing this new static instance
+                await page.reload(); await example.waitFor(); await example.scrollIntoViewIfNeeded();
+                await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+                await page.clock.runFor(32);
+                assert.equal(await example.getAttribute('data-mastery-example'), '0');
+                await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
+                await page.clock.runFor(1600);
+                await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
+                await page.clock.runFor(12000);
+                assert.equal(await example.getAttribute('data-mastery-example'), '0');
+                await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
+                await page.clock.runFor(3399);
+                assert.equal(await example.getAttribute('data-mastery-example'), '0', 'resume preserves the 3400ms remaining dwell');
+                await page.clock.runFor(1);
+                await page.clock.runFor(32); // commit the timer's React/graph update
+                const next = 1;
+                assert.equal(await example.getAttribute('data-mastery-example'), String(next));
+                await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); });
+                await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'false');
+                await page.clock.runFor(12000);
+                assert.equal(await example.getAttribute('data-mastery-example'), String(next), 'hidden documents do not advance examples');
+                await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: false }); document.dispatchEvent(new Event('visibilitychange')); });
+                await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'true');
+                await page.clock.runFor(5000);
+                assert.equal(await example.getAttribute('data-mastery-example'), String((next + 1) % 7));
+                await page.getByRole('contentinfo').scrollIntoViewIfNeeded();
+                await page.clock.runFor(32);
+                await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'false');
+                const offscreen = await example.getAttribute('data-mastery-example');
+                await page.clock.runFor(12000);
+                assert.equal(await example.getAttribute('data-mastery-example'), offscreen, 'offscreen examples stop advancing');
+                await example.scrollIntoViewIfNeeded();
+                await page.clock.runFor(32);
+                await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'true');
+                await page.clock.runFor(5000);
+                assert.equal(await example.getAttribute('data-mastery-example'), String((Number(offscreen) + 1) % 7));
+                assert.deepEqual(requests, ['/api/auth/refresh', '/api/auth/refresh'], 'each mount only checks the public session; illustration reads no learner data');
+                await page.screenshot({ path: path.join(dir, `PR343-mastery-animation-${width}.png`), fullPage: true, animations: 'disabled' });
+                return noOverflow(page);
+            });
+            await run(`PR343 mastery reduced motion ${width}`, width, 'light', null, async ({ page, open }) => {
+                await page.clock.install(); await open('/');
+                const example = page.locator('[data-mastery-example]'); await example.waitFor();
+                if (width >= 600) {
+                    await example.locator('[data-ready="true"]').waitFor();
+                    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Example skill map (illustration, not learner data)"] .react-flow__edge-path').length === 5);
+                }
+                await example.scrollIntoViewIfNeeded();
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+                assert.equal(await example.getAttribute('data-example-playing'), 'false');
+                await page.clock.runFor(20000);
+                assert.equal(await example.getAttribute('data-mastery-example'), '0', 'reduced motion starts static');
+                await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
+                await page.clock.runFor(5000);
+                await page.clock.runFor(32);
+                assert.equal(await example.getAttribute('data-mastery-example'), '1', 'explicit Play can advance the quiz journey');
+                const caption = example.locator('[data-current="true"]');
+                assert.equal(await caption.evaluate(node => getComputedStyle(node).animationName), 'none');
+                const glyph = example.locator('.react-flow__node[data-id="loops"] button > [aria-hidden="true"], li[data-skill="loops"] svg').first();
+                assert.equal(await glyph.evaluate(node => getComputedStyle(node).animationName), 'none', 'reduced motion keeps transitions instant');
+                await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
+                await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.clock.runFor(12000);
+                assert.equal(await example.getAttribute('data-mastery-example'), '1', 'explicit Pause survives a preference change');
+                return noOverflow(page);
+            });
+        }
+        for (const preference of ['light', 'dark', 'system']) {
+            await run(`PR343 semantic links ${preference}`, 1440, preference, 'Learner', async ({ page, api, open }) => {
+                await open(`/courses/${api.ids.course}/lessons/${api.ids.lesson}`);
+                const link = page.locator('aside a.MuiLink-root').filter({ hasText: api.skill.name }).first();
+                await link.waitFor();
+                const initial = await link.evaluate(node => {
+                    const sample = document.createElement('span'); sample.style.color = 'var(--mui-palette-roles-accent-linkOnTint)'; node.append(sample); const expected = getComputedStyle(sample).color; sample.remove();
+                    return { color: getComputedStyle(node).color, expected, href: node.getAttribute('href'), height: node.getBoundingClientRect().height };
+                });
+                assert.equal(initial.color, initial.expected); assert(initial.href.includes('/mastery?skill='), initial.href); assert(initial.height >= 44);
+                await link.hover();
+                await page.waitForFunction(() => { const node = document.querySelector('aside a.MuiLink-root'); const sample = document.createElement('span'); sample.style.color = 'var(--mui-palette-roles-accent-linkHover)'; node.append(sample); const expected = getComputedStyle(sample).color; sample.remove(); return node.matches(':hover') && getComputedStyle(node).color === expected; });
+                const hover = await link.evaluate(node => { const sample = document.createElement('span'); sample.style.color = 'var(--mui-palette-roles-accent-linkHover)'; node.append(sample); const expected = getComputedStyle(sample).color; sample.remove(); return { color: getComputedStyle(node).color, expected, line: getComputedStyle(node).textDecorationLine }; });
+                assert.equal(hover.color, hover.expected); assert(hover.line.includes('underline'));
+                await page.keyboard.press('Tab'); await link.focus();
+                assert(await link.evaluate(node => node.matches(':focus-visible') && getComputedStyle(node).outlineStyle !== 'none'));
+                await link.press('Enter'); await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
+                assert(new URL(page.url()).searchParams.get('skill'), 'native route destination keeps the skill query');
+                return { initial, hover };
+            });
+        }
+        await run('PR343 filtered readiness and typed task pages', 1440, 'light', 'Instructor', async ({ page, api, open, requests }) => {
+            const ids = Array.from({ length: 6 }, (_, index) => `00000000-0000-4000-8097-${String(index + 1).padStart(12, '0')}`);
+            await page.route('**/api/me/teaching/readiness*', route => {
+                const index = +(new URL(route.request().url()).searchParams.get('page') || 0);
+                const content = (index ? [5] : [0, 1, 2, 3, 4]).map(n => ({ courseId: ids[n], courseTitle: `Readiness ${n}`, problems: index ? ['A published lesson needs a skill mapping.'] : [] }));
+                return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content, page: index, size: 5, totalPages: 2, totalElements: 6 }) });
+            });
+            const notices = ids.map((id, index) => ({ id, type: index % 2 ? 'REPLY' : 'GRADING', destination: { kind: index % 2 ? 'DISCUSSION' : 'GRADING', courseId: api.ids.course, resourceId: index % 2 ? api.ids.lesson : api.ids.assignment }, message: `Task ${index + 1}`, read: false, createdAt: `2026-12-06T08:00:0${5 - index}Z` }));
+            await page.route('**/api/me/notifications/activity*', route => {
+                const index = +(new URL(route.request().url()).searchParams.get('page') || 0);
+                return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: notices.slice(index * 5, index * 5 + 5), page: index, size: 5, totalPages: 2, totalElements: 6 }) });
+            });
+            const adjacentRead = page.waitForResponse(response => {
+                const url = new URL(response.url());
+                return url.pathname === '/api/me/teaching/readiness' && url.searchParams.get('page') === '1';
+            });
+            await open('/teach');
+            const readiness = page.getByRole('region', { name: 'Adaptive readiness', exact: true }), tasks = page.getByRole('region', { name: 'Task updates', exact: true });
+            await readiness.getByText('No eligible items here. Keep browsing.', { exact: true }).waitFor();
+            await tasks.getByText('Task 1', { exact: true }).waitFor();
+            await waitForAcknowledgement((await adjacentRead).finished());
+            assert.equal(requests.filter(value => value.startsWith('/api/me/teaching/readiness')).length, 2, 'only the current page and its immediate neighbour are read');
+            await readiness.getByRole('button', { name: 'Next entry', exact: true }).click(); await readiness.getByText('Readiness 5', { exact: true }).waitFor();
+            for (let index = 1; index <= 6; index++) {
+                if (index > 1) await tasks.getByRole('button', { name: 'Next entry', exact: true }).click();
+                await tasks.getByText(`Task ${index}`, { exact: true }).waitFor();
+                assert.equal(await tasks.locator('[data-guidance-tone]').getAttribute('data-guidance-tone'), index % 2 ? 'butter' : 'sky');
+            }
+            assert.equal(await tasks.getByRole('button', { name: 'Next entry', exact: true }).getAttribute('aria-disabled'), 'true');
+            const taskRevalidation = page.waitForResponse(response => {
+                const url = new URL(response.url());
+                return url.pathname === '/api/me/notifications/activity' && url.searchParams.get('page') === '0';
+            });
+            await tasks.getByRole('button', { name: 'Previous entry', exact: true }).click(); await tasks.getByText('Task 5', { exact: true }).waitFor();
+            await waitForAcknowledgement((await taskRevalidation).finished());
+            assert.equal(requests.filter(value => value.startsWith('/api/me/notifications/activity')).length, 4, 'task prefetch and activation revalidation stay independent of readiness');
+            assert(requests.filter(value => value.startsWith('/api/me/notifications')).every(value => !value.includes('/read')), 'opening activity performs no acknowledgement');
+            return noOverflow(page);
+        });
         await run('syntax worker responsiveness and cancellation',390,'dark','Learner',async({page,api,open})=>{
             await page.addInitScript(()=>{
                 const NativeWorker=Worker;

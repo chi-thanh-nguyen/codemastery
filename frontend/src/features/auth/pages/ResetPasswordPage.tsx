@@ -5,16 +5,16 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { AuthLayout } from '../../../layouts/AuthLayout';
 import { PasswordChecklist } from '../components/RegisterForm';
 import { PasswordField } from '../components/PasswordField';
-import { PendingStatus, pendingSubmitProps, RecoveryErrorSummary, RecoveryFailureAlert, recoveryFailureOf, recoveryLinkSx, useBlurRevalidation } from './ForgotPasswordPage';
+import { PendingStatus, pendingSubmitProps, RecoveryErrorSummary, RecoveryFailureAlert, recoveryFailureOf, recoveryLinkSx, useBlurRevalidation, useSubmissionFocus } from './ForgotPasswordPage';
 import type { RecoveryFailure } from './ForgotPasswordPage';
 import { confirmPasswordReset } from '../api/authApi';
-import { passwordResetCompletedMessage } from '../types/authTypes';
+import { checkPassword, passwordResetCompletedMessage } from '../types/authTypes';
 import { ApiError } from '../../../shared/types/apiTypes';
 
 const passwordRule = 'Use at least 15 Unicode characters and at most 72 UTF-8 bytes.';
 const mismatch = 'Passwords must match.';
 /** The unchanged CT01 predicate the API client applies (code points and UTF-8 bytes; never trimmed). */
-const passwordProblem = (value: string) => [...value].length < 15 || new TextEncoder().encode(value).length > 72 ? passwordRule : undefined;
+const passwordProblem = (value: string) => { try { checkPassword(value); return undefined; } catch (error) { return error instanceof ApiError ? error.fields.password ?? passwordRule : passwordRule; } };
 /** The page changes in place, so focus moves to its new title (made focusable the way route focus does). */
 function focusTitle() {
     const heading = document.querySelector<HTMLElement>('main h1');
@@ -41,7 +41,7 @@ export function ResetPasswordPage({ onSubmit, state, signInLink, requestNewLink,
     /** Set when a later submit fails the local check: the F14 alert then describes an earlier attempt and is hidden. */
     const [failureSuperseded, setFailureSuperseded] = useState(false);
     const passwordInput = useRef<HTMLInputElement>(null), confirmInput = useRef<HTMLInputElement>(null), alert = useRef<HTMLDivElement>(null), submit = useRef<HTMLButtonElement>(null);
-    const pending = state === 'submitting', afterBlur = useBlurRevalidation();
+    const pending = state === 'submitting', afterBlur = useBlurRevalidation(), { start, finish } = useSubmissionFocus();
     /**
      * F1: on blur, only fields already in error are re-validated; the confirmation is checked against the current
      * password. It reads the fields' current values, because a pointer-caused blur is applied after the press ends.
@@ -53,11 +53,13 @@ export function ResetPasswordPage({ onSubmit, state, signInLink, requestNewLink,
         if (current.confirm && password === confirm) delete next.confirm;
         return next;
     });
-    useEffect(() => { if (passwordError) { setErrors((current) => ({ ...current, password: passwordError })); passwordInput.current?.focus(); } }, [passwordError]);
+    useEffect(() => { if (passwordError) { setErrors((current) => ({ ...current, password: passwordError })); if (finish()) passwordInput.current?.focus(); } }, [passwordError, finish]);
     useEffect(() => {
-        if (state === 'error') alert.current?.focus();
-        if (state === 'done' || state === 'expired') focusTitle();
-    }, [state]);
+        if (state !== 'submitting' && finish()) {
+            if (state === 'error') alert.current?.focus();
+            if (state === 'done' || state === 'expired') focusTitle();
+        }
+    }, [state, finish]);
     if (state === 'expired') {
         return <AuthLayout title="This reset link is invalid or has expired." subtitle="Request a new link from the sign-in page." notice={notice}>
             <Box sx={{ display: 'grid', gap: 2 }}>{requestNewLink}</Box>
@@ -87,6 +89,7 @@ export function ResetPasswordPage({ onSubmit, state, signInLink, requestNewLink,
             if (next.confirm) { confirmInput.current?.focus(); return; }
             // "Try again" leaves with its alert: keep keyboard focus on the (busy) submit button instead.
             if (document.activeElement !== passwordInput.current && document.activeElement !== confirmInput.current) submit.current?.focus();
+            start();
             onSubmit(password);
         }}>
             {state === 'error' && !failureSuperseded && <RecoveryFailureAlert failure={failure} alertRef={alert} />}
