@@ -28,11 +28,10 @@ export interface LoginViewProps {
     /** Password recovery entry (FE06 "Forgot password?"), rendered only where the recovery flow is routed. */
     recovery?: ReactNode;
     registerLink?: ReactNode;
-    browseLink?: ReactNode;
 }
 
 /** Sign-in presentation (DESIGN.md › S2). Behavior lives in LoginPage. */
-export function LoginView({ email, password, onEmailChange, onPasswordChange, onEmailBlur, onPasswordBlur, onSubmit, loading, failure, formRef, summaryRef, notice, recovery, registerLink, browseLink }: LoginViewProps) {
+export function LoginView({ email, password, onEmailChange, onPasswordChange, onEmailBlur, onPasswordBlur, onSubmit, loading, failure, formRef, summaryRef, notice, recovery, registerLink }: LoginViewProps) {
     const [visible, setVisible] = useState(false);
     return <AuthLayout title="Sign in" subtitle="Welcome back. Continue where you left off." notice={notice}>
         <Box component="form" ref={formRef} aria-label="Sign in" aria-busy={loading} noValidate onSubmit={onSubmit} sx={{ display: 'grid', gap: 2.5 }}>
@@ -47,7 +46,6 @@ export function LoginView({ email, password, onEmailChange, onPasswordChange, on
                 <CircularProgress size={18} aria-labelledby="login-status" /><Typography id="login-status" variant="body2">Signing in…</Typography>
             </Box>}
             <Typography sx={{ color: 'text.secondary' }}>New to CodeMastery? {registerLink}</Typography>
-            {browseLink && <Box>{browseLink}</Box>}
         </Box>
         <PendingStatus message={loading ? 'Signing in…' : undefined} />
     </AuthLayout>;
@@ -73,7 +71,6 @@ export function LoginPage({ notice }: { notice?: ReactNode } = {}) {
         onEmailBlur={() => afterBlur(() => setFailure(current => clearCorrectedField(current, 'email', () => canonicalEmail((form.current?.elements.namedItem('email') as HTMLInputElement | null)?.value ?? ''))))}
         recovery={<TextLink component={Link} to="/forgot-password" sx={recoveryLinkSx}>Forgot password?</TextLink>}
         registerLink={<TextLink component={Link} to="/register" sx={{ fontWeight: 600 }}>Create an account</TextLink>}
-        browseLink={<TextLink component={Link} to="/courses" sx={{ fontWeight: 600 }}>Browse courses</TextLink>}
         onSubmit={async (event) => {
             event.preventDefault(); if (loading || work.current) return;
             setFailure(null);

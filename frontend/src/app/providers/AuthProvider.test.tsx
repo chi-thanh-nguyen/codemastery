@@ -294,6 +294,16 @@ describe('real provider concurrency, expiry and projection', () => {
     });
 });
 describe('real Auth UI observable states', () => {
+    it('ends sign-in navigation at account creation without a catalogue row', async () => {
+        await mount(<LoginPage />);
+        const form=host.querySelector('form')!;
+        expect([...form.querySelectorAll('a')].map(link=>[link.textContent,link.getAttribute('href')]))
+            .toEqual([['Forgot password?', '/forgot-password'],['Create an account','/register']]);
+        expect(form.lastElementChild?.textContent).toBe('New to CodeMastery? Create an account');
+        expect(host.querySelector('a[href="/courses"]')).toBeNull();
+        expect(host.querySelector('a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/');
+        expect(fetcher).not.toHaveBeenCalled();
+    });
     it.each(['Unknown account', 'Wrong password', 'Locked account'])('keeps credential feedback identical and field-free despite diagnostic %s', async detail => {
         await mount(<LoginPage />); await change('email', payload.email); await change('password', 'short');
         fetcher.mockResolvedValueOnce(json({ type: 'about:blank', title: 'Unauthorized', status: 401, detail, instance: '/api/auth/login', errors: [{ field: 'email', code: 'Email', message: detail }] }, 401, 'application/problem+json'));
