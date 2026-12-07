@@ -77,11 +77,13 @@ async function revalidateAfterWake(work: () => Promise<LoginResponse>, current =
 let sharedRefresh: Promise<LoginResponse> | null = null;
 /** Single flight per document: React StrictMode and concurrent callers share one rotation. */
 function coordinatedRefresh() {
-    sharedRefresh ??= withSessionLock(() => {
-        const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
-        return revalidateAfterWake(() => refreshSession(signal), undefined, signal);
-    })
-        .finally(() => { sharedRefresh = null; });
+    if (!sharedRefresh) {
+        const flight: Promise<LoginResponse> = withSessionLock(() => {
+            const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
+            return revalidateAfterWake(() => refreshSession(signal), () => sharedRefresh === flight, signal);
+        }).finally(() => { if (sharedRefresh === flight) sharedRefresh = null; });
+        sharedRefresh = flight;
+    }
     return sharedRefresh;
 }
 function pendingSignOut(value?: boolean) {
@@ -129,7 +131,7 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
     const alive = useRef(true), returnPath = useRef<'/profile' | null>(null);
     const pending = useRef(new Set<AbortController>()), lastLogin = useRef<AbortController | null>(null);
     const restoreRun = useRef(0), retryTimer = useRef<number | undefined>(undefined), lastWake = useRef(-Infinity);
-    const wakePending = useRef(false);
+    const wakePending = useRef<{ generation: number } | null>(null);
     /** Settles when the latest explicit sign-in has finished, whatever its outcome (ADR014 §17, A01). */
     const loginSettled = useRef<Promise<void>>(Promise.resolve());
     const channel = useRef<BroadcastChannel | null>(null);
@@ -238,7 +240,7 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
             capture: () => { expire(); return eligible(); }, isCurrent,
             invalidate: (value, accessToken) => {
                 if (isCurrent(value) && session.current?.accessToken === accessToken) {
-                    const recoveringWake = refreshSessions && wakePending.current;
+                    const recoveringWake = refreshSessions && wakePending.current?.generation === value;
                     clear();
                     // The server confirmed expiry while wake validation was in flight.
                     // Adopt that same flight as restoration; never replay the refused request.
@@ -281,9 +283,10 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
             // Some platforms pause performance.now during OS sleep. Ask the server on
             // resume even when the local budget remains; overlapping wake signals share work.
             const current = eligible();
-            if (!refreshSessions || !current || wakePending.current) return;
-            wakePending.current = true;
-            void renew(current.generation).finally(() => { wakePending.current = false; });
+            if (!refreshSessions || !current || wakePending.current?.generation === current.generation) return;
+            const wake = { generation: current.generation };
+            wakePending.current = wake;
+            void renew(current.generation).finally(() => { if (wakePending.current === wake) wakePending.current = null; });
         };
         window.addEventListener('focus', wake);
         window.addEventListener('pageshow', wake);
@@ -335,6 +338,8 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
                 : apiLogin(payload, controller.signal, current));
             expire();
             if (!current()) throw cancelled();
+            // A refresh started before this accepted sign-in cannot serve the new session.
+            if (refreshSessions) { sharedRefresh = null; wakePending.current = null; }
             const installed = install(response, true, controller);
             // An explicit sign-in in this document ends the preview isolation: it now owns a session.
             isolated.current = false;
@@ -347,7 +352,10 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         } catch (error) {
             // A successful exchange may already have replaced the cookie. If confirmation
             // fails or is cancelled, do not turn that refusal into background sign-in.
-            if (refreshSessions && credentialsAccepted && ownsAttempt()) clear(false, false);
+            if (refreshSessions && credentialsAccepted && ownsAttempt()) {
+                sharedRefresh = null; wakePending.current = null;
+                clear(false, false);
+            }
             // A failed credential exchange retains the established restoration precedence.
             else if (refreshSessions && current() && !(error instanceof ApiError && error.kind === 'cancelled')) {
                 lastLogin.current = null;

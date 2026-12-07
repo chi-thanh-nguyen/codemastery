@@ -70,6 +70,7 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
     private AuthService auth;
     private TransactionTemplate tx;
     private boolean failDelivery;
+    private final java.util.concurrent.atomic.AtomicInteger registrationSubmissions=new java.util.concurrent.atomic.AtomicInteger();
     @BeforeEach void setup() {
         mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(new DelegatingFilterProxy("springSecurityFilterChain",context)).build();
@@ -80,7 +81,7 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
             public Instant instant(){return time.get();}
         };
         email=new AuthEmailService(state,users,new AppConfig.AuthEmailSettings(true,"ab".repeat(32),90,2700,20,600),
-                activation,message->{ if(failDelivery) throw new IllegalStateException("synthetic failure"); delivered.put(message.recipient(),message.code()); },
+                activation,message->{ registrationSubmissions.incrementAndGet(); if(failDelivery) throw new IllegalStateException("synthetic failure"); delivered.put(message.recipient(),message.code()); },
                 validator,manager,new SimpleMeterRegistry(),clock,Runnable::run);
         auth=new AuthService(users,validator,email);
         requireOwnedDatabase();
@@ -211,7 +212,9 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
         String a=address(),handle=start(a);create(a,handle,delivered.get(a));
         assertEquals(Boolean.TRUE,tx.execute(status->email.reserveRecovery(address(),time.get())));
     }
-    @Test void deniedRecoveryIssuancePreservesThePreviouslyDeliveredToken() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+    void deniedRecoveryIssuancePreservesThePreviouslyDeliveredToken(boolean rollingRefusal) {
         String a=address(), handle=start(a);
         create(a,handle,delivered.get(a));
         var messages=new ArrayList<com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailMessage>();
@@ -222,7 +225,8 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
         assertEquals(1,messages.size());
         byte[] before=jdbc.queryForObject("SELECT token_digest FROM password_reset_tokens WHERE user_id=(SELECT id FROM users WHERE email=?)",byte[].class,a);
         long allowance = jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Long.class);
-        jdbc.update("UPDATE auth_email_budgets SET recovery=90,registration=0");
+        if (rollingRefusal) jdbc.update("INSERT INTO auth_email_budgets VALUES (?,2700,0)",LocalDate.ofInstant(time.get(),ZoneOffset.UTC).minusDays(1));
+        else jdbc.update("UPDATE auth_email_budgets SET recovery=90,registration=0");
         advance(61);resets.requestReset(a);
         assertEquals(allowance,jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Long.class));
         assertEquals(1,messages.size(),"Quota denial must not submit another message");
@@ -235,10 +239,37 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
     }
     @Test void hourlyRefusalPreservesTheNextHoursDailySendAllowance() {
         String a=address(),handle=start(a);advance(61);email.request(a,handle);advance(61);email.request(a,handle);
-        delivered.remove(a);start(a);start(a);
+        assertEquals(3, registrationSubmissions.get());
+        long allowance=jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Long.class);
+        String code=delivered.get(a);
+        start(a);start(a);
+        assertEquals(3, registrationSubmissions.get(), "Hourly refusal must not call delivery");
+        assertEquals(allowance,jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Long.class));
+        assertEquals(1,count("registration_challenges"));
+        assertEquals(code,delivered.get(a));
+        assertEquals(3,jdbc.queryForObject("SELECT registration FROM auth_email_budgets",Integer.class));
         advance(3601);String next=start(a);
-        assertNotNull(delivered.get(a),"Denied sends consumed the remaining daily allowance");
+        assertEquals(4, registrationSubmissions.get(), "The next hour must still have daily allowance");
         assertNotEquals(handle,next);
+        create(a,next,delivered.get(a));
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"90,0,0,0", "0,70,0,0", "0,0,2700,0", "0,0,0,2100"})
+    void registrationQuotaRefusalAtomicallyPreservesAllowanceAndProof(int todayRecovery,int todayRegistration,int priorRecovery,int priorRegistration) {
+        String a=address(),handle=start(a),code=delivered.get(a);
+        byte[] digest=jdbc.queryForObject("SELECT code_digest FROM registration_challenges WHERE email=?",byte[].class,a);
+        long allowance=jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Long.class);
+        var day=LocalDate.ofInstant(time.get(),ZoneOffset.UTC);
+        jdbc.update("UPDATE auth_email_budgets SET recovery=?,registration=? WHERE day=?",todayRecovery,todayRegistration,day);
+        jdbc.update("INSERT INTO auth_email_budgets VALUES (?,?,?)",day.minusDays(1),priorRecovery,priorRegistration);
+        advance(61);email.request(a,handle);
+        assertEquals(1,registrationSubmissions.get(),"Refusal must not invoke delivery");
+        assertEquals(allowance,jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Long.class));
+        assertEquals(todayRecovery+priorRecovery,jdbc.queryForObject("SELECT sum(recovery) FROM auth_email_budgets",Integer.class));
+        assertEquals(todayRegistration+priorRegistration,jdbc.queryForObject("SELECT sum(registration) FROM auth_email_budgets",Integer.class));
+        assertArrayEquals(digest,jdbc.queryForObject("SELECT code_digest FROM registration_challenges WHERE email=?",byte[].class,a));
+        assertEquals(1,jdbc.queryForObject("SELECT sends FROM registration_challenges WHERE email=?",Integer.class,a));
+        create(a,handle,code);
     }
     @Test void fullQuotaAlsoPreventsRecoveryReservation() {
         jdbc.update("INSERT INTO public.auth_email_budgets VALUES ('2026-12-07',90,0)");
@@ -396,6 +427,8 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
             for(Future<?> task:pending) task.get(30,TimeUnit.SECONDS);
             assertEquals(70,delivered.size());
             assertEquals(70,jdbc.queryForObject("SELECT registration FROM public.auth_email_budgets",Integer.class));
+            assertEquals(140,jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Integer.class));
+            assertEquals(70,count("registration_challenges"));
             assertEquals(Boolean.TRUE,tx.execute(status->email.reserveRecovery(address(),time.get())));
         } finally {workers.shutdownNow();assertTrue(workers.awaitTermination(15,TimeUnit.SECONDS));}
     }

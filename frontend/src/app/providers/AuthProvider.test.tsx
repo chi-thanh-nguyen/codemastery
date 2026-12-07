@@ -918,6 +918,70 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(calls('/api/auth/refresh')).toHaveLength(3);
         expect(auth.user).toBeNull(); // Protocol refusal ends the unconfirmed session.
     });
+    it.each([false, true].flatMap(locked => ['user', 'session', 'same'].map(changed => ({ locked, changed }))))(
+        'confirmation independently binds $changed with FIFO Web Locks=$locked', async ({ locked, changed }) => {
+            const release = locked ? fifoLocks() : () => undefined;
+            try {
+                fetcher.mockResolvedValueOnce(json(null, 401)); await mountHybrid(); await settle();
+                const initial = deferred(); fetcher.mockReturnValueOnce(initial.promise);
+                const confirmedId = changed === 'user' ? '00000000-0000-4000-8000-000000000099' : id;
+                const confirmed = response('Confirmed identity', 'Learner', { sub: confirmedId, sid: changed === 'session' ? sidB : sidA });
+                confirmed.user.id = confirmedId;
+                expect(decodeLoginResponse(confirmed).user.id).toBe(confirmedId);
+                fetcher.mockResolvedValueOnce(json(confirmed));
+                let result!: Promise<unknown>; await act(async () => { result = auth.login(payload).catch(error => error); });
+                await act(async () => window.dispatchEvent(new Event('pageshow')));
+                await act(async () => initial.resolve(json(session('Requested identity')))); await settle();
+                if (changed === 'same') { expect(await result).toBe(auth.generation); expect(auth.user?.id).toBe(id); }
+                else { expect(await result).toMatchObject({ kind: 'protocol' }); expect(auth.user).toBeNull(); }
+                expect(calls('/api/auth/login')).toHaveLength(1); expect(calls('/api/auth/refresh')).toHaveLength(2);
+            } finally { release(); }
+        });
+    it('confirmation timeout after accepted credentials clears local state without restoring the cookie', async () => {
+        fetcher.mockResolvedValueOnce(json(null, 401)); await mountHybrid(); await settle();
+        const initial = deferred(); fetcher.mockReturnValueOnce(initial.promise);
+        const timeout = new AbortController(); vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timeout.signal);
+        fetcher.mockImplementationOnce((_url, options) => new Promise((_resolve, reject) => {
+            options.signal.addEventListener('abort', () => reject(new DOMException('Timed out', 'TimeoutError')), { once: true });
+        }));
+        let result!: Promise<unknown>; await act(async () => { result = auth.login(payload).catch(error => error); });
+        await act(async () => window.dispatchEvent(new Event('pageshow')));
+        await act(async () => initial.resolve(json(session()))); await settle();
+        expect(AbortSignal.timeout).toHaveBeenCalledWith(15_000);
+        await act(async () => timeout.abort()); await settle();
+        expect(await result).toMatchObject({ kind: 'cancelled' }); expect(auth.user).toBeNull();
+        expect(calls('/api/auth/refresh')).toHaveLength(2);
+    });
+    it.each(['login', 'logout'])('cancelled confirmation retains the bounded lock but the newer %s wins', async newer => {
+        const release = fifoLocks();
+        try {
+            fetcher.mockResolvedValueOnce(json(null, 401)); await mountHybrid(); await settle();
+            const initial = deferred(), leave = new AbortController(), timeout = new AbortController();
+            vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timeout.signal);
+            let confirmationSignal!: AbortSignal;
+            fetcher.mockReturnValueOnce(initial.promise).mockImplementationOnce((_url, options) => {
+                confirmationSignal = options.signal;
+                return new Promise((_resolve, reject) => confirmationSignal.addEventListener('abort', () => reject(new DOMException('Timed out', 'TimeoutError')), { once: true }));
+            });
+            let old!: Promise<unknown>; await act(async () => { old = auth.login(payload, leave.signal).catch(error => error); });
+            await act(async () => window.dispatchEvent(new Event('pageshow')));
+            await act(async () => initial.resolve(json(session()))); await settle();
+            await act(async () => leave.abort()); await settle();
+            expect(confirmationSignal.aborted).toBe(false); // Open P3: cancellation does not release the lock.
+            let next!: Promise<number>;
+            if (newer === 'login') {
+                fetcher.mockResolvedValueOnce(json(session('Newest sign-in', sidB)));
+                await act(async () => { next = auth.login(payload); });
+            } else { fetcher.mockResolvedValueOnce(empty()); await act(async () => auth.logout()); }
+            expect(calls('/api/auth/login')).toHaveLength(1); expect(calls('/api/auth/logout')).toHaveLength(0);
+            expect(AbortSignal.timeout).toHaveBeenCalledWith(15_000);
+            await act(async () => timeout.abort()); await settle();
+            expect(await old).toMatchObject({ kind: 'cancelled' });
+            if (newer === 'login') { expect(await next).toBe(auth.generation); expect(auth.user?.displayName).toBe('Newest sign-in'); }
+            else { expect(auth.user).toBeNull(); expect(calls('/api/auth/logout')).toHaveLength(1); }
+            expect(calls('/api/auth/refresh')).toHaveLength(2);
+        } finally { release(); }
+    });
     it.each(['user', 'session'])('explicit login binds confirmation to its %s identity', async changed => {
         fetcher.mockResolvedValueOnce(json(null, 401)); await mountHybrid(); await settle();
         const initial = deferred(); fetcher.mockReturnValueOnce(initial.promise);
@@ -965,6 +1029,79 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         await act(async()=>confirmation.resolve(json(session('Confirmed after wake'))));await settle();
         expect(auth.user?.displayName??null).toBe(logout?null:'Confirmed after wake');
         expect(calls('/api/me/courses')).toHaveLength(1);expect(calls('/api/auth/refresh')).toHaveLength(2);
+    });
+    it.each(['refusal', 'cancel'])('accepted confirmation %s cannot revive an overlapping old wake', async outcome => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const oldWake = deferred(); fetcher.mockReturnValueOnce(oldWake.promise);
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        const initial = deferred(), confirmation = deferred(), controller = new AbortController();
+        fetcher.mockReturnValueOnce(initial.promise).mockReturnValueOnce(confirmation.promise);
+        let login!: Promise<unknown>; await act(async () => { login = auth.login(payload, controller.signal).catch(error => error); });
+        await act(async () => window.dispatchEvent(new Event('pageshow')));
+        await act(async () => initial.resolve(json(session('Requested sign-in', sidB)))); await settle();
+        if (outcome === 'cancel') await act(async () => controller.abort());
+        await act(async () => confirmation.resolve(outcome === 'cancel' ? json(session('Requested sign-in', sidB)) : json(null, 401))); await settle();
+        expect(await login).toMatchObject(outcome === 'cancel' ? { kind: 'cancelled' } : { kind: 'http', status: 401 });
+        await act(async () => oldWake.resolve(json(session('Rejected previous session')))); await settle();
+        expect(auth.user).toBeNull(); expect(auth.restoring).toBe(false);
+        expect(calls('/api/auth/refresh')).toHaveLength(3); expect(calls('/api/auth/login')).toHaveLength(1);
+    });
+    it.each(['session', 'account'])('an old wake cannot restore the previous %s after a newer sign-in gets 401', async changed => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const oldWake = deferred(); fetcher.mockReturnValueOnce(oldWake.promise);
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        const nextId = changed === 'account' ? '00000000-0000-4000-8000-000000000099' : id;
+        const next = response('New sign-in', 'Learner', { sub: nextId, sid: sidB }); next.user.id = nextId;
+        expect(decodeLoginResponse(next).user.id).toBe(nextId);
+        fetcher.mockResolvedValueOnce(json(next)); await act(async () => { await auth.login(payload); });
+        expect(auth.user?.id).toBe(nextId);
+        fetcher.mockResolvedValueOnce(json(null, 401));
+        await act(async () => { await expect(request('/me/courses', { method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: v => v })).rejects.toMatchObject({ status: 401 }); });
+        await act(async () => oldWake.resolve(json(session('Previous session')))); await settle();
+        expect(auth.user).toBeNull(); expect(auth.restoring).toBe(false);
+        expect(calls('/api/auth/refresh')).toHaveLength(2); expect(calls('/api/me/courses')).toHaveLength(1);
+    });
+    it('FIFO Web Locks serialize the old wake before the new account and its protected 401', async () => {
+        const release = fifoLocks();
+        try {
+            fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+            const oldWake = deferred(); fetcher.mockReturnValueOnce(oldWake.promise);
+            await act(async () => window.dispatchEvent(new Event('focus')));
+            const next = response('New account', 'Learner', { sub: '00000000-0000-4000-8000-000000000099', sid: sidB });
+            next.user.id = '00000000-0000-4000-8000-000000000099';
+            fetcher.mockResolvedValueOnce(json(next));
+            let login!: Promise<number>; await act(async () => { login = auth.login(payload); });
+            expect(calls('/api/auth/login')).toHaveLength(0);
+            await act(async () => oldWake.resolve(json(session()))); await settle();
+            expect(await login).toBe(auth.generation); expect(auth.user?.id).toBe(next.user.id);
+            fetcher.mockResolvedValueOnce(json(null, 401));
+            await act(async () => { await expect(request('/me/courses', { method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: v => v })).rejects.toMatchObject({ status: 401 }); });
+            await settle(); expect(auth.user).toBeNull();
+            expect(calls('/api/auth/refresh')).toHaveLength(2); expect(calls('/api/me/courses')).toHaveLength(1);
+        } finally { release(); }
+    });
+    it('a new-session wake owns its refresh and cleanup despite an older wake still finishing', async () => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const oldWake = deferred(); fetcher.mockReturnValueOnce(oldWake.promise);
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        const next = response('New account', 'Learner', { sub: '00000000-0000-4000-8000-000000000099', sid: sidB });
+        next.user.id = '00000000-0000-4000-8000-000000000099';
+        fetcher.mockResolvedValueOnce(json(next)); await act(async () => { await auth.login(payload); });
+        const currentWake = deferred(); fetcher.mockReturnValueOnce(currentWake.promise);
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        expect(calls('/api/auth/refresh')).toHaveLength(3);
+        // A's obsolete flight must neither confirm nor clear B's in-flight ownership.
+        await act(async () => oldWake.resolve(json(session('Previous account')))); await settle();
+        expect(auth.user?.id).toBe(next.user.id);
+        await act(async () => window.dispatchEvent(new Event('pageshow')));
+        expect(calls('/api/auth/refresh')).toHaveLength(3);
+        fetcher.mockResolvedValueOnce(json(null, 401));
+        await act(async () => { await expect(request('/me/courses', { method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: v => v })).rejects.toMatchObject({ status: 401 }); });
+        fetcher.mockResolvedValueOnce(json(next));
+        await act(async () => currentWake.resolve(json(next))); await settle();
+        expect(auth.user?.id).toBe(next.user.id); expect(auth.restoring).toBe(false);
+        expect(calls('/api/auth/refresh')).toHaveLength(4); expect(calls('/api/me/courses')).toHaveLength(1);
+        expect(await bearer()).toBe(`Bearer ${next.accessToken}`);
     });
     it('revalidates a sign-in response held across a wake without replaying the credentials', async () => {
         fetcher.mockResolvedValueOnce(json(null, 401)); await mountHybrid(); await settle();
