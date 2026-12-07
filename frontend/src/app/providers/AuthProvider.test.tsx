@@ -36,7 +36,7 @@ beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }); vi.setSystemTime(new Date('2026-10-25T10:00:00Z')); vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher); host = document.createElement('div'); document.body.append(host); root = createRoot(host); localStorage.clear(); sessionStorage.clear();
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
+afterEach(async () => { Reflect.deleteProperty(navigator, 'locks'); await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
 async function mount(children?: ReactNode, strict = false) {
     const tree = <ThemeProvider theme={appTheme}><MemoryRouter><AuthProvider><Probe />{children}</AuthProvider></MemoryRouter></ThemeProvider>;
     await act(async () => root.render(strict ? <StrictMode>{tree}</StrictMode> : tree));
@@ -863,6 +863,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(localStorage.length).toBe(0); expect(auth.user).toBeNull(); expect(auth.restoring).toBe(false);
     });
     it('sign-in while a restore is in flight wins and the late restore is ignored', async () => {
+        uncoordinatedResponses();
         const work = deferred(); fetcher.mockReturnValueOnce(work.promise); await mountHybrid();
         await signIn('Person B'); expect(auth.restoring).toBe(false);
         await act(async () => work.resolve(json(session('Person A', sidB)))); await settle();
@@ -1031,6 +1032,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(calls('/api/me/courses')).toHaveLength(1);expect(calls('/api/auth/refresh')).toHaveLength(2);
     });
     it.each(['refusal', 'cancel'])('accepted confirmation %s cannot revive an overlapping old wake', async outcome => {
+        uncoordinatedResponses();
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
         const oldWake = deferred(); fetcher.mockReturnValueOnce(oldWake.promise);
         await act(async () => window.dispatchEvent(new Event('focus')));
@@ -1047,6 +1049,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(calls('/api/auth/refresh')).toHaveLength(3); expect(calls('/api/auth/login')).toHaveLength(1);
     });
     it.each(['session', 'account'])('an old wake cannot restore the previous %s after a newer sign-in gets 401', async changed => {
+        uncoordinatedResponses();
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
         const oldWake = deferred(); fetcher.mockReturnValueOnce(oldWake.promise);
         await act(async () => window.dispatchEvent(new Event('focus')));
@@ -1081,6 +1084,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         } finally { release(); }
     });
     it('a new-session wake owns its refresh and cleanup despite an older wake still finishing', async () => {
+        uncoordinatedResponses();
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
         const oldWake = deferred(); fetcher.mockReturnValueOnce(oldWake.promise);
         await act(async () => window.dispatchEvent(new Event('focus')));
@@ -1165,6 +1169,78 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(calls('/api/auth/refresh')).toHaveLength(3);
     });
     // ---- Independent-review remediation F04/F05 (ADR014 §15). Native-lock evidence is in e2e/. ----
+    /** Deliberately bypass transport ordering to retain adversarial state-ownership controls.
+     * Production fallback/FIFO ordering is exercised separately by cookie-ordering regressions.
+     */
+    function uncoordinatedResponses() {
+        Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_name: string, work: () => Promise<unknown>) => work() } });
+    }
+    it.each([false, true].flatMap(locked => ['session', 'account'].map(changed => ({ locked, changed }))))(
+        'cookie ordering preserves a newer $changed with FIFO Web Locks=$locked', async ({ locked, changed }) => {
+            const release = locked ? fifoLocks() : () => undefined;
+            let cookie = 'A0';
+            const sent: string[] = [];
+            try {
+                fetcher.mockImplementationOnce(async () => { cookie = 'A1'; return json(session()); });
+                await mountHybrid(); await settle();
+                const oldWake = deferred();
+                fetcher.mockImplementationOnce(() => {
+                    sent.push(`refresh:${cookie}`);
+                    // Model Set-Cookie at response delivery, before frontend currentness checks.
+                    return oldWake.promise.then(value => { cookie = 'A2'; return value; });
+                });
+                await act(async () => window.dispatchEvent(new Event('focus')));
+                const nextId = changed === 'account' ? '00000000-0000-4000-8000-000000000099' : id;
+                const next = response('New login', 'Learner', { sub: nextId, sid: sidB }); next.user.id = nextId;
+                fetcher.mockImplementationOnce(async () => {
+                    sent.push(`login:${cookie}`);
+                    cookie = 'B0'; return json(next);
+                });
+                let login!: Promise<number>;
+                await act(async () => { login = auth.login(payload); void login.catch(() => undefined); });
+                expect(calls('/api/auth/login')).toHaveLength(0);
+                await act(async () => oldWake.resolve(json(session()))); await settle();
+                expect(await login).toBe(auth.generation); expect(cookie).toBe('B0');
+                fetcher.mockImplementationOnce(async () => {
+                    sent.push(`refresh:${cookie}`);
+                    cookie = 'B1'; return json(next);
+                });
+                await act(async () => window.dispatchEvent(new Event('focus'))); await settle();
+                expect(auth.user?.id).toBe(nextId); expect(await bearer()).toBe(`Bearer ${next.accessToken}`);
+                fetcher.mockImplementationOnce(async () => {
+                    sent.push(`logout:${cookie}`); cookie = ''; return empty();
+                });
+                await act(async () => auth.logout()); await settle();
+                expect(cookie).toBe(''); expect(auth.user).toBeNull();
+                expect(sent).toEqual(['refresh:A1', 'login:A2', 'refresh:B0', 'logout:B1']);
+                expect(calls('/api/auth/login')).toHaveLength(1);
+            } finally { release(); }
+        });
+    it.each(['refusal', 'network', 'timeout'])('fallback queue releases after refresh %s and skips a cancelled queued login', async outcome => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const timeout = new AbortController();
+        vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timeout.signal);
+        let finish!: (response: Response) => void, reject!: (error: Error) => void;
+        fetcher.mockImplementationOnce((_url, options) => new Promise((resolve, fail) => {
+            finish = resolve; reject = fail;
+            options.signal.addEventListener('abort', () => fail(new DOMException('Timed out', 'TimeoutError')), { once: true });
+        }));
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        const leave = new AbortController(); let abandoned!: Promise<unknown>, newest!: Promise<number>;
+        await act(async () => { abandoned = auth.login(payload, leave.signal).catch(error => error); });
+        await act(async () => leave.abort());
+        const next = session('Newest login', sidB); fetcher.mockResolvedValueOnce(json(next));
+        await act(async () => { newest = auth.login(payload); });
+        expect(calls('/api/auth/login')).toHaveLength(0);
+        await act(async () => {
+            if (outcome === 'refusal') finish(json(null, 401));
+            else if (outcome === 'network') reject(new Error('offline'));
+            else timeout.abort();
+        }); await settle();
+        expect(await abandoned).toMatchObject({ kind: 'cancelled' });
+        expect(await newest).toBe(auth.generation); expect(auth.user?.displayName).toBe('Newest login');
+        expect(calls('/api/auth/login')).toHaveLength(1); expect(await bearer()).toBe(`Bearer ${next.accessToken}`);
+    });
     function fifoLocks() {
         let tail: Promise<unknown> = Promise.resolve();
         const value = { request: (_name: string, work: () => Promise<unknown>) => { const run = tail.then(work, work); tail = run.catch(() => undefined); return run; } };
@@ -1214,6 +1290,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         } finally { release(); }
     });
     it('F05: the old session expiring while a sign-in is in flight does not cancel it', async () => {
+        uncoordinatedResponses();
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
         const monotonic = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 898_000);
         const work = deferred(); fetcher.mockReturnValueOnce(work.promise);
@@ -1245,6 +1322,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         } finally { release(); }
     });
     it('N02: a renewal resolving while a sign-in is in flight does not abort or overwrite it', async () => {
+        uncoordinatedResponses();
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
         const signIn = deferred(); fetcher.mockReturnValueOnce(signIn.promise);
         let signedIn!: Promise<number>;
@@ -1258,6 +1336,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(auth.user?.displayName).toBe('Person B'); expect(calls('/api/auth/login')).toHaveLength(1);
     });
     it('N02: a failed sign-in renews the session whose renewal it superseded', async () => {
+        uncoordinatedResponses();
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
         const generation = auth.generation, signIn = deferred(); fetcher.mockReturnValueOnce(signIn.promise);
         let attempt!: Promise<unknown>;
@@ -1290,6 +1369,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(calls('/api/auth/refresh')).toHaveLength(refreshes + 1); expect(await bearer()).toBe(bearerOf(next));
     }
     it('A01 order A: the renewal completes first, then the explicit sign-in fails; the session renews from the cookie', async () => {
+        uncoordinatedResponses();
         const { first, renewal, generation } = await renewalPending();
         const signIn = deferred(); fetcher.mockReturnValueOnce(signIn.promise);
         let attempt!: Promise<unknown>;
@@ -1303,6 +1383,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         await expectUsable(recovered, 3);
     });
     it('A01 order B: the explicit sign-in fails first, then the delayed renewal completes; the session renews from the cookie', async () => {
+        uncoordinatedResponses();
         const { first, renewal, generation } = await renewalPending();
         fetcher.mockResolvedValueOnce(json(null, 401));
         await act(async () => { await expect(auth.login(payload)).rejects.toMatchObject({ kind: 'http', status: 401 }); });
@@ -1347,6 +1428,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         } finally { release(); }
     });
     it('A01: a renewal that completes while the sign-in is in flight neither aborts nor installs before the sign-in fails', async () => {
+        uncoordinatedResponses();
         const { renewal } = await renewalPending();
         const signIn = deferred(); fetcher.mockReturnValueOnce(signIn.promise);
         let attempt!: Promise<unknown>;
@@ -1360,6 +1442,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(auth.user?.displayName).toBe('Person A'); await expectUsable(recovered, 3);
     });
     it('A01: an explicit sign-in that succeeds while the renewal is delayed wins; the late renewal changes nothing', async () => {
+        uncoordinatedResponses();
         const { renewal, generation } = await renewalPending();
         const chosen = signed('B', 'Person B', sidB); fetcher.mockResolvedValueOnce(json(chosen));
         await act(async () => { await auth.login(payload); });
@@ -1369,6 +1452,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(calls('/api/auth/refresh')).toHaveLength(2); expect(await bearer()).toBe(bearerOf(chosen));
     });
     it('A01: a sign-out before the delayed renewal completes wins, also while a failed sign-in was pending', async () => {
+        uncoordinatedResponses();
         const { renewal } = await renewalPending();
         fetcher.mockResolvedValueOnce(json(null, 401));
         await act(async () => { await expect(auth.login(payload)).rejects.toMatchObject({ status: 401 }); });
@@ -1377,6 +1461,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(auth.user).toBeNull(); expect(calls('/api/auth/refresh')).toHaveLength(2); expect(calls('/api/auth/logout')).toHaveLength(1);
     });
     it('A01: a newer sign-in supersedes the older one; the renewal waits for the newest and recovers only once', async () => {
+        uncoordinatedResponses();
         const { renewal } = await renewalPending();
         const older = deferred(), newer = deferred(); fetcher.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
         let first!: Promise<unknown>, second!: Promise<unknown>;
@@ -1392,6 +1477,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(calls('/api/auth/refresh')).toHaveLength(3); await expectUsable(recovered, 3);
     });
     it('A01: a newer successful sign-in after a superseded one wins over the waiting renewal', async () => {
+        uncoordinatedResponses();
         const { renewal } = await renewalPending();
         const older = deferred(); fetcher.mockReturnValueOnce(older.promise);
         let first!: Promise<unknown>;
@@ -1405,6 +1491,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(await bearer()).toBe(bearerOf(chosen));
     });
     it('A01: the recovery after a failed sign-in installs another sid as a replacement, never the stale bearer', async () => {
+        uncoordinatedResponses();
         const { first, renewal, generation } = await renewalPending();
         fetcher.mockResolvedValueOnce(json(null, 401));
         await act(async () => { await expect(auth.login(payload)).rejects.toMatchObject({ status: 401 }); });
@@ -1414,6 +1501,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(await bearer()).not.toBe(bearerOf(first)); await expectUsable(recovered, 3, sidB);
     });
     it('A01: a refused recovery after a failed sign-in ends the session instead of keeping the stale bearer', async () => {
+        uncoordinatedResponses();
         const { renewal } = await renewalPending();
         fetcher.mockResolvedValueOnce(json(null, 401));
         await act(async () => { await expect(auth.login(payload)).rejects.toMatchObject({ status: 401 }); });

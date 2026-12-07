@@ -53,9 +53,14 @@ const PENDING_SIGN_OUT = 'codemastery.auth.pendingSignOut';
  * time under a Web Lock, so a tab always sends the newest rotated cookie and a late response can
  * never overwrite a newer one. Without Web Locks only this document is serialized.
  */
+let documentSessionQueue: Promise<unknown> = Promise.resolve();
 function withSessionLock<T>(work: () => Promise<T>): Promise<T> {
     const locks = (globalThis.navigator as Navigator | undefined)?.locks;
-    return locks?.request ? locks.request(LOCK, work) as Promise<T> : work();
+    if (locks?.request) return locks.request(LOCK, work) as Promise<T>;
+    const operation = documentSessionQueue.then(work, work);
+    // A refusal must release the queue without turning into an unhandled rejection.
+    documentSessionQueue = operation.catch(() => undefined);
+    return operation;
 }
 let wakeEpoch = 0;
 /** A response crossing a known wake may have spent OS sleep outside performance.now. */
