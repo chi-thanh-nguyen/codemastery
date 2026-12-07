@@ -102,12 +102,12 @@ export function GuidanceStack({ title, entries, emptyText = 'Nothing else needs 
         setSnapshot(current);
     }
     return <Box>
-        {title && <Typography component={headingLevel} variant="h2" id={titleId} sx={{ mb: 3 }}>{title}</Typography>}
+        {title && <Typography component={headingLevel} variant="h2" id={titleId} sx={{ mb: 3, overflowWrap: 'anywhere' }}>{title}</Typography>}
         <GuidanceList ref={list} label={title ?? 'Guidance'}>
             {current.groups.map(group => <GuidanceGroup key={group.key} group={group} onSelect={selected => {
                 setSnapshot(value => ({ ...value, groups: value.groups.map(item => item.key === group.key ? { ...item, selected } : item) }));
             }} />)}
-            {entries.length === 0 && <Box component="li" sx={typeof emptyText === 'string' ? { border: `1.5px dashed ${roles.line.strong}`, borderRadius: `${radius.lg}px`, px: 2.5, py: 2.5, textAlign: 'center', color: 'text.secondary' } : { minWidth: 0 }}>
+            {entries.length === 0 && <Box component="li" sx={typeof emptyText === 'string' ? { minWidth: 0, overflowWrap: 'anywhere', border: `1.5px dashed ${roles.line.strong}`, borderRadius: `${radius.lg}px`, px: 2.5, py: 2.5, textAlign: 'center', color: 'text.secondary' } : { minWidth: 0 }}>
                 {typeof emptyText === 'string' ? <Typography variant="body2" sx={{ color: 'text.secondary' }}>{emptyText}</Typography> : emptyText}
             </Box>}
         </GuidanceList>
@@ -170,15 +170,14 @@ function GuidanceGroup({ group, onSelect }: { group: Group; onSelect: (id: strin
     </Box>;
 }
 
-export function GuidanceEntry({ entry, component = 'li', contentId, contentRef, groupId }: {
+export function GuidanceEntry({ entry, component = 'li', contentId }: {
     entry: GuidanceEntryData; component?: 'li' | 'div'; contentId?: string;
-    contentRef?: Ref<HTMLDivElement>; groupId?: number;
 }) {
     const motionPolicy = useTheme().motion?.reducedMotion;
     const animate = motionPolicy !== 'always';
     const tone = tones[entry.tone];
-    return <Box component={component} data-guidance-group={groupId} data-card={entry.action ? 'guidance-action' : 'guidance-info'} data-guidance-tone={entry.tone} data-guidance-surface={entry.tone} data-guidance-intensity="tint" sx={{ ...cardHoverSx(!!entry.action, motionPolicy), bgcolor: tone.tint, borderRadius: `${radius.lg}px`, p: 2, minWidth: 0 }}>
-        <Box id={contentId} ref={contentRef} data-guidance-content={contentId ? true : undefined} tabIndex={contentId ? -1 : undefined} sx={{ minWidth: 0 }}>
+    return <Box component={component} data-card={entry.action ? 'guidance-action' : 'guidance-info'} data-guidance-tone={entry.tone} data-guidance-surface={entry.tone} data-guidance-intensity="tint" sx={{ ...cardHoverSx(!!entry.action, motionPolicy), bgcolor: tone.tint, borderRadius: `${radius.lg}px`, p: 2, minWidth: 0 }}>
+        <Box id={contentId} data-guidance-content={contentId ? true : undefined} tabIndex={contentId ? -1 : undefined} sx={{ minWidth: 0 }}>
         {/* A long meta (a course title) wraps to its own line instead of squeezing the type label. */}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.25, rowGap: .25, px: .5, mb: 1.5, minHeight: 28 }}>
             <PresentationIcon name={entry.icon} sx={{ fontSize: 20, color: tone.strong }} />

@@ -1238,7 +1238,7 @@ async function runEngine(playwright, engine, baseUrl) {
                 await page.locator('#login-email').fill('learner@example.test'); await page.locator('#login-password').fill('wrong-password-123');
                 await page.getByRole('button', { name: 'Sign in', exact: true }).click();
                 const alert = page.getByRole('alert').first(); await alert.waitFor();
-                assert.equal((await alert.textContent()).trim(), 'Authentication failed.'); // the client's safe 401 message; server detail is not echoed
+                assert.equal((await alert.textContent()).trim(), 'Incorrect email address or password. Please try again.'); // code-owned generic credential feedback
                 assert.equal(await page.locator('#login-email').inputValue(), 'learner@example.test');
             });
             await check('a focused password input is blurred on pagehide without clearing the form', async () => {

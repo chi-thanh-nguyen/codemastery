@@ -77,6 +77,8 @@ const Canvas = forwardRef<MasteryGraphHandle, MasteryGraphProps>(function Canvas
         const nodes: Node<SkillNodeData>[] = order.map((id) => {
             const skill = byId.get(id)!, position = positions.get(id)!;
             return { id, type: 'skill', position: { x: position.x, y: position.y }, draggable: false, selectable: false, focusable: false,
+                // This fixed-size renderer has known dimensions; controlled updates retain measured handles and never blink.
+                measured: { width: NODE_WIDTH, height: NODE_HEIGHT },
                 // Read-only React Flow wrappers default to pointer-events:none; the custom button is interactive.
                 style: { pointerEvents: 'all' },
                 data: { skill, selected: id === selectedId, updated: updatedIds.includes(id), hideStates, onSelect: select, prerequisiteCount: skill.prerequisiteIds.filter((p) => byId.has(p)).length } };

@@ -36,6 +36,6 @@ export function NotificationActivity({ title = 'Recent activity' }: { title?: st
     const entry = useCallback((row: NotificationItemModel) => activityEntry(row, user?.role, href => { void navigate(href); }), [user?.role, navigate]);
     return <PagedGuidanceGroup identity={`${generation}|${location.key}`} title={title} read={readNotificationActivity} entry={entry}
         isCurrent={isCurrent} emptyText="No unread activity to show.">
-        <Button component={Link} to={ROUTE_PATHS.NOTIFICATIONS} sx={{ mt: 1 }}>View notifications</Button>
+        <Button component={Link} to={ROUTE_PATHS.NOTIFICATIONS} sx={{ mt: 1, maxWidth: '100%', whiteSpace: 'normal' }}>View notifications</Button>
     </PagedGuidanceGroup>;
 }

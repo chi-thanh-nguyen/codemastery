@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Link as TextLink, TextField, Typography } from '@mui/material';
 import { Link } from 'react-router';
 import { useAuth } from '../hooks/useAuth';
-import { canonicalDisplayName, canonicalEmail, checkPassword, registrationInput } from '../types/authTypes';
-import { ApiError, formFailure } from '../../../shared/types/apiTypes';
+import { authenticationFailure, canonicalDisplayName, canonicalEmail, checkPassword, registrationInput } from '../types/authTypes';
+import { ApiError } from '../../../shared/types/apiTypes';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { PasswordField } from './PasswordField';
-import { clearCorrectedField, useBlurRevalidation } from '../pages/ForgotPasswordPage';
+import { clearCorrectedField, pendingSubmitProps, PendingStatus, useBlurRevalidation, useSubmissionFocus } from '../pages/ForgotPasswordPage';
 import { roles } from '../../../app/theme/theme';
 
 /** Live checklist mirroring the approved CT01 predicates (code points and UTF-8 bytes, no trimming). */
@@ -30,10 +30,11 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
     const [confirmPassword, setConfirm] = useState(''), [loading, setLoading] = useState(false), [visible, setVisible] = useState(false);
     const [failure, setFailure] = useState<{ message: string; fields: Record<string, string> } | null>(null);
     const form = useRef<HTMLFormElement>(null), summary = useRef<HTMLDivElement>(null);
-    const afterBlur = useBlurRevalidation();
+    const afterBlur = useBlurRevalidation(), submissionFocus = useSubmissionFocus();
+    const rejectedEmail = useRef<string | null>(null);
     const revalidate = (field: 'displayName' | 'email' | 'password' | 'confirmPassword') => afterBlur(() => setFailure(current => clearCorrectedField(current, field, () => {
         const value = (name: string) => (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '';
-        if (field === 'email') canonicalEmail(value(field));
+        if (field === 'email') { if (canonicalEmail(value(field)) === rejectedEmail.current) throw new Error('Unchanged email conflict'); }
         else if (field === 'displayName') canonicalDisplayName(value(field));
         else if (field === 'password') checkPassword(value(field));
         else if (value(field) !== value('password')) throw new Error('Passwords must match.');
@@ -55,15 +56,16 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
         const input = field ? form.current?.elements.namedItem(field) : null;
         if (input instanceof HTMLElement) input.focus(); else summary.current?.focus();
     }, [failure]);
-    return <Box component="form" ref={form} aria-label="Create account" aria-busy={loading} noValidate sx={{ display: 'grid', gap: 2.5 }} onSubmit={async (event) => {
-        event.preventDefault(); if (loading) return;
+    return <><Box component="form" ref={form} aria-label="Create account" aria-busy={loading} noValidate sx={{ display: 'grid', gap: 2.5 }} onSubmit={async (event) => {
+        event.preventDefault(); if (loading || work.current) return;
         setFailure(null);
         try {
             registrationInput({ email, password, displayName });
             if (password !== confirmPassword) throw new ApiError('validation', 'Please check the supplied information.', undefined, undefined, { confirmPassword: 'Passwords must match.' });
-        } catch (error) { focusError.current = true; setFailure(formFailure(error, ['email', 'password', 'displayName', 'confirmPassword'])); return; }
-        const controller = new AbortController(), origin = document.activeElement;
-        work.current?.abort(); work.current = controller; setLoading(true);
+        } catch (error) { focusError.current = true; setFailure(authenticationFailure(error, 'register')); return; }
+        const controller = new AbortController();
+        submissionFocus.start();
+        work.current = controller; setLoading(true);
         let generation = auth.generation;
         try {
             const result = auth.register({ email, password, displayName }, controller.signal);
@@ -72,9 +74,16 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
             if (alive.current && work.current === controller && !controller.signal.aborted && auth.generation === generation) onSuccess();
         } catch (error) {
             if (!alive.current || work.current !== controller || controller.signal.aborted || auth.generation !== generation || error instanceof ApiError && error.kind === 'cancelled') return;
-            focusError.current = document.activeElement === origin || document.activeElement === document.body;
-            setFailure(formFailure(error, ['email', 'password', 'displayName']));
-        } finally { if (alive.current && work.current === controller) setLoading(false); }
+            focusError.current = submissionFocus.finish();
+            rejectedEmail.current = error instanceof ApiError && error.status === 409 && error.problem?.instance === '/api/auth/register' ? canonicalEmail(email) : null;
+            const failure = authenticationFailure(error, 'register');
+            if (rejectedEmail.current) {
+                // A conflict describes the submitted address, never a replacement typed while waiting.
+                try { if (canonicalEmail((form.current?.elements.namedItem('email') as HTMLInputElement | null)?.value ?? '') !== rejectedEmail.current) delete failure.fields.email; }
+                catch { delete failure.fields.email; }
+            }
+            setFailure(failure);
+        } finally { submissionFocus.finish(); if (alive.current && work.current === controller) { work.current = null; setLoading(false); } }
     }}>
         {failure && <Alert ref={summary} tabIndex={-1} severity="error">{failure.message}</Alert>}
         <TextField id="register-displayName" name="displayName" label="Display name" autoComplete="name" required fullWidth
@@ -90,10 +99,10 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
         </Box>
         <PasswordField id="register-confirm" name="confirmPassword" label="Confirm password" visible={visible} onToggle={() => setVisible(value => !value)} autoComplete="new-password" required fullWidth
             value={confirmPassword} onChange={(event) => setConfirm(event.target.value)} onBlur={() => revalidate('confirmPassword')} error={!!failure?.fields.confirmPassword} helperText={failure?.fields.confirmPassword} />
-        <Button type="submit" variant="contained" fullWidth disabled={loading} sx={{ mt: .5 }}>Create account</Button>
+        <Button type="submit" variant="contained" fullWidth {...pendingSubmitProps(loading)} sx={{ mt: .5 }}>Create account</Button>
         {loading && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <CircularProgress size={18} aria-labelledby="register-status" /><Typography id="register-status" role="status" variant="body2">Creating your account…</Typography>
+            <CircularProgress size={18} aria-labelledby="register-status" /><Typography id="register-status" variant="body2">Creating your account…</Typography>
         </Box>}
         <Typography sx={{ color: 'text.secondary' }}>Already have an account? <TextLink component={Link} to="/login" sx={{ fontWeight: 600 }}>Sign in</TextLink></Typography>
-    </Box>;
+    </Box><PendingStatus message={loading ? 'Creating your account…' : undefined} /></>;
 }

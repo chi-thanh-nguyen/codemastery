@@ -1192,8 +1192,9 @@ for Next or last for Previous, retaining that direction through bounds recovery.
 Successful reads resolve selection to an entry ID that survives re-reads while
 still eligible. The Leader’s follow-up removes arrow hover tooltips; accessible
 names remain. The later compact-navigation follow-up changes only presentation:
-secondary circles, current-page counts without a server-page suffix and observed-height reservation;
-boundary reads, ordering and all pending/error states remain as specified. Empty filtered/null-recommendation pages keep their
+secondary circles and observed-height reservation. Its original current-page
+counter policy is superseded only by r3 below; boundary reads, ordering and all
+pending/error states remain as specified. Empty filtered/null-recommendation pages keep their
 empty state and available directions; no eager crawl or invented global total.
 Task updates remain one owner-ordered stream; each selected notice retains its
 original semantic family and action. Separate resource groups stay independent.
@@ -1207,11 +1208,43 @@ invalidate stale work before commit. Resource APIs, sizes, ordering, decoders,
 destination admission, security and feature ownership are unchanged. Local-only
 Guidance Stack groups retain r1’s surviving-ID/split/merge selection rules.
 
+### Global Guidance position — CT16-GUIDANCE-2026-12-07-r3
+
+**DELEGATED_APPROVED** by the Leader’s comprehensive PR #343 root-cause audit and
+remediation instruction of 7 December 2026. Supersedes only r2’s current-page
+counter clause; [DESIGN D22-1](../../DESIGN.md#design-decisions-of-r22-7-december-2026)
+owns presentation. For one-to-one resource adapters (Deadlines, Results, Replies,
+Ungraded submissions, Unanswered questions), use the same decoded response’s page,
+size and totalElements for global position/total. The owner explicitly guarantees
+eligibility across all pages; the current adapter output must also retain every
+row. Never combine an old total with a new page or assume an immutable snapshot.
+Filtered/nullable streams (Home Recommendations, readiness, Task updates) expose
+no global total: multi-page navigation says “Browse items”; a complete single
+page may count its actual eligible entries. No page accumulation, enlarged page
+size, eager crawl or extra request is introduced. All unaffected r2 lifecycle,
+resource/API/security and ownership rules remain binding.
+
+### Authentication feedback — CT16-AUTH-FEEDBACK-2026-12-07-r1
+
+**DELEGATED_APPROVED** by the same PR #343 instruction, within presentation only;
+[DESIGN D22-2 / F1](../../DESIGN.md#f1-create-account-sign-in-and-recover-access)
+owns copy and interaction. CT01/CT02/ADR014 predicates, generic credential
+refusals, account-enumeration protection, verification cost and session semantics
+are unchanged. Operation/status plus an admitted ProblemDetail envelope gate
+registration-conflict and server field feedback; only code-owned text is shown.
+Static alert summaries do not draw the shared control focus ring. Their actions
+retain keyboard indicators. The existing auth form helpers own guarded pending
+submit behavior, announcements outside busy forms and one relinquishable focus
+claim per submission, including recovery forms. No async response reacquires a
+claim after the user moves focus away.
+
 ### Contextual scrolling — CT16-CONTEXTUAL-SCROLL-2026-12-07-r1
 
 **DELEGATED_APPROVED** by the same PR #343 instruction. Shared Page contextual
 content uses native overflow/sticky behavior at the existing 1200 px aside
 breakpoint; DESIGN D21-3 owns geometry, short-viewport fallback and accessibility.
+Course/Lesson single-column aside grids use zero-minimum tracks so enlarged text
+wraps inside that column instead of creating hidden horizontal overflow.
 The existing CT16 Navigation history/session memory also holds its numeric scroll
 offset per location and aside. Restoration shares the document’s bounded wait and
 user-cancellation policy, waits for asynchronously loaded content and stops on

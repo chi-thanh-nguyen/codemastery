@@ -158,7 +158,7 @@ it('scopes an all-null recommendation page to that page when a later page has gu
     handlers.set('/api/me/recommendations',url=>json(Number(url.searchParams.get('page'))===0
         ? page(Array.from({length:20},(_,i)=>({...row,courseId:`e0000000-0000-4000-8000-${String(i).padStart(12,'0')}`,recommendation:null,targetLessonTitle:null})),20,21)
         : page([row],20,21,1)));
-    await mount(true);expect(section('Up next').textContent).toContain('No recommendations on this page.');
+    await mount(true);expect(section('Up next').textContent).toContain('No eligible items here. Keep browsing.');
     expect(section('Up next').textContent).not.toContain('No current recommendations');
     await click('Next entry',section('Up next'));expect(section('Up next').textContent).toContain('Actual target');
 });

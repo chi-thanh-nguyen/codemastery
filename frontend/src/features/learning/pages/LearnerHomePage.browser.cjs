@@ -104,7 +104,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, caseFilter }) => {
         for(const width of [1199,1200])await check(`paging retains keyboard focus through loading, failure and shrink at ${width}px`,async()=>{
             const {context,page,state}=await open(width);try{
                 await ready(page);state.paging=true;await page.reload();
-                await page.getByText('No recommendations on this page.',{exact:true}).waitFor();
+                await page.getByText('No eligible items here. Keep browsing.',{exact:true}).waitFor();
                 const pager=page.getByRole('navigation',{name:'Recommendations entries'}),next=pager.getByRole('button',{name:'Next entry'}),previous=pager.getByRole('button',{name:'Previous entry'});
                 let release;state.holdRecommendations=new Promise(resolve=>{release=resolve;});
                 await page.keyboard.press('Tab');await next.focus();assert(await next.evaluate(n=>n.matches(':focus-visible')));
@@ -112,7 +112,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, caseFilter }) => {
                 assert(await next.evaluate(n=>n===document.activeElement&&n.matches(':focus-visible')));assert.equal(await previous.getAttribute('aria-disabled'),'false');
                 release();await page.getByRole('link',{name:'Open lesson',exact:true}).waitFor();
                 assert(await next.evaluate(n=>n===document.activeElement));assert.equal(await next.getAttribute('aria-disabled'),'true');
-                await page.keyboard.press('Enter');assert.equal(await pager.getByText('1 of 1',{exact:true}).count(),1);
+                await page.keyboard.press('Enter');assert.equal(await pager.getByText('Browse items',{exact:true}).count(),1);
                 await previous.click();await pager.getByText('No eligible items',{exact:true}).waitFor();
                 state.fail.add('/api/me/recommendations');await next.focus();await page.keyboard.press('Enter');await pager.getByText('Entries could not be loaded.',{exact:true}).waitFor();
                 assert(await next.evaluate(n=>n===document.activeElement));assert.equal(await previous.getAttribute('aria-disabled'),'false');

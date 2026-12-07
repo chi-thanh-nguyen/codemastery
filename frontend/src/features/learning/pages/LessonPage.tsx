@@ -80,7 +80,7 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
         if(done && document.activeElement===document.body)completionStatus.current?.focus({preventScroll:true});
     },[]); // Mount only: the flag belongs to the remount it requested.
     const outline = <CourseOutline lessonHref={lessonHref} compact chapters={chapters} view="outline" currentLessonId={lesson.id} onOpenLesson={(id) => { setOutlineOpen(false); onOpenLesson(id); }} />;
-    const aside = <Box sx={{ display: 'grid', gap: 3 }}>
+    const aside = <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         {skillFeedback}
         {(lesson.skills.length>0) && <Box component="section" aria-labelledby="lesson-skills">
             <Typography id="lesson-skills" component="h2" variant="h4" sx={{ mb: 1.5 }}>Skills in this lesson</Typography>

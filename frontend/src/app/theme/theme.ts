@@ -732,6 +732,8 @@ export const appTheme = createTheme({
             defaultProps: { variant: 'standard' },
             styleOverrides: {
                 root: { borderRadius: radius.md, padding: '12px 16px', fontSize: '0.9375rem', lineHeight: 1.5, color: roles.text.primary, alignItems: 'flex-start',
+                    // Programmatic summary focus announces static feedback. Its actions keep their own rings.
+                    '&[tabindex="-1"]:focus': { outline: 'none' },
                     variants: [
                         { props: { severity: 'success' }, style: { backgroundColor: tones.mint.tint, '& .MuiAlert-icon': { color: tones.mint.strong } } },
                         { props: { severity: 'warning' }, style: { backgroundColor: tones.butter.tint, '& .MuiAlert-icon': { color: tones.butter.strong } } },

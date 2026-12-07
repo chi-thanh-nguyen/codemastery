@@ -169,18 +169,19 @@ describe('PR344 explicit guidance groups', () => {
         await render(view([row('a')])); expect(document.activeElement).toBe(outside);
     });
     it('uses one footer for every entry and both server-page boundaries without eager reads', async () => {
-        const read = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b'] : ['c', 'd'], totalPages: 2 }));
+        const read = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b'] : ['c', 'd'], page, size: 2, totalElements: 4, totalPages: 2 }));
         const entry = (id: string) => row(id, 'Results', 'mint');
-        const view = (identity: string) => <PagedGuidanceGroup identity={identity} title="Results" read={read} entry={entry} />;
+        const view = (identity: string) => <PagedGuidanceGroup identity={identity} title="Results" read={read} entry={entry} allRowsEligible />;
         await render(view('session-a'));
         const nav = host.querySelector('nav[aria-label="Results entries"]')!;
         expect(host.querySelectorAll('nav')).toHaveLength(1);
-        expect(nav.querySelector('[role="status"]')?.textContent).toBe('1 of 2');
+        expect(nav.querySelector('[role="status"]')?.textContent).toBe('1 of 4');
         expect(nav.querySelectorAll('button')).toHaveLength(2);
         expect([...nav.querySelectorAll('button')].every(node => !node.textContent)).toBe(true);
         expect(host.querySelector('[data-guidance-surface]')!.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         await click(button('Next entry')); expect(host.textContent).toContain('Reason b'); expect(read).toHaveBeenCalledTimes(1);
         await click(button('Next entry')); expect(host.textContent).toContain('Reason c'); expect(read).toHaveBeenCalledTimes(2);
+        expect(nav.querySelector('[role="status"]')?.textContent).toBe('3 of 4');
         await click(button('Previous entry')); expect(host.textContent).toContain('Reason b'); expect(read).toHaveBeenCalledTimes(3);
         await click(button('Previous entry')); expect(host.textContent).toContain('Reason a'); expect(read).toHaveBeenCalledTimes(3);
         expect(host.querySelector('nav')).toBe(nav);
@@ -389,6 +390,27 @@ describe('PR344 password and public footer', () => {
 });
 
 describe('PR343 unified resource navigation', () => {
+    it('uses a global ordinal through a partial final page in both directions, with one read per boundary', async () => {
+        const read = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b', 'c'] : ['d'], page, size: 3, totalElements: 4, totalPages: 2 }));
+        await render(<PagedGuidanceGroup identity="global" title="Deadlines" read={read} entry={id => row(id, 'Deadlines', 'butter')} allRowsEligible />);
+        const status = () => host.querySelector('nav [role="status"]')?.textContent;
+        expect(status()).toBe('1 of 4');
+        for (const expected of ['2 of 4', '3 of 4', '4 of 4']) { await click(button('Next entry')); expect(status()).toBe(expected); }
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason d');
+        expect(button('Next entry').getAttribute('aria-disabled')).toBe('true');
+        for (const expected of ['3 of 4', '2 of 4', '1 of 4']) { await click(button('Previous entry')); expect(status()).toBe(expected); }
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0]);
+    });
+    it('does not combine counts from different response snapshots or substitute a filtered raw total', async () => {
+        const read = vi.fn(async (page: number) => ({ content: page === 0 ? ['a', 'b', 'c'] : ['d', 'e', 'f'], page, size: 3, totalElements: page === 0 ? 4 : 7, totalPages: page === 0 ? 2 : 3 }));
+        const entry = (id: string) => row(id, 'Results', 'mint');
+        await render(<PagedGuidanceGroup identity="changing" title="Results" read={read} entry={entry} allRowsEligible />);
+        await click(button('Next entry')); await click(button('Next entry')); await click(button('Next entry'));
+        expect(host.querySelector('nav [role="status"]')?.textContent).toBe('4 of 7');
+        await render(<PagedGuidanceGroup identity="filtered" title="Results" read={read} entry={id => id === 'b' ? null : entry(id)} />);
+        expect(host.querySelector('nav [role="status"]')?.textContent).toBe('Browse items');
+        expect(host.textContent).not.toMatch(/\d of \d/);
+    });
     it.each(['next', 'previous'])('retains the resolved boundary entry after a same-page read: %s', async direction => {
         const pages = [['a', 'b'], ['c', 'd']];
         const read = vi.fn(async (page: number) => ({ content: pages[page], totalPages: 2 }));
@@ -424,7 +446,7 @@ describe('PR343 unified resource navigation', () => {
         const entry = (id: string) => id === 'hidden' ? null : row(id, id === 'c' ? 'Reply' : 'Result', id === 'c' ? 'sky' : 'mint');
         await render(<PagedGuidanceGroup identity="resource" title="Task updates" read={read} entry={entry} />);
         expect(read.mock.calls.map(call => call[0])).toEqual([0]);
-        expect(host.textContent).toContain('1 of 2');
+        expect(host.textContent).toContain('Browse items');
         await click(button('Next entry')); expect(host.textContent).toContain('Reason b');
         expect(read).toHaveBeenCalledTimes(1);
         await click(button('Next entry')); expect(host.textContent).toContain('No eligible items');

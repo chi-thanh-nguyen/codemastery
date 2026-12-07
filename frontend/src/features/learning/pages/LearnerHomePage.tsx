@@ -65,7 +65,7 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
             <Typography component="h2" variant="h2" sx={{ mb: 3 }}>Up next</Typography>
             <GuidanceSequence title="Recommendations" entries={guidance ?? []} {...guidancePaging}
                 loading={guidanceState?.loading} error={guidanceState?.error} onRetry={guidanceState?.onRetry}
-                emptyText={guidancePaging && guidancePaging.pages > 1 ? 'No recommendations on this page.' : 'No current recommendations.'} />
+                emptyText="No current recommendations." />
         </> : <GuidanceStack title="Up next" entries={guidance ?? []} emptyText="No current recommendations." />}
         {activity}
     </Box> : undefined;

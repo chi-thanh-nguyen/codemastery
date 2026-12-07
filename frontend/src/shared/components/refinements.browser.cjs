@@ -32,12 +32,79 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
     };
     const noOverflow = async page => {
         const m = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth,
-            clipped: [...document.querySelectorAll('main pre, footer a, input, [data-guidance-surface]')].filter(el => {
-                const r = el.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1);
+            clipped: [...document.querySelectorAll('main pre, footer a, input, [data-guidance-surface], [data-contextual-scroll]')].filter(el => {
+                const r = el.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1 || el.matches('[data-guidance-surface], [data-contextual-scroll]') && el.scrollWidth > el.clientWidth + 1);
             }).map(el => el.tagName) }));
         assert(m.scroll <= m.width + 1, JSON.stringify(m)); assert.deepEqual(m.clipped, [], 'no clipped controls'); return m;
     };
     try {
+        for (const preference of ['light', 'dark', 'system']) {
+            await run(`PR343 auth feedback ${preference}`, 390, preference, null, async ({ page, open }) => {
+                await page.route('**/api/auth/login', route => route.fulfill({ status: 401, contentType: 'application/problem+json', body: JSON.stringify({
+                    type: 'about:blank', title: 'Unauthorized', status: 401, detail: 'PRIVATE DIAGNOSTIC', instance: '/api/auth/login',
+                }) }));
+                await open('/login');
+                await page.locator('#login-email').fill('synthetic@example.test');
+                await page.locator('#login-password').fill('short');
+                await page.locator('#login-password').press('Enter');
+                const alert = page.getByRole('alert'); await alert.waitFor();
+                assert(await alert.evaluate(node => node === document.activeElement), 'owned failure focuses the summary');
+                const outline = await alert.evaluate(node => getComputedStyle(node).outlineStyle);
+                assert.equal(outline, 'none', 'static error summary has semantic styling without a brand focus ring');
+                assert.equal((await alert.textContent()).trim(), 'Incorrect email address or password. Please try again.');
+                await page.locator('#login-password').focus();
+                await page.keyboard.press('Tab');
+                assert(await page.evaluate(() => document.activeElement?.matches('button:focus-visible') && getComputedStyle(document.activeElement).outlineStyle !== 'none'), 'interactive keyboard focus remains visible');
+                await noOverflow(page);
+                await page.screenshot({ path: path.join(dir, `auth-feedback-${preference}.png`), fullPage: true });
+            });
+        }
+        for (const form of ['login', 'register', 'forgot-password', 'reset-password']) for (const focusChange of ['outside', 'blur']) {
+            await run(`PR343 auth focus ownership ${form} ${focusChange}`, 1440, 'dark', null, async ({ page, open, requests }) => {
+                const endpoint = form === 'login' || form === 'register' ? `/api/auth/${form}`
+                    : form === 'forgot-password' ? '/api/auth/password-reset-requests' : '/api/auth/password-resets';
+                let release;
+                const pending = new Promise(resolve => { release = resolve; });
+                await page.route(`**${endpoint}`, async route => {
+                    await pending;
+                    return route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({
+                        type: 'about:blank', title: 'Internal Server Error', status: 500, detail: 'PRIVATE DIAGNOSTIC', instance: endpoint,
+                    }) });
+                });
+                await open(`/${form}${form === 'reset-password' ? '#token=' + 'A'.repeat(43) : ''}`);
+                for (const field of await page.locator('input').all()) {
+                    const name = await field.getAttribute('name');
+                    await field.fill(name === 'email' ? 'synthetic@example.test' : name === 'displayName' ? 'Synthetic learner' : 'A valid long password 42');
+                }
+                await page.locator('form button[type="submit"]').click();
+                await page.locator('form[aria-busy="true"]').waitFor();
+                await page.locator('form').evaluate(node => { node.requestSubmit(); node.requestSubmit(); });
+                if (focusChange === 'outside') await page.getByRole('button', { name: /^Theme:/ }).focus();
+                await page.evaluate(() => document.activeElement.blur());
+                release();
+                const alert = page.getByRole('alert'); await alert.waitFor();
+                assert(await page.evaluate(() => document.activeElement === document.body), 'a late failure cannot reclaim deliberately relinquished focus');
+                assert.equal(requests.filter(value => value === endpoint).length, 1, 'pending submissions are not replayed');
+                assert(!(await alert.textContent()).includes('PRIVATE DIAGNOSTIC'));
+            });
+        }
+        for (const form of ['forgot-password', 'reset-password']) for (const submit of ['button', 'input', 'blur']) {
+            await run(`PR343 recovery success ${form} ${submit}`, 1440, 'light', null, async ({ page, open }) => {
+                const forgot = form === 'forgot-password', endpoint = forgot ? '/api/auth/password-reset-requests' : '/api/auth/password-resets';
+                const message = forgot ? 'If an account matches, a password reset link will be sent.' : 'Password reset. Sign in with your new password.';
+                let release; const pending = new Promise(resolve => { release = resolve; });
+                await page.route(`**${endpoint}`, async route => { await pending; return route.fulfill({ status: forgot ? 202 : 200, contentType: 'application/json', body: JSON.stringify({ message }) }); });
+                await open(`/${form}${forgot ? '' : '#token=' + 'A'.repeat(43)}`);
+                for (const field of await page.locator('input').all()) await field.fill(forgot ? 'synthetic@example.test' : 'A valid long password 42');
+                if (submit === 'input') await page.locator('input').last().press('Enter'); else await page.locator('form button[type="submit"]').click();
+                await page.locator('form[aria-busy="true"]').waitFor();
+                if (submit === 'blur') await page.evaluate(() => document.activeElement.blur());
+                release();
+                await page.getByText(message, { exact: true }).waitFor();
+                assert(await page.evaluate(({ forgot, blurred }) => blurred ? document.activeElement === document.body
+                    : forgot ? document.activeElement?.getAttribute('role') === 'status' : document.activeElement?.tagName === 'H1', { forgot, blurred: submit === 'blur' }), 'success recovers owned focus after removal and respects an earlier deliberate blur');
+            });
+        }
         for (const [width, preference] of [[320, 'light'], [390, 'dark'], [768, 'system'], [1024, 'light'], [1199, 'dark'], [1200, 'system'], [1440, 'light'], [1535, 'dark'], [1536, 'system'], [1920, 'light']]) {
             await run(`public password ${width} ${preference}`, width, preference, null, async ({ page, open, assets }) => {
                 await open('/'); await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor(); const footer = page.getByRole('contentinfo'); await footer.scrollIntoViewIfNeeded();
@@ -224,28 +291,29 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             }
             return captures;
         });
-        for (const [width, preference] of [[320, 'light'], [390, 'dark'], [1440, 'system']]) for (const consumer of ['home', 'course', 'lesson', 'teaching']) {
-            await run(`guidance navigation ${consumer} ${width} ${preference}`, width, preference, consumer === 'teaching' ? 'Instructor' : 'Learner', async ({ page, api, open, requests }) => {
-                const teaching = consumer === 'teaching', title = teaching ? 'Ungraded submissions' : 'Results', size = teaching ? 5 : 3;
-                const endpoint = teaching ? '/api/me/teaching/grading' : '/api/me/up-next/results';
+        for (const [width, preference] of [[320, 'light'], [390, 'dark'], [1440, 'system']]) for (const consumer of ['home', 'course', 'lesson', 'teaching', 'deadlines', 'replies', 'questions']) {
+            await run(`guidance navigation ${consumer} ${width} ${preference}`, width, preference, consumer === 'teaching' || consumer === 'questions' ? 'Instructor' : 'Learner', async ({ page, api, open, requests }) => {
+                const teaching = consumer === 'teaching' || consumer === 'questions', title = teaching ? consumer === 'questions' ? 'Unanswered questions' : 'Ungraded submissions'
+                    : consumer === 'deadlines' ? 'Deadlines' : consumer === 'replies' ? 'Replies' : 'Results', size = teaching ? 5 : 3;
+                const endpoint = teaching ? `/api/me/teaching/${consumer === 'questions' ? 'questions' : 'grading'}` : `/api/me/up-next/${consumer === 'deadlines' || consumer === 'replies' ? consumer : 'results'}`;
                 const entryTitle = n => `${teaching ? 'Course' : 'Result'} ${n}${n === 1 ? ': Review expressions, decisions and the reasoning behind each programming step' : ''}`;
                 await page.route(`**${endpoint}*`, route => {
                     const url = new URL(route.request().url()), current = +(url.searchParams.get('page') || 0);
                     const rows = (current ? [size + 1] : Array.from({ length: size }, (_, index) => index + 1)).map(n => {
                         const id = `00000000-0000-4000-8099-${String(n).padStart(12, '0')}`;
                         return teaching ? { courseId: id, courseTitle: entryTitle(n), count: n }
-                            : { id, courseId: api.ids.course, courseTitle: 'Introduction to Programming', resourceId: id, quizId: api.ids.quiz,
-                                kind: 'QUIZ_RESULT', title: entryTitle(n), occurredAt: '2026-12-06T08:00:00Z', scorePercentage: 70 + n, body: null };
+                            : { id, courseId: api.ids.course, courseTitle: 'Introduction to Programming', resourceId: id, quizId: title === 'Results' ? api.ids.quiz : null,
+                                kind: title === 'Results' ? 'QUIZ_RESULT' : title === 'Deadlines' ? 'DEADLINE' : 'REPLY', title: entryTitle(n), occurredAt: '2026-12-06T08:00:00Z', scorePercentage: title === 'Results' ? 70 + n : null, body: title === 'Replies' ? 'A reply to your question.' : null };
                     });
                     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: rows, page: current, size, totalPages: 2, totalElements: size + 1 }) });
                 });
-                const target = consumer === 'home' ? '/home' : teaching ? '/teach' : `/courses/${api.ids.course}/${consumer === 'course' ? 'learn' : `lessons/${api.ids.lesson}`}`;
+                const target = teaching ? '/teach' : ['home', 'deadlines', 'replies'].includes(consumer) ? '/home' : `/courses/${api.ids.course}/${consumer === 'course' ? 'learn' : `lessons/${api.ids.lesson}`}`;
                 await open(target);
                 const section = page.getByRole('region', { name: title, exact: true });
                 const local = section.getByRole('navigation', { name: `${title} entries`, exact: true });
                 await local.waitFor();
                 assert.equal(await section.getByRole('navigation').count(), 1, 'one navigation mechanism');
-                await local.getByText(`1 of ${size}`, { exact: true }).waitFor();
+                await local.getByText(`1 of ${size + 1}`, { exact: true }).waitFor();
                 const before = requests.filter(value => value.startsWith(endpoint)).length;
                 const next = local.getByRole('button', { name: 'Next entry', exact: true });
                 await next.focus();
@@ -278,6 +346,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 }
                 await next.press('Enter');
                 await section.getByText(entryTitle(size + 1), { exact: true }).waitFor();
+                assert.equal(await local.getByRole('status').textContent(), `${size + 1} of ${size + 1}`);
                 assert.equal(await section.getByRole('navigation').count(), 1, 'singleton server pages retain boundary navigation');
                 assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 1);
                 assert(await next.evaluate(node => node === document.activeElement), 'the same control retains focus across page reads');
@@ -295,6 +364,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 2, 'backward local selection never reads');
                 if (width === 320 || width === 1440) {
                     await page.evaluate(() => document.documentElement.style.fontSize = '200%');
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
                     // ResizeObserver-driven header/column measurements settle after the font change.
                     // Keep the same strict viewport oracle; persistent clipping still fails this wait.
                     await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1 &&
@@ -690,7 +760,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             });
             await open('/teach');
             const readiness = page.getByRole('region', { name: 'Adaptive readiness', exact: true }), tasks = page.getByRole('region', { name: 'Task updates', exact: true });
-            await readiness.getByText('No items need attention on this page.', { exact: true }).waitFor();
+            await readiness.getByText('No eligible items here. Keep browsing.', { exact: true }).waitFor();
             await tasks.getByText('Task 1', { exact: true }).waitFor();
             assert.equal(requests.filter(value => value.startsWith('/api/me/teaching/readiness')).length, 1, 'empty filtering does not crawl pages');
             await readiness.getByRole('button', { name: 'Next entry', exact: true }).click(); await readiness.getByText('Readiness 5', { exact: true }).waitFor();

@@ -1,4 +1,4 @@
-import { ApiError, isRecord, protocolError } from '../../../shared/types/apiTypes';
+import { ApiError, formFailure, isRecord, protocolError } from '../../../shared/types/apiTypes';
 
 export type UserRole = 'Learner' | 'Instructor' | 'Administrator';
 export interface PublicUser { id: string; displayName: string; role: UserRole }
@@ -34,6 +34,7 @@ function invalid(field: string, message: string): never {
 }
 export function canonicalEmail(value: string) {
     const trimmed = stripInput(value);
+    if (!trimmed) return invalid('email', 'Enter your email address.');
     // Reject Unicode BEFORE lowercasing (Kelvin sign must never become ASCII k).
     if (!/^[\x21-\x7e]+$/.test(trimmed)) return invalid('email', 'Enter a valid ASCII email address.');
     const email = trimmed.toLowerCase(), split = email.lastIndexOf('@');
@@ -55,13 +56,15 @@ export function canonicalEmail(value: string) {
 }
 /** CT01's Unicode representation and length predicate; never trim or normalize the credential. */
 export function checkPassword(password: string) {
+    if (!password) invalid('password', 'Enter a password.');
     if (malformedUnicode.test(password) || [...password].length < 15 || new TextEncoder().encode(password).length > 72) {
         invalid('password', 'Use at least 15 Unicode characters and at most 72 UTF-8 bytes.');
     }
 }
 export function canonicalDisplayName(value: string) {
     const displayName = stripInput(value);
-    if (!displayName || [...displayName].length > 100 || control.test(displayName) || malformedUnicode.test(displayName)) {
+    if (!displayName) return invalid('displayName', 'Enter your display name.');
+    if ([...displayName].length > 100 || control.test(displayName) || malformedUnicode.test(displayName)) {
         return invalid('displayName', 'Use a nonblank display name of at most 100 characters without controls.');
     }
     return displayName;
@@ -73,6 +76,32 @@ export function registrationInput(payload: RegisterRequest): RegisterRequest {
 }
 export function loginInput(payload: LoginRequest): LoginRequest {
     return { email: canonicalEmail(payload.email), password: payload.password };
+}
+
+/** Presentation only: operation-specific, code-owned feedback; never expose server diagnostics. */
+export function authenticationFailure(error: unknown, operation: 'login' | 'register') {
+    const failure = formFailure(error, operation === 'login' ? ['email', 'password'] : ['email', 'password', 'displayName', 'confirmPassword']);
+    if (!(error instanceof ApiError)) return { ...failure, message: 'The request could not be completed. Please try again.' };
+    if (error.kind === 'network') return { message: "We couldn't reach CodeMastery. Check your connection and try again.", fields: {} };
+    if (error.kind !== 'http') return failure;
+    if (operation === 'login' && error.status === 401) {
+        return { message: 'Incorrect email address or password. Please try again.', fields: {} };
+    }
+    if (operation === 'register' && error.status === 409 && error.problem?.instance === '/api/auth/register') {
+        return { message: 'The submitted email address is already in use. Sign in or use a different email address.', fields: { email: 'This email address is already in use.' } };
+    }
+    if (error.status !== undefined && error.status >= 500) return { message: 'Something went wrong on our side. Try again in a moment.', fields: {} };
+    // The transport has admitted the full ProblemDetail envelope and allowlisted codes, not its raw messages.
+    const fields: Record<string, string> = {};
+    if (error.status === 400 && error.problem?.instance === `/api/auth/${operation}`) {
+        for (const { field, code } of error.problem.errors ?? []) {
+            if (field === 'email' && ['NotNull', 'NotBlank', 'Email', 'Pattern'].includes(code)) fields.email = 'Enter a valid ASCII email address.';
+            if (operation === 'register' && field === 'password' && ['NotNull', 'StrongPassword'].includes(code)) fields.password = 'Use at least 15 Unicode characters and at most 72 UTF-8 bytes.';
+            if (operation === 'register' && field === 'displayName' && ['NotNull', 'DisplayName'].includes(code)) fields.displayName = 'Use a nonblank display name of at most 100 characters without controls.';
+            if (operation === 'login' && field === 'password' && code === 'NotNull') fields.password = 'Enter your password.';
+        }
+    }
+    return { message: failure.message, fields };
 }
 function exactKeys(value: Record<string, unknown>, keys: string[]) {
     return Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
