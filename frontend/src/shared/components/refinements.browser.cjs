@@ -291,21 +291,59 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             }
             return captures;
         });
+        for (const width of [390, 1440]) await run(`guidance shrink recovery ${width}`, width, 'system', 'Learner', async ({ page, api, open, requests }) => {
+            const endpoint = '/api/me/up-next/deadlines';
+            let shrink = false, release, warmed, recovering;
+            const hold = new Promise(resolve => { release = resolve; }), warm = new Promise(resolve => { warmed = resolve; }), recovery = new Promise(resolve => { recovering = resolve; });
+            await page.route(`**${endpoint}*`, async route => {
+                const index = Number(new URL(route.request().url()).searchParams.get('page'));
+                if (shrink && index === 0) { recovering(); await hold; }
+                const content = (shrink ? index ? [] : [1, 2] : index ? [4] : [1, 2, 3]).map(n => {
+                    const id = `00000000-0000-4000-8099-${String(n).padStart(12, '0')}`;
+                    return { id, courseId: api.ids.course, courseTitle: 'Programming', resourceId: id, quizId: null, kind: 'DEADLINE', title: `${shrink ? 'Fresh ' : ''}Deadline ${n}`, occurredAt: '2026-12-06T08:00:00Z', scorePercentage: null, body: null };
+                });
+                await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content, page: index, size: 3, totalPages: shrink ? 1 : 2, totalElements: shrink ? 2 : 4 }) });
+                if (!shrink && index === 1) warmed();
+            });
+            try {
+                await open('/home'); await warm;
+                const section = page.getByRole('region', { name: 'Deadlines', exact: true }), pager = section.getByRole('navigation');
+                await pager.getByText('1 of 4', { exact: true }).waitFor();
+                const next = pager.getByRole('button', { name: 'Next entry' });
+                await next.click(); await next.click(); await pager.getByText('3 of 4', { exact: true }).waitFor();
+                shrink = true; await next.click(); await recovery;
+                await pager.getByText('Loading entries…', { exact: true }).waitFor();
+                assert.equal(await section.getByText('Deadline 4', { exact: true }).count(), 1, 'retain the last displayed card during recovery');
+                assert.equal(await section.locator('[aria-busy="true"]').count(), 1);
+                const count = requests.filter(value => value.startsWith(endpoint)).length, previous = pager.getByRole('button', { name: 'Previous entry' });
+                assert.equal(await previous.getAttribute('aria-disabled'), 'true'); assert.equal(await next.getAttribute('aria-disabled'), 'true');
+                await previous.press('Enter'); assert.equal(requests.filter(value => value.startsWith(endpoint)).length, count, 'removed page cannot be resumed');
+                release(); await pager.getByText('1 of 2', { exact: true }).waitFor(); await section.getByText('Fresh Deadline 1', { exact: true }).waitFor();
+                return { reads: requests.filter(value => value.startsWith(endpoint)).length };
+            } finally { release(); }
+        });
         for (const [width, preference] of [[320, 'light'], [390, 'dark'], [1440, 'system']]) for (const consumer of ['home', 'course', 'lesson', 'teaching', 'deadlines', 'replies', 'questions']) {
             await run(`guidance navigation ${consumer} ${width} ${preference}`, width, preference, consumer === 'teaching' || consumer === 'questions' ? 'Instructor' : 'Learner', async ({ page, api, open, requests }) => {
                 const teaching = consumer === 'teaching' || consumer === 'questions', title = teaching ? consumer === 'questions' ? 'Unanswered questions' : 'Ungraded submissions'
                     : consumer === 'deadlines' ? 'Deadlines' : consumer === 'replies' ? 'Replies' : 'Results', size = teaching ? 5 : 3;
                 const endpoint = teaching ? `/api/me/teaching/${consumer === 'questions' ? 'questions' : 'grading'}` : `/api/me/up-next/${consumer === 'deadlines' || consumer === 'replies' ? consumer : 'results'}`;
                 const entryTitle = n => `${teaching ? 'Course' : 'Result'} ${n}${n === 1 ? ': Review expressions, decisions and the reasoning behind each programming step' : ''}`;
-                await page.route(`**${endpoint}*`, route => {
+                let reads = 0, warmed, releaseRefresh, refreshStarted;
+                const warm = new Promise(resolve => { warmed = resolve; });
+                const refresh = new Promise(resolve => { releaseRefresh = resolve; });
+                const started = new Promise(resolve => { refreshStarted = resolve; });
+                await page.route(`**${endpoint}*`, async route => {
                     const url = new URL(route.request().url()), current = +(url.searchParams.get('page') || 0);
+                    const ordinal = current === 1 ? ++reads : 0;
+                    if (ordinal === 2) { refreshStarted(); await refresh; }
                     const rows = (current ? [size + 1] : Array.from({ length: size }, (_, index) => index + 1)).map(n => {
                         const id = `00000000-0000-4000-8099-${String(n).padStart(12, '0')}`;
                         return teaching ? { courseId: id, courseTitle: entryTitle(n), count: n }
                             : { id, courseId: api.ids.course, courseTitle: 'Introduction to Programming', resourceId: id, quizId: title === 'Results' ? api.ids.quiz : null,
                                 kind: title === 'Results' ? 'QUIZ_RESULT' : title === 'Deadlines' ? 'DEADLINE' : 'REPLY', title: entryTitle(n), occurredAt: '2026-12-06T08:00:00Z', scorePercentage: title === 'Results' ? 70 + n : null, body: title === 'Replies' ? 'A reply to your question.' : null };
                     });
-                    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: rows, page: current, size, totalPages: 2, totalElements: size + 1 }) });
+                    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: rows, page: current, size, totalPages: 2, totalElements: size + 1 }) });
+                    if (ordinal === 1) warmed();
                 });
                 const target = teaching ? '/teach' : ['home', 'deadlines', 'replies'].includes(consumer) ? '/home' : `/courses/${api.ids.course}/${consumer === 'course' ? 'learn' : `lessons/${api.ids.lesson}`}`;
                 await open(target);
@@ -314,7 +352,10 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await local.waitFor();
                 assert.equal(await section.getByRole('navigation').count(), 1, 'one navigation mechanism');
                 await local.getByText(`1 of ${size + 1}`, { exact: true }).waitFor();
+                await warm;
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 const before = requests.filter(value => value.startsWith(endpoint)).length;
+                assert.equal(before, 2, 'only the current page and one adjacent page are read');
                 const next = local.getByRole('button', { name: 'Next entry', exact: true });
                 await next.focus();
                 await page.evaluate(() => document.fonts.ready);
@@ -344,8 +385,21 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 for (let index = 3; index <= size; index++) {
                     await next.press('Enter'); await section.getByText(entryTitle(index), { exact: true }).waitFor();
                 }
+                await section.evaluate(el => {
+                    const samples = [], record = () => samples.push({ card: !!el.querySelector('[data-guidance-surface]'), busy: !!el.querySelector('[aria-busy="true"]'), skeleton: !!el.querySelector('.MuiSkeleton-root'), top: el.querySelector('nav').getBoundingClientRect().top });
+                    const observer = new MutationObserver(record); observer.observe(el, { subtree: true, childList: true, attributes: true }); record();
+                    window.__guidanceTransition = { samples, observer };
+                });
                 await next.press('Enter');
                 await section.getByText(entryTitle(size + 1), { exact: true }).waitFor();
+                await started;
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                const samples = await page.evaluate(() => { const value = window.__guidanceTransition; value.observer.disconnect(); return value.samples; });
+                assert(samples.length > 1 && samples.every(sample => sample.card && !sample.busy && !sample.skeleton), JSON.stringify(samples));
+                for (const sample of samples) near(sample.top, firstPagerTop, 'cached boundary keeps footer position');
+                const response = page.waitForResponse(value => new URL(value.url()).pathname === endpoint && new URL(value.url()).searchParams.get('page') === '1');
+                releaseRefresh(); await (await response).finished();
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 assert.equal(await local.getByRole('status').textContent(), `${size + 1} of ${size + 1}`);
                 assert.equal(await section.getByRole('navigation').count(), 1, 'singleton server pages retain boundary navigation');
                 assert.equal(requests.filter(value => value.startsWith(endpoint)).length, before + 1);

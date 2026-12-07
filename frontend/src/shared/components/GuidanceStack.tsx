@@ -114,26 +114,31 @@ export function GuidanceStack({ title, entries, emptyText = 'Nothing else needs 
     </Box>;
 }
 
-/** Reserve the largest observed card at this width; taller unseen content can still grow naturally. */
+/** Reserve prior cards' maximum plus current-card geometry; taller unseen content can grow naturally. */
 export function GuidanceViewport({ children, reserve }: { children: ReactNode; reserve: boolean }) {
     const content = useRef<HTMLDivElement>(null);
     const [minimum, setMinimum] = useState(0);
     useLayoutEffect(() => {
         const element = content.current;
         if (!reserve || !element) { setMinimum(0); return; }
-        let width = 0, height = 0, typography = '';
+        let width = 0, height = 0, priorHeight = 0, selected = '', typography = '';
         const measure = () => {
             const rect = element.getBoundingClientRect();
             if (!rect.width) return;
-            const style = getComputedStyle(element), font = `${style.fontSize}|${style.fontFamily}|${style.lineHeight}`;
-            if (Math.abs(rect.width - width) > .5 || font !== typography) { width = rect.width; typography = font; height = 0; }
-            height = Math.max(height, Math.ceil(rect.height));
-            setMinimum(value => value === height ? value : height);
+            const style = getComputedStyle(element), font = `${getComputedStyle(document.documentElement).fontSize}|${style.fontSize}|${style.fontFamily}|${style.lineHeight}`;
+            const entry = element.querySelector('[data-guidance-entry]')?.getAttribute('data-guidance-entry') ?? '';
+            if (Math.abs(rect.width - width) > .5 || font !== typography) { width = rect.width; typography = font; priorHeight = 0; }
+            else if (entry !== selected) priorHeight = Math.max(priorHeight, height);
+            selected = entry;
+            // Same-card reflow can settle over multiple frames; do not pin its transient height.
+            height = Math.ceil(rect.height);
+            const minimum = Math.max(priorHeight, height);
+            setMinimum(value => value === minimum ? value : minimum);
         };
         measure();
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
         observer?.observe(element);
-        const fontsChanged = () => { height = 0; measure(); };
+        const fontsChanged = () => { height = 0; priorHeight = 0; measure(); };
         document.fonts?.addEventListener('loadingdone', fontsChanged);
         return () => { observer?.disconnect(); document.fonts?.removeEventListener('loadingdone', fontsChanged); };
     }, [reserve]);
@@ -176,7 +181,7 @@ export function GuidanceEntry({ entry, component = 'li', contentId }: {
     const motionPolicy = useTheme().motion?.reducedMotion;
     const animate = motionPolicy !== 'always';
     const tone = tones[entry.tone];
-    return <Box component={component} data-card={entry.action ? 'guidance-action' : 'guidance-info'} data-guidance-tone={entry.tone} data-guidance-surface={entry.tone} data-guidance-intensity="tint" sx={{ ...cardHoverSx(!!entry.action, motionPolicy), bgcolor: tone.tint, borderRadius: `${radius.lg}px`, p: 2, minWidth: 0 }}>
+    return <Box component={component} data-guidance-entry={entry.id} data-card={entry.action ? 'guidance-action' : 'guidance-info'} data-guidance-tone={entry.tone} data-guidance-surface={entry.tone} data-guidance-intensity="tint" sx={{ ...cardHoverSx(!!entry.action, motionPolicy), bgcolor: tone.tint, borderRadius: `${radius.lg}px`, p: 2, minWidth: 0 }}>
         <Box id={contentId} data-guidance-content={contentId ? true : undefined} tabIndex={contentId ? -1 : undefined} sx={{ minWidth: 0 }}>
         {/* A long meta (a course title) wraps to its own line instead of squeezing the type label. */}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.25, rowGap: .25, px: .5, mb: 1.5, minHeight: 28 }}>

@@ -1062,8 +1062,9 @@ independent snapshots share offsets would add requests or silently misjoin rows.
 The mastery client and `useMyRecommendations` in `useMasteryMap.ts` own the CT33
 learner page; the route passes its presentation into Learning. Up next pages keep
 the returned order and null semantics, without intersecting, ranking or reconciling
-them against another endpoint's snapshot. Deliberate paging reads one page at a
-time; no endpoint promises a shared version across requests. This bounded missing
+them against another endpoint's snapshot. The original deliberate, one-page-at-a-
+time read policy is refined by CT16 Guidance r4's bounded adjacent prefetch below;
+no endpoint promises a shared version across requests. This bounded missing
 FE09/FE12 binding leaves course guidance, diagnostic and Map behavior unchanged.
 Learning owns its single public syllabus read for resume titles. Each owner read
 and enrichment has independent cancellation, session ownership and retry.
@@ -1193,8 +1194,9 @@ Successful reads resolve selection to an entry ID that survives re-reads while
 still eligible. The Leader’s follow-up removes arrow hover tooltips; accessible
 names remain. The later compact-navigation follow-up changes only presentation:
 secondary circles and observed-height reservation. Its original current-page
-counter policy is superseded only by r3 below; boundary reads, ordering and all
-pending/error states remain as specified. Empty filtered/null-recommendation pages keep their
+counter policy is superseded only by r3 below; r4 subsequently refines boundary
+loading and introduces bounded adjacent prefetch. Unaffected ordering and
+error/cancellation rules remain as specified. Empty filtered/null-recommendation pages keep their
 empty state and available directions; no eager crawl or invented global total.
 Task updates remain one owner-ordered stream; each selected notice retains its
 original semantic family and action. Separate resource groups stay independent.
@@ -1220,9 +1222,46 @@ eligibility across all pages; the current adapter output must also retain every
 row. Never combine an old total with a new page or assume an immutable snapshot.
 Filtered/nullable streams (Home Recommendations, readiness, Task updates) expose
 no global total: multi-page navigation says “Browse items”; a complete single
-page may count its actual eligible entries. No page accumulation, enlarged page
-size, eager crawl or extra request is introduced. All unaffected r2 lifecycle,
+page may count its actual eligible entries. This counter amendment introduces no
+page accumulation, enlarged page size, eager crawl or extra request; r4 separately
+authorizes bounded adjacent caching/prefetch. All unaffected r2 lifecycle,
 resource/API/security and ownership rules remain binding.
+
+### Smooth Guidance reads — CT16-GUIDANCE-2026-12-07-r4
+
+**DELEGATED_APPROVED** by the Leader’s explicit PR #343 Guidance navigation /
+Your courses alignment follow-up of 7 December 2026, including necessary technical
+contract updates. [DESIGN D23-1](../../DESIGN.md#design-decisions-of-r23-7-december-2026)
+owns presentation. Supersedes only r2/r3’s boundary-only/no-extra-read policy,
+FE33 composition's matching one-page-at-a-time clause and replacement-card loading
+presentation; all unaffected clauses remain binding.
+
+D23-1 also refines r2's observed-height reservation: use the current entry's latest
+geometry plus the prior-card maximum, clearing old geometry on width/font changes.
+Same-entry revalidation/reflow may replace its height; transient layout samples
+must not become a permanent reservation. No hidden duplicate cards or clipping.
+
+The mounted resource owner (shared by Home Recommendations and paged Guidance
+consumers) may retain only the current and immediately adjacent decoded pages.
+After a foreground success, warm missing immediate neighbours within its returned
+bounds. Speculative completion never schedules more reads; speculative failure is
+quiet and explicit navigation/retry can read again. Do not enlarge page sizes,
+combine independent groups, persist snapshots, invent a TTL or infer immutability.
+
+Activate a cached page immediately and revalidate it in the background, reusing
+any in-flight read for that page. On a miss retain the selected card, announce
+loading and guard repeated forward reads. Previous may cancel the miss and resume
+the displayed snapshot without replaying its read, unless fresh bounds have
+removed that page. Fresh responses replace only
+their own page; use their own count/destination fields and preserve an eligible
+selected ID. Changed bounds invalidate incompatible cached neighbours and cancel
+out-of-bounds work; shrinking bounds recover to the last valid page with traversal
+direction preserved. Foreground errors retain explicit retry; 403/404 discards
+cached/displayed data. Session/route/Course/reader replacement or unmount aborts
+and discards the owner’s pages, with late completion guarded before cache/display
+commit. Same-session token renewal does not replace the resource owner. Local-only
+stacks, APIs, sizes, ordering, decoders, destination admission, mutation rules,
+security and feature ownership are unchanged.
 
 ### Authentication feedback — CT16-AUTH-FEEDBACK-2026-12-07-r1
 

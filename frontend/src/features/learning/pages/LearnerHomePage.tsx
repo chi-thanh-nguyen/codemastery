@@ -40,7 +40,7 @@ export interface LearnerHomePageProps {
     onBrowse: () => void;
     moreCourses?: { label: string; href: string; onOpen: () => void };
     coursesState?: ElementState; progressState?: ElementState; continueState?: ElementState; guidanceState?: ElementState;
-    guidancePaging?: { page: number; pages: number; previous?: () => void; next?: () => void };
+    guidancePaging?: { page: number; pages: number; refreshing?: boolean; previous?: () => void; next?: () => void };
 }
 
 /** Caller-owned English presentation; the instant always remains available to assistive technology. */
@@ -101,17 +101,16 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
                                 '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: roles.bg.rowHover } },
                                 '& [data-tile-link]::after': { borderRadius: 0 },
                                 '&:has([data-tile-link]:focus-visible)': { outline: `2px solid ${roles.focus.ring}`, outlineOffset: -2 },
-                                gridTemplateColumns: { xs: '32px minmax(0, 1fr)', md: course.progress ? '32px minmax(0, 1.2fr) minmax(0, 1fr) auto' : '32px minmax(0, 1.2fr) minmax(0, 1fr)' },
-                                '& > :nth-child(n+3)': { gridColumn: { xs: '2', md: 'auto' } }
+                                gridTemplateColumns: { xs: '32px minmax(0, 1fr)', md: '32px minmax(0, 1.1fr) minmax(0, .7fr) minmax(0, .75fr) minmax(0, .35fr) minmax(0, 1fr)' },
                             }}>
                                 <CourseMark title={course.title} description={course.description} size={32} />
                                 <TileTitleLink component="h3" variant="h4" href={course.href} onClick={course.onOpen}>{course.title}</TileTitleLink>
                                 {course.progress ? <>
-                                    <ProgressLine completed={course.progress.completed} total={course.progress.total} percent={course.progress.percent} label={`${course.title} progress`} />
-                                    <TileLayer sx={{ minWidth: 0, maxWidth: { md: 280 }, overflowWrap: 'anywhere' }}>{course.nextLessonHref
+                                    <ProgressLine completed={course.progress.completed} total={course.progress.total} percent={course.progress.percent} label={`${course.title} progress`} layout="columns" />
+                                    <TileLayer sx={{ minWidth: 0, gridColumn: { xs: '2', md: '6' }, overflowWrap: 'anywhere' }}>{course.nextLessonHref
                                         ? <Button component={Link} to={course.nextLessonHref} sx={{ maxWidth: '100%', whiteSpace: 'normal', textAlign: 'left', overflowWrap: 'anywhere' }} aria-label={`Next lesson in ${course.title}${course.nextLessonTitle ? `: ${course.nextLessonTitle}` : ''}`}>{course.nextLessonTitle ? `Next: ${course.nextLessonTitle}` : 'Next lesson'}</Button>
                                         : <Typography variant="body2" sx={{ color: 'text.secondary' }}>{course.progress.total === 0 ? 'No lessons published yet' : course.isComplete ? 'All lessons completed' : course.nextLessonTitle ? `Next: ${course.nextLessonTitle}` : 'Next lesson unavailable'}</Typography>}</TileLayer>
-                                </> : course.detail && <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0, overflowWrap: 'anywhere' }}>{course.detail}</Typography>}
+                                </> : course.detail && <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0, gridColumn: { xs: '2', md: '3 / -1' }, overflowWrap: 'anywhere' }}>{course.detail}</Typography>}
                             </Box>)}
                         </Box>}
             <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', columnGap: 3, rowGap: 1 }}>
