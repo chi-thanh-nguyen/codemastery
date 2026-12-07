@@ -6,6 +6,8 @@ CT16 records are scoped technical decisions. ADR004 establishes the effectivenes
 
 ## Decision and revision map
 
+<a id="auth-response-timing--ct16-auth-clock-2026-12-08-r1"></a>
+
 ### Auth response timing — CT16-AUTH-CLOCK-2026-12-08-r2
 
 The Leader's 8 December PR #360 instruction authorizes verification and repair of
