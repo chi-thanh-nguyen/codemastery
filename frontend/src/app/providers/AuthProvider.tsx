@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { roleStartPath } from '../../routes/routePaths';
 import type { RoleStartPath } from '../../routes/routePaths';
 import { bindAuthSession } from '../../shared/api/httpClient';
-import { ApiError, cancelled } from '../../shared/types/apiTypes';
+import { ApiError, cancelled, protocolError } from '../../shared/types/apiTypes';
 import { endSession, login as apiLogin, refreshSession, registerLearner } from '../../features/auth/api/authApi';
 import { accessSessionId, loginDeadline } from '../../features/auth/types/authTypes';
 import type { LoginRequest, LoginResponse, PublicUser, RegisterRequest } from '../../features/auth/types/authTypes';
@@ -57,10 +57,28 @@ function withSessionLock<T>(work: () => Promise<T>): Promise<T> {
     const locks = (globalThis.navigator as Navigator | undefined)?.locks;
     return locks?.request ? locks.request(LOCK, work) as Promise<T> : work();
 }
+let wakeEpoch = 0;
+/** A response crossing a known wake may have spent OS sleep outside performance.now. */
+async function revalidateAfterWake(work: () => Promise<LoginResponse>, current = () => true, confirmationSignal?: AbortSignal) {
+    const epoch = wakeEpoch;
+    const response = await work();
+    if (!current()) throw cancelled();
+    if (epoch === wakeEpoch) return response;
+    // The caller still holds the cookie-operation lock. Confirm once using the
+    // newly stored cookie; credentials and business mutations are never replayed.
+    const confirmationEpoch = wakeEpoch;
+    const confirmed = await refreshSession(confirmationSignal ?? AbortSignal.timeout(REFRESH_TIMEOUT_MS));
+    if (!current()) throw cancelled();
+    if (confirmationEpoch !== wakeEpoch) throw protocolError();
+    return confirmed;
+}
 let sharedRefresh: Promise<LoginResponse> | null = null;
 /** Single flight per document: React StrictMode and concurrent callers share one rotation. */
 function coordinatedRefresh() {
-    sharedRefresh ??= withSessionLock(() => refreshSession(AbortSignal.timeout(REFRESH_TIMEOUT_MS)))
+    sharedRefresh ??= withSessionLock(() => {
+        const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
+        return revalidateAfterWake(() => refreshSession(signal), undefined, signal);
+    })
         .finally(() => { sharedRefresh = null; });
     return sharedRefresh;
 }
@@ -250,6 +268,7 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
     useEffect(() => {
         const wake = () => {
             if (document.visibilityState === 'hidden') return;
+            wakeEpoch++;
             expire();
             // Some platforms pause performance.now during OS sleep. Ask the server on
             // resume even when the local budget remains; overlapping wake signals share work.
@@ -297,7 +316,7 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         const current = () => alive.current && !controller.signal.aborted && id === attempt.current;
         try {
             const response = await (refreshSessions
-                ? withSessionLock(() => apiLogin(payload, controller.signal, current))
+                ? withSessionLock(() => revalidateAfterWake(() => apiLogin(payload, controller.signal, current), current))
                 : apiLogin(payload, controller.signal, current));
             expire();
             if (!current()) throw cancelled();

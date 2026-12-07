@@ -191,6 +191,34 @@ describe('CT01 input predicates through FE03 boundaries', () => {
     });
 });
 describe('registration OTP lifecycle', () => {
+    it.each(['request', 'resend'])('does not steal relinquished focus after a successful %s', async kind => {
+        await mount(<RegisterPage />); await fillRegister();
+        if (kind === 'resend') { await enterCode(); await act(async () => vi.advanceTimersByTime(60_000)); }
+        const work = deferred(); fetcher.mockReturnValueOnce(work.promise);
+        if (kind === 'request') await submit();
+        else await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Resend code')!.click());
+        const outside = document.createElement('button'); document.body.append(outside);
+        try {
+            await act(async () => outside.focus());
+            await act(async () => work.resolve(json({ message: registrationEmailMessage, challenge: payload.challenge, retryAfterSeconds: 60 }, 202)));
+            expect(document.activeElement).toBe(outside);
+        } finally { outside.remove(); }
+    });
+    it('keeps admitted details read-only while requesting their proof', async () => {
+        await mount(<RegisterPage />); await fillRegister();
+        const work = deferred(); fetcher.mockReturnValueOnce(work.promise); await submit();
+        try {
+            for (const name of ['displayName', 'email', 'password', 'confirmPassword'])
+                expect(host.querySelector<HTMLInputElement>(`[name="${name}"]`)!.readOnly).toBe(true);
+        } finally { await act(async () => work.resolve(json({ message: registrationEmailMessage, challenge: payload.challenge, retryAfterSeconds: 60 }, 202))); }
+    });
+    it('shows only the approved invalid-proof and resend guidance for the resolved API path', async () => {
+        await mount(<RegisterPage />); await fillRegister(); await enterCode();
+        const detail = 'Verification code is invalid or expired. Request a new code if needed.';
+        fetcher.mockResolvedValueOnce(json({ type: 'about:blank', title: 'Bad Request', status: 400, detail, instance: '/api/auth/register' }, 400, 'application/problem+json'));
+        await submit(); expect(host.querySelector('[role="alert"]')?.textContent).toBe(detail);
+    });
+
     it('keeps proof in memory, rejects short codes and enforces the resend countdown', async () => {
         await mount(<RegisterPage />); await fillRegister(); await enterCode();
         expect(document.activeElement).toBe(host.querySelector('[name="code"]'));
@@ -864,6 +892,43 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
             expect(held).toEqual(['codemastery-auth-session', 'codemastery-auth-session', 'codemastery-auth-session']);
         } finally { Reflect.deleteProperty(navigator, 'locks'); }
     });
+    it('does not install a renewal held across a wake with a paused monotonic clock', async () => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const stale = deferred(); fetcher.mockReturnValueOnce(stale.promise);
+        await act(async () => vi.advanceTimersByTime(839_000));
+        const old = session('Stale before sleep');
+        vi.setSystemTime(Date.now() + 1_200_000);
+        fetcher.mockResolvedValueOnce(json(session('Fresh after wake')));
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await act(async () => stale.resolve(json(old))); await settle();
+        expect(calls('/api/auth/refresh')).toHaveLength(3);
+        expect(auth.user?.displayName).toBe('Fresh after wake');
+    });
+    it('refuses confirmation crossing another wake without an immediate refresh loop', async () => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const stale = deferred(), confirmation = deferred();
+        fetcher.mockReturnValueOnce(stale.promise).mockReturnValueOnce(confirmation.promise);
+        await act(async () => vi.advanceTimersByTime(839_000));
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await act(async () => stale.resolve(json(session('Unconfirmed')))); await settle();
+        expect(calls('/api/auth/refresh')).toHaveLength(3);
+        expect(auth.user?.displayName).toBe('Person A');
+        await act(async () => window.dispatchEvent(new Event('pageshow')));
+        await act(async () => confirmation.resolve(json(session('Crossed another wake')))); await settle();
+        expect(calls('/api/auth/refresh')).toHaveLength(3);
+        expect(auth.user).toBeNull(); // Protocol refusal ends the unconfirmed session.
+    });
+    it('revalidates a sign-in response held across a wake without replaying the credentials', async () => {
+        fetcher.mockResolvedValueOnce(json(null, 401)); await mountHybrid(); await settle();
+        const stale = deferred(); fetcher.mockReturnValueOnce(stale.promise);
+        let signedIn!: Promise<number>; await act(async () => { signedIn = auth.login(payload); });
+        const old = session('Stale sign-in'); vi.setSystemTime(Date.now() + 1_200_000);
+        fetcher.mockResolvedValueOnce(json(session('Confirmed sign-in')));
+        await act(async () => window.dispatchEvent(new Event('pageshow')));
+        await act(async () => { stale.resolve(json(old)); await signedIn; }); await settle();
+        expect(calls('/api/auth/login')).toHaveLength(1); expect(calls('/api/auth/refresh')).toHaveLength(2);
+        expect(auth.user?.displayName).toBe('Confirmed sign-in');
+    });
     it.each(['focus', 'pageshow', 'visibilitychange'])('revalidates on %s even when the OS suspended the monotonic clock', async event => {
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
         const generation = auth.generation, work = deferred();
@@ -972,6 +1037,7 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         fetcher.mockResolvedValueOnce(json(null, 401));
         monotonic.mockReturnValue(performance.now() + 2_000);
         await act(async () => window.dispatchEvent(new Event('focus'))); await settle();
+        fetcher.mockResolvedValueOnce(json(session('Person B', sidB))); // cookie confirmation after wake
         await act(async () => work.resolve(json(session('Person B', sidB)))); await act(async () => { await signedIn; });
         expect(auth.user?.displayName).toBe('Person B');
     });

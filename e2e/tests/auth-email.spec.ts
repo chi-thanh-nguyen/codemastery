@@ -3,6 +3,7 @@ import { mailbox, registrationProof } from '../fixtures/mailbox';
 
 // Proofs are read through Node and never attached to traces, screenshots or reports.
 test.use({ trace: 'off', screenshot: 'off' });
+test.beforeEach(() => test.skip(!target.fixture, 'Requires the lifecycle-owned SMTP mailbox; external targets receive no mail.'));
 test('accepts the same newly registered account with different device clocks', async ({ browser, request }) => {
     const account = newAccount('Clock');
     const proof = await registrationProof(target.api, account.email);

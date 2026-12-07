@@ -7,18 +7,33 @@ import os
 import socketserver
 import ssl
 import subprocess
-import tempfile
+import stat
 import threading
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 messages = []
 mutex = threading.Lock()
-work = tempfile.TemporaryDirectory(prefix="smtp-fixture-")
-cert, key = work.name + "/cert.pem", work.name + "/key.pem"
-subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-                "-subj", "/CN=smtp", "-addext", "subjectAltName=DNS:smtp,DNS:localhost,IP:127.0.0.1",
-                "-keyout", key, "-out", cert], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+# Container-local custody survives restart; deleting the owned container retires it.
+work = "/tmp/codemastery-smtp-fixture"
+try:
+    os.mkdir(work, 0o700)
+except FileExistsError:
+    pass
+custody = os.lstat(work)
+if not stat.S_ISDIR(custody.st_mode) or custody.st_uid != os.geteuid() or stat.S_IMODE(custody.st_mode) != 0o700:
+    raise RuntimeError("Invalid isolated SMTP certificate custody")
+cert, key = work + "/cert.pem", work + "/key.pem"
+if not os.path.exists(cert) and not os.path.exists(key):
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=smtp", "-addext", "subjectAltName=DNS:smtp,DNS:localhost,IP:127.0.0.1",
+                    "-keyout", key, "-out", cert], check=True, umask=0o077,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+# Partial/corrupt custody fails closed rather than silently changing backend trust.
+for path in (cert, key):
+    item = os.lstat(path)
+    if not stat.S_ISREG(item.st_mode) or item.st_uid != os.geteuid() or stat.S_IMODE(item.st_mode) != 0o600 or item.st_nlink != 1:
+        raise RuntimeError("Invalid isolated SMTP certificate file")
 username, password = os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"]
 
 

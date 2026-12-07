@@ -21,7 +21,7 @@ async function render() { await act(async () => root.render(<AuthContext.Provide
 async function startWrite() { await act(async () => output.select(id, 'role')); await act(async () => { void output.confirm('Instructor'); }); }
 beforeEach(() => {
     vi.stubEnv('VITE_API_BASE_URL', '/api');
-    session = { generation: 1, accessToken: 'synthetic-old', expiresAt: Date.now() + 900000 };
+    session = { generation: 1, accessToken: 'synthetic-old', expiresAt: performance.now() + 900000 };
     invalidate = vi.fn((g: number, bearer: string) => { if (session?.generation === g && session.accessToken === bearer) session = null; });
     unbind = bindAuthSession({ capture: () => session, isCurrent: g => session?.generation === g, invalidate });
     auth = { generation: 1, user: { id: actor, displayName: 'Administrator', role: 'Administrator' }, isAuthenticated: true, restoring: false,

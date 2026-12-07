@@ -26,10 +26,34 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
-@Import(RegistrationMailbox.class)
+@Import({RegistrationMailbox.class, AuthEmailIntegrationTest.PrivateDatabase.class})
 @TestPropertySource(properties={"REGISTRATION_EMAIL_ENABLED=true", "REGISTRATION_OTP_SECRET=1122334455667788990011223344556677889900112233445566778899001122",
         "JWT_SECRET=ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100"})
 class AuthEmailIntegrationTest extends AbstractIntegrationTest {
+    private static final String DATABASE = "auth_email_" + UUID.randomUUID().toString().replace("-", "");
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods=false)
+    static class PrivateDatabase {
+        @org.springframework.context.annotation.Bean
+        com.zaxxer.hikari.HikariDataSource authEmailDataSource() throws Exception {
+            try (var c=java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword());
+                 var statement=c.createStatement()) {
+                var exists=statement.executeQuery("SELECT 1 FROM pg_database WHERE datname='"+DATABASE+"'");
+                boolean present=exists.next(); exists.close();
+                if (!present) statement.execute("CREATE DATABASE "+DATABASE);
+            }
+            var source=new com.zaxxer.hikari.HikariDataSource();
+            source.setJdbcUrl(POSTGRES.getJdbcUrl().replace("/"+POSTGRES.getDatabaseName(),"/"+DATABASE));
+            source.setUsername(POSTGRES.getUsername());source.setPassword(POSTGRES.getPassword());
+            return source;
+        }
+    }
+    private java.util.concurrent.ExecutorService registrationWorker;
+    @Autowired void retainRegistrationWorker(AuthEmailService service) {
+        registrationWorker=(java.util.concurrent.ExecutorService)org.springframework.test.util.ReflectionTestUtils.getField(service,"executor");
+    }
+    private void requireOwnedDatabase() {
+        assertEquals(DATABASE,jdbc.queryForObject("SELECT current_database()",String.class));
+    }
     @Autowired JdbcTemplate jdbc;
     @Autowired AuthEmailRepository state;
     @Autowired UserRepository users;
@@ -59,9 +83,13 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
                 activation,message->{ if(failDelivery) throw new IllegalStateException("synthetic failure"); delivered.put(message.recipient(),message.code()); },
                 validator,manager,new SimpleMeterRegistry(),clock,Runnable::run);
         auth=new AuthService(users,validator,email);
+        requireOwnedDatabase();
         jdbc.update("DELETE FROM public.auth_email_budgets");
     }
     @AfterEach void cleanup() {
+        RegistrationMailbox.settle(registrationWorker,Duration.ofSeconds(20),
+                () -> ((org.springframework.context.ConfigurableApplicationContext)context).close());
+        requireOwnedDatabase();
         cleanupSharedPostgresql(()->{
             for(String address:accounts) {
                 jdbc.update("DELETE FROM public.registration_challenges WHERE email=?",address);
@@ -80,6 +108,36 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
     private Object create(String address,String handle,String code){return auth.register(address,"synthetic-password-123","Synthetic Learner",handle,code);}
     private long count(String table){return jdbc.queryForObject("SELECT count(*) FROM public."+table,Long.class);}
     private void advance(long seconds){time.updateAndGet(now->now.plusSeconds(seconds));}
+    @Test void registrationSettlementWaitsForBothWorkersAndQueuedDelivery() throws Exception {
+        var pool=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,new LinkedBlockingQueue<Runnable>());
+        var coordinator=Executors.newSingleThreadExecutor();
+        var first=new CountDownLatch(1);var second=new CountDownLatch(1);var started=new CountDownLatch(2);
+        try {
+            pool.submit(()->{started.countDown();first.await();return null;});
+            pool.submit(()->{started.countDown();second.await();return null;});
+            assertTrue(started.await(5,TimeUnit.SECONDS));
+            var delivered=pool.submit(()->"delivered");
+            var settling=coordinator.submit(()->RegistrationMailbox.settle(pool,Duration.ofSeconds(5),()->fail("Healthy pool quarantined")));
+            first.countDown();assertEquals("delivered",delivered.get(5,TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class,()->settling.get(1,TimeUnit.SECONDS),"The other worker is still using its fixture");
+            second.countDown();settling.get(5,TimeUnit.SECONDS);
+            assertEquals("reusable",pool.submit(()->"reusable").get(5,TimeUnit.SECONDS));
+        } finally {first.countDown();second.countDown();shutdownWorkers(pool);shutdownWorkers(coordinator);}
+    }
+    @Test void unprovedRegistrationSettlementQuarantinesAndRetiresAllWorkers() throws Exception {
+        var pool=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,new LinkedBlockingQueue<Runnable>());
+        var started=new CountDownLatch(2);var gate=new CountDownLatch(1);
+        var quarantined=new java.util.concurrent.atomic.AtomicBoolean();Throwable simulated=null;
+        try {
+            for(int n=0;n<2;n++)pool.submit(()->{started.countDown();gate.await();return null;});
+            assertTrue(started.await(5,TimeUnit.SECONDS));
+            simulated=assertThrows(IllegalStateException.class,()->RegistrationMailbox.settle(pool,Duration.ofSeconds(1),()->quarantined.set(true)));
+            assertSame(simulated,isolationLoss());assertTrue(quarantined.get());assertTrue(pool.isTerminated());
+        } finally {
+            gate.countDown();shutdownWorkers(pool);
+            if(simulated!=null)assertTrue(clearSimulatedIsolationLoss(simulated),"Never clear an unrelated isolation loss");
+        }
+    }
     @Test void createsOnlyAfterOwnershipProofAndConsumesEveryChallenge() {
         String a=address(), first=start(a), code=delivered.get(a), second=start(a);
         assertEquals(0,users.findByEmail(a).stream().count());

@@ -55,6 +55,7 @@ export function newAccount(label = 'Learner'): Account {
 }
 
 export async function registerThroughApi(request: APIRequestContext, account: Account) {
+    test.skip(!target.fixture, 'Registration proof requires this run-owned SMTP mailbox; external targets receive no mail.');
     const response = await request.post(new URL('/api/auth/register', target.api).href, { data: { ...account, ...await registrationProof(target.api, account.email) } });
     expect(response.status(), 'registration through the API').toBe(201);
 }

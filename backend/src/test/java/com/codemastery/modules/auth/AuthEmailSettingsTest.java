@@ -27,10 +27,12 @@ class AuthEmailSettingsTest {
         assertFalse(settings.registrationEnabled()); assertFalse(settings.toString().contains("ab".repeat(32)));
     }
     @Test void effectiveProviderKeyCannotBeReusedEvenThroughAnotherBinding() {
-        var settings = new AppConfig().authEmailSettings(configured()
-                .withProperty("SMTP_PASSWORD", "different-raw-setting")
-                .withProperty("codemastery.security.password-reset.smtp-password", "ab".repeat(32)));
-        assertFalse(settings.registrationEnabled());
+        for (String provider : java.util.List.of("ab".repeat(32), "AB".repeat(32))) {
+            var settings = new AppConfig().authEmailSettings(configured()
+                    .withProperty("SMTP_PASSWORD", "different-raw-setting")
+                    .withProperty("codemastery.security.password-reset.smtp-password", provider));
+            assertFalse(settings.registrationEnabled());
+        }
     }
     @Test void malformedBudgetDisablesEmailRatherThanBreakingLoginStartup() {
         var settings=new AppConfig().authEmailSettings(configured().withProperty("AUTH_EMAIL_DAILY_LIMIT", "invalid"));

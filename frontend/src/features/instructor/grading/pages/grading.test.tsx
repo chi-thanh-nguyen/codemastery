@@ -117,7 +117,7 @@ it.each([false, true])('FE16-R-A02 keeps a boundary Assignment selected through 
     const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('owned-assignments?') ? responsePage : boundary),
         { status: 200, headers: { 'Content-Type': 'application/json' } }));
     vi.stubGlobal('fetch', fetcher);
-    const unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-boundary-token', expiresAt: Date.now() + 60000 }),
+    const unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-boundary-token', expiresAt: performance.now() + 60000 }),
         isCurrent: g => g === auth.generation, invalidate: vi.fn() });
     try {
         vi.mocked(listOwnedAssignments).mockImplementation(actual.listOwnedAssignments);

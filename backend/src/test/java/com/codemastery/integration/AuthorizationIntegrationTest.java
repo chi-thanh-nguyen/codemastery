@@ -174,7 +174,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     @AfterEach
     void cleanCommittedUsersAndSecurityContext() {
         try {
-            settleRecoveryWork();
+            releaseResources(this::settleRegistrationWork, this::settleRecoveryWork);
             cleanupSharedPostgresql(() -> {
                 org.mockito.Mockito.reset(resetEmailDelivery);
                 for (String email : testEmails) {
@@ -204,6 +204,16 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         Object service = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(bean);
         recoveryWorker = (java.util.concurrent.ExecutorService)
                 org.springframework.test.util.ReflectionTestUtils.getField(service, "executor");
+    }
+
+    private java.util.concurrent.ExecutorService registrationWorker;
+    @Autowired void retainRegistrationWorker(com.codemastery.modules.auth.application.service.AuthEmailService bean) {
+        Object service=org.springframework.test.util.AopTestUtils.getUltimateTargetObject(bean);
+        registrationWorker=(java.util.concurrent.ExecutorService)org.springframework.test.util.ReflectionTestUtils.getField(service,"executor");
+    }
+    private void settleRegistrationWork() {
+        RegistrationMailbox.settle(registrationWorker,java.time.Duration.ofSeconds(20),
+                () -> ((org.springframework.context.ConfigurableApplicationContext)context).close());
     }
 
     private void settleRecoveryWork() {

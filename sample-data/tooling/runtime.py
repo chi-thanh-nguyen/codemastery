@@ -1400,21 +1400,36 @@ done
         self.save()
 
     def registration_proof(self, email):
+        self.require_active()
+        operation = "auth/registration-email"
+        previous = self.state["journal"].get(operation, {})
+        if previous.get("state") in ("pending", "done"):
+            raise Refused("Registration email outcome/proof is not replayable; inspect retained journal or clean up the owned installation.")
+
+        def read_messages(after=0):
+            sink = self.owned("smtp", running=True)["Id"]
+            program = ("import sys,urllib.request; data=sys.stdin.buffer.read(); "
+                "r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8025/mailbox',data=data,"
+                "headers={'Content-Type':'application/json'}),timeout=5); sys.stdout.buffer.write(r.read())")
+            return json.loads(self.docker(["exec", "-i", sink, "python3", "-c", program],
+                data=json.dumps({"email": email, "after": after}).encode(), label="Owned synthetic mailbox read"))
+
+        before = read_messages()
+        after = max((message["id"] for message in before), default=0)
+        self.state["journal"][operation] = {"state": "pending", "method": "POST", "path": "/api/auth/registration-email-requests"}
+        self.save()
         status, challenge, _ = self.request("POST", "/api/auth/registration-email-requests",
             body={"email": email}, authenticated=False)
         if status != 202 or not isinstance(challenge, dict) or not isinstance(challenge.get("challenge"), str):
-            raise Refused("Registration email admission failed; no unverified fallback.")
+            raise Refused("Registration email admission failed; journal retained and no unverified fallback.")
+        # The private handle and OTP stay in this call's memory, never the durable journal.
+        self.state["journal"][operation] = {"state": "done", "result": {"acknowledged": True}}
+        self.save()
         received = []
         def receive_code():
-            sink = self.owned("smtp", running=True)["Id"]
-            program = ("import sys,json,urllib.request; data=sys.stdin.buffer.read(); "
-                "r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8025/mailbox',data=data,"
-                "headers={'Content-Type':'application/json'}),timeout=5); sys.stdout.buffer.write(r.read())")
-            messages = json.loads(self.docker(["exec", "-i", sink, "python3", "-c", program],
-                data=json.dumps({"email": email}).encode(), label="Owned synthetic mailbox read"))
-            for message in reversed(messages):
+            for message in reversed(read_messages(after)):
                 found = re.search(r"code is: ([0-9]{6})", message.get("text", ""))
-                if found:
+                if message["id"] > after and found:
                     received.append(found.group(1)); return True
             return False
         self.wait("Registration email", receive_code, timeout=30)

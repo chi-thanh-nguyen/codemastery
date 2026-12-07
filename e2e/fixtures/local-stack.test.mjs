@@ -518,3 +518,27 @@ test('phase timings preserve return values and failures without logging private 
     assert.match(lines[1], /^\[e2e-timing\] postgres-build: \d+ms$/);
     assert.ok(!lines.join('').includes('PRIVATE'));
 });
+
+// Admission must precede any side-effecting registration request.
+test('registration proof refuses missing or external mailboxes before contacting the target', async () => {
+    const { registrationProof } = await import('./mailbox.ts');
+    const fetchBefore = globalThis.fetch, envBefore = process.env.E2E_MAILBOX_URL;
+    let calls = 0; globalThis.fetch = async () => { calls++; throw new Error('Target contacted'); };
+    delete process.env.E2E_MAILBOX_URL;
+    try {
+        for (const mailboxUrl of [undefined, '', 'https://external.invalid', 'http://external.invalid:8025'])
+            await assert.rejects(() => registrationProof('https://external.invalid', 'synthetic@example.test', mailboxUrl));
+        assert.equal(calls, 0);
+    } finally { globalThis.fetch = fetchBefore; if (envBefore === undefined) delete process.env.E2E_MAILBOX_URL; else process.env.E2E_MAILBOX_URL = envBefore; }
+});
+test('registration proof ignores retained mail older than its pre-dispatch snapshot', async () => {
+    const { registrationProof } = await import('./mailbox.ts');
+    const fetchBefore = globalThis.fetch; let sent = false;
+    globalThis.fetch = async url => {
+        if (new URL(url).pathname === '/api/auth/registration-email-requests') { sent = true; return new Response(JSON.stringify({ challenge: 'A'.repeat(43) }), { status: 202 }); }
+        return new Response(JSON.stringify([{ id: 1, subject: 'Verify your CodeMastery email', text: 'code is: 111111' },
+            ...(sent ? [{ id: 2, subject: 'Verify your CodeMastery email', text: 'code is: 222222' }] : [])]), { status: 200 });
+    };
+    try { assert.deepEqual(await registrationProof('http://127.0.0.1:8080', 'synthetic@example.test', 'http://127.0.0.1:8025'), { challenge: 'A'.repeat(43), code: '222222' }); }
+    finally { globalThis.fetch = fetchBefore; }
+});

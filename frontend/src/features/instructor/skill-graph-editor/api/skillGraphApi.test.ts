@@ -15,7 +15,7 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 let fetcher: ReturnType<typeof vi.fn>, unbind: () => void;
 beforeEach(() => {
     vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080'); fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
-    unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-test-credential', expiresAt: Date.now() + 60000 }), isCurrent: () => true, invalidate: vi.fn() });
+    unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-test-credential', expiresAt: performance.now() + 60000 }), isCurrent: () => true, invalidate: vi.fn() });
 });
 afterEach(() => { unbind(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 

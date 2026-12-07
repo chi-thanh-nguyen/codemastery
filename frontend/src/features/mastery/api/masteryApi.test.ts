@@ -7,7 +7,7 @@ const skill={id:s,name:'Loops',description:null,state:'unknown',prerequisiteSkil
 const map=()=>({courseId:c,learnerId:c,adaptiveEnabled:false,skills:[skill]});
 const guidance=()=>({courseId:c,adaptiveEnabled:false,placementOffered:false,placementQuizId:null,currentRecommendation:null,lessons:[{lessonId:l,unmasteredPrerequisiteSkillIds:[]}]});
 let fetcher:ReturnType<typeof vi.fn>,unbind:()=>void;
-beforeEach(()=>{vi.stubEnv('VITE_API_BASE_URL','http://localhost:8080');fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);unbind=bindAuthSession({capture:()=>({generation:1,accessToken:'synthetic',expiresAt:Date.now()+10000}),isCurrent:()=>true,invalidate:vi.fn()});});
+beforeEach(()=>{vi.stubEnv('VITE_API_BASE_URL','http://localhost:8080');fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);unbind=bindAuthSession({capture:()=>({generation:1,accessToken:'synthetic',expiresAt:performance.now()+10000}),isCurrent:()=>true,invalidate:vi.fn()});});
 afterEach(()=>{unbind();vi.unstubAllGlobals();vi.unstubAllEnvs();});
 const reply=(v:unknown)=>fetcher.mockResolvedValue(new Response(JSON.stringify(v),{headers:{'Content-Type':'application/json'}}));
 it('reads real map identity, state and related Lesson projection without inventing evidence',async()=>{reply(map());expect(await b6ReadMasteryMap(c,c)).toEqual(map());expect(fetcher.mock.calls[0][1].headers.get('Authorization')).toBe('Bearer synthetic');});

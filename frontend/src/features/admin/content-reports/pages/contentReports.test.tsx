@@ -45,7 +45,7 @@ beforeEach(() => {
     generation = 1;
     auth = { user: { id, displayName: 'Admin', role: 'Administrator' }, get generation() { return generation; }, isAuthenticated: true, restoring: false,
         isCurrent: value => value === generation, login: vi.fn(), register: vi.fn(), logout: vi.fn(), rememberProfile: vi.fn(), startPath: '/courses', consumeReturn: () => '/courses' };
-    unbind = bindAuthSession({ capture: () => ({ generation, accessToken: 'synthetic', expiresAt: Date.now() + 900000 }), isCurrent: value => value === generation, invalidate: () => { generation++; } });
+    unbind = bindAuthSession({ capture: () => ({ generation, accessToken: 'synthetic', expiresAt: performance.now() + 900000 }), isCurrent: value => value === generation, invalidate: () => { generation++; } });
     vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     fetcher = vi.fn((_url: string, init: RequestInit) => Promise.resolve(json(init.method === 'PUT' ? outcome() : page())));
     vi.stubGlobal('fetch', fetcher);
@@ -364,7 +364,7 @@ describe('independent retained callback probes', () => {
 describe('CodeRabbit lifecycle regressions through the actual CT16 transport', () => {
     function rotatingSession() {
         unbind();
-        const signal = new AbortController().signal, expiresAt = Date.now() + 1000;
+        const signal = new AbortController().signal, expiresAt = performance.now() + 1000;
         let token = { generation, accessToken: 'token-A', expiresAt, signal };
         unbind = bindAuthSession({ capture: () => token, isCurrent: value => value === generation, invalidate: (value, bearer) => { if (value === generation && token.accessToken === bearer) generation++; } });
         return () => { token = { ...token, accessToken: 'token-B', expiresAt: expiresAt + 900000 }; };

@@ -27,7 +27,10 @@ device wall clock never changes the budget. It never restarts at receipt or
 installation. An exhausted budget is refused. Visible focus, pageshow and visibility
 wake signals revalidate through the existing single-flight refresh, including on
 platforms whose monotonic clock pauses during sleep; overlapping wake signals share
-work. The required canonical session UUID is checked before installation. No timing
+work. A cookie-operation response crossing a known wake is revalidated once with
+the resulting cookie under the same operation lock before installation. A further
+wake during that confirmation refuses the response; credentials are never replayed
+and confirmation cannot loop. The required canonical session UUID is checked before installation. No timing
 metadata enters the wire DTO or persistent storage. Backend signature, future-iat,
 expiry and current-session checks remain authoritative for every protected call.
 

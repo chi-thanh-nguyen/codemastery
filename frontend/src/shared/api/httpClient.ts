@@ -122,7 +122,7 @@ const reasons: Record<number, string> = {
 };
 /** FE18-N7-2026-11-29-r1: closed grammar, not a general server-detail escape hatch. */
 function admittedAuthoringDetail(path: string, options: AnyRequestOptions, status: number, detail: string, media: string): string | null {
-    if (media === 'application/problem+json' && path === '/auth/register' && options.method === 'POST' && status === 400
+    if (media === 'application/problem+json' && path === '/api/auth/register' && options.method === 'POST' && status === 400
         && detail === 'Verification code is invalid or expired. Request a new code if needed.') return detail;
     if (options.auth !== 'authenticated') return null;
     const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';

@@ -33,10 +33,10 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
     const [challenge, setChallenge] = useState<string | null>(null), [code, setCode] = useState('');
     const [requestingCode, setRequestingCode] = useState(false), [notice, setNotice] = useState<string | null>(null);
     const [retryAt, setRetryAt] = useState(0), [now, setNow] = useState(performance.now());
-    const codeInput = useRef<HTMLInputElement>(null);
+    const codeInput = useRef<HTMLInputElement>(null), keepCodeFocus = useRef(false);
     useEffect(() => {
         if (!challenge) return;
-        codeInput.current?.focus();
+        if (keepCodeFocus.current) codeInput.current?.focus();
         const timer = window.setInterval(() => setNow(performance.now()), 1000);
         return () => window.clearInterval(timer);
     }, [challenge]);
@@ -60,11 +60,12 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
         try {
             const response = await requestRegistrationEmail(email, resend ? challenge! : undefined, controller.signal, current);
             if (!current()) return;
+            keepCodeFocus.current = submissionFocus.finish();
             const active = document.activeElement;
-            if (active instanceof HTMLInputElement && form.current?.contains(active)) active.blur();
+            if (keepCodeFocus.current && active instanceof HTMLInputElement && form.current?.contains(active)) active.blur();
             setChallenge(response.challenge); setCode('');
             setRetryAt(performance.now() + response.retryAfterSeconds * 1000); setNow(performance.now());
-            codeInput.current?.focus();
+            if (keepCodeFocus.current) codeInput.current?.focus();
         } catch (error) {
             if (current()) { focusError.current = submissionFocus.finish(); setFailure(authenticationFailure(error, 'register')); }
         } finally { if (work.current === controller) { submissionFocus.finish(); if (alive.current) { work.current = null; setLoading(false); setRequestingCode(false); } } }
@@ -138,18 +139,18 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
                 setPassword(''); setConfirm(''); setFailure(null); setLoading(false); setRequestingCode(false);
             }}>Change details</Button>
         </> : <>
-        <TextField id="register-displayName" name="displayName" label="Display name" autoComplete="name" required fullWidth
+        <TextField id="register-displayName" name="displayName" label="Display name" autoComplete="name" required fullWidth slotProps={{ htmlInput: { readOnly: loading } }}
             value={displayName} onChange={(event) => setName(event.target.value)} onBlur={() => revalidate('displayName')} error={!!failure?.fields.displayName} helperText={failure?.fields.displayName ?? 'Shown to instructors and in your profile.'} />
-        <TextField id="register-email" name="email" label="Email address" type="email" autoComplete="email" required fullWidth
+        <TextField id="register-email" name="email" label="Email address" type="email" autoComplete="email" required fullWidth slotProps={{ htmlInput: { readOnly: loading } }}
             value={email} onChange={(event) => setEmail(event.target.value)} onBlur={() => revalidate('email')} error={!!failure?.fields.email} helperText={failure?.fields.email} />
         <Box>
-            <PasswordField id="register-password" name="password" label="Password" visible={visible} onToggle={() => setVisible(value => !value)} autoComplete="new-password" required fullWidth
+            <PasswordField id="register-password" name="password" label="Password" readOnly={loading} visible={visible} onToggle={() => setVisible(value => !value)} autoComplete="new-password" required fullWidth
                 value={password} onChange={(event) => setPassword(event.target.value)} onBlur={() => revalidate('password')} error={!!failure?.fields.password}
                 helperText={failure?.fields.password ?? 'At least 15 Unicode characters, at most 72 UTF-8 bytes.'}
                 describedBy="register-password-helper-text register-password-rules" />
             <PasswordChecklist password={password} id="register-password-rules" />
         </Box>
-        <PasswordField id="register-confirm" name="confirmPassword" label="Confirm password" visible={visible} onToggle={() => setVisible(value => !value)} autoComplete="new-password" required fullWidth
+        <PasswordField id="register-confirm" name="confirmPassword" label="Confirm password" readOnly={loading} visible={visible} onToggle={() => setVisible(value => !value)} autoComplete="new-password" required fullWidth
             value={confirmPassword} onChange={(event) => setConfirm(event.target.value)} onBlur={() => revalidate('confirmPassword')} error={!!failure?.fields.confirmPassword} helperText={failure?.fields.confirmPassword} />
         </>}
         <Button type="submit" variant="contained" fullWidth {...pendingSubmitProps(loading)} sx={{ mt: .5 }}>{challenge ? 'Verify and create account' : 'Send verification code'}</Button>

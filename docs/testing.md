@@ -718,6 +718,11 @@ wrong guesses, cumulative limits, concurrent creation/reservations, quota denial
 without replacement, restart, rollback and disabled configuration. Use
 `AuthEmailIntegrationTest`, the registration cases in `AuthorizationIntegrationTest`
 and `AuthEmailSettingsTest`; these fixtures never activate a production bypass.
+`AuthEmailIntegrationTest` owns a unique database inside the shared PostgreSQL
+container. It verifies that database identity before its whole-ledger quota resets;
+other classes keep their original database. Teardown settles every registration
+worker after prior queued tasks, or quarantines and proves termination before any
+fixture deletion, including when mailbox waiting fails.
 
 `infrastructure/testing/auth-email/` supplies a lifecycle-owned SMTP sink that
 requires STARTTLS and AUTH, with per-run synthetic credentials and certificates.
@@ -736,7 +741,11 @@ bearer-only fixture clients may use the separately bound loopback backend. The
 private preview identity reports its actual HTTP/HTTPS listener and target admission
 retains the exact scheme, port, process, daemon and resource-ownership checks.
 `E2E_EMAIL_HTTPS=false` retains HTTP for lifecycle stubs; external targets keep
-normal TLS verification. To run the mailbox-to-form flows:
+normal TLS verification. External targets skip Learner/proof-dependent cases;
+no registration email may be requested before an owned loopback mailbox is validated
+and snapshotted. Proof clients ignore retained messages predating that snapshot.
+The SMTP certificate/key remain private in the owned container across restart;
+container removal retires them. To run the mailbox-to-form flows:
 
 ```bash
 cd e2e
