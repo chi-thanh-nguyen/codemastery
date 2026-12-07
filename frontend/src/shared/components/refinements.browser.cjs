@@ -334,8 +334,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 assert.equal(await hero.getByRole('link', { name: 'Create account', exact: true }).isVisible(), width < 600);
                 assert.equal(await page.locator('header').getByRole('link', { name: 'Create account', exact: true }).isVisible(), width >= 600);
                 await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
-                await page.getByText('Illustration · not learner data', { exact: true }).waitFor();
-                await hero.getByText('Conditionals', { exact: true }).waitFor();
+                assert.equal(await page.getByText('Illustration · not learner data', { exact: true }).count(), 0);
+                await hero.getByText('Mastery follows submitted quiz evidence, not lesson completion.', { exact: true }).waitFor();
                 const graph = page.getByRole('group', { name: 'Example skill map (illustration, not learner data)', exact: true });
                 const mapHeading = hero.getByRole('heading', { name: 'Mastery Map', exact: true });
                 const geometry = await hero.evaluate(node => {
@@ -354,9 +354,11 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     assert.equal(await graph.getByRole('button', { pressed: true }).count(), 0, 'the original map starts without a selected skill');
                     const functions = graph.getByRole('button', { name: /^Functions, Unknown/ });
                     await functions.focus(); await page.keyboard.press('Enter');
+                    await graph.getByRole('button', { name: /^Functions, Unknown/, pressed: true }).waitFor();
                     assert.equal(await functions.getAttribute('aria-pressed'), 'true');
                     await page.waitForFunction(() => { const path = document.querySelector('[data-id="output->functions"] path.react-flow__edge-path'); return path && getComputedStyle(path).strokeDasharray === 'none'; });
                     await page.keyboard.press('Escape');
+                    await graph.getByRole('button', { name: /^Functions, Unknown/, pressed: false }).waitFor();
                     assert.equal(await functions.getAttribute('aria-pressed'), 'false');
                     await hero.getByRole('button', { name: 'Show list', exact: true }).click();
                 }
@@ -504,32 +506,68 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await page.clock.install(); await page.emulateMedia({ reducedMotion: 'no-preference' });
                 await open('/');
                 const example = page.locator('[data-mastery-example]'); await example.waitFor();
-                if (width >= 600) await example.locator('[data-ready="true"]').waitFor();
+                if (width >= 600) {
+                    await example.locator('[data-ready="true"]').waitFor();
+                    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Example skill map (illustration, not learner data)"] .react-flow__edge-path').length === 5);
+                }
                 await example.scrollIntoViewIfNeeded();
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'true');
                 assert.equal(await example.getAttribute('data-example-playing'), 'true');
                 await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
                 await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+                // Flush React Flow's pending measurement after fast-forwarding the clock.
+                await page.clock.runFor(32);
+                if (width >= 600) await page.waitForFunction(() => document.querySelectorAll('[aria-label="Example skill map (illustration, not learner data)"] .react-flow__edge-path').length === 5);
                 const initialExample = Number(await example.getAttribute('data-mastery-example'));
                 const graph = example.getByRole('group', { name: 'Example skill map (illustration, not learner data)', exact: true });
                 const viewport = width >= 600 ? await graph.locator('.react-flow__viewport').getAttribute('style') : null;
+                const geometry = () => graph.evaluate(node => ({
+                    nodes: [...node.querySelectorAll('.react-flow__node')].map(item => [item.dataset.id, item.style.transform]),
+                    // React Flow's DOM measurement has subpixel floating-point noise.
+                    edges: [...node.querySelectorAll('.react-flow__edge')].map(item => [item.dataset.id, item.querySelector('path.react-flow__edge-path').getAttribute('d').replace(/-?\d+(?:\.\d+)?/g, value => String(Math.round(Number(value) * 1000) / 1000))]),
+                }));
+                const originalGeometry = width >= 600 ? await geometry() : null;
                 const exampleHeight = (await example.boundingBox()).height;
+                const journey = example.getByRole('group', { name: 'Illustrative quiz journey', exact: true });
+                const currentCaption = journey.locator('[data-current="true"]');
+                const expected = [
+                    ['Weak', 'Learning', 'Unknown', 'Loops'],
+                    ['Learning', 'Learning', 'Unknown', 'Loops'],
+                    ['Mastered', 'Learning', 'Unknown', 'Loops'],
+                    ['Mastered', 'Mastered', 'Unknown', 'Conditionals'],
+                    ['Mastered', 'Mastered', 'Unknown', 'Functions'],
+                    ['Mastered', 'Mastered', 'Learning', 'Functions'],
+                    ['Mastered', 'Mastered', 'Mastered', 'Functions'],
+                ];
                 await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
-                for (let step = 1; step <= 5; step++) {
-                    const index = (initialExample + step) % 5;
-                    await page.clock.runFor(4000);
+                for (let step = 1; step <= 7; step++) {
+                    const index = (initialExample + step) % 7;
+                    await page.clock.runFor(5000);
                     // React Flow propagates controlled node data on the following frame.
                     await page.clock.runFor(32);
                     assert.equal(await example.getAttribute('data-mastery-example'), String(index));
                     near((await example.boundingBox()).height, exampleHeight, 'cycling states keeps the illustration height');
-                    const counts = index === 0 ? { Unknown: 1, Learning: 1, Mastered: 3, Weak: 1 } : { [['Unknown', 'Learning', 'Mastered', 'Weak'][index - 1]]: 6 };
-                    for (const [state, count] of Object.entries(counts)) {
-                        const nodes = width >= 600 ? graph.getByRole('button', { name: new RegExp(`, ${state},`) })
-                            : example.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByText(state, { exact: true });
-                        await nodes.last().waitFor({ state: 'attached' });
-                        assert.equal(await nodes.count(), count, `example ${index}: ${state}`);
+                    const [loops, conditionals, functions, focused] = expected[index];
+                    const states = { Variables: 'Mastered', Expressions: 'Mastered', Output: 'Mastered', Loops: loops, Conditionals: conditionals, Functions: functions };
+                    for (const [name, state] of Object.entries(states)) {
+                        const skill = width >= 600 ? graph.getByRole('button', { name: new RegExp(`^${name}, ${state},`) })
+                            : example.locator(`li[data-skill="${name.toLowerCase()}"]`).getByText(state, { exact: true });
+                        await skill.waitFor({ state: 'attached' });
                     }
-                    if (width >= 600) assert.equal(await graph.locator('.react-flow__viewport').getAttribute('style'), viewport, 'state examples never refit the graph');
+                    await currentCaption.getByRole('heading', { name: focused, exact: true }).waitFor();
+                    await currentCaption.getByText(states[focused], { exact: true }).waitFor();
+                    if (index === 1) {
+                        const animated = await example.locator('.react-flow__node button > [aria-hidden="true"], li svg').evaluateAll(nodes => nodes.filter(node => getComputedStyle(node).animationName !== 'none').map(node => node.closest('[data-skill], .react-flow__node').getAttribute('data-skill') || node.closest('.react-flow__node').getAttribute('data-id')));
+                        assert.deepEqual(animated, ['loops'], 'only the newly assessed skill receives state motion');
+                    }
+                    assert((await currentCaption.textContent()).includes('Builds on ' + (focused === 'Functions' ? 'Output' : 'Expressions')));
+                    assert.equal(await currentCaption.getAttribute('data-mastery-caption'), String(index));
+                    if (index === 0) await journey.getByText('Journey replay · 1 of 7', { exact: true }).waitFor();
+                    if (width >= 600) {
+                        assert.equal(await graph.locator('.react-flow__viewport').getAttribute('style'), viewport, 'state examples never refit the graph');
+                        assert.deepEqual(await geometry(), originalGeometry, 'state transitions preserve every node position and prerequisite path');
+                    }
                     else {
                         const rows = await example.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem').evaluateAll(items => items.map(item => {
                             const [name, tag] = [...item.children].map(node => node.getBoundingClientRect());
@@ -538,12 +576,31 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                         assert(rows.every(row => !row.overlap && row.right <= row.limit + 1), JSON.stringify(rows));
                     }
                 }
+                // Seek the authored CSS effect to its middle to verify direction and pause,
+                // independently of the JS clock controlling the five-second quiz steps.
+                const departingCaption = journey.locator(`[data-mastery-caption="${(initialExample + 6) % 7}"]`);
+                const transforms = await journey.evaluate(node => {
+                    const slides = [...node.querySelectorAll('[data-mastery-caption]')];
+                    for (const slide of slides) for (const animation of slide.getAnimations()) animation.currentTime = 200;
+                    return slides.filter(slide => slide.getAnimations().length).map(slide => ({ current: slide.dataset.current, x: new DOMMatrixReadOnly(getComputedStyle(slide).transform).m41 }));
+                });
+                assert(transforms.some(slide => slide.current === 'true' && slide.x > 0), JSON.stringify(transforms));
+                assert(transforms.some(slide => slide.current === 'false' && slide.x < 0), JSON.stringify(transforms));
                 await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
+                for (const slide of [currentCaption, departingCaption]) assert.equal(await slide.evaluate(node => getComputedStyle(node).animationPlayState), 'paused');
+                const paused = await currentCaption.evaluate(async node => { const animation = node.getAnimations()[0]; await animation.ready; return animation.currentTime; });
                 await page.clock.runFor(12000);
+                near(await currentCaption.evaluate(node => node.getAnimations()[0].currentTime), paused, 'Pause freezes the sliding caption');
                 assert.equal(await example.getAttribute('data-mastery-example'), String(initialExample), 'Pause stops automatic changes');
                 await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
-                await page.clock.runFor(4000);
-                const next = (initialExample + 1) % 5;
+                await page.clock.runFor(1000);
+                await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
+                await page.clock.runFor(12000);
+                await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
+                await page.clock.runFor(2500);
+                assert.equal(await example.getAttribute('data-mastery-example'), String(initialExample), 'resume preserves the partially elapsed step');
+                await page.clock.runFor(1600);
+                const next = (initialExample + 1) % 7;
                 assert.equal(await example.getAttribute('data-mastery-example'), String(next));
                 await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); });
                 await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'false');
@@ -551,8 +608,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 assert.equal(await example.getAttribute('data-mastery-example'), String(next), 'hidden documents do not advance examples');
                 await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: false }); document.dispatchEvent(new Event('visibilitychange')); });
                 await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'true');
-                await page.clock.runFor(4000);
-                assert.equal(await example.getAttribute('data-mastery-example'), String((next + 1) % 5));
+                await page.clock.runFor(5000);
+                assert.equal(await example.getAttribute('data-mastery-example'), String((next + 1) % 7));
                 await page.getByRole('contentinfo').scrollIntoViewIfNeeded();
                 await page.clock.runFor(32);
                 await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'false');
@@ -562,8 +619,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await example.scrollIntoViewIfNeeded();
                 await page.clock.runFor(32);
                 await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'true');
-                await page.clock.runFor(4000);
-                assert.equal(await example.getAttribute('data-mastery-example'), String((Number(offscreen) + 1) % 5));
+                await page.clock.runFor(5000);
+                assert.equal(await example.getAttribute('data-mastery-example'), String((Number(offscreen) + 1) % 7));
                 assert.deepEqual(requests, ['/api/auth/refresh'], 'illustrative animation does not read learner data');
                 await page.screenshot({ path: path.join(dir, `PR343-mastery-animation-${width}.png`), fullPage: true, animations: 'disabled' });
                 return noOverflow(page);
@@ -571,16 +628,23 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             await run(`PR343 mastery reduced motion ${width}`, width, 'light', null, async ({ page, open }) => {
                 await page.clock.install(); await open('/');
                 const example = page.locator('[data-mastery-example]'); await example.waitFor();
-                if (width >= 600) await example.locator('[data-ready="true"]').waitFor();
+                if (width >= 600) {
+                    await example.locator('[data-ready="true"]').waitFor();
+                    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Example skill map (illustration, not learner data)"] .react-flow__edge-path').length === 5);
+                }
                 await example.scrollIntoViewIfNeeded();
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
                 assert.equal(await example.getAttribute('data-example-playing'), 'false');
                 await page.clock.runFor(20000);
                 assert.equal(await example.getAttribute('data-mastery-example'), '0', 'reduced motion starts static');
                 await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
-                await page.clock.runFor(4000);
-                assert.equal(await example.getAttribute('data-mastery-example'), '1', 'explicit Play can advance independent examples');
-                const glyph = example.locator('.react-flow__node button > [aria-hidden="true"], li svg').first();
+                await page.clock.runFor(5000);
+                await page.clock.runFor(32);
+                assert.equal(await example.getAttribute('data-mastery-example'), '1', 'explicit Play can advance the quiz journey');
+                const caption = example.locator('[data-current="true"]');
+                assert.equal(await caption.evaluate(node => getComputedStyle(node).animationName), 'none');
+                const glyph = example.locator('.react-flow__node[data-id="loops"] button > [aria-hidden="true"], li[data-skill="loops"] svg').first();
                 assert.equal(await glyph.evaluate(node => getComputedStyle(node).animationName), 'none', 'reduced motion keeps transitions instant');
                 await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
                 await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.clock.runFor(12000);

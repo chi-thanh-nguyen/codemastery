@@ -1223,23 +1223,29 @@ action bar and Course Outline retain their owners.
 
 ### S25 refinement and public illustration — 7 December 2026
 
-The Leader’s PR #343 delegation and follow-ups authorize DESIGN D21-4. The latest
-follow-up restores all six original skills, including Conditionals, and the visible
-illustration subtitle. Graph/list rendering, shared graph/layout, viewport and
-selection follow `main` (`8b998ff5`), with the Mastery Map title and manual Show list
-/ Show map control; the original read-only list is automatic below 600 px. There
-is no compact geometry, resize-fit opt-in or selected-skill detail panel.
+The Leader’s PR #343 delegation and follow-ups authorize DESIGN D21-4. All six
+original skills, including Conditionals, remain; the latest follow-up omits the
+visible illustration subtitle. Graph/list rendering, shared graph/layout,
+viewport and selection follow `main` (`8b998ff5`), with the Mastery Map title and
+Show list / Show map. The read-only list is automatic below 600 px.
 
-The requested repeating animation is a deck of independent synthetic examples:
-the original mixed states and one example for each of Unknown, Learning, Mastered
-and Weak. It is explicitly labelled, controllable and respects reduced motion and
-document/viewport visibility (DESIGN owns timing and presentation). These are not learner transitions,
-automatic decay, API results or mastery calculations. No learner read/write,
-score, threshold or recommendation is invented. Application graph rendering and
-quiz-owned mastery policy are unchanged. The two-column Hero and exact headline
-stay effective.
+The latest quiz-journey refinement supersedes the independent uniform-state deck.
+A scripted seven-step illustration starts with the original mixed snapshot:
+later submitted quizzes improve Loops from Weak to Learning to Mastered, then
+Conditionals from Learning to Mastered; Functions stays Unknown until assessed,
+then moves to Learning and Mastered. Unassessed skills retain their states, as
+CT06.production requires. Existing prerequisite relationships contextualize the
+sequence without hard-blocking access. An explicitly labelled replay returns to
+the initial illustration; it is not automatic mastery decay. No Lesson completion,
+score, threshold, client calculation, learner read/write or recommendation is
+invented. This changes public presentation only, not quiz-owned mastery policy.
 
-The Leader’s subsequent header follow-up omits S25’s Catalogue link because the
+DESIGN S25 owns the sliding state explanation, synchronized graph/step position,
+reserved caption/list height, remaining-time and transition pause/resume, reduced
+motion and document/viewport visibility. The two-column Hero, exact headline,
+main graph geometry and selection remain effective.
+
+The Leader’s separate header follow-up omits S25’s Catalogue link because the
 Hero CTA already opens `/courses`; the footer and application navigation retain
 their Catalogue links. Session restoration, lazy loading, public destinations, academic origin, licensing
 and route activation remain effective. Author implementation and verification do
