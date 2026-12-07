@@ -1,3 +1,4 @@
+import { registrationProof } from './mailbox.ts';
 /**
  * Playwright global setup: a disposable, task-owned local stack for the E2E suite.
  *
@@ -54,6 +55,7 @@ const runLabels = (runId: string) => ['--label', STACK_LABEL, '--label', runLabe
  * run cannot send a build, a creation or an inspection to another daemon.
  */
 let pinnedEndpoint: string | null = null;
+let previewCa: string | undefined;
 function dockerEnv(extra: Record<string, string> = {}) {
     const env: Record<string, string | undefined> = { ...process.env, ...extra };
     if (pinnedEndpoint) {
@@ -139,6 +141,10 @@ export async function markBuild(dist: string, token: string) {
 }
 /** True only when `url` answers with this run's marked build; HTTP 200 from any other server is not enough. */
 export async function servesBuild(url: string, token: string, probeTimeoutMs = 5000) {
+    if (previewCa && url.startsWith('https:')) {
+        const result = await run('curl', ['--fail', '--silent', '--max-time', String(Math.ceil(probeTimeoutMs / 1000)), '--cacert', previewCa, url]);
+        return result.stdout.includes(buildMarker(token));
+    }
     const response = await fetch(url, { signal: AbortSignal.timeout(probeTimeoutMs) });
     return response.ok && (await response.text()).includes(buildMarker(token));
 }
@@ -262,7 +268,7 @@ async function api(base: string, path: string, body: unknown) {
 }
 
 /** The per-checkout layer-cache tag of one image, e.g. `codemastery-e2e/backend:co-16777230-4902041`. */
-export function cacheTag(component: 'backend' | 'postgres', lockKey = process.env.CODEMASTERY_E2E_LOCK_KEY ?? '') {
+export function cacheTag(component: 'backend' | 'postgres' | 'smtp', lockKey = process.env.CODEMASTERY_E2E_LOCK_KEY ?? '') {
     if (!/^[0-9]+-[0-9]+$/.test(lockKey)) throw new Error('No lifecycle lock key: the per-checkout image cache tag cannot be named');
     return `codemastery-e2e/${component}:co-${lockKey}`;
 }
@@ -398,7 +404,8 @@ export default async function globalSetup() {
         };
         const secrets = {
             POSTGRES_DB: 'codemastery_e2e', POSTGRES_USER: 'codemastery_e2e', POSTGRES_PASSWORD: randomBytes(24).toString('hex'),
-            JWT_SECRET: randomBytes(32).toString('hex'),
+            JWT_SECRET: randomBytes(32).toString('hex'), REGISTRATION_OTP_SECRET: randomBytes(32).toString('hex'),
+            SMTP_USERNAME: 'synthetic', SMTP_PASSWORD: randomBytes(24).toString('hex'),
             MINIO_ROOT_USER: `e2e-root-${randomBytes(6).toString('hex')}`, MINIO_ROOT_PASSWORD: randomBytes(24).toString('hex'),
             STORAGE_ACCESS_KEY: `e2e-${randomBytes(6).toString('hex')}`, STORAGE_SECRET_KEY: randomBytes(24).toString('hex'),
         };
@@ -418,6 +425,20 @@ export default async function globalSetup() {
         await docker(['network', 'create', ...runLabels(runId), network]);
         created(networkIntent, await docker(['network', 'inspect', '--format', '{{.Id}}', network]), 'created by this run');
 
+        const smtpImage = await buildImage(join(repo, 'infrastructure/testing/auth-email'), cacheTag('smtp'), work, runSecrets);
+        const smtpName = `${runId}-smtp`;
+        const smtpIntent = intend({ kind: 'container', name: smtpName, image: smtpImage, role: 'smtp', volumes: 'pending' });
+        const smtpId = await docker(['run', '-d', '--name', smtpName, ...runLabels(runId), '--network', network,
+            '--network-alias', 'smtp', '-p', '127.0.0.1::8025', '-e', 'SMTP_USERNAME', '-e', 'SMTP_PASSWORD', smtpImage], secrets);
+        created(smtpIntent, smtpId, 'isolated TLS/AUTH SMTP sink started by this run');
+        await recordAnonymousVolumes(inventoryFile, smtpIntent, smtpId, smtpName);
+        const mailboxPort = await docker(['port', smtpId, '8025/tcp']);
+        if (!/^127\.0\.0\.1:[0-9]+$/.test(mailboxPort)) throw new Error('Mailbox must bind only loopback');
+        const mailboxUrl = `http://${mailboxPort}`;
+        await waitFor('isolated SMTP', async () => {
+            await docker(['exec', smtpId, 'python3', '-c', 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8025/certificate",timeout=3).read()']);
+            return true;
+        }, 30_000);
         const postgres = `${runId}-postgres`;
         // The container intent carries its volume association as pending until the container's own
         // mounts are recorded, so a crash in between leaves an association recovery must settle.
@@ -463,6 +484,7 @@ export default async function globalSetup() {
         await recordAnonymousVolumes(inventoryFile, initIntent, initId, init);
         await timePhase('storage-ready', () => waitForStorageInitializer(init, runSecrets));
 
+        const emailHttps = process.env.E2E_EMAIL_HTTPS !== 'false';
         const backendPort = await freePort(), apiUrl = `http://127.0.0.1:${backendPort}`;
         // Production build pointed at this backend, marked with a per-run token in the temporary copy only.
         const frontend = join(repo, 'frontend'), dist = join(work, 'dist'), buildToken = randomBytes(16).toString('hex');
@@ -471,17 +493,23 @@ export default async function globalSetup() {
         const viteBin = process.env.E2E_VITE_BIN ?? resolveViteBin(frontend);
         await timePhase('frontend-build', () => runRecorded(inventoryFile, 'builder', process.execPath,
             [viteBin, 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'],
-            { cwd: frontend, env: { VITE_API_BASE_URL: apiUrl } }));
+            { cwd: frontend, env: { VITE_API_BASE_URL: emailHttps ? '/api' : apiUrl } }));
         await markBuild(dist, buildToken);
 
         // The frontend port is chosen immediately before the preview binds it. The backend needs that origin for CORS,
         // so it starts afterwards. Probing a port does not reserve it: readiness also requires this run's build marker,
         // so a collision fails instead of testing whatever server took the port.
-        const frontendPort = await freePortExcept(backendPort), baseUrl = `http://127.0.0.1:${frontendPort}`;
+        const frontendPort = await freePortExcept(backendPort), baseUrl = `${emailHttps ? 'https' : 'http'}://127.0.0.1:${frontendPort}`;
+        if (emailHttps) {
+            previewCa = join(work, 'frontend-cert.pem');
+            await run('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=127.0.0.1',
+                '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', join(work, 'frontend-key.pem'), '-out', previewCa]);
+        }
         const control = join(process.env.CODEMASTERY_E2E_SOCKETS as string, `${runId}.sock`);
         intendProcess(inventoryFile, 'preview', { role: 'vite-preview', control });
         preview = spawn(process.execPath, [join(here, 'preview-server.mjs'), '--root', frontend, '--outDir', dist,
-            '--host', '127.0.0.1', '--port', String(frontendPort), '--strictPort', '--control', control, '--run', runId],
+            '--host', '127.0.0.1', '--port', String(frontendPort), '--strictPort', '--control', control, '--run', runId,
+            ...(emailHttps ? ['--tls-cert', previewCa!, '--tls-key', join(work, 'frontend-key.pem'), '--api-proxy', apiUrl] : [])],
         { cwd: frontend, stdio: ['ignore', 'ignore', 'pipe'] });
         let previewError = '';
         preview.stderr?.on('data', (chunk) => { previewError = (previewError + chunk).slice(-2000); });
@@ -495,6 +523,12 @@ export default async function globalSetup() {
 
         const backend = `${runId}-backend`;
         const backendIntent = intend({ kind: 'container', name: backend, image: backendImage, role: 'backend', volumes: 'pending' });
+        const emailFixture = { REGISTRATION_EMAIL_ENABLED: 'true', SMTP_HOST: 'smtp',
+            SMTP_USERNAME: secrets.SMTP_USERNAME, SMTP_PASSWORD: secrets.SMTP_PASSWORD,
+            REGISTRATION_OTP_SECRET: secrets.REGISTRATION_OTP_SECRET,
+            PASSWORD_RESET_EMAIL_FROM: 'auth@example.test', PASSWORD_RESET_FRONTEND_ORIGIN: emailHttps ? baseUrl : `https://127.0.0.1:${frontendPort}`,
+            AUTH_EMAIL_DAILY_LIMIT: '100000', AUTH_EMAIL_MONTHLY_LIMIT: '10000000',
+            AUTH_EMAIL_RECOVERY_DAILY_RESERVE: '1000', AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE: '10000' };
         const backendId = await timePhase('backend-start', () => docker(['run', '-d', '--name', backend, ...runLabels(runId), '--network', network, '-p', `127.0.0.1:${backendPort}:8080`,
             '-e', 'DB_HOST=postgres', '-e', 'DB_PORT=5432', '-e', 'DB_NAME', '-e', 'DB_USER', '-e', 'DB_PASSWORD', '-e', 'JWT_SECRET',
             '-e', 'STORAGE_ACCESS_KEY', '-e', 'STORAGE_SECRET_KEY', '-e', 'STORAGE_ENDPOINT=http://minio:9000',
@@ -502,16 +536,21 @@ export default async function globalSetup() {
             '-e', `MAX_UPLOAD_SIZE=${E2E_MAX_UPLOAD_SIZE}`,
             // Explicit disposable test values for ADR007 CT38 quiz-expiry consumers (PR #296).
             ...Object.keys(quizExpiryFixture).flatMap((name) => ['-e', name]),
-            '-e', `CORS_ALLOWED_ORIGINS=${baseUrl}`, '-e', 'SERVER_PORT=8080', backendImage],
-        { ...quizExpiryFixture, DB_NAME: secrets.POSTGRES_DB, DB_USER: secrets.POSTGRES_USER, DB_PASSWORD: secrets.POSTGRES_PASSWORD, JWT_SECRET: secrets.JWT_SECRET,
+            ...Object.keys(emailFixture).flatMap(name => ['-e', name]),
+            '-e', `CORS_ALLOWED_ORIGINS=${baseUrl}`, '-e', 'SERVER_PORT=8080', '--entrypoint', 'sh', backendImage, '-ec',
+            'attempt=0; while [ ! -s /tmp/smtp.pem ]; do attempt=$((attempt+1)); [ "$attempt" -lt 300 ] || exit 1; sleep 0.1; done; rm -f /tmp/smtp.p12; keytool -importcert -noprompt -alias smtp -file /tmp/smtp.pem -keystore /tmp/smtp.p12 -storepass changeit >/dev/null 2>&1; exec java -Djavax.net.ssl.trustStore=/tmp/smtp.p12 -Djavax.net.ssl.trustStorePassword=changeit -jar /app/codemastery-backend.jar'],
+        { ...quizExpiryFixture, ...emailFixture, DB_NAME: secrets.POSTGRES_DB, DB_USER: secrets.POSTGRES_USER, DB_PASSWORD: secrets.POSTGRES_PASSWORD, JWT_SECRET: secrets.JWT_SECRET,
             STORAGE_ACCESS_KEY: secrets.STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY: secrets.STORAGE_SECRET_KEY }));
         created(backendIntent, backendId, 'started by this run');
         await recordAnonymousVolumes(inventoryFile, backendIntent, backendId, backend);
+        const smtpCertificate = await docker(['exec', smtpId, 'python3', '-c',
+            'import urllib.request,sys; sys.stdout.buffer.write(urllib.request.urlopen("http://127.0.0.1:8025/certificate",timeout=5).read())']);
+        await docker(['exec', '-i', backendId, 'sh', '-c', 'cat > /tmp/smtp.pem'], {}, smtpCertificate);
         await timePhase('backend-ready', () => waitForBackend(apiUrl, backend, runSecrets));
 
         // Instructor account through the real registration API, then promoted in the disposable database only.
         const instructor = { email: `e2e-instructor-${randomUUID()}@example.test`, password: `E2e-${randomBytes(12).toString('hex')}!`, displayName: 'E2E Course Instructor' };
-        await timePhase('instructor-register', () => api(apiUrl, '/api/auth/register', instructor));
+        await timePhase('instructor-register', () => registrationProof(apiUrl, instructor.email, mailboxUrl).then(proof => api(apiUrl, '/api/auth/register', { ...instructor, ...proof })));
         const psql = ['exec', '-i', '-e', 'PGPASSWORD', postgres, 'psql', '-v', 'ON_ERROR_STOP=1', '-qtA', '-U', secrets.POSTGRES_USER, '-d', secrets.POSTGRES_DB];
         const pg = { PGPASSWORD: secrets.POSTGRES_PASSWORD };
         const instructorId = await docker([...psql, '-v', `email=${instructor.email}`], pg,
@@ -520,7 +559,7 @@ export default async function globalSetup() {
         await timePhase('catalogue-load', async () => docker([...psql, '-v', `instructor_id=${instructorId}`], pg, await readFile(join(here, 'catalogue-fixture.sql'), 'utf8')));
         // FE20/FE23 synthetic Administrator exists only in this lifecycle-owned disposable database.
         const administrator = { email: `e2e-admin-${randomUUID()}@example.test`, password: `E2e-${randomBytes(12).toString('hex')}!`, displayName: 'E2E User Administrator' };
-        await api(apiUrl, '/api/auth/register', administrator);
+        await api(apiUrl, '/api/auth/register', { ...administrator, ...await registrationProof(apiUrl, administrator.email, mailboxUrl) });
         const administratorId = await docker([...psql, '-v', `email=${administrator.email}`], pg,
             "UPDATE users SET role = 'admin' WHERE email = :'email' RETURNING id;\n");
         if (!/^[0-9a-f-]{36}$/.test(administratorId)) throw new Error('Administrator promotion failed');
@@ -528,7 +567,7 @@ export default async function globalSetup() {
         await waitForPreview(preview, baseUrl, buildToken, () => previewError, { timeoutMs: 10_000 });
 
         Object.assign(process.env, {
-            E2E_STACK: 'disposable', E2E_BASE_URL: baseUrl, E2E_API_URL: apiUrl,
+            E2E_STACK: 'disposable', E2E_BASE_URL: baseUrl, E2E_API_URL: apiUrl, E2E_MAILBOX_URL: mailboxUrl,
             E2E_USERNAME: instructor.email, E2E_PASSWORD: instructor.password, E2E_FIXTURE: 'catalogue-fixture.sql',
             E2E_ADMIN_USERNAME: administrator.email, E2E_ADMIN_PASSWORD: administrator.password,
             E2E_MATERIAL_FILES: '1',

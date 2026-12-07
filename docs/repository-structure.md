@@ -2017,3 +2017,23 @@ files within existing directories:
 [CT37 Markdown r2 and CT16 Guidance r1](decisions/frontend.md#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2)
 record the bounded contract/dependency choices. Existing architecture, directories,
 feature ownership and immutable reference artifacts are unchanged.
+
+## PR #360 transactional Auth email additions — 7 December 2026
+
+The Leader's explicit PR #360 instruction authorizes the bounded additions in
+[AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026):
+
+- Auth `application/service/AuthEmailService.java`,
+  `domain/repository/AuthEmailRepository.java` and
+  `infrastructure/persistence/repository/JdbcAuthEmailRepository.java` own
+  pre-account verification and durable email admission in the existing module.
+- Flyway `V014__create_auth_email_state.sql` adds that technical state.
+- Backend tests: `integration/AuthEmailIntegrationTest.java`,
+  `integration/RegistrationMailbox.java` and `modules/auth/AuthEmailSettingsTest.java`.
+- E2E: `fixtures/mailbox.ts` and `tests/auth-email.spec.ts` exercise actual proofs.
+- Test-only `infrastructure/testing/auth-email/` contains `Dockerfile`, `sink.py`,
+  `fixture.sh`, `proof.py` and `capacity.py`, shared by disposable infrastructure,
+  E2E and sample-data lifecycles. It is not a deployed email service.
+
+All production additions remain in existing modules/layers; no dependency,
+architecture-level directory, CODEOWNERS rule or immutable reference changes.

@@ -8,7 +8,7 @@ const text = { ...pdf, materialType: 'text' as const, textContent: '# Heading' }
 const lessonBody = { id: lesson, chapterId: chapter, title: 'Lesson', contentMarkdown: '  code\n', position: 1, publicationStatus: 'hidden', materials: [text, pdf] };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 let fetcher: ReturnType<typeof vi.fn>, unbind: () => void;
-beforeEach(() => { vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080'); fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher); unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic', expiresAt: Date.now() + 60000 }), isCurrent: () => true, invalidate: vi.fn() }); });
+beforeEach(() => { vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080'); fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher); unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic', expiresAt: performance.now() + 60000 }), isCurrent: () => true, invalidate: vi.fn() }); });
 afterEach(() => { unbind(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 const call = (i = 0) => { const [url, init] = fetcher.mock.calls[i]; return { url: String(url), init: init as RequestInit & { headers: Headers } }; };
 describe('FE14 approved operation consumers', () => {

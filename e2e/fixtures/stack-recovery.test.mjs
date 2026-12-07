@@ -1043,6 +1043,12 @@ describe('FE26 disposable browser/API target binding', () => {
         try {
             server.listen(control); await once(server, 'listening'); chmodSync(control, 0o600);
             assert.equal((await admitDisposableTarget(original, target, docker(originals))).containerId, pgId);
+            const httpsTarget = { ...target, base: target.base.replace('http:', 'https:') };
+            reply = { ...reply, baseUrl: httpsTarget.base };
+            assert.equal((await admitDisposableTarget(original, httpsTarget, docker(originals))).containerId, pgId);
+            // A scheme substitution still fails against the private listener's identity.
+            await assert.rejects(() => admitDisposableTarget(original, target, docker(originals)), /refused/);
+            reply = { ...reply, baseUrl: target.base };
             const denied = async (change) => {
                 const record = structuredClone(original), resources = structuredClone(originals), urls = { ...target };
                 change(record, resources, urls);

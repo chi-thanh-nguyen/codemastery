@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import re
+import runpy
 import sqlite3
 from pathlib import Path
 import subprocess
@@ -1482,6 +1483,7 @@ class LoadingRecovery(unittest.TestCase):
                     return {'id':'unit-result'}
                 task.mutate=mutate
                 task.get=lambda *args:body
+                task.registration_proof=lambda email:{"challenge":"A"*43,"code":"123456"}
                 if body=={'content':[safe]}:
                     task.admin_account_scenarios(self.catalogue,memberships)
                     self.assertEqual(task.state['status'],'ready')
@@ -1545,6 +1547,78 @@ class LoadingRecovery(unittest.TestCase):
             class HistoryReached(Exception): pass
             task.mutate = lambda *a, **kw: (_ for _ in ()).throw(HistoryReached())
             with self.assertRaises(HistoryReached): task.submissions({'user/learner-001': [course]})
+
+
+class ShellRegistrationProof(unittest.TestCase):
+    def test_shell_helper_ignores_prior_mail_and_refuses_a_suppressed_new_request(self):
+        for deliver in (True,False):
+            with self.subTest(deliver=deliver):
+                sent=False;polls=0
+                def response(request,**kwargs):
+                    nonlocal sent,polls
+                    path=__import__('urllib.parse',fromlist=['urlsplit']).urlsplit(request.full_url).path
+                    if path.endswith('registration-email-requests'):
+                        sent=True;value={'challenge':'A'*43}
+                    else:
+                        value=[{'id':1,'text':'code is: 111111'}]
+                        if sent:
+                            polls+=1
+                            if deliver and polls>=2:value.append({'id':2,'text':'code is: 222222'})
+                    return io.BytesIO(json.dumps(value).encode())
+                times=iter([0,0,0,31])
+                output=io.StringIO()
+                with patch('sys.argv',['proof.py','owned-backend']),patch('sys.stdin',io.StringIO('{"email":"synthetic@example.test"}')), \
+                        patch('urllib.request.urlopen',side_effect=response),patch('time.sleep'), \
+                        patch('time.monotonic',side_effect=lambda:next(times)),contextlib.redirect_stdout(output):
+                    with self.assertRaises(SystemExit) as stopped:
+                        runpy.run_path(str(d.REPO/'infrastructure/testing/auth-email/proof.py'))
+                if deliver:
+                    self.assertEqual(stopped.exception.code,0)
+                    self.assertEqual(json.loads(output.getvalue())['code'],'222222')
+                else:
+                    self.assertEqual(output.getvalue(),'')
+                    self.assertNotEqual(stopped.exception.code,0)
+
+
+class RegistrationEmailJournal(unittest.TestCase):
+    def task(self):
+        task=object.__new__(r.Provisioner)
+        task.state={'status':'ready','journal':{}}
+        task.saved=[];task.save=lambda:task.saved.append(copy.deepcopy(task.state))
+        task.owned=lambda *args,**kwargs:{'Id':'owned-smtp'}
+        task.messages=[{'id':5,'text':'Your code is: 111111'}]
+        task.docker=lambda *args,**kwargs:json.dumps(task.messages)
+        task.wait=lambda name,predicate,**kwargs: predicate() or (_ for _ in ()).throw(d.Refused('No new code'))
+        return task
+
+    def test_unknown_challenge_is_journaled_before_dispatch_and_never_replayed(self):
+        task=self.task();calls=[]
+        def unknown(*args,**kwargs):
+            self.assertEqual(task.saved[-1]['journal']['auth/registration-email']['state'],'pending')
+            calls.append(args);raise d.Refused('API outcome UNKNOWN')
+        task.request=unknown
+        with self.assertRaises(d.Refused):task.registration_proof('synthetic@example.test')
+        with self.assertRaisesRegex(d.Refused,'not replayable'):task.registration_proof('synthetic@example.test')
+        self.assertEqual(len(calls),1)
+        self.assertEqual(task.state['journal']['auth/registration-email']['state'],'pending')
+
+    def test_only_a_new_message_can_supply_the_proof_and_no_capability_is_journaled(self):
+        task=self.task();handle='A'*43
+        def request(*args,**kwargs):
+            self.assertEqual(task.state['journal']['auth/registration-email']['state'],'pending')
+            task.messages.append({'id':6,'text':'Your code is: 222222'})
+            return 202,{'challenge':handle},{}
+        task.request=request
+        self.assertEqual(task.registration_proof('synthetic@example.test'),{'challenge':handle,'code':'222222'})
+        self.assertNotIn(handle,json.dumps(task.saved));self.assertNotIn('222222',json.dumps(task.saved))
+        with self.assertRaisesRegex(d.Refused,'not replayable'):task.registration_proof('synthetic@example.test')
+
+    def test_acknowledged_but_undelivered_request_cannot_reuse_old_mail_or_replay(self):
+        task=self.task();calls=[]
+        task.request=lambda *args,**kwargs:(calls.append(args) or (202,{'challenge':'A'*43},{}))
+        with self.assertRaisesRegex(d.Refused,'No new code'):task.registration_proof('synthetic@example.test')
+        with self.assertRaisesRegex(d.Refused,'not replayable'):task.registration_proof('synthetic@example.test')
+        self.assertEqual(len(calls),1)
 
 
 if __name__ == '__main__':

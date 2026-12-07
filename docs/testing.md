@@ -119,7 +119,7 @@ A Docker Engine able to build that Dockerfile is required; no host database,
 Compose stack, fixed database port or real `.env` is required.
 
 The base uses the `test` profile and a MOCK web environment. Flyway applies the
-current V001–V013 migrations and Hibernate validates the schema. The
+current V001–V014 migrations and Hibernate validates the schema. The
 [test profile](../backend/src/test/resources/application-test.yml) disables the
 general scheduler and supplies explicit disabled reminder (`false/1000/90/2`)
 and quiz-auto-submit (`false/1000/2`) inputs, plus synthetic
@@ -684,6 +684,11 @@ admission and opposite-order account/session races. Use actual User/session lock
 and independent committed reads for concurrency claims.
 
 Frontend tests must distinguish old/public/current 401s and session generations.
+Auth timing regressions hold server JWT timestamps fixed while changing device
+clocks, exercise login/bootstrap/renewal, and deduct request/coordination delay
+without extending the issued lifetime. The real-backend mailbox suite uses the
+same newly registered account with normal, slow and fast browser clocks; backend
+future-iat/expired-token rejection remains a separate unchanged oracle.
 Cross-tab sign-out wins over a pending restore; an explicit sign-in wins over an
 older restore/renewal. A failed superseding sign-in must still recover from the
 cookie rather than abandon renewal. Assert later requests and scheduled renewal,
@@ -698,6 +703,61 @@ SMTP diagnostics require actual encoded-credential and ordinary-log positive
 controls; supported STARTTLS/trust/hostname/authentication failures must submit no
 message. Provider configuration and arbitrary replacement transports retain their
 recorded trust limits.
+
+Auth timing regressions independently control wall and monotonic clocks: post-login
+clock changes must preserve the original deadline, transport ownership, renewal and
+retry schedule. OTP resend countdowns retain their full duration across clock changes.
+Wake checks cover paused monotonic clocks, overlapping signals,
+refusal and sign-out; login/refresh responses require a canonical session UUID.
+
+#### Transactional Auth email fixtures
+
+[AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026)
+requires real PostgreSQL transaction/lock tests for proof consumption, persisted
+wrong guesses, cumulative limits, concurrent creation/reservations, quota denial
+without replacement, restart, rollback and disabled configuration. Use
+`AuthEmailIntegrationTest`, the registration cases in `AuthorizationIntegrationTest`
+and `AuthEmailSettingsTest`; these fixtures never activate a production bypass.
+`AuthEmailIntegrationTest` owns a unique database inside the shared PostgreSQL
+container. It verifies that database identity before its whole-ledger quota resets;
+other classes keep their original database. Teardown settles every registration
+worker after prior queued tasks, or quarantines and proves termination before any
+fixture deletion, including when mailbox waiting fails.
+
+`infrastructure/testing/auth-email/` supplies a lifecycle-owned SMTP sink that
+requires STARTTLS and AUTH, with per-run synthetic credentials and certificates.
+It runs as non-root. Its transport probes require remote rejection of TLS 1.0/1.1,
+verified TLS 1.2/1.3, and refusal of plaintext/unauthenticated/wrong-key submission.
+Runtime-role/ingress tests and managed sample-data use the same fixture. The
+runtime-role test also exercises 50 concurrent synthetic requests; that isolated
+capacity check does not establish provider throughput or a production SLA.
+Deploy configuration rejection tests run with Python optimization both disabled
+and enabled; quota, TTL and secret-independence checks must not rely on `assert`.
+
+The disposable E2E stack defaults to owned loopback HTTPS, with a temporary
+frontend certificate, same-origin API proxy and verified backend-to-SMTP trust.
+Browser request observers and cookie-based API clients use that proxy origin;
+bearer-only fixture clients may use the separately bound loopback backend. The
+private preview identity reports its actual HTTP/HTTPS listener and target admission
+retains the exact scheme, port, process, daemon and resource-ownership checks.
+`E2E_EMAIL_HTTPS=false` retains HTTP for lifecycle stubs; external targets keep
+normal TLS verification. External targets skip Learner/proof-dependent cases;
+no registration email may be requested before an owned loopback mailbox is validated
+and snapshotted. Proof clients ignore retained messages predating that snapshot.
+The SMTP certificate/key remain private in the owned container across restart;
+container removal retires them. To run the mailbox-to-form flows:
+
+```bash
+cd e2e
+E2E_EMAIL_HTTPS=true npm test -- auth-email.spec.ts --project=chromium-desktop --project=chromium-mobile
+```
+
+The focused suite reads OTP/reset proofs through Node, disables automatic
+trace/failure screenshots and captures theme layouts before entering a code.
+It checks actual signup/sign-in, fragment erasure, reset and replay rejection.
+Do not attach mailbox contents or proof-bearing artifacts. Local sink submission
+proves neither Resend authentication nor real mailbox delivery; independent QA,
+protected integration and deployment acceptance remain separate.
 
 ### Course structure, progress and transaction participation
 

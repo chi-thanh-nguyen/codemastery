@@ -1,3 +1,4 @@
+import { registrationProof } from './mailbox';
 /**
  * Shared E2E fixtures: target URLs from the global setup, synthetic accounts and
  * real UI sign-in/sign-out. Accounts are unique per test, so tests stay independent
@@ -13,6 +14,8 @@ export interface Account { email: string; password: string; displayName: string 
 export const target = {
     get base() { return process.env.E2E_BASE_URL ?? ''; },
     get api() { return process.env.E2E_API_URL ?? process.env.E2E_BASE_URL ?? ''; },
+    /** Browser traffic uses the owned HTTPS proxy; direct bearer-only test clients retain the backend URL. */
+    get browserApi(): string { return this.fixture && new URL(this.base).protocol === 'https:' ? this.base : this.api; },
     /** True only for the disposable stack, whose catalogue fixture is known. */
     get fixture() { return process.env.E2E_STACK === 'disposable'; },
     get instructor(): Account | null {
@@ -52,7 +55,8 @@ export function newAccount(label = 'Learner'): Account {
 }
 
 export async function registerThroughApi(request: APIRequestContext, account: Account) {
-    const response = await request.post(new URL('/api/auth/register', target.api).href, { data: account });
+    test.skip(!target.fixture, 'Registration proof requires this run-owned SMTP mailbox; external targets receive no mail.');
+    const response = await request.post(new URL('/api/auth/register', target.api).href, { data: { ...account, ...await registrationProof(target.api, account.email) } });
     expect(response.status(), 'registration through the API').toBe(201);
 }
 

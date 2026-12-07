@@ -52,6 +52,9 @@ export default defineConfig({
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
         video: 'off',
+        // Test-client trust only for the lifecycle-owned loopback HTTPS fixture.
+        ignoreHTTPSErrors: process.env.E2E_EMAIL_HTTPS !== 'false' && (!process.env.E2E_BASE_URL
+            || process.env.E2E_STACK === 'disposable' && new URL(process.env.E2E_BASE_URL).hostname === '127.0.0.1'),
         locale: 'en-US',
         timezoneId: 'UTC',
     },

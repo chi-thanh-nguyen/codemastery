@@ -68,6 +68,10 @@ public class PasswordResetService {
     private final Counter rejectedRequests;
     private final Counter processingFailures;
     private final Counter inactiveRequests;
+    private AuthEmailService emailAdmission;
+
+    @Autowired
+    void setEmailAdmission(AuthEmailService emailAdmission) { this.emailAdmission = emailAdmission; }
 
     @Autowired
     public PasswordResetService(UserRepository users,
@@ -176,6 +180,11 @@ public class PasswordResetService {
                 var existing = users.findResetTokenByUserId(account.id());
                 if (existing.isPresent()
                         && issuedAt.isBefore(existing.get().issuedAt().plus(REISSUE_INTERVAL))) {
+                    return null;
+                }
+
+                if (emailAdmission != null && !emailAdmission.reserveRecovery(canonicalEmail, issuedAt)) {
+                    status.setRollbackOnly(); // Shared-budget refusal preserves the address allowance too.
                     return null;
                 }
 

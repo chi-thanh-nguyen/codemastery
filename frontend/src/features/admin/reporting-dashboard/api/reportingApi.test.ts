@@ -13,7 +13,7 @@ const json = (v: unknown, status = 200, media = 'application/json') => new Respo
 let fetcher: ReturnType<typeof vi.fn>, current: boolean;
 beforeEach(() => {
     current = true; fetcher = vi.fn().mockResolvedValue(json(page(metric()))); vi.stubGlobal('fetch', fetcher);
-    vi.mocked(request).mockImplementation(createHttpClient('/api', { capture: () => current ? { generation: 1, accessToken: 'synthetic', expiresAt: Date.now() + 900000 } : null, isCurrent: () => current, invalidate: () => { current = false; } }, 'http://localhost') as HttpSend);
+    vi.mocked(request).mockImplementation(createHttpClient('/api', { capture: () => current ? { generation: 1, accessToken: 'synthetic', expiresAt: performance.now() + 900000 } : null, isCurrent: () => current, invalidate: () => { current = false; } }, 'http://localhost') as HttpSend);
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 describe('FE23 CT13/CT31/CT12 read boundaries', () => {

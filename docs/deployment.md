@@ -701,6 +701,48 @@ within the CT17-P6 ceiling and extension procedure. No live provisioning is auth
 |---|---|---|
 | `users` (auth) | SELECT, INSERT; UPDATE (password_hash, role, account_status) | Existing Auth consumers retained; CT12.user ordered FOR NO KEY UPDATE locks and targeted role/status writes. Email, display_name and id updates and DELETE remain prohibited. |
 
+### CT17-P6-PRIVILEGES-2026-12-07-r21 — transactional Auth email
+
+The Leader's explicit PR #360 delegation includes necessary database privileges.
+[AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026)
+adds only these V014 Auth relations; unrelated rows stay unchanged. This records
+the bounded extension, not live provisioning or deployment authority.
+
+| Relation | Privileges | Consumer and rationale |
+|---|---|---|
+| `registration_challenges` (auth) | SELECT, INSERT, DELETE; UPDATE (code_digest, issued_at, expires_at, sends, failures) | Private proof issuance/resend, failed attempts, atomic consumption and cleanup; no handle/email/deadline rewriting. |
+| `auth_email_limits` (auth) | SELECT, INSERT, DELETE; UPDATE (uses) | Fixed-window admission and expired-counter cleanup; no key/window rewriting. |
+| `auth_email_budgets` (auth) | SELECT, INSERT, DELETE; UPDATE (recovery, registration) | Durable submission reservations and old-date cleanup; no day rewriting. |
+
+## Transactional authentication email activation
+
+After protected integration and separate deployment authorization, populate the
+custody-checked VM environment file through the existing operator channel:
+
+- `SMTP_HOST=smtp.resend.com`, `SMTP_USERNAME=resend`, `SMTP_PASSWORD` from the
+  Leader-managed sending-only, domain-restricted key. Mandatory authenticated,
+  verified STARTTLS on port 587 stays fixed in code.
+- `PASSWORD_RESET_EMAIL_FROM=noreply@auth.codemastery.app`,
+  `PASSWORD_RESET_FRONTEND_ORIGIN=https://codemastery.app`, TTL `PT30M`.
+- Generate independent 32-random-byte hex `REGISTRATION_OTP_SECRET`; never reuse
+  JWT/provider secrets. Set `REGISTRATION_EMAIL_ENABLED=true` when configured.
+  Missing configuration keeps registration closed and existing login available.
+- Keep the reviewed `AUTH_EMAIL_*` limits/reserves unless separately qualifying
+  a change. Reconcile actual provider usage and other senders before activation;
+  the local ledger is not a provider quota API. Use the isolated SMTP sink for
+  synthetic/demo traffic, never Resend or a production test bypass.
+
+Preflight checks exact effective values before startup. Auth ingress limits use
+the socket peer, with bounded campus-NAT bursts; forwarding, cookie, path and
+upload boundaries remain. Limits/queues assert no production throughput guarantee.
+Perform separately authorized real-mail registration and reset smoke tests before
+claiming activation; domain/DKIM/SPF verification alone proves neither SMTP
+authentication nor receipt. Keep tracking disabled. Resend processes recipients
+and message contents; its [published policy](https://resend.com/security/gdpr/)
+states US storage and 30-day email/log retention on Free. Tokyo selects sending
+routing, not data residency. Transport TLS is not end-to-end encryption or a
+delivery guarantee; provider-account and risk decisions remain with the Leader.
+
 ## Compatibility references
 
 <a id="phase-4-release-pipeline--23-november-2026"></a>

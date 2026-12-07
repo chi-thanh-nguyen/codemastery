@@ -45,6 +45,7 @@ import com.codemastery.modules.auth.api.controller.AuthController;
 import com.codemastery.modules.auth.api.dto.AuthRequests;
 import com.codemastery.modules.auth.api.dto.UserResponse;
 import com.codemastery.modules.auth.application.service.AuthService;
+import com.codemastery.modules.auth.application.service.AuthEmailService;
 import com.codemastery.modules.auth.application.service.PasswordResetService;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailDelivery;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailMessage;
@@ -138,6 +139,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuthServiceTest {
 
     private static final UUID USER_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    private static final String CHALLENGE = "A".repeat(43), CODE = "123456";
     private static final String PASSWORD = " unit-only-passphrase ";
     private static final BCryptPasswordEncoder BCRYPT =
             new BCryptPasswordEncoder(BCryptPasswordEncoder.BCryptVersion.$2B, 14);
@@ -168,7 +170,11 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUpService() {
-        service = new AuthService(users, validator, transactionManager);
+        AuthEmailService verification = mock(AuthEmailService.class);
+        lenient().when(verification.createVerified(any(), any(), any(), any())).thenAnswer(call ->
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(tx ->
+                        ((java.util.function.Supplier<?>) call.getArgument(3)).get()));
+        service = new AuthService(users, validator, verification);
     }
 
     private void allowTransaction() {
@@ -1340,7 +1346,7 @@ class AuthServiceTest {
         @Test
         void canonicalizesIdentityCreatesOnlyActiveLearnerAndUsesExactBcryptPolicy() {
             saveSubmittedAccount();
-            User result = service.register("  LEARNER@EXAMPLE.TEST\t", PASSWORD, "  Unit Learner  ");
+            User result = service.register("  LEARNER@EXAMPLE.TEST\t", PASSWORD, "  Unit Learner  ", CHALLENGE, CODE);
             assertNotNull(result.id());
             assertEquals("learner@example.test", result.email());
             assertEquals("Unit Learner", result.displayName());
@@ -1350,7 +1356,7 @@ class AuthServiceTest {
             assertNotEquals(PASSWORD, result.passwordHash());
             assertTrue(BCRYPT.matches(PASSWORD, result.passwordHash()));
             assertFalse(BCRYPT.matches(PASSWORD.strip(), result.passwordHash()));
-            verify(users).findByEmail("learner@example.test");
+            verify(users, never()).findByEmail(any());
             verify(users).save(result);
             verify(transactionManager).commit(any());
         }
@@ -1359,13 +1365,13 @@ class AuthServiceTest {
         void acceptsOneHundredSupplementaryDisplayNameCodePoints() {
             saveSubmittedAccount();
             String name = "\uD83D\uDE00".repeat(100);
-            assertEquals(name, service.register("learner@example.test", PASSWORD, name).displayName());
+            assertEquals(name, service.register("learner@example.test", PASSWORD, name, CHALLENGE, CODE).displayName());
         }
 
         @Test
         void preservesAValidSpaceOnlyPassword() {
             saveSubmittedAccount();
-            User result = service.register("learner@example.test", " ".repeat(15), "Unit Learner");
+            User result = service.register("learner@example.test", " ".repeat(15), "Unit Learner", CHALLENGE, CODE);
             assertTrue(BCRYPT.matches(" ".repeat(15), result.passwordHash()));
         }
 
@@ -1374,7 +1380,7 @@ class AuthServiceTest {
             allowTransaction();
             User stored = account(Role.LEARNER, AccountStatus.ACTIVE);
             when(users.save(any())).thenReturn(stored);
-            assertSame(stored, service.register("learner@example.test", PASSWORD, "Unit Learner"));
+            assertSame(stored, service.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE));
         }
 
         @ParameterizedTest
@@ -1382,7 +1388,7 @@ class AuthServiceTest {
         @ValueSource(strings = {"", "learner", "name @example.test", "é@example.test", "K@example.test"})
         void rejectsInvalidOrNonAsciiEmailBeforePersistence(String email) {
             BusinessRuleException error = assertThrows(BusinessRuleException.class,
-                    () -> service.register(email, PASSWORD, "Unit Learner"));
+                    () -> service.register(email, PASSWORD, "Unit Learner", CHALLENGE, CODE));
             assertEquals(HttpStatus.BAD_REQUEST, error.getStatus());
             verifyNoInteractions(users, transactionManager);
         }
@@ -1392,14 +1398,14 @@ class AuthServiceTest {
         @ValueSource(strings = {"", "   ", "Unit\tLearner", "Unit\u0000Learner", "Unit\uD800", "Unit\uDC00"})
         void rejectsMissingBlankOrControlCharacterDisplayNames(String name) {
             assertEquals(HttpStatus.BAD_REQUEST, assertThrows(BusinessRuleException.class,
-                    () -> service.register("learner@example.test", PASSWORD, name)).getStatus());
+                    () -> service.register("learner@example.test", PASSWORD, name, CHALLENGE, CODE)).getStatus());
             verifyNoInteractions(users, transactionManager);
         }
 
         @Test
         void rejectsOneHundredAndOneDisplayNameCodePoints() {
             assertThrows(BusinessRuleException.class,
-                    () -> service.register("learner@example.test", PASSWORD, "\uD83D\uDE00".repeat(101)));
+                    () -> service.register("learner@example.test", PASSWORD, "\uD83D\uDE00".repeat(101), CHALLENGE, CODE));
             verifyNoInteractions(users, transactionManager);
         }
 
@@ -1413,17 +1419,16 @@ class AuthServiceTest {
         @MethodSource("invalidPasswords")
         void rejectsInvalidPasswordsBeforePersistence(String password) {
             assertEquals(HttpStatus.BAD_REQUEST, assertThrows(BusinessRuleException.class,
-                    () -> service.register("learner@example.test", password, "Unit Learner")).getStatus());
+                    () -> service.register("learner@example.test", password, "Unit Learner", CHALLENGE, CODE)).getStatus());
             verifyNoInteractions(users, transactionManager);
         }
 
         @Test
-        void rejectsAnAlreadyRegisteredCanonicalEmail() {
-            when(users.findByEmail("learner@example.test")).thenReturn(Optional.of(account(Role.LEARNER, AccountStatus.ACTIVE)));
-            assertEquals(HttpStatus.CONFLICT, assertThrows(BusinessRuleException.class,
-                    () -> service.register("LEARNER@EXAMPLE.TEST", PASSWORD, "Unit Learner")).getStatus());
-            verify(users, never()).save(any());
-            verifyNoInteractions(transactionManager);
+        void registrationDoesNotProbeAccountExistenceBeforeProof() {
+            saveSubmittedAccount();
+            service.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE);
+            verify(users, never()).findByEmail(any());
+            verify(users).save(any());
         }
 
         @Test
@@ -1431,7 +1436,7 @@ class AuthServiceTest {
             allowTransaction();
             when(users.save(any())).thenThrow(constraintFailure("uq_users_email", "23505"));
             assertEquals(HttpStatus.CONFLICT, assertThrows(BusinessRuleException.class,
-                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner")).getStatus());
+                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE)).getStatus());
             verify(transactionManager).rollback(any());
         }
 
@@ -1440,7 +1445,7 @@ class AuthServiceTest {
             saveSubmittedAccount();
             doThrow(constraintFailure("uq_users_email", "23505")).when(transactionManager).commit(any());
             assertEquals(HttpStatus.CONFLICT, assertThrows(BusinessRuleException.class,
-                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner")).getStatus());
+                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE)).getStatus());
         }
 
         static Stream<Arguments> unrelatedConstraints() {
@@ -1455,7 +1460,7 @@ class AuthServiceTest {
             RuntimeException failure = constraintFailure(name, state);
             when(users.save(any())).thenThrow(failure);
             assertSame(failure, assertThrows(DataIntegrityViolationException.class,
-                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner")));
+                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE)));
         }
     }
 
@@ -1800,18 +1805,18 @@ class AuthServiceTest {
             resets = mock(PasswordResetService.class);
             mvc = MockMvcBuilders.standaloneSetup(new AuthController(application, mock(JwtTokenProvider.class),
                             resets, mock(RefreshSessionService.class),
-                            new RefreshCookieSecurity(new AppConfig.CorsSettings(List.of("http://localhost:5173")))))
+                            new RefreshCookieSecurity(new AppConfig.CorsSettings(List.of("http://localhost:5173"))), mock(AuthEmailService.class)))
                     .setControllerAdvice(new GlobalExceptionHandler(), new AuthController.RegistrationCacheAdvice())
                     .setValidator(new SpringValidatorAdapter(validator)).build();
         }
 
         private String registrationJson(String email, String password, String name) {
-            return JSON.writeValueAsString(Map.of("email", email, "password", password, "displayName", name));
+            return JSON.writeValueAsString(Map.of("email", email, "password", password, "displayName", name, "challenge", CHALLENGE, "code", CODE));
         }
 
         @Test
         void registrationBindingReturnsOnlyTheApprovedPublicShapeAndDoesNotIssueAToken() throws Exception {
-            when(application.register("learner@example.test", PASSWORD, "Unit Learner"))
+            when(application.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE))
                     .thenReturn(account(Role.LEARNER, AccountStatus.ACTIVE));
             mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                             .content(registrationJson(" LEARNER@EXAMPLE.TEST ", PASSWORD, " Unit Learner ")))
@@ -2001,7 +2006,7 @@ class AuthServiceTest {
 
         @Test
         void conflictUsesSharedSafe409AndNoStore() throws Exception {
-            when(application.register("learner@example.test", PASSWORD, "Unit Learner"))
+            when(application.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE))
                     .thenThrow(new BusinessRuleException(HttpStatus.CONFLICT, "Synthetic confidential SQL details"));
             mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                             .content(registrationJson("learner@example.test", PASSWORD, "Unit Learner")))
@@ -2012,7 +2017,7 @@ class AuthServiceTest {
 
         @Test
         void unexpectedFailureDoesNotDiscloseThePasswordOrPersistenceDetails() throws Exception {
-            when(application.register("learner@example.test", PASSWORD, "Unit Learner"))
+            when(application.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE))
                     .thenThrow(new DataAccessResourceFailureException("Synthetic confidential storage error"));
             mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                             .content(registrationJson("learner@example.test", PASSWORD, "Unit Learner")))
@@ -2028,7 +2033,7 @@ class AuthServiceTest {
             assertEquals("short", input.password());
             assertTrue(validator.validate(input).isEmpty());
             assertFalse(input.toString().contains("short"));
-            assertFalse(new AuthRequests.RegisterRequest("learner@example.test", PASSWORD, "Unit Learner")
+            assertFalse(new AuthRequests.RegisterRequest("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE)
                     .toString().contains(PASSWORD));
         }
 

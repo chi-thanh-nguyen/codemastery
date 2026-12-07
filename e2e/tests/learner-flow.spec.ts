@@ -1,3 +1,4 @@
+import { mailbox } from '../fixtures/mailbox';
 /**
  * Group A authentication, learner and Administrator reporting journeys through the real frontend, REST API and PostgreSQL.
  * Runs against the disposable stack from fixtures/local-stack.ts (or E2E_BASE_URL).
@@ -257,13 +258,17 @@ test.describe('public landing and Learner start', () => {
         await page.clock.fastForward('15:05');
         await expect(page).toHaveURL(/\/login$/);
         await expect(page.getByRole('status').filter({ hasText: 'Your session ended. Sign in again to continue.' })).toBeVisible();
-        // Shown once: leaving and returning to Sign in does not repeat it. (Signing in again here would
-        // compare the server's real-time token with the fast-forwarded browser clock, so it is not attempted.)
-        await page.getByRole('link', { name: 'Browse courses' }).click();
-        await expect(page).toHaveURL(/\/courses$/);
+        // Shown once: leaving and returning to Sign in does not repeat it.
+        await page.getByRole('link', { name: 'CodeMastery home', exact: true }).click();
+        await expect(page).toHaveURL(new RegExp('/$'));
         await page.getByRole('link', { name: 'Sign in', exact: true }).first().click();
         await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
         await expect(page.getByText('Your session ended')).toHaveCount(0);
+        // A fresh server token remains usable after the device clock has advanced.
+        await page.locator('#login-email').fill(learner.email);
+        await page.locator('#login-password').fill(learner.password);
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await expect(page).toHaveURL(/\/profile$/);
     });
 });
 
@@ -277,18 +282,23 @@ test.describe('accounts and sessions', () => {
         await page.locator('#register-password').fill('short');
         await expect(page.getByRole('list', { name: 'Password rules' })).toBeVisible();
         await page.locator('#register-confirm').fill('short');
-        await page.getByRole('button', { name: 'Create account', exact: true }).click();
+        await page.getByRole('button', { name: 'Send verification code', exact: true }).click();
         await expect(page).toHaveURL(/\/register$/);
         await expect(page.locator('#register-password')).toHaveAttribute('aria-invalid', 'true');
 
         await page.locator('#register-password').fill(account.password);
         await page.locator('#register-confirm').fill(account.password);
-        await page.getByRole('button', { name: 'Create account', exact: true }).click();
+        await page.getByRole('button', { name: 'Send verification code', exact: true }).click();
+        const codeMail = await mailbox(account.email, 'Verify your CodeMastery email');
+        const code = codeMail.text.match(/code is: ([0-9]{6})/)?.[1];
+        if (!code) throw new Error('Verification code missing from isolated mailbox');
+        await page.locator('#register-code').fill(code);
+        await page.getByRole('button', { name: 'Verify and create account', exact: true }).click();
         await expect(page.getByText('Account created. Sign in to continue.')).toBeVisible();
 
         // The same email cannot be registered twice; the API answers without creating a second account.
-        const duplicate = await page.request.post(new URL('/api/auth/register', target.api).href, { data: account });
-        expect(duplicate.status()).toBe(409);
+        const duplicate = await page.request.post(new URL('/api/auth/register', target.api).href, { data: { ...account, challenge: 'A'.repeat(43), code: '123456' } });
+        expect(duplicate.status()).toBe(400);
 
         await signIn(page, account);
         const stored = await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length, cookie: document.cookie }));
@@ -348,7 +358,7 @@ test.describe('accounts and sessions', () => {
         await attacker.goto(new URL('/courses', other).href);
         for (const operation of ['refresh', 'logout']) {
             await attacker.evaluate(async (url) => { await fetch(url, { method: 'POST', credentials: 'include', mode: 'no-cors' }).catch(() => undefined); },
-                new URL(`/api/auth/${operation}`, target.api).href);
+                new URL(`/api/auth/${operation}`, target.browserApi).href);
         }
         await expect.poll(() => ['/api/auth/refresh', '/api/auth/logout'].every((path) => answers.some((answer) => answer.path === path))).toBe(true);
         expect(answers.every((answer) => answer.status === 403), JSON.stringify(answers)).toBe(true);
@@ -385,7 +395,7 @@ test.describe('accounts and sessions', () => {
         // Server side: the sign-out then revoked the session and deleted the cookie.
         await expect.poll(async () => (await context.cookies()).length).toBe(0);
         const status = await other.evaluate(async (url) => (await fetch(url, { method: 'POST', credentials: 'include' })).status,
-            new URL('/api/auth/refresh', target.api).href);
+            new URL('/api/auth/refresh', target.browserApi).href);
         expect(status).toBe(401);
         await other.close();
     });
@@ -420,7 +430,7 @@ test.describe('accounts and sessions', () => {
         expect(await page.evaluate(() => typeof navigator.locks?.request)).toBe('function');
         // A second real sign-in through this context's API client replaces the shared cookie with a
         // new session (no broadcast), so the tab's next renewal genuinely returns another sid.
-        const replaced = await page.request.post(new URL('/api/auth/login', target.api).href,
+        const replaced = await page.request.post(new URL('/api/auth/login', target.browserApi).href,
             { headers: { Origin: new URL(target.base).origin }, data: { email: learner.email, password: learner.password } });
         expect(replaced.status()).toBe(200);
         const logins: string[] = [];
@@ -555,7 +565,7 @@ test.describe('accounts and sessions', () => {
         await expect(page.getByText("You're signed in as an Instructor. This page is for learners.")).toBeVisible();
 
         // Backend authorization is independent of the hidden link and the route guard.
-        const login = await page.request.post(new URL('/api/auth/login', target.api).href, { data: { email: instructor!.email, password: instructor!.password } });
+        const login = await page.request.post(new URL('/api/auth/login', target.browserApi).href, { data: { email: instructor!.email, password: instructor!.password } });
         const token = (await login.json()).accessToken as string;
         const denied = await page.request.put(new URL(`/api/courses/${fixture.primary}/membership`, target.api).href, { headers: { Authorization: `Bearer ${token}` } });
         expect(denied.status()).toBe(403);

@@ -6,6 +6,19 @@ Runtime custody, privilege ceilings and storage mechanism contracts. The deploym
 
 ## Decision and revision map
 
+### CT17-P6 r21 — transactional Auth email (7 December 2026)
+
+Under the Leader's explicit PR #360 implementation/contract delegation,
+[AUTH-EMAIL-2026-12-07-r1](authentication.md#transactional-authentication-email--7-december-2026)
+extends the runtime matrix only for V014's three Auth technical tables. Exact
+SELECT/INSERT/DELETE and restricted UPDATE rows are owned by the
+[deployment matrix](../deployment.md#transactional-authentication-email-activation)
+and enforced by `deploy.sh`; no TRUNCATE, DDL, grant or ownership authority is
+added. Predecessor migration admission remains fail-closed, with missing V014
+tables allowed only during pre-migration provisioning, never complete verification.
+Unaffected grants and protected integration/deployment gates remain effective;
+this records delegated scope rather than independent acceptance.
+
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
 | [001-modular-monolith-module-boundaries.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |

@@ -10,7 +10,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 
 let fetcher: ReturnType<typeof vi.fn>, unbind: () => void, generation: number, invalidate: ReturnType<typeof vi.fn<(generation: number) => void>>;
 beforeEach(() => {
     generation = 1; invalidate = vi.fn(); fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher); vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
-    unbind = bindAuthSession({ capture: () => ({ generation, accessToken: 'synthetic', expiresAt: Date.now() + 60000 }), isCurrent: (value) => value === generation, invalidate: (value) => { invalidate(value); } });
+    unbind = bindAuthSession({ capture: () => ({ generation, accessToken: 'synthetic', expiresAt: performance.now() + 60000 }), isCurrent: (value) => value === generation, invalidate: (value) => { invalidate(value); } });
 });
 afterEach(() => { unbind(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 

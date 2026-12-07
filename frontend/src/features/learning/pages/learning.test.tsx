@@ -528,7 +528,7 @@ it.each([403,404])('FE09 post-completion late canonical %s survives a transient 
     const download=deferred<Awaited<ReturnType<typeof api.b5DownloadMaterialFile>>>();vi.mocked(api.b5DownloadMaterialFile).mockReturnValue(download.promise);await click('Download Slides');
     const late=deferred<Response>();vi.stubGlobal('fetch',vi.fn().mockReturnValue(late.promise));
     const send=transport.createHttpClient('https://api.test',{
-        capture:()=>({generation:1,accessToken:'synthetic-session',expiresAt:Date.now()+10000}),isCurrent:g=>g===generation,invalidate:vi.fn(),
+        capture:()=>({generation:1,accessToken:'synthetic-session',expiresAt:performance.now()+10000}),isCurrent:g=>g===generation,invalidate:vi.fn(),
     });
     vi.spyOn(transport,'request').mockImplementation(send);
     const real=await vi.importActual<typeof api>('../api/learningApi');let delivered:unknown;

@@ -31,7 +31,7 @@ const id = '00000000-0000-4000-8000-000000000001';
 const encode = (value: unknown) => btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 function loginResponse(name = 'Person A', role = 'Learner') {
     const iat = Math.floor(Date.now() / 1000);
-    return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, iss: 'codemastery', aud: 'codemastery-api', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id, displayName: name, role } };
+    return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, iss: 'codemastery', aud: 'codemastery-api', sid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id, displayName: name, role } };
 }
 const course = { id, title: 'Course details', description: 'Programming foundations', instructorId: id, instructorDisplayName: 'Instructor Demo' };
 const page = { content: [course], page: 0, size: 20, totalElements: 1, totalPages: 1 };
@@ -164,7 +164,7 @@ describe('real declarative routing and Profile', () => {
     });
     it.each(['timer', 'pageshow'])('expiry via %s removes active Profile before redirect', async (mode) => {
         await mount('/courses'); await login(); await go('/profile');
-        if (mode === 'timer') await act(async () => vi.advanceTimersByTime(900000)); else { vi.setSystemTime(new Date(Date.now() + 900000)); await act(async () => window.dispatchEvent(new Event('pageshow'))); }
+        if (mode === 'timer') await act(async () => vi.advanceTimersByTime(900000)); else { vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 900000); await act(async () => window.dispatchEvent(new Event('pageshow'))); }
         expect(location.pathname).toBe('/login'); expect(host.querySelector('dl')).toBeNull(); expect(host.textContent).not.toContain('Person A'); await formLogin('Person B'); expect(location.pathname).toBe('/profile');
     });
     it('eligible current 401 removes Profile; public 401 does not remove it', async () => {

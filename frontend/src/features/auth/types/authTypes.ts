@@ -2,7 +2,8 @@ import { ApiError, formFailure, isRecord, protocolError } from '../../../shared/
 
 export type UserRole = 'Learner' | 'Instructor' | 'Administrator';
 export interface PublicUser { id: string; displayName: string; role: UserRole }
-export interface RegisterRequest { email: string; password: string; displayName: string }
+export interface RegistrationDetails { email: string; password: string; displayName: string }
+export interface RegisterRequest extends RegistrationDetails { challenge: string; code: string }
 export interface LoginRequest { email: string; password: string }
 export interface LoginResponse { accessToken: string; tokenType: 'Bearer'; expiresIn: 900; user: PublicUser }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -69,10 +70,19 @@ export function canonicalDisplayName(value: string) {
     }
     return displayName;
 }
-export function registrationInput(payload: RegisterRequest): RegisterRequest {
+export function registrationInput(payload: RegistrationDetails): RegistrationDetails {
     const email = canonicalEmail(payload.email), displayName = canonicalDisplayName(payload.displayName);
     checkPassword(payload.password);
     return { email, displayName, password: payload.password };
+}
+
+export interface RegistrationEmailResponse { message: string; challenge: string; retryAfterSeconds: 60 }
+export const registrationEmailMessage = 'If registration is available, a verification code will be sent. Check your inbox.';
+export function decodeRegistrationEmail(value: unknown): RegistrationEmailResponse {
+    if (!isRecord(value) || !exactKeys(value, ['message', 'challenge', 'retryAfterSeconds'])
+        || value.message !== registrationEmailMessage || value.retryAfterSeconds !== 60
+        || typeof value.challenge !== 'string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value.challenge)) throw protocolError();
+    return { message: registrationEmailMessage, challenge: value.challenge, retryAfterSeconds: 60 };
 }
 export function loginInput(payload: LoginRequest): LoginRequest {
     return { email: canonicalEmail(payload.email), password: payload.password };
@@ -80,7 +90,7 @@ export function loginInput(payload: LoginRequest): LoginRequest {
 
 /** Presentation only: operation-specific, code-owned feedback; never expose server diagnostics. */
 export function authenticationFailure(error: unknown, operation: 'login' | 'register') {
-    const failure = formFailure(error, operation === 'login' ? ['email', 'password'] : ['email', 'password', 'displayName', 'confirmPassword']);
+    const failure = formFailure(error, operation === 'login' ? ['email', 'password'] : ['email', 'password', 'displayName', 'confirmPassword', 'code']);
     if (!(error instanceof ApiError)) return { ...failure, message: 'The request could not be completed. Please try again.' };
     if (error.kind === 'network') return { message: "We couldn't reach CodeMastery. Check your connection and try again.", fields: {} };
     if (error.kind !== 'http') return failure;
@@ -118,20 +128,29 @@ function jwtPart(value: string): unknown {
     const bytes = Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), (char) => char.charCodeAt(0));
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 }
-/** Browser parsing only checks representation/expiry; it does not verify signatures or authorize operations. */
-export function loginExpiresAt(response: LoginResponse, receivedAt: number): number {
+// Private response timing never enters the DTO, browser storage, URLs or telemetry.
+const loginDeadlines = new WeakMap<LoginResponse, number>();
+/** Browser parsing checks the fixed profile; only the backend validates JWT wall-clock claims. */
+function loginLifetime(response: LoginResponse): number {
     const parts = response.accessToken.split('.');
     if (parts.length !== 3 || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(parts[2])) throw protocolError();
     const header = jwtPart(parts[0]), claims = jwtPart(parts[1]);
     if (!isRecord(header) || header.alg !== 'HS256' || header.typ !== 'JWT' || !isRecord(claims) ||
+        typeof claims.sid !== 'string' || !uuid.test(claims.sid) || claims.sid !== claims.sid.toLowerCase() ||
         claims.iss !== 'codemastery' || !(claims.aud === 'codemastery-api' ||
             Array.isArray(claims.aud) && claims.aud.every((entry) => typeof entry === 'string') && claims.aud.includes('codemastery-api')) ||
         typeof claims.sub !== 'string' || !uuid.test(claims.sub) || claims.sub.toLowerCase() !== response.user.id.toLowerCase() ||
         !Number.isSafeInteger(claims.iat) || !Number.isSafeInteger(claims.exp) ||
-        (claims.iat as number) > receivedAt / 1000 || (claims.exp as number) - (claims.iat as number) !== 900) throw protocolError();
-    const expiry = Math.min(receivedAt + response.expiresIn * 1000, (claims.exp as number) * 1000);
-    if (expiry <= receivedAt) throw protocolError();
-    return expiry;
+        (claims.iat as number) < 0 || (claims.exp as number) - (claims.iat as number) !== 900) throw protocolError();
+    // The issuer truncates iat to whole seconds. Deduct that precision unit and
+    // anchor before dispatch, so network/body/coordination delays never extend the grant.
+    return (Math.min(response.expiresIn, (claims.exp as number) - (claims.iat as number)) - 1) * 1000;
+}
+/** Keep the private request deadline in its original monotonic coordinate for the entire session. */
+export function loginDeadline(response: LoginResponse): number {
+    const deadline = loginDeadlines.get(response) ?? -Infinity;
+    if (!Number.isFinite(deadline) || deadline <= performance.now()) throw protocolError();
+    return deadline;
 }
 /**
  * The access token's refresh-session claim (`sid`, ADR014 §3), decoded only so the provider can
@@ -143,12 +162,14 @@ export function accessSessionId(accessToken: string): string | null {
         return isRecord(claims) && typeof claims.sid === 'string' && uuid.test(claims.sid) ? claims.sid.toLowerCase() : null;
     } catch { return null; }
 }
-export function decodeLoginResponse(value: unknown): LoginResponse {
+export function decodeLoginResponse(value: unknown, requestedAt = performance.now()): LoginResponse {
     if (!isRecord(value) || !exactKeys(value, ['accessToken', 'tokenType', 'expiresIn', 'user']) ||
         typeof value.accessToken !== 'string' || value.tokenType !== 'Bearer' || value.expiresIn !== 900) throw protocolError();
     const response: LoginResponse = { accessToken: value.accessToken, tokenType: 'Bearer', expiresIn: 900, user: decodePublicUser(value.user) };
-    loginExpiresAt(response, Date.now());
-    return response;
+    if (!Number.isFinite(requestedAt) || requestedAt > performance.now()) throw protocolError();
+    loginDeadlines.set(response, requestedAt + loginLifetime(response));
+    loginDeadline(response);
+    return Object.freeze(response);
 }
 export interface PasswordResetRequestPayload { email: string }
 export interface PasswordResetConfirmPayload { token: string; password: string }

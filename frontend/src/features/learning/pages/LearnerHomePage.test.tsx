@@ -49,7 +49,7 @@ beforeEach(() => {
         ['/api/me/notifications/unread-count', () => json({ unreadCount: 0 })],
     ]);
     fetcher = vi.fn((url: string) => handlers.get(new URL(url).pathname)?.(new URL(url)) ?? json({}, 500)); vi.stubGlobal('fetch', fetcher);
-    unbind = bindAuthSession({ capture: () => ({ generation, accessToken: 'synthetic', expiresAt: Date.now() + 100000 }), isCurrent: g => auth.isCurrent(g), invalidate: vi.fn() });
+    unbind = bindAuthSession({ capture: () => ({ generation, accessToken: 'synthetic', expiresAt: performance.now() + 100000 }), isCurrent: g => auth.isCurrent(g), invalidate: vi.fn() });
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('1200') ? wide : false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }));
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);

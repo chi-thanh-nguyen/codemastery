@@ -10,7 +10,7 @@ let fetcher: ReturnType<typeof vi.fn>, unbind: () => void, invalidate: ReturnTyp
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 beforeEach(() => {
     vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080'); fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher); invalidate = vi.fn<(generation: number) => void>();
-    unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-test-credential', expiresAt: Date.now() + 10000 }), isCurrent: (generation) => generation === 1, invalidate });
+    unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-test-credential', expiresAt: performance.now() + 10000 }), isCurrent: (generation) => generation === 1, invalidate });
 });
 afterEach(() => { unbind(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 it.each([[getCourseMembership, 'GET'], [enrollInCourse, 'PUT'], [leaveCourse, 'DELETE']] as const)('uses the approved authenticated singleton with %s', async (operation, method) => {
@@ -36,7 +36,7 @@ it('invalidates only current authenticated 401 and preserves a session after 403
     fetcher.mockResolvedValueOnce(json(null, 401)); await expect(enrollInCourse(id)).rejects.toMatchObject({ status: 401 }); expect(invalidate).toHaveBeenCalledWith(1, 'synthetic-test-credential');
 });
 it('does not send after expiry or publish a cancelled response', async () => {
-    unbind(); unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic', expiresAt: Date.now() - 1 }), isCurrent: () => true, invalidate });
+    unbind(); unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic', expiresAt: performance.now() - 1 }), isCurrent: () => true, invalidate });
     await expect(enrollInCourse(id)).rejects.toMatchObject({ kind: 'cancelled' }); expect(fetcher).not.toHaveBeenCalled();
     await expect(getCourseMembership(id, { isCurrent: () => false })).rejects.toMatchObject({ kind: 'cancelled' });
 });

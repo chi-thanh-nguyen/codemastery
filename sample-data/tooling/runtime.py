@@ -389,7 +389,7 @@ class Provisioner:
         if identity_file.exists():
             # An image file is a non-secret build artifact, never an instruction or cleanup target.
             identity_file.unlink()
-        context = REPO / ("infrastructure/postgres" if component == "postgres" else component)
+        context = REPO / ({"postgres": "infrastructure/postgres", "smtp": "infrastructure/testing/auth-email"}.get(component, component))
         self.docker(["build", "--iidfile", str(identity_file), *build_args, str(context)],
                     timeout=1800, label=component + " image build")
         identity = identity_file.read_text().strip()
@@ -446,7 +446,13 @@ class Provisioner:
             "MINIO_ROOT_PASSWORD": password(root, "service/minio-root"),
             "STORAGE_ACCESS_KEY": "sd05app" + self.state["run"][-12:],
             "STORAGE_SECRET_KEY": password(root, "service/minio-app"), "STORAGE_BUCKET": "codemastery-sd05",
-            "STORAGE_REGION": "us-east-1", **SCHEDULERS}
+            "STORAGE_REGION": "us-east-1", **SCHEDULERS,
+            "REGISTRATION_EMAIL_ENABLED": "true",
+            "REGISTRATION_OTP_SECRET": hmac.new(base64.b64decode(root), b"service/registration-otp", hashlib.sha256).hexdigest(),
+            "SMTP_HOST": "smtp", "SMTP_USERNAME": "synthetic", "SMTP_PASSWORD": password(root, "service/smtp"),
+            "PASSWORD_RESET_EMAIL_FROM": "auth@example.test", "PASSWORD_RESET_FRONTEND_ORIGIN": "https://codemastery.test",
+            "AUTH_EMAIL_DAILY_LIMIT": "100000", "AUTH_EMAIL_MONTHLY_LIMIT": "10000000",
+            "AUTH_EMAIL_RECOVERY_DAILY_RESERVE": "1000", "AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE": "10000"}
 
     def psql(self, sql, *, extra=None, timeout=180):
         self.owned("postgres", running=True)
@@ -476,6 +482,10 @@ class Provisioner:
             ["--network-alias", "postgres", *chain.from_iterable(("-e", key) for key in ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"))],
             extra=values)
         self.wait("PostgreSQL", lambda: self.psql("SELECT 1;\n") == "1")
+        self.create_container("smtp", self.image("smtp"),
+            ["--network-alias", "smtp", "-e", "SMTP_USERNAME", "-e", "SMTP_PASSWORD"], extra=values)
+        self.wait("Isolated SMTP", lambda: self.docker(["exec", self.owned("smtp", running=True)["Id"],
+            "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8025/certificate',timeout=3).read()"] ) is not None)
         config = json.loads(self.docker(["compose", "--env-file", "/dev/null", "-f",
              str(REPO / "infrastructure/docker-compose.yml"), "config", "--format", "json"], extra=values))
         storage, initializer = config["services"]["minio"], config["services"]["minio-init"]
@@ -501,7 +511,13 @@ class Provisioner:
                        "STORAGE_PATH_STYLE_ACCESS": "true", "CORS_ALLOWED_ORIGINS": "http://127.0.0.1:" + str(self.state["frontend_port"]),
                        "MAX_UPLOAD_SIZE": "1MB", "SERVER_PORT": "8080"})
         backend = self.create_container("backend", self.image("backend"),
-            ["--network-alias", "backend", "-p", "127.0.0.1::8080", *chain.from_iterable(("-e", key) for key in values)], extra=values)
+            ["--network-alias", "backend", "-p", "127.0.0.1::8080", *chain.from_iterable(("-e", key) for key in values), "--entrypoint", "sh"], extra=values,
+            tail=["-ec", "attempt=0; while [ ! -s /tmp/smtp.pem ]; do attempt=$((attempt+1)); [ \"$attempt\" -lt 300 ] || exit 1; sleep 0.1; done; rm -f /tmp/smtp.p12; "
+                  "keytool -importcert -noprompt -alias smtp -file /tmp/smtp.pem -keystore /tmp/smtp.p12 -storepass changeit >/dev/null 2>&1; "
+                  "exec java -Djavax.net.ssl.trustStore=/tmp/smtp.p12 -Djavax.net.ssl.trustStorePassword=changeit -jar /app/codemastery-backend.jar"])
+        certificate = self.docker(["exec", self.owned("smtp", running=True)["Id"], "python3", "-c",
+            "import urllib.request,sys; sys.stdout.buffer.write(urllib.request.urlopen('http://127.0.0.1:8025/certificate',timeout=5).read())"])
+        self.docker(["exec", "-i", backend["Id"], "sh", "-c", "cat > /tmp/smtp.pem"], data=certificate.encode(), label="Owned SMTP certificate installation")
         bindings = backend["NetworkSettings"]["Ports"]["8080/tcp"]
         if len(bindings) != 1 or bindings[0]["HostIp"] != "127.0.0.1":
             raise Refused("Backend is not bound exclusively to loopback.")
@@ -1371,13 +1387,53 @@ done
                 "password": password(self.credentials["root"], actor)}, authenticated=False)
             return {"id": response["user"]["id"]} if status == 200 else None
 
+        proof = {}
+        previous = self.state["journal"].get("auth/registration", {})
+        if previous.get("state") not in ("pending", "done"):
+            proof = self.registration_proof(email)
         registered = self.mutate("auth/registration", "POST", "/api/auth/register", actor,
-            {"email": email, "password": password(self.credentials["root"], actor), "displayName": "Showcase Registration Learner"},
+            {"email": email, "password": password(self.credentials["root"], actor), "displayName": "Showcase Registration Learner", **proof},
             authenticated=False, reconcile=recover_registration)
         if not registered.get("id"):
             raise Refused("Registration did not yield a verified account identity.")
         self.state["phases"]["api_registered_learners"] = 1
         self.save()
+
+    def registration_proof(self, email):
+        self.require_active()
+        operation = "auth/registration-email"
+        previous = self.state["journal"].get(operation, {})
+        if previous.get("state") in ("pending", "done"):
+            raise Refused("Registration email outcome/proof is not replayable; inspect retained journal or clean up the owned installation.")
+
+        def read_messages(after=0):
+            sink = self.owned("smtp", running=True)["Id"]
+            program = ("import sys,urllib.request; data=sys.stdin.buffer.read(); "
+                "r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8025/mailbox',data=data,"
+                "headers={'Content-Type':'application/json'}),timeout=5); sys.stdout.buffer.write(r.read())")
+            return json.loads(self.docker(["exec", "-i", sink, "python3", "-c", program],
+                data=json.dumps({"email": email, "after": after}).encode(), label="Owned synthetic mailbox read"))
+
+        before = read_messages()
+        after = max((message["id"] for message in before), default=0)
+        self.state["journal"][operation] = {"state": "pending", "method": "POST", "path": "/api/auth/registration-email-requests"}
+        self.save()
+        status, challenge, _ = self.request("POST", "/api/auth/registration-email-requests",
+            body={"email": email}, authenticated=False)
+        if status != 202 or not isinstance(challenge, dict) or not isinstance(challenge.get("challenge"), str):
+            raise Refused("Registration email admission failed; journal retained and no unverified fallback.")
+        # The private handle and OTP stay in this call's memory, never the durable journal.
+        self.state["journal"][operation] = {"state": "done", "result": {"acknowledged": True}}
+        self.save()
+        received = []
+        def receive_code():
+            for message in reversed(read_messages(after)):
+                found = re.search(r"code is: ([0-9]{6})", message.get("text", ""))
+                if message["id"] > after and found:
+                    received.append(found.group(1)); return True
+            return False
+        self.wait("Registration email", receive_code, timeout=30)
+        return {"challenge": challenge["challenge"], "code": received[-1]}
 
     def require_safe_denial(self, method, path, expected, actor=None, **kwargs):
         status, body, headers = self.request(method, path, actor, **kwargs)
@@ -1650,7 +1706,7 @@ done
         writers_unresolved = shutdown_failed or unsettled_starts or any(
             role in unsettled or role in invalid for role in ("frontend", "backend", "initializer"))
         if not writers_unresolved:
-            for role in ("minio", "postgres"):
+            for role in ("smtp", "minio", "postgres"):
                 if role in validated:
                     try:
                         item = self.owned(role)
@@ -1665,7 +1721,7 @@ done
             raise Refused("Installation retired; resource removal refused because creation, ownership, start outcome or writer shutdown "
                           "is unresolved. Reconcile and retry cleanup; no resources were adopted or removed.")
         # Every remaining inventory entry is positively owned before any removal.
-        for role in ("frontend", "backend", "initializer", "storage-verifier", "minio", "postgres"):
+        for role in ("frontend", "backend", "initializer", "storage-verifier", "smtp", "minio", "postgres"):
             record = resources.get(role)
             if not record or record.get("state") == "removed":
                 continue

@@ -101,6 +101,14 @@ verify_role_separation >/dev/null
 echo "  verify_role_separation: PASS (exact matrix)"
 
 echo "== approved operations succeed as the runtime role"
+probe "registration challenges: insert, resend, failed attempts, lock, consume" ok "INSERT INTO public.registration_challenges VALUES (decode(repeat('ab',32),'hex'),'fixture@example.test',decode(repeat('cd',32),'hex'),now(),now(),now()+interval '10 minutes',now()+interval '30 minutes',1,0); SELECT handle_digest FROM public.registration_challenges FOR UPDATE SKIP LOCKED; UPDATE public.registration_challenges SET code_digest=code_digest,issued_at=issued_at,expires_at=expires_at,sends=2,failures=1; DELETE FROM public.registration_challenges;"
+probe "Auth email admission counters: UPSERT, read and cleanup" ok "INSERT INTO public.auth_email_limits VALUES (decode(repeat('ab',32),'hex'),now(),1) ON CONFLICT (key_digest,window_at) DO UPDATE SET uses=auth_email_limits.uses+1; SELECT * FROM public.auth_email_limits FOR UPDATE SKIP LOCKED; DELETE FROM public.auth_email_limits;"
+probe "Auth email budgets: reserve, read and cleanup" ok "INSERT INTO public.auth_email_budgets VALUES (current_date,1,1); SELECT * FROM public.auth_email_budgets; UPDATE public.auth_email_budgets SET recovery=recovery+1,registration=registration+1; DELETE FROM public.auth_email_budgets;"
+probe "registration challenge ownership/deadline immutable to runtime" 42501 "UPDATE public.registration_challenges SET email=email,handle_digest=handle_digest,deadline_at=deadline_at WHERE false;"
+probe "admission counter identity immutable to runtime" 42501 "UPDATE public.auth_email_limits SET key_digest=key_digest,window_at=window_at WHERE false;"
+probe "quota date immutable to runtime" 42501 "UPDATE public.auth_email_budgets SET day=day WHERE false;"
+probe "Auth email tables cannot be truncated" 42501 "TRUNCATE public.registration_challenges,public.auth_email_limits,public.auth_email_budgets;"
+
 admin <<'SQL'
 INSERT INTO public.users VALUES ('00000000-0000-0000-0000-0000000000a1','instructor@example.test','x','Instructor','instructor','active');
 INSERT INTO public.courses VALUES ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000a1','Course','D',NULL,'published',false,NULL),
@@ -584,7 +592,7 @@ as_mig <<<"ALTER TABLE public.notifications RENAME COLUMN destination_kind TO de
 expect_failure "V010 recorded but its destination column absent" "columns differ from the reviewed matrix on public.notifications" provision_db_roles
 as_mig <<<"ALTER TABLE public.notifications RENAME COLUMN destination_kind_drift TO destination_kind;"
 provision_db_roles >/dev/null
-echo "== V011 and V012 restarts defer only typed activity; V013 completes the matrix"
+echo "== V011 and V012 defer typed activity; V013 defers Auth email tables until V014"
 migrate_to 11
 [[ "$(runtime_deferred_columns present)" == "ARRAY['notifications:notification_type']::text[]" ]]
 provision_db_roles >/dev/null
@@ -594,21 +602,24 @@ provision_db_roles >/dev/null; verify_runtime_privileges present >/dev/null
 expect_failure "complete verification on V012" "columns differ from the reviewed matrix on public.notifications" verify_runtime_privileges complete
 migrate_to 13
 [[ "$(runtime_deferred_columns present)" == "ARRAY[]::text[]" ]]
+provision_db_roles >/dev/null; verify_runtime_privileges present >/dev/null
+expect_failure "complete verification on V013" "missing reviewed table public.auth_email_budgets" verify_runtime_privileges complete
+migrate_to 14
 harden_after_migration
 verify_role_separation >/dev/null; verify_runtime_privileges complete >/dev/null
 before="$(acl_snapshot)"
 provision_db_roles >/dev/null; harden_after_migration; verify_role_separation >/dev/null
-[[ "$(acl_snapshot)" == "$before" ]] || { echo "ACL changed on repeated V013 provisioning" >&2; exit 1; }
+[[ "$(acl_snapshot)" == "$before" ]] || { echo "ACL changed on repeated V014 provisioning" >&2; exit 1; }
 as_mig <<<"ALTER TABLE public.notifications DROP COLUMN destination_quiz_id;"
 expect_failure "V013 recorded but Quiz context column dropped" "columns differ from the reviewed matrix on public.notifications" provision_db_roles
-echo 'UPGRADE_TESTS_PASS: V008 -> V009 -> V010/V011/V012 restarts -> V013; exact grants and drift fail closed.'
+echo 'UPGRADE_TESTS_PASS: V008 -> V009 -> V010/V011/V012/V013 restarts -> V014; exact grants and drift fail closed.'
 BASH
 start_postgres
 PGTEST_CONTAINER="$container" MIGRATIONS=backend/src/main/resources/db/migration \
   bash "$work/exercise-upgrade.sh" "$script" "$work/env/.env"
 
 # CT17-P6 r9 (ADR017) multi-version upgrade: the deployed preview holds V001-V006, so the
-# current schema reaches V013 in one update. Exact successful predecessor prefixes defer
+# current schema reaches V014 in one update. Exact successful predecessor prefixes defer
 # only their missing V009/V010/V011/V013 columns; gaps, failures and empty histories fail closed.
 sed -n '/^set -Eeuo pipefail$/,/^r3_on_v008() {/p' "$work/exercise-upgrade.sh" | sed '$d' > "$work/exercise-multiversion.sh"
 cat >> "$work/exercise-multiversion.sh" <<'BASH'
@@ -640,14 +651,14 @@ admin <<<"INSERT INTO public.flyway_schema_history VALUES (99,'006','m','SQL','V
 expect_failure "V006 history with a duplicate version" "PostgreSQL role provisioning failed" provision_db_roles
 admin <<<"DELETE FROM public.flyway_schema_history WHERE installed_rank=99;"
 provision_db_roles >/dev/null
-echo "== Flyway V007-V013 in one update, then hardening and complete verification"
-migrate_to 13
+echo "== Flyway V007-V014 in one update, then hardening and complete verification"
+migrate_to 14
 harden_after_migration
 verify_role_separation >/dev/null
 verify_runtime_privileges complete >/dev/null
 [[ "$(runtime_deferred_columns present)" == "ARRAY[]::text[]" ]]
 probe "r9 after V009: visit writes pointer and server time"      ok "UPDATE public.enrollments SET resume_lesson_id=NULL, last_visited_at=clock_timestamp() WHERE false;"
-echo 'MULTIVERSION_TESTS_PASS: V006 -> pre-migration provisioning -> V007-V013 -> exact matrix; drift fails closed.'
+echo 'MULTIVERSION_TESTS_PASS: V006 -> pre-migration provisioning -> V007-V014 -> exact matrix; drift fails closed.'
 BASH
 start_postgres
 PGTEST_CONTAINER="$container" MIGRATIONS=backend/src/main/resources/db/migration \

@@ -38,6 +38,30 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
         assert(m.scroll <= m.width + 1, JSON.stringify(m)); assert.deepEqual(m.clipped, [], 'no clipped controls'); return m;
     };
     try {
+        for (const preference of ['light', 'dark', 'system']) for (const width of [320, 900, 1440]) {
+            await run(`PR360 auth navigation ${width}px ${preference}`, width, preference, null, async ({ page, open }) => {
+                for (const route of ['/login', '/register', '/forgot-password', '/reset-password']) {
+                    await open(route);
+                    assert.equal(await page.getByRole('link', { name: 'Browse courses', exact: true }).count(), 0);
+                    assert.equal(await page.getByRole('link', { name: 'CodeMastery home', exact: true }).getAttribute('href'), '/');
+                    assert(await page.getByRole('button', { name: /^Theme:/ }).isVisible());
+                    await noOverflow(page);
+                    if (route !== '/login') continue;
+                    const form = page.getByRole('form', { name: 'Sign in', exact: true });
+                    assert.deepEqual(await form.locator('a').evaluateAll(nodes => nodes.map(n => [n.textContent, n.getAttribute('href')])),
+                        [['Forgot password?', '/forgot-password'], ['Create an account', '/register']]);
+                    const spacing = await form.evaluate(node => ({ gap: getComputedStyle(node).rowGap,
+                        bottom: node.getBoundingClientRect().bottom, footer: node.lastElementChild.getBoundingClientRect().bottom }));
+                    assert.equal(spacing.gap, '20px'); near(spacing.bottom, spacing.footer, 'no empty trailing row');
+                    const center = await page.locator('main > div').evaluate(node => ({
+                        form: node.getBoundingClientRect().y + node.getBoundingClientRect().height / 2,
+                        panel: node.parentElement.getBoundingClientRect().y + node.parentElement.getBoundingClientRect().height / 2 }));
+                    near(center.form, center.panel, 'auth column remains centered');
+                    await page.screenshot({ path: path.join(dir, `auth-navigation-${width}-${preference}.png`), fullPage: true });
+                }
+                return { width, preference, authPages: 4 };
+            });
+        }
         for (const preference of ['light', 'dark', 'system']) {
             await run(`PR343 auth feedback ${preference}`, 390, preference, null, async ({ page, open }) => {
                 await page.route('**/api/auth/login', route => route.fulfill({ status: 401, contentType: 'application/problem+json', body: JSON.stringify({

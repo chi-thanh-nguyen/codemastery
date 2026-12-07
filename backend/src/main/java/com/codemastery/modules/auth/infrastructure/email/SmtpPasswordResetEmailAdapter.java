@@ -4,6 +4,8 @@ import com.codemastery.common.config.AppConfig.PasswordResetActivation;
 import com.codemastery.common.config.AppConfig.PasswordResetSettings;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailDelivery;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailMessage;
+import com.codemastery.modules.auth.application.service.AuthEmailService.RegistrationEmail;
+import com.codemastery.modules.auth.application.service.AuthEmailService.RegistrationEmailDelivery;
 import jakarta.mail.AuthenticationFailedException;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
@@ -29,7 +31,7 @@ import org.springframework.stereotype.Component;
  * When recovery is inactive no sender exists and nothing can be sent.
  */
 @Component
-public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery {
+public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery, RegistrationEmailDelivery {
 
     static final int SUBMISSION_PORT = 587;
     static final int NETWORK_TIMEOUT_MILLIS = 5000;
@@ -47,6 +49,19 @@ public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery {
 
     private final JavaMailSender mail;
     private final String sender;
+    private long nextSubmission;
+
+    /** At most five submission starts/second per VM; waiting occurs outside database transactions. */
+    private synchronized void pace() {
+        long wait = nextSubmission - System.nanoTime();
+        if (wait > 0) {
+            try { java.util.concurrent.TimeUnit.NANOSECONDS.sleep(wait); }
+            catch (InterruptedException cancelled) {
+                Thread.currentThread().interrupt(); throw new IllegalStateException("Email submission cancelled.");
+            }
+        }
+        nextSubmission = System.nanoTime() + 200_000_000L;
+    }
 
     @Autowired
     public SmtpPasswordResetEmailAdapter(PasswordResetActivation activation) {
@@ -113,6 +128,22 @@ public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery {
                 + "If you requested this, use the link below. It expires 30 minutes after it was issued:\n\n"
                 + reset.resetLink()
                 + "\n\nIf you did not request this, you can ignore this email.");
+        pace();
+        mail.send(message);
+    }
+
+    @Override
+    public void send(RegistrationEmail email) {
+        if (mail == null) throw new IllegalStateException("Registration email delivery is inactive");
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(sender);
+        message.setTo(email.recipient());
+        message.setSubject("Verify your CodeMastery email");
+        message.setText("Your CodeMastery registration code is: " + email.code()
+                + "\n\nThis code expires in 10 minutes, or when your 30-minute registration window ends."
+                + "\nUse it only in the browser where you requested it."
+                + "\nIf you did not request this, ignore this email. No account has been created.");
+        pace();
         mail.send(message);
     }
 

@@ -32,7 +32,9 @@ public final class AuthRequests {
     public record RegisterRequest(
             @NotNull @Email @Pattern(regexp = "[!-~]+") String email,
             @NotNull @StrongPassword String password,
-            @NotNull @DisplayName String displayName) {
+            @NotNull @DisplayName String displayName,
+            @NotNull @Pattern(regexp = "[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]") String challenge,
+            @NotNull @Pattern(regexp = "[0-9]{6}") String code) {
 
         public RegisterRequest {
             email = canonicalEmail(email);
@@ -41,14 +43,31 @@ public final class AuthRequests {
 
         @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
         public static RegisterRequest fromJson(JsonNode input) {
-            rejectUnknownProperties(input, Set.of("email", "password", "displayName"));
+            rejectUnknownProperties(input, Set.of("email", "password", "displayName", "challenge", "code"));
             return new RegisterRequest(string(input, "email"), string(input, "password"),
-                    string(input, "displayName"));
+                    string(input, "displayName"), string(input, "challenge"), string(input, "code"));
         }
 
         @Override
         public String toString() {
             return "RegisterRequest[redacted]";
+        }
+    }
+
+    public record RegistrationEmailRequest(@NotNull @Email @Pattern(regexp = "[!-~]+") String email,
+                                            String challenge) {
+        public RegistrationEmailRequest { email = canonicalEmail(email); }
+        @Override public String toString() { return "RegistrationEmailRequest[redacted]"; }
+    }
+
+    public static RegistrationEmailRequest parseRegistrationEmailRequest(String json, boolean resend) {
+        try {
+            JsonNode input = parseStrictObject(json);
+            rejectUnknownProperties(input, resend ? Set.of("email", "challenge") : Set.of("email"));
+            return new RegistrationEmailRequest(required(string(input, "email")),
+                    resend ? required(string(input, "challenge")) : null);
+        } catch (IllegalArgumentException malformed) {
+            throw new BusinessRuleException("Invalid registration email request.");
         }
     }
 

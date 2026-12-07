@@ -10,7 +10,7 @@ bash -c '
   set -euo pipefail
   source "$1"
   runtime_matrix_values >/dev/null
-  [[ "$(runtime_matrix_values | wc -l | tr -d " ")" == 27 ]]  # CT17 r1 (24, V001-V006) + r2 password_reset_tokens + r3 refresh_sessions/refresh_tokens (V008); r4 (V009), r5, r6, r7, r8, r10, r11, r12, r13, r14, r15 and r16 change rows only
+  [[ "$(runtime_matrix_values | wc -l | tr -d " ")" == 30 ]]  # CT17 r1 (24, V001-V006) + r2 password_reset_tokens + r3 refresh_sessions/refresh_tokens (V008); r4 (V009), r5, r6, r7, r8, r10, r11, r12, r13, r14, r15 and r16 change rows only
   approved="$RUNTIME_PRIVILEGE_MATRIX"
   reject() {
     RUNTIME_PRIVILEGE_MATRIX="$2"
@@ -202,7 +202,12 @@ assert r19 == {"courses": normalize({"SELECT", "INSERT"}, {f"UPDATE:{c}" for c i
 r20_part = record.split("### CT17-P6-PRIVILEGES-2026-12-02-r20", 1)[1].split("\n## ", 1)[0].split("\n### ", 1)[0]
 r20 = documented_rows(r20_part)
 assert r20 == {"users": normalize({"SELECT", "INSERT"}, {"UPDATE:password_hash", "UPDATE:role", "UPDATE:account_status"})}, "r20 adds only CT12.user columns"
-documented = {**r1, **r2, **r3, **r4, **r5, **r6, **r7, **r8, **r10, **r11, **r12, **r13, **r14, **r15, **r16, **r17, **r18, **r19, **r20}
+r21_part = record.split("### CT17-P6-PRIVILEGES-2026-12-07-r21", 1)[1].split("\n## ", 1)[0].split("\n### ", 1)[0]
+r21 = documented_rows(r21_part)
+assert r21 == {"registration_challenges": normalize({"SELECT","INSERT","DELETE"}, {"UPDATE:"+c for c in ("code_digest","issued_at","expires_at","sends","failures")}),
+               "auth_email_limits": normalize({"SELECT","INSERT","DELETE"}, {"UPDATE:uses"}),
+               "auth_email_budgets": normalize({"SELECT","INSERT","DELETE"}, {"UPDATE:recovery","UPDATE:registration"})}, "r21 must match only the Auth email consumers"
+documented = {**r1, **r2, **r3, **r4, **r5, **r6, **r7, **r8, **r10, **r11, **r12, **r13, **r14, **r15, **r16, **r17, **r18, **r19, **r20, **r21}
 if executable != documented:
     for rel in sorted(set(executable) | set(documented)):
         if executable.get(rel) != documented.get(rel):

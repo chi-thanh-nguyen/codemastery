@@ -1,6 +1,7 @@
 import { ApiError, cancelled, isRecord, protocolError } from '../types/apiTypes';
 import type { ProblemDetail } from '../types/apiTypes';
 
+/** expiresAt is a document-local performance.now deadline, never a wall-clock epoch. */
 export interface HttpSession { generation: number; accessToken: string; expiresAt: number; signal?: AbortSignal }
 export interface AuthSessionAccess {
     capture(): HttpSession | null;
@@ -121,6 +122,8 @@ const reasons: Record<number, string> = {
 };
 /** FE18-N7-2026-11-29-r1: closed grammar, not a general server-detail escape hatch. */
 function admittedAuthoringDetail(path: string, options: AnyRequestOptions, status: number, detail: string, media: string): string | null {
+    if (media === 'application/problem+json' && path === '/api/auth/register' && options.method === 'POST' && status === 400
+        && detail === 'Verification code is invalid or expired. Request a new code if needed.') return detail;
     if (options.auth !== 'authenticated') return null;
     const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
     // CT12.user: distinguish only the two code-owned protection details after
@@ -204,7 +207,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         }
         const session = options.auth === 'authenticated' ? access?.capture() : undefined;
         // The captured bearer must be valid when dispatched; renewal never replays this request.
-        if (session && Date.now() >= session.expiresAt) throw cancelled();
+        if (session && performance.now() >= session.expiresAt) throw cancelled();
         const cookieOperation = options.auth === 'public' && options.method === 'POST' && cookieOperations.has(path);
         const signals = [options.signal, session?.signal].filter((signal): signal is AbortSignal => !!signal);
         const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
@@ -214,7 +217,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
             // Consult the live expiry while still rejecting logout, replacement and session end.
             const live = access?.capture();
             return !!live && live.generation === session.generation && !live.signal?.aborted
-                && Date.now() < live.expiresAt && !!access?.isCurrent(session.generation);
+                && performance.now() < live.expiresAt && !!access?.isCurrent(session.generation);
         };
         const current = () => !signal?.aborted && options.isCurrent?.() !== false && sessionCurrent();
         const requireCurrent = () => { if (!current()) throw cancelled(); };
@@ -235,7 +238,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
                 credentials: cookieOperation ? 'include' : 'omit', redirect: 'error',
                 // Sign-out must reach the server even while the page unloads.
                 ...(cookieOperation && path === '/auth/logout' ? { keepalive: true } : {}),
-                ...(session || cookieOperation || path === '/auth/register' ? { cache: 'no-store' as const } : {}),
+                ...(session || cookieOperation || path.startsWith('/auth/') ? { cache: 'no-store' as const } : {}),
             });
         } catch {
             requireCurrent();
