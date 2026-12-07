@@ -36,6 +36,13 @@ and confirmation cannot loop. The required canonical session UUID is checked bef
 metadata enters the wire DTO or persistent storage. Backend signature, future-iat,
 expiry and current-session checks remain authoritative for every protected call.
 
+The Leader's focused PR #360 closure delegation also clarifies the failure boundary:
+explicit sign-in confirmation must retain the credential response's user and `sid`,
+including without Web Locks. An accepted exchange whose confirmation fails or is
+cancelled ends the local session without background cookie adoption. A current
+protected 401 racing wake validation may join that same refresh as restoration;
+it never replays the protected request, and later sign-out/sign-in still wins.
+
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
 | [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |

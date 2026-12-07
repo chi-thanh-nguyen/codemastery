@@ -183,7 +183,10 @@ public class PasswordResetService {
                     return null;
                 }
 
-                if (emailAdmission != null && !emailAdmission.reserveRecovery(canonicalEmail, issuedAt)) return null;
+                if (emailAdmission != null && !emailAdmission.reserveRecovery(canonicalEmail, issuedAt)) {
+                    status.setRollbackOnly(); // Shared-budget refusal preserves the address allowance too.
+                    return null;
+                }
 
                 byte[] tokenBytes = new byte[32];
                 RANDOM.nextBytes(tokenBytes);

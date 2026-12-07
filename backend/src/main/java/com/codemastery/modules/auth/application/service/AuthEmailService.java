@@ -89,8 +89,11 @@ public class AuthEmailService {
                     || now.isBefore(c.issued().plusSeconds(60)) || !now.isBefore(c.deadline()))) return null;
             if (!resend && (c != null || state.activeChallenges(email, now)>=3)) return null;
             if (!state.admit(hash("registration-send:"+email), now.truncatedTo(ChronoUnit.DAYS), 5)
-                    || !state.admit(hash("registration-send-hour:"+email), now.truncatedTo(ChronoUnit.HOURS), 3)) return null;
-            if (!reserve(false, now)) return null;
+                    || !state.admit(hash("registration-send-hour:"+email), now.truncatedTo(ChronoUnit.HOURS), 3)
+                    || !reserve(false, now)) {
+                tx.setRollbackOnly(); // A declined send must not spend an earlier allowance.
+                return null;
+            }
             Instant deadline = resend ? c.deadline() : now.plusSeconds(1800);
             Instant expiry = now.plusSeconds(600).isBefore(deadline) ? now.plusSeconds(600) : deadline;
             String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));

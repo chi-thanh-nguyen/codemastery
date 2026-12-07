@@ -221,8 +221,10 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
         resets.requestReset(a);
         assertEquals(1,messages.size());
         byte[] before=jdbc.queryForObject("SELECT token_digest FROM password_reset_tokens WHERE user_id=(SELECT id FROM users WHERE email=?)",byte[].class,a);
+        long allowance = jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Long.class);
         jdbc.update("UPDATE auth_email_budgets SET recovery=90,registration=0");
         advance(61);resets.requestReset(a);
+        assertEquals(allowance,jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Long.class));
         assertEquals(1,messages.size(),"Quota denial must not submit another message");
         assertArrayEquals(before,jdbc.queryForObject("SELECT token_digest FROM password_reset_tokens WHERE user_id=(SELECT id FROM users WHERE email=?)",byte[].class,a));
         String link=messages.getFirst().resetLink(),token=link.substring(link.indexOf("#token=")+7);
@@ -230,6 +232,13 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
         assertTrue(users.findResetTokenByDigest(before).isEmpty());
         assertTrue(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().matches(
                 "replacement-synthetic-password-123",users.findByEmail(a).orElseThrow().passwordHash()));
+    }
+    @Test void hourlyRefusalPreservesTheNextHoursDailySendAllowance() {
+        String a=address(),handle=start(a);advance(61);email.request(a,handle);advance(61);email.request(a,handle);
+        delivered.remove(a);start(a);start(a);
+        advance(3601);String next=start(a);
+        assertNotNull(delivered.get(a),"Denied sends consumed the remaining daily allowance");
+        assertNotEquals(handle,next);
     }
     @Test void fullQuotaAlsoPreventsRecoveryReservation() {
         jdbc.update("INSERT INTO public.auth_email_budgets VALUES ('2026-12-07',90,0)");

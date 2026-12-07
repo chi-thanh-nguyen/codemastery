@@ -47,7 +47,8 @@ integration, activation, deployment and residual-risk acceptance remain separate
   browser-memory handle and requires a new request. Passwords are not persisted
   before verification; proofs travel in POST bodies only.
 - Eligibility/cooldown precede durable quota reservation and capability writes.
-  Quota denial preserves prior codes/reset tokens. Email advisory locks precede
+  Quota denial preserves prior codes/reset tokens and address send allowances;
+  address allowance and shared reservation commit together. Email advisory locks precede
   challenge work; reset retains User-first locking. A separate global quota mutex
   follows eligibility. SMTP starts after commit without database locks; failed or
   unknown acceptance is never refunded or automatically replayed.

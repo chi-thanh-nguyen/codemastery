@@ -59,7 +59,7 @@ function withSessionLock<T>(work: () => Promise<T>): Promise<T> {
 }
 let wakeEpoch = 0;
 /** A response crossing a known wake may have spent OS sleep outside performance.now. */
-async function revalidateAfterWake(work: () => Promise<LoginResponse>, current = () => true, confirmationSignal?: AbortSignal) {
+async function revalidateAfterWake(work: () => Promise<LoginResponse>, current = () => true, confirmationSignal?: AbortSignal, bindSession = false) {
     const epoch = wakeEpoch;
     const response = await work();
     if (!current()) throw cancelled();
@@ -69,7 +69,9 @@ async function revalidateAfterWake(work: () => Promise<LoginResponse>, current =
     const confirmationEpoch = wakeEpoch;
     const confirmed = await refreshSession(confirmationSignal ?? AbortSignal.timeout(REFRESH_TIMEOUT_MS));
     if (!current()) throw cancelled();
-    if (confirmationEpoch !== wakeEpoch) throw protocolError();
+    if (confirmationEpoch !== wakeEpoch || bindSession &&
+        (response.user.id.toLowerCase() !== confirmed.user.id.toLowerCase() ||
+            accessSessionId(response.accessToken) !== accessSessionId(confirmed.accessToken))) throw protocolError();
     return confirmed;
 }
 let sharedRefresh: Promise<LoginResponse> | null = null;
@@ -235,14 +237,20 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         const unbind = bindAuthSession({
             capture: () => { expire(); return eligible(); }, isCurrent,
             invalidate: (value, accessToken) => {
-                if (isCurrent(value) && session.current?.accessToken === accessToken) clear();
+                if (isCurrent(value) && session.current?.accessToken === accessToken) {
+                    const recoveringWake = refreshSessions && wakePending.current;
+                    clear();
+                    // The server confirmed expiry while wake validation was in flight.
+                    // Adopt that same flight as restoration; never replay the refused request.
+                    if (recoveringWake) void restore();
+                }
             },
         });
         return () => {
             unbind(); alive.current = false;
             clear(true);
         };
-    }, [clear, eligible, expire, isCurrent]);
+    }, [clear, eligible, expire, isCurrent, refreshSessions, restore]);
     useEffect(() => {
         if (!refreshSessions) return;
         // StrictMode re-runs share the in-flight rotation through coordinatedRefresh.
@@ -313,10 +321,17 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         let settle!: () => void;
         loginSettled.current = new Promise<void>((done) => { settle = done; });
         if (refreshSessions) { restoreRun.current++; if (alive.current) setRestoring(false); }
-        const current = () => alive.current && !controller.signal.aborted && id === attempt.current;
+        const ownsAttempt = () => alive.current && id === attempt.current;
+        const current = () => ownsAttempt() && !controller.signal.aborted;
+        let credentialsAccepted = false;
+        const exchange = async () => {
+            const response = await apiLogin(payload, controller.signal, current);
+            credentialsAccepted = true;
+            return response;
+        };
         try {
             const response = await (refreshSessions
-                ? withSessionLock(() => revalidateAfterWake(() => apiLogin(payload, controller.signal, current), current))
+                ? withSessionLock(() => revalidateAfterWake(exchange, current, undefined, true))
                 : apiLogin(payload, controller.signal, current));
             expire();
             if (!current()) throw cancelled();
@@ -330,15 +345,17 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
             }
             return installed;
         } catch (error) {
-            // A failed sign-in leaves the browser as it was: the restore it superseded runs again. A
-            // renewal it superseded resumes by itself once this sign-in has settled (see renew).
-            if (refreshSessions && current() && !(error instanceof ApiError && error.kind === 'cancelled')) {
+            // A successful exchange may already have replaced the cookie. If confirmation
+            // fails or is cancelled, do not turn that refusal into background sign-in.
+            if (refreshSessions && credentialsAccepted && ownsAttempt()) clear(false, false);
+            // A failed credential exchange retains the established restoration precedence.
+            else if (refreshSessions && current() && !(error instanceof ApiError && error.kind === 'cancelled')) {
                 lastLogin.current = null;
                 if (!session.current) void restore();
             }
             throw error;
         } finally { finish(); if (lastLogin.current === controller) lastLogin.current = null; settle(); }
-    }, [broadcast, expire, install, operation, refreshSessions, restore]);
+    }, [broadcast, clear, expire, install, operation, refreshSessions, restore]);
     const register = useCallback(async (payload: RegisterRequest, signal?: AbortSignal) => {
         expire();
         const captured = generation.current, { controller, finish } = operation(signal);

@@ -918,6 +918,54 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(calls('/api/auth/refresh')).toHaveLength(3);
         expect(auth.user).toBeNull(); // Protocol refusal ends the unconfirmed session.
     });
+    it.each(['user', 'session'])('explicit login binds confirmation to its %s identity', async changed => {
+        fetcher.mockResolvedValueOnce(json(null, 401)); await mountHybrid(); await settle();
+        const initial = deferred(); fetcher.mockReturnValueOnce(initial.promise);
+        const otherId = changed === 'user' ? '00000000-0000-4000-8000-000000000099' : id;
+        const other = response('Other account', 'Learner', { sub: otherId, sid: sidB });
+        other.user.id = otherId; fetcher.mockResolvedValueOnce(json(other));
+        let login!: Promise<unknown>; await act(async () => { login = auth.login(payload).catch(error => error); });
+        await act(async () => window.dispatchEvent(new Event('pageshow')));
+        await act(async () => initial.resolve(json(session('Requested account')))); await settle();
+        expect(await login).toMatchObject({ kind: 'protocol' }); expect(auth.user).toBeNull();
+        expect(calls('/api/auth/refresh')).toHaveLength(2);
+    });
+    it('refused sign-in confirmation cannot silently restore the committed login', async () => {
+        fetcher.mockResolvedValueOnce(json(null, 401)); await mountHybrid(); await settle();
+        const initial=deferred(), confirmation=deferred();
+        fetcher.mockReturnValueOnce(initial.promise).mockReturnValueOnce(confirmation.promise).mockResolvedValueOnce(json(session('Silently adopted')));
+        let login!: Promise<unknown>; await act(async () => {login=auth.login(payload).catch(error=>error);});
+        await act(async () => window.dispatchEvent(new Event('pageshow')));
+        await act(async () => initial.resolve(json(session()))); await settle();
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await act(async () => confirmation.resolve(json(session()))); await settle();
+        expect(await login).toMatchObject({kind:'protocol'});expect(auth.user).toBeNull();
+        expect(calls('/api/auth/refresh')).toHaveLength(2);
+    });
+    it('cancelling an accepted sign-in confirmation cannot restore its cookie session', async () => {
+        fetcher.mockResolvedValueOnce(json(null, 401)); await mountHybrid(); await settle();
+        const initial = deferred(), confirmation = deferred(), controller = new AbortController();
+        fetcher.mockReturnValueOnce(initial.promise).mockReturnValueOnce(confirmation.promise);
+        let login!: Promise<unknown>;
+        await act(async () => { login = auth.login(payload, controller.signal).catch(error => error); });
+        await act(async () => window.dispatchEvent(new Event('pageshow')));
+        await act(async () => initial.resolve(json(session()))); await settle();
+        await act(async () => controller.abort());
+        await act(async () => confirmation.resolve(json(session()))); await settle();
+        expect(await login).toMatchObject({ kind: 'cancelled' }); expect(auth.user).toBeNull();
+        expect(calls('/api/auth/refresh')).toHaveLength(2);
+    });
+    it.each([false,true])('wake 401 recovery respects subsequent logout %s without request replay', async logout => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const confirmation=deferred();fetcher.mockReturnValueOnce(confirmation.promise);
+        await act(async()=>window.dispatchEvent(new Event('focus')));
+        fetcher.mockResolvedValueOnce(json(null,401));
+        await act(async()=>{await expect(request('/me/courses',{method:'GET',auth:'authenticated',expectedStatus:200,decode:v=>v})).rejects.toMatchObject({status:401});});
+        if(logout){fetcher.mockResolvedValueOnce(empty());await act(async()=>auth.logout());}
+        await act(async()=>confirmation.resolve(json(session('Confirmed after wake'))));await settle();
+        expect(auth.user?.displayName??null).toBe(logout?null:'Confirmed after wake');
+        expect(calls('/api/me/courses')).toHaveLength(1);expect(calls('/api/auth/refresh')).toHaveLength(2);
+    });
     it('revalidates a sign-in response held across a wake without replaying the credentials', async () => {
         fetcher.mockResolvedValueOnce(json(null, 401)); await mountHybrid(); await settle();
         const stale = deferred(); fetcher.mockReturnValueOnce(stale.promise);
