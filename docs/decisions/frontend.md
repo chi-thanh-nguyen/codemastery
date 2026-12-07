@@ -1235,15 +1235,17 @@ later submitted quizzes improve Loops from Weak to Learning to Mastered, then
 Conditionals from Learning to Mastered; Functions stays Unknown until assessed,
 then moves to Learning and Mastered. Unassessed skills retain their states, as
 CT06.production requires. Existing prerequisite relationships contextualize the
-sequence without hard-blocking access. An explicitly labelled replay returns to
+sequence without hard-blocking access. A “Replay:” prefix in the first caption
+identifies the return to
 the initial illustration; it is not automatic mastery decay. No Lesson completion,
 score, threshold, client calculation, learner read/write or recommendation is
 invented. This changes public presentation only, not quiz-owned mastery policy.
 
 DESIGN S25 owns the sliding state explanation, synchronized graph/step position,
 reserved caption/list height, remaining-time and transition pause/resume, reduced
-motion and document/viewport visibility. The two-column Hero, exact headline,
-main graph geometry and selection remain effective.
+motion and document/viewport visibility. The latest copy follow-up omits the general
+mastery footnote and visible journey counter, retaining the per-state explanation.
+The two-column Hero, exact headline, main graph geometry and selection remain effective.
 
 The Leader’s separate header follow-up omits S25’s Catalogue link because the
 Hero CTA already opens `/courses`; the footer and application navigation retain

@@ -335,7 +335,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 assert.equal(await page.locator('header').getByRole('link', { name: 'Create account', exact: true }).isVisible(), width >= 600);
                 await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
                 assert.equal(await page.getByText('Illustration · not learner data', { exact: true }).count(), 0);
-                await hero.getByText('Mastery follows submitted quiz evidence, not lesson completion.', { exact: true }).waitFor();
+                assert.equal(await hero.getByText('Mastery follows submitted quiz evidence, not lesson completion.', { exact: true }).count(), 0);
+                assert.equal(await hero.getByText(/^Illustrative quiz journey · \d+ of \d+$/).count(), 0);
                 const graph = page.getByRole('group', { name: 'Example skill map (illustration, not learner data)', exact: true });
                 const mapHeading = hero.getByRole('heading', { name: 'Mastery Map', exact: true });
                 const geometry = await hero.evaluate(node => {
@@ -563,7 +564,9 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     }
                     assert((await currentCaption.textContent()).includes('Builds on ' + (focused === 'Functions' ? 'Output' : 'Expressions')));
                     assert.equal(await currentCaption.getAttribute('data-mastery-caption'), String(index));
-                    if (index === 0) await journey.getByText('Journey replay · 1 of 7', { exact: true }).waitFor();
+                    assert.equal(await journey.getByText(/^Illustrative quiz journey · \d+ of \d+$/).count(), 0);
+                    assert.equal(await journey.getByText('Mastery follows submitted quiz evidence, not lesson completion.', { exact: true }).count(), 0);
+                    if (index === 0) assert((await currentCaption.textContent()).includes('Replay: '), 'the first caption identifies a replay without a footer counter');
                     if (width >= 600) {
                         assert.equal(await graph.locator('.react-flow__viewport').getAttribute('style'), viewport, 'state examples never refit the graph');
                         assert.deepEqual(await geometry(), originalGeometry, 'state transitions preserve every node position and prerequisite path');

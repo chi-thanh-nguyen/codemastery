@@ -153,12 +153,10 @@ export default function ExampleMasteryMap() {
                             <Typography component="h3" variant="body2" sx={{ fontWeight: 700 }}>{skill.name}</Typography>
                             <MasteryTag state={step.state} />
                         </Box>
-                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>{step.explanation} Builds on {illustration.filter(item => skill.prerequisiteIds.includes(item.id)).map(item => item.name).join(', ')}.</Typography>
+                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>{tick >= journey.length && index === 0 ? 'Replay: ' : ''}{step.explanation} Builds on {illustration.filter(item => skill.prerequisiteIds.includes(item.id)).map(item => item.name).join(', ')}.</Typography>
                     </Box>;
                 })}
             </Box>
-            <Typography variant="caption" sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>Mastery follows submitted quiz evidence, not lesson completion.</Typography>
-            <Typography variant="caption" sx={{ display: 'block', mt: .75, color: 'text.secondary' }}>{tick > 0 && example === 0 ? 'Journey replay' : 'Illustrative quiz journey'} · {example + 1} of {journey.length}</Typography>
         </Box>
     </Box>;
 }

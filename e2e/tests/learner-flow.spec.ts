@@ -176,7 +176,8 @@ test.describe('public landing and Learner start', () => {
         else await expect(hero.getByRole('link', { name: 'Create account' })).toHaveCount(0);
         await expect(hero.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
         await expect(hero.getByText('Illustration · not learner data', { exact: true })).toHaveCount(0);
-        await expect(hero.getByText('Mastery follows submitted quiz evidence, not lesson completion.', { exact: true })).toBeVisible();
+        await expect(hero.getByText('Mastery follows submitted quiz evidence, not lesson completion.', { exact: true })).toHaveCount(0);
+        await expect(hero.getByText(/^Illustrative quiz journey · \d+ of \d+$/)).toHaveCount(0);
         const skills = width < 600 ? hero.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }) : hero.locator('.react-flow__nodes');
         await expect(skills.getByText('Conditionals', { exact: true })).toBeVisible();
         if (width < 600) await expect(hero.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem')).toHaveCount(6);

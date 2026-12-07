@@ -2939,8 +2939,8 @@ it otherwise) a `bg.canvas` `rounded.xl` card holding the example Mastery Map
 from fixed synthetic data, titled "Mastery Map", with the four-state legend.
 Accessible graph/list names identify the illustration. All six original skills,
 including Conditionals, remain. The latest Leader follow-up removes the visible
-“Illustration · not learner data” subtitle; “Illustrative quiz journey” and the
-accessible graph/list names retain the synthetic context. Graph rendering,
+“Illustration · not learner data” subtitle; accessible graph/list/caption names
+retain the synthetic context. Graph rendering,
 220 × 72 px nodes, positions, prerequisite paths, initial viewport and selection
 follow `main` (`8b998ff5`): no initial selection and `zoom={0.6}`. The original
 read-only list is automatic below 600 px; from 600 px Show list / Show map switches
@@ -2957,7 +2957,8 @@ remains Unknown until assessed, then moves to Learning and Mastered on subsequen
 submitted quizzes. Variables, Expressions and Output remain Mastered throughout.
 This follows the existing acyclic prerequisites without treating them as locks.
 No Lesson completion, elapsed time or unrelated quiz changes a skill. The loop
-explicitly labels its return to the initial snapshot “Journey replay”; that reset
+prefixes the first caption with “Replay:” on returning to the initial snapshot;
+that reset
 is a replay of the illustration, not evidence-backed regression or automatic decay.
 No scores, thresholds, learner reads/writes or recommendations are fabricated.
 
@@ -2970,8 +2971,9 @@ Only changed state glyphs receive the same bounded pulse. Each step lasts five
 seconds, including its transition. Caption, graph and step position share one
 clock: Pause/Play freezes/resumes both the transition and remaining dwell time.
 Offscreen/hidden pauses preserve that time; unmount cancels observation/timers.
-Reduced motion starts static; explicit Play changes steps instantly. The persistent
-note says “Mastery follows submitted quiz evidence, not lesson completion.”
+Reduced motion starts static; explicit Play changes steps instantly. The latest
+copy follow-up omits the general mastery footnote and the visible journey counter;
+the state explanation remains directly below the legend.
 The illustration remains a lazy chunk (D21-4). Below, a
 canvas section with top corners: “How a course works” is a noninteractive ordered
 process, with one functional quiz/book/map icon in each neutral 36 px node and a

@@ -245,7 +245,8 @@ it('serves the public landing page at / with public navigation and no request', 
     expect(host.querySelector('a[href="#main-content"]')?.textContent).toBe('Skip to main content');
     expect(host.querySelector('h2')?.textContent).toBe('Mastery Map');
     expect(host.textContent).not.toContain('Illustration · not learner data');
-    expect(host.textContent).toContain('Mastery follows submitted quiz evidence, not lesson completion.');
+    expect(host.textContent).not.toContain('Mastery follows submitted quiz evidence, not lesson completion.');
+    expect(host.textContent).not.toContain('Illustrative quiz journey');
     expect(host.textContent).toContain('Conditionals');
     expect(fetcher).not.toHaveBeenCalled();
     await click('Browse courses'); expect(location.pathname).toBe('/courses');
