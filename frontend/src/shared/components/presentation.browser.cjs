@@ -4935,7 +4935,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                 results: [{ ...resourceRow, id: attempt, resourceId: attempt, quizId: quiz, kind: 'QUIZ_RESULT', title: 'Existing result', scorePercentage: 80 }],
                 replies: Array.from({ length: 6 }, (_, n) => ({ ...resourceRow, id: `30000000-0000-4000-8000-${String(n+1).padStart(12,'0')}`, resourceId: lesson, kind: 'REPLY', title: 'Existing discussion', body: `Reply number ${n+1}` })),
             };
-            let holdPage, releasePage, failActivity = false, failReplyPage = false;
+            let holdPage, releasePage, warmedReplies, failActivity = false, failReplyPage = false;
             await context.route('**/api/**', async route => {
                 const request = route.request(), url = new URL(request.url()), p = url.pathname;
                 requests.push({ method: request.method(), path: p, query: Object.fromEntries(url.searchParams) });
@@ -4946,7 +4946,9 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                     if (failReplyPage && group==='replies' && pageIndex===1) return route.fulfill(problem(500,'Synthetic reply page failure',p));
                     if (failActivity && group==='results') return route.fulfill(problem(500,'Synthetic result failure',p));
                     const data=resourceRows[group];
-                    return route.fulfill(ok({content:data.slice(pageIndex*size,(pageIndex+1)*size),page:pageIndex,size,totalElements:data.length,totalPages:Math.ceil(data.length/size)}));
+                    await route.fulfill(ok({content:data.slice(pageIndex*size,(pageIndex+1)*size),page:pageIndex,size,totalElements:data.length,totalPages:Math.ceil(data.length/size)}));
+                    if (group==='replies' && pageIndex===1) warmedReplies?.();
+                    return;
                 }
                 if (p === '/api/me/notifications/activity') {
                     assert.equal(request.method(), 'GET');
@@ -4967,6 +4969,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
             try {
                 if (role === 'Learner') {
                     for (const target of ['/home', `/courses/${course}/learn`, `/courses/${course}/lessons/${lesson}`]) {
+                        const warmed = new Promise(resolve => { warmedReplies = resolve; });
                         await goto(target);
                         const resultsRegion=page.getByRole('region',{name:'Results',exact:true}), repliesRegion=page.getByRole('region',{name:'Replies',exact:true});
                         await resultsRegion.locator('[data-guidance-tone="mint"]').waitFor();
@@ -4983,10 +4986,19 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                             }
                         };
                         await finishFirstReplyPage();
+                        await waitForAcknowledgement(warmed);
+                        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
                         const next=repliesRegion.getByRole('navigation',{name:'Replies entries'}).getByRole('button',{name:'Next entry',exact:true});
                         let requested;const started=new Promise(resolve=>{requested=resolve;});holdPage=requested;
                         await next.focus();await next.click();await waitForAcknowledgement(started);
-                        assert(await next.evaluate(node=>document.activeElement===node));assert.equal(await next.getAttribute('aria-disabled'),'true');
+                        await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
+                        assert(await next.evaluate(node=>document.activeElement===node));assert.equal(await next.getAttribute('aria-disabled'),'false');
+                        const readsBeforeLocal = requests.filter(row=>row.path==='/api/me/up-next/replies').length;
+                        await next.click(); await repliesRegion.getByText('Reply number 5',{exact:true}).waitFor();
+                        await repliesRegion.getByRole('button',{name:'Previous entry',exact:true}).click();
+                        await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
+                        assert.equal(requests.filter(row=>row.path==='/api/me/up-next/replies').length,readsBeforeLocal,'cached refresh permits local navigation without another read');
+                        await next.focus();
                         releasePage();holdPage=undefined;
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
                         assert(await next.evaluate(node=>document.activeElement===node));

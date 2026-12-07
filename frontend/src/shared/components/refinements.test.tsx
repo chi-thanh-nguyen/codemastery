@@ -391,6 +391,18 @@ describe('PR344 password and public footer', () => {
 });
 
 describe('PR343 unified resource navigation', () => {
+    it.each(['pending', 'failed'])('withdraws page-zero actions when fresh bounds are empty and recovery is %s', async phase => {
+        let empty = false;
+        const read = vi.fn((page: number) => {
+            if (!empty) return page ? Promise.reject(new ApiError('network', 'Unavailable')) : Promise.resolve({ content: ['old'], totalPages: 2 });
+            if (page) return Promise.resolve({ content: [], totalPages: 0 });
+            return phase === 'failed' ? Promise.reject(new ApiError('network', 'Unavailable')) : new Promise<{ content: string[]; totalPages: number }>(() => {});
+        });
+        await render(<PagedGuidanceGroup identity="empty-recovery" title="Results" read={read} entry={id => row(id)} />);
+        empty = true; await click(button('Next entry'));
+        expect(host.textContent).toContain('Reason old');
+        expect(host.querySelector('[data-guidance-action]')).toBeNull();
+    });
     it('revalidates an interrupted cached activation after cancelling the following miss', async () => {
         type Page = { content: string[]; totalPages: number };
         const pending: { page: number; signal: AbortSignal; finish: (data: Page) => void }[] = [];
@@ -430,6 +442,7 @@ describe('PR343 unified resource navigation', () => {
         await click(button('Next entry')); await click(button('Next entry'));
         shrink = true; await click(button('Next entry'));
         expect(host.textContent).toContain('Reason page-2');
+        expect(host.querySelector('[data-guidance-action]')).toBeNull();
         expect(button('Previous entry').getAttribute('aria-disabled')).toBe('false');
         const ownedRecovery = recoverySignal;
         await click(button('Previous entry'));

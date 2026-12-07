@@ -167,6 +167,6 @@ export function useMyRecommendations() {
     const read = useCallback((page: number, options: { signal: AbortSignal; isCurrent: () => boolean }) => b6ListMyRecommendations(page, 20, options), []);
     const resource = useGuidancePages({ identity: `${generation}|${learnerId}`, read, isCurrent });
     return { ...resource, paging: resource.pages > 1 || resource.previous ? {
-        page: resource.page, pages: resource.pages, refreshing: resource.refreshing, previous: resource.previous, next: resource.next,
+        page: resource.page, pages: resource.pages, refreshing: resource.refreshing, actionsUnavailable: resource.actionsUnavailable, previous: resource.previous, next: resource.next,
     } : undefined };
 }

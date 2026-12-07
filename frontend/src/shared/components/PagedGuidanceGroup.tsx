@@ -16,6 +16,7 @@ interface SequenceProps {
     position?: { offset: number; total: number };
     loading?: boolean;
     refreshing?: boolean;
+    actionsUnavailable?: boolean;
     error?: string | null;
     onRetry?: () => void;
     previous?: () => void;
@@ -26,7 +27,7 @@ interface SequenceProps {
 }
 
 /** One ordered resource group, with local selection and owner-supplied page-boundary reads. */
-export function GuidanceSequence({ title, entries, page = 0, pages = 1, position, loading, refreshing, error, onRetry, previous, next,
+export function GuidanceSequence({ title, entries, page = 0, pages = 1, position, loading, refreshing, actionsUnavailable, error, onRetry, previous, next,
     emptyText = 'No items to show.', headingLevel = 'h3', children }: SequenceProps) {
     const [selection, select] = useState<{ page: number; id?: string; edge?: 'last'; boundary?: boolean }>({ page });
     const index = selection.page === page ? Math.max(0, entries.findIndex(item => item.id === selection.id)) : 0;
@@ -107,7 +108,7 @@ export function GuidanceSequence({ title, entries, page = 0, pages = 1, position
     }}>
         <Typography ref={heading} tabIndex={-1} component={headingLevel} variant={headingLevel === 'h2' ? 'h2' : 'h4'} sx={{ mb: headingLevel === 'h2' ? 3 : 2, overflowWrap: 'anywhere' }}>{title}</Typography>
         <Box id={contentId} aria-busy={!!loading} aria-live={!position && pages > 1 ? 'polite' : undefined} aria-atomic={!position && pages > 1 ? true : undefined} data-guidance-page={page} data-guidance-selected={current?.id}>
-            <GuidanceViewport reserve={pages > 1 || page > 0 || entries.length > 1}><GuidanceStack entries={current ? [current] : []} emptyText={loading
+            <GuidanceViewport reserve={pages > 1 || page > 0 || entries.length > 1}><GuidanceStack entries={current ? [actionsUnavailable ? { ...current, action: undefined } : current] : []} emptyText={loading
                 ? <LoadingView message={`Loading ${title.toLowerCase()}…`} count={1} /> : error
                     ? <Alert severity="warning" action={onRetry && <Button ref={retryRef} onClick={onRetry}>Try again</Button>}>{error}</Alert> : empty} /></GuidanceViewport>
         </Box>
@@ -232,6 +233,7 @@ export function useGuidancePages<P extends GuidancePage<unknown>>({ identity, re
         if (isCurrent?.() ?? true) setSelection({ identity, page: target, revision: revision + 1, resume });
     };
     return { data: shown?.data ?? null, page: shown?.page ?? page, pages: shown?.data.totalPages ?? 0, loading, refreshing: active && !settled && usable(cached), error,
+        actionsUnavailable: !!shown && owner.bounds !== undefined && shown.page >= owner.bounds,
         retry: () => choose(page),
         previous: shown && (loading || error) && page !== shown.page ? shown.page < (owner.bounds ?? shown.data.totalPages) ? () => choose(shown.page, true)
             : page > 0 ? () => choose(page - 1) : undefined

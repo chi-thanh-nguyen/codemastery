@@ -40,7 +40,7 @@ export interface LearnerHomePageProps {
     onBrowse: () => void;
     moreCourses?: { label: string; href: string; onOpen: () => void };
     coursesState?: ElementState; progressState?: ElementState; continueState?: ElementState; guidanceState?: ElementState;
-    guidancePaging?: { page: number; pages: number; refreshing?: boolean; previous?: () => void; next?: () => void };
+    guidancePaging?: { page: number; pages: number; refreshing?: boolean; actionsUnavailable?: boolean; previous?: () => void; next?: () => void };
 }
 
 /** Caller-owned English presentation; the instant always remains available to assistive technology. */

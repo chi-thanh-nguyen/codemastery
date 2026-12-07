@@ -57,6 +57,25 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => { root.unmount(); lifetime.abort(); }); host.remove(); unbind(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 async function mount(production = false) { await act(async () => root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter initialEntries={['/home']}><Probe />{production ? <AppRouter /> : <LearnerHomeRoute />}</MemoryRouter></AuthContext.Provider></ThemeProvider>)); }
 async function click(text: string, within: ParentNode = host) { const b = [...within.querySelectorAll<HTMLElement>('button,a')].find(x => x.textContent === text || x.getAttribute('aria-label') === text)!; expect(b).toBeTruthy(); await act(async () => b.click()); }
+it('withdraws a removed recommendation action during pending and failed recovery, then restores the fresh destination on retry', async () => {
+    let shrink = false;
+    const recovery = deferred<Response>();
+    handlers.set('/api/me/recommendations', url => {
+        const index = Number(url.searchParams.get('page'));
+        if (shrink) return index ? json(page([], 20, 1, index)) : recovery.promise;
+        return json(page(index ? [row] : Array.from({length:20}, (_,i) => ({...row, courseId:`e0000000-0000-4000-8000-${String(i).padStart(12,'0')}`, recommendation:null, targetLessonTitle:null})), 20, 21, index));
+    });
+    await mount();
+    shrink = true; await click('Next entry', section('Up next'));
+    expect(body()).toContain('Actual target');
+    const open = () => section('Up next').querySelector('a[data-guidance-action]');
+    expect(open()).toBeNull();
+    await act(async () => recovery.resolve(json({}, 500)));
+    expect(open()).toBeNull();
+    handlers.set('/api/me/recommendations', () => json(page([row])));
+    await click('Try again', section('Up next'));
+    expect(open()?.getAttribute('href')).toBe(`/courses/${c}/lessons/${l}`);
+});
 it('composes real CT22/CT33 decoders in the production route, one read per element plus one scoped syllabus', async () => {
     await mount(true);
     expect(host.querySelector('h1')?.textContent).toBe('Welcome back, Real learner');
