@@ -115,7 +115,8 @@ codemastery/
 │       │   │               │       │   ├── RestSecurityErrorHandler.java
 │       │   │               │       │   └── SecurityConfig.java
 │       │   │               │       └── email/
-│       │   │               │           └── SmtpPasswordResetEmailAdapter.java
+│       │   │               │           ├── SmtpPasswordResetEmailAdapter.java
+│       │   │               │           └── AuthEmailTemplate.java
 │       │   │               ├── course/
 │       │   │               │   ├── api/
 │       │   │               │   │   ├── controller/
@@ -1439,6 +1440,12 @@ CODEOWNERS rules cover them and are unchanged. The immutable canonical tree rema
 unchanged; this is an explicit addition, not a reinterpretation of its original
 inventory. No other directory, module or file and no execution of V007 against a
 shared or production database are approved.
+
+The Leader's “Premium Transactional Auth Email Design” task of 8 December 2026
+additionally authorizes `AuthEmailTemplate.java` in the same Auth-owned email
+package, solely for the two fixed presentations and their shared frame
+([format amendment](decisions/authentication.md#transactional-email-presentation--8-december-2026)).
+No template framework, resource pipeline, dependency or module boundary is added.
 
 <a id="adr014-hybrid-authentication-file-additions--16-november-2026"></a>
 

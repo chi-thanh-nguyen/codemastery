@@ -726,6 +726,14 @@ fixture deletion, including when mailbox waiting fails.
 
 `infrastructure/testing/auth-email/` supplies a lifecycle-owned SMTP sink that
 requires STARTTLS and AUTH, with per-run synthetic credentials and certificates.
+Its mailbox decodes the actual `text/plain` MIME body (including charset and
+transfer encoding), retaining single-part compatibility and envelope-recipient
+ownership. `capacity.py --transport-only`, run inside the owned sink, also checks
+single-part/alternative messages, UTF-8, quoted-printable/base64, subject, proof
+extraction, sequence and freshness; HTML and attachments cannot supply the proof.
+`AuthServiceTest.PasswordRecovery` covers serialized MIME for both fixed templates,
+sender identity, exact code/fragment preservation, escaping and equivalent guidance
+under the [format amendment](decisions/authentication.md#transactional-email-presentation--8-december-2026).
 It runs as non-root. Its transport probes require remote rejection of TLS 1.0/1.1,
 verified TLS 1.2/1.3, and refusal of plaintext/unauthenticated/wrong-key submission.
 Runtime-role/ingress tests and managed sample-data use the same fixture. The

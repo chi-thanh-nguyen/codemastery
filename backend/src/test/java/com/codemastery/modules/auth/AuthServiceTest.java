@@ -7,7 +7,11 @@ import com.codemastery.modules.auth.domain.repository.UserRepository.PasswordRes
 import com.codemastery.modules.auth.infrastructure.email.SmtpPasswordResetEmailAdapter;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.InOrder;
-import org.springframework.mail.SimpleMailMessage;
+import jakarta.mail.Message;
+import jakarta.mail.Multipart;
+import jakarta.mail.Session;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mock.env.MockEnvironment;
@@ -599,22 +603,133 @@ class AuthServiceTest {
         }
 
         @Test
-        void smtpAdapterSendsOnlyThePlainTextLinkMessageAndRefusesWhenInactive() {
-            JavaMailSender mail = mock(JavaMailSender.class);
-            new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test").send(new ResetEmailMessage(
-                    "learner@example.test", "https://codemastery.test/reset-password#token=abc", now));
-            ArgumentCaptor<SimpleMailMessage> sent = ArgumentCaptor.forClass(SimpleMailMessage.class);
-            verify(mail).send(sent.capture());
-            assertEquals("auth@codemastery.test", sent.getValue().getFrom());
-            assertArrayEquals(new String[] {"learner@example.test"}, sent.getValue().getTo());
-            assertEquals("Reset your CodeMastery password", sent.getValue().getSubject());
-            assertTrue(sent.getValue().getText().contains("https://codemastery.test/reset-password#token=abc"));
-            assertTrue(sent.getValue().getText().contains("30 minutes"));
+        void smtpAdapterSendsEquivalentResetAlternativesWithoutChangingTheCapability() throws Exception {
+            String link = "https://codemastery.test/reset-password#token=abc_012-XYZ";
+            MimeMessage sent = composedMail(adapter -> adapter.send(new ResetEmailMessage(
+                    "learner@example.test", link, now)));
+            assertEquals("Reset your CodeMastery password", sent.getSubject());
+            Multipart alternatives = assertAlternatives(sent);
+            String plain = (String) alternatives.getBodyPart(0).getContent();
+            String html = (String) alternatives.getBodyPart(1).getContent();
+            assertEquals("A password reset was requested for your CodeMastery account.\n\n"
+                    + "If you requested this, use the link below. It expires 30 minutes after it was issued:\n\n"
+                    + link + "\n\nIf you did not request this, you can ignore this email.", plain);
+            assertEquals(2, html.split("href=\"" + java.util.regex.Pattern.quote(link) + "\"", -1).length - 1);
+            assertTrue(html.contains(">" + link + "</a>"));
+            assertTrue(html.contains(">Reset password</a>"));
+            for (String content : List.of(plain, html)) {
+                assertTrue(content.contains("30 minutes after it was issued"));
+                assertTrue(content.contains("If you did not request this, you can ignore this email."));
+            }
+        }
 
+        @ParameterizedTest
+        @ValueSource(strings = {"000000", "001234", "987654"})
+        void smtpAdapterPreservesSelectableRegistrationCodesAndBoundedExpiry(String code) throws Exception {
+            MimeMessage sent = composedMail(adapter -> adapter.send(new AuthEmailService.RegistrationEmail(
+                    "learner@example.test", code)));
+            assertEquals("Verify your CodeMastery email", sent.getSubject());
+            Multipart alternatives = assertAlternatives(sent);
+            String plain = (String) alternatives.getBodyPart(0).getContent();
+            String html = (String) alternatives.getBodyPart(1).getContent();
+            assertTrue(plain.startsWith("Your CodeMastery registration code is: " + code + "\n"));
+            assertTrue(html.contains(">" + code + "</p>"), "one selectable text node, preserving leading zeros");
+            assertFalse(html.contains("href="), "verification has no alternate action or magic link");
+            for (String content : List.of(plain, html)) {
+                assertTrue(content.contains("verify your email and create your CodeMastery account"));
+                assertTrue(content.contains("10 minutes after it was issued"));
+                assertTrue(content.contains("30-minute registration window ends, whichever comes first"));
+                assertTrue(content.contains("only in the browser where you requested it"));
+                assertTrue(content.contains("Keep this code private."));
+                assertTrue(content.contains("If you did not request this, ignore this email. No account has been created."));
+            }
+        }
+
+        @Test
+        void smtpAdapterEscapesHtmlWithoutAlteringTheUtf8PlainAlternative() throws Exception {
+            String link = "https://codemastery.test/reset-password#token=synthetic&probe=\"<é>'";
+            MimeMessage sent = composedMail(adapter -> adapter.send(new ResetEmailMessage(
+                    "learner@example.test", link, now)));
+            Multipart alternatives = assertAlternatives(sent);
+            assertTrue(((String) alternatives.getBodyPart(0).getContent()).contains(link));
+            String html = (String) alternatives.getBodyPart(1).getContent();
+            assertTrue(html.contains("#token=synthetic&amp;probe=&quot;&lt;é&gt;&#39;"));
+            assertFalse(html.contains(link));
+            MimeMessage registration = composedMail(adapter -> adapter.send(new AuthEmailService.RegistrationEmail(
+                    "learner@example.test", "<>&\"'")));
+            assertTrue(((String) assertAlternatives(registration).getBodyPart(1).getContent())
+                    .contains("&lt;&gt;&amp;&quot;&#39;"));
+        }
+
+        private MimeMessage composedMail(java.util.function.Consumer<SmtpPasswordResetEmailAdapter> send) throws Exception {
+            JavaMailSender mail = mock(JavaMailSender.class);
+            Session session = Session.getInstance(new Properties());
+            when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(session));
+            send.accept(new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test"));
+            ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
+            verify(mail).send(sent.capture());
+            // Exercise real MIME serialization and transfer decoding, not only the in-memory parts.
+            ByteArrayOutputStream wire = new ByteArrayOutputStream();
+            sent.getValue().writeTo(wire);
+            return new MimeMessage(session, new java.io.ByteArrayInputStream(wire.toByteArray()));
+        }
+
+        private Multipart assertAlternatives(MimeMessage sent) throws Exception {
+            InternetAddress from = (InternetAddress) sent.getFrom()[0];
+            assertEquals("auth@codemastery.test", from.getAddress());
+            assertEquals("CodeMastery", from.getPersonal());
+            assertArrayEquals(new InternetAddress[] {new InternetAddress("learner@example.test")},
+                    sent.getRecipients(Message.RecipientType.TO));
+            assertEquals(1, sent.getAllRecipients().length);
+            assertTrue(sent.isMimeType("multipart/alternative"));
+            Multipart alternatives = (Multipart) sent.getContent();
+            assertEquals(2, alternatives.getCount());
+            assertTrue(alternatives.getBodyPart(0).isMimeType("text/plain"));
+            assertTrue(alternatives.getBodyPart(1).isMimeType("text/html"));
+            for (int i = 0; i < 2; i++) {
+                assertTrue(alternatives.getBodyPart(i).getContentType().toLowerCase(Locale.ROOT).contains("charset=utf-8"));
+            }
+            String html = ((String) alternatives.getBodyPart(1).getContent()).toLowerCase(Locale.ROOT);
+            for (String forbidden : List.of("<script", "<img", "<svg", "<iframe", "<form", "@import", "url(",
+                    "<link", "@font-face", "javascript:", "data:")) {
+                assertFalse(html.contains(forbidden), "no external resources, tracking or active content: " + forbidden);
+            }
+            assertTrue(html.contains("<html lang=\"en\">"));
+            assertTrue(html.contains("role=\"presentation\""));
+            return alternatives;
+        }
+
+        @Test
+        void smtpAdapterRefusesBothPurposesWhenInactive() {
             SmtpPasswordResetEmailAdapter inactive = new SmtpPasswordResetEmailAdapter(
                     PasswordResetActivation.inactive("Missing, placeholder or invalid consumed configuration: SMTP_HOST"));
             assertThrows(IllegalStateException.class, () -> inactive.send(new ResetEmailMessage(
                     "learner@example.test", "https://codemastery.test/reset-password#token=abc", now)));
+            assertThrows(IllegalStateException.class, () -> inactive.send(new AuthEmailService.RegistrationEmail(
+                    "learner@example.test", "001234")));
+        }
+
+        @Test
+        void smtpAdapterDoesNotReplayFailedOrUncertainMimeSubmission() {
+            JavaMailSender mail = mock(JavaMailSender.class);
+            when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
+            org.springframework.mail.MailSendException failure = new org.springframework.mail.MailSendException("Synthetic refusal");
+            doThrow(failure).when(mail).send(any(MimeMessage.class));
+            SmtpPasswordResetEmailAdapter adapter = new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test");
+            assertSame(failure, assertThrows(MailException.class, () -> adapter.send(new ResetEmailMessage(
+                    "learner@example.test", "https://codemastery.test/reset-password#token=abc", now))));
+            verify(mail, times(1)).send(any(MimeMessage.class));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"first@example.test,second@example.test", "learner@example.test\r\nBcc: other@example.test"})
+        void smtpAdapterRetainsTheSingleRecipientBoundary(String recipient) {
+            JavaMailSender mail = mock(JavaMailSender.class);
+            when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
+            SmtpPasswordResetEmailAdapter adapter = new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test");
+            assertThrows(org.springframework.mail.MailPreparationException.class, () -> adapter.send(
+                    new AuthEmailService.RegistrationEmail(recipient, "001234")));
+            verify(mail, never()).send(any(MimeMessage.class));
         }
     }
 

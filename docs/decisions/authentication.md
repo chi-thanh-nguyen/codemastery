@@ -19,7 +19,8 @@ and reset-only email clauses. Other Auth/session, architecture and notification
 invariants remain effective; canonical originals are unchanged. Protected
 integration, activation, deployment and residual-risk acceptance remain separate.
 
-- Auth sends only plain-text reset links and pre-account registration codes,
+- Auth sends only reset links and pre-account registration codes (presentation
+  follows the [bounded format amendment](#transactional-email-presentation--8-december-2026)),
   sharing the existing mandatory authenticated STARTTLS/certificate/hostname
   policy. The Leader-provisioned provider is Resend (`smtp.resend.com:587`, user
   `resend`); runtime credentials remain operator-owned. Use the bare sender
@@ -75,6 +76,27 @@ integration, activation, deployment and residual-risk acceptance remain separate
   registration. Restore must retire restored capabilities/sessions and reconcile
   provider usage before reopening admission; migration/restore alone proves none
   of those operational conditions.
+
+### Transactional email presentation — 8 December 2026
+
+**AUTH-EMAIL-PRESENTATION-2026-12-08-r1 — bounded Leader-delegated decision.**
+The Leader's explicit “CodeMastery — Premium Transactional Auth Email Design”
+task (§§1, 6, 10) authorizes branded HTML with an equivalent plain-text alternative,
+the necessary owning documentation amendments and minimal Auth-owned helpers.
+This supersedes only the plain-text-only format restrictions in AUTH-EMAIL r1,
+CT02 delivery and the AU07 transport record; their historical rationale and all
+other constraints remain effective. It grants no independent acceptance or deployment.
+
+Both purposes use UTF-8 `multipart/alternative` (plain text first, HTML second),
+the configured bare From address with display name `CodeMastery`, and the existing
+subjects. Fixed templates escape inserted values; the selectable six-digit OTP
+and exact trusted reset URL/fragment remain unchanged. Both alternatives explain
+the same purpose, expiry, browser binding where applicable and unsolicited-request
+guidance. No remote resources, tracking, new provider/configuration, capability in
+headers or additional authentication action is permitted. Layout and email-client
+adaptations belong to [DESIGN.md S2](../../DESIGN.md#transactional-auth-emails).
+Auth services, SMTP security/deadlines/redaction, pacing, quota reservations,
+failure isolation and no-retry/no-refund semantics are unchanged.
 
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |

@@ -10,21 +10,27 @@ import jakarta.mail.AuthenticationFailedException;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.Transport;
+import jakarta.mail.Message;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeBodyPart;
+import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
 import org.eclipse.angus.mail.smtp.SMTPTransport;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.stereotype.Component;
 
 /**
- * Plain-text Auth recovery delivery over authenticated SMTP submission with mandatory
+ * Multipart Auth email delivery over authenticated SMTP submission with mandatory
  * STARTTLS and server identity verification. The transport policy is fixed here rather
  * than exposed as {@code spring.mail.*} settings, so configuration cannot select a
  * plaintext fallback, and no Spring Boot mail sender/health contributor is registered.
@@ -120,29 +126,32 @@ public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery, Regist
         if (mail == null) {
             throw new IllegalStateException("Password recovery delivery is inactive");
         }
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(sender);
-        message.setTo(reset.recipient());
-        message.setSubject(SUBJECT);
-        message.setText("A password reset was requested for your CodeMastery account.\n\n"
-                + "If you requested this, use the link below. It expires 30 minutes after it was issued:\n\n"
-                + reset.resetLink()
-                + "\n\nIf you did not request this, you can ignore this email.");
-        pace();
-        mail.send(message);
+        send(reset.recipient(), SUBJECT, AuthEmailTemplate.reset(reset.resetLink()));
     }
 
     @Override
     public void send(RegistrationEmail email) {
         if (mail == null) throw new IllegalStateException("Registration email delivery is inactive");
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(sender);
-        message.setTo(email.recipient());
-        message.setSubject("Verify your CodeMastery email");
-        message.setText("Your CodeMastery registration code is: " + email.code()
-                + "\n\nThis code expires in 10 minutes, or when your 30-minute registration window ends."
-                + "\nUse it only in the browser where you requested it."
-                + "\nIf you did not request this, ignore this email. No account has been created.");
+        send(email.recipient(), "Verify your CodeMastery email", AuthEmailTemplate.registration(email.code()));
+    }
+
+    private void send(String recipient, String subject, AuthEmailTemplate content) {
+        MimeMessage message = mail.createMimeMessage();
+        try {
+            message.setFrom(new InternetAddress(sender, "CodeMastery", StandardCharsets.UTF_8.name()));
+            message.setRecipient(Message.RecipientType.TO, new InternetAddress(recipient, true));
+            message.setSubject(subject, StandardCharsets.UTF_8.name());
+            MimeBodyPart plain = new MimeBodyPart();
+            plain.setText(content.plainText(), StandardCharsets.UTF_8.name());
+            MimeBodyPart html = new MimeBodyPart();
+            html.setText(content.html(), StandardCharsets.UTF_8.name(), "html");
+            MimeMultipart alternatives = new MimeMultipart("alternative");
+            alternatives.addBodyPart(plain);
+            alternatives.addBodyPart(html);
+            message.setContent(alternatives);
+        } catch (MessagingException | UnsupportedEncodingException failure) {
+            throw new MailPreparationException("Unable to compose Auth email", failure);
+        }
         pace();
         mail.send(message);
     }
