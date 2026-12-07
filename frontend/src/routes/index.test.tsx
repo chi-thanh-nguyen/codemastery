@@ -244,8 +244,8 @@ it('serves the public landing page at / with public navigation and no request', 
     expect(host.querySelector('header a[href="/register"]')?.textContent).toBe('Create account');
     expect(host.querySelector('a[href="#main-content"]')?.textContent).toBe('Skip to main content');
     expect(host.querySelector('h2')?.textContent).toBe('Mastery Map');
-    expect(host.textContent).not.toContain('Illustration · not learner data');
-    expect(host.textContent).not.toContain('Conditionals');
+    expect(host.textContent).toContain('Illustration · not learner data');
+    expect(host.textContent).toContain('Conditionals');
     expect(fetcher).not.toHaveBeenCalled();
     await click('Browse courses'); expect(location.pathname).toBe('/courses');
     expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/');

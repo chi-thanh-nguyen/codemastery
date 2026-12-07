@@ -334,8 +334,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 assert.equal(await hero.getByRole('link', { name: 'Create account', exact: true }).isVisible(), width < 600);
                 assert.equal(await page.locator('header').getByRole('link', { name: 'Create account', exact: true }).isVisible(), width >= 600);
                 await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
-                assert.equal(await page.getByText('Illustration · not learner data', { exact: true }).count(), 0);
-                assert.equal(await hero.getByText('Conditionals', { exact: true }).count(), 0);
+                await page.getByText('Illustration · not learner data', { exact: true }).waitFor();
+                await hero.getByText('Conditionals', { exact: true }).waitFor();
                 const graph = page.getByRole('group', { name: 'Example skill map (illustration, not learner data)', exact: true });
                 const mapHeading = hero.getByRole('heading', { name: 'Mastery Map', exact: true });
                 const geometry = await hero.evaluate(node => {
@@ -345,49 +345,33 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 });
                 if (width >= 1200) assert(geometry.map.x > geometry.copy.right, `the restored hero puts the map to the right: ${JSON.stringify(geometry)}`);
                 else assert(geometry.map.top >= geometry.copy.bottom, 'the original responsive order stacks the map after the copy');
-                const detail = hero.getByRole('status');
-                await detail.getByText('Quiz evidence shows a gap to review. Builds on Expressions.', { exact: true }).waitFor();
-                if (width >= 900) {
-                    await graph.locator('.react-flow__node button').first().waitFor();
-                    assert.equal(await graph.locator('.react-flow__node button').count(), 5);
-                    const nodeBounds = await graph.locator('.react-flow__node button').evaluateAll(nodes => nodes.map(node => {
-                        const r = node.getBoundingClientRect(), canvas = node.closest('[role="group"]').getBoundingClientRect();
-                        return { inside: r.left >= canvas.left && r.right <= canvas.right + 1 && r.top >= canvas.top && r.bottom <= canvas.bottom + 1, font: Number.parseFloat(getComputedStyle(node.querySelector('span')).fontSize) * r.width / node.offsetWidth };
-                    }));
-                    assert(nodeBounds.every(node => node.inside && node.font >= 13), JSON.stringify(nodeBounds));
-                    await page.waitForFunction(() => { const glyphs = document.querySelectorAll('.react-flow__node button svg'); return glyphs.length === 5 && [...glyphs].every(node => getComputedStyle(node).visibility === 'visible'); });
-                    const glyphs = await graph.locator('.react-flow__node button svg').evaluateAll(nodes => nodes.map(node => {
-                        const style = getComputedStyle(node), rect = node.getBoundingClientRect();
-                        return { stroke: style.stroke, opacity: style.opacity, visibility: style.visibility, size: [rect.width, rect.height] };
-                    }));
-                    assert(glyphs.every(icon => icon.size[0] > 15 && icon.size[1] > 15 && icon.stroke !== 'none' && icon.opacity !== '0' && icon.visibility === 'visible'), JSON.stringify(glyphs));
+                assert.equal(await hero.getByRole('status').count(), 0, 'the original illustration has no selected-skill detail panel');
+                if (width >= 600) {
+                    await page.waitForFunction(() => { const glyphs = document.querySelectorAll('.react-flow__node button svg'); return glyphs.length === 6 && [...glyphs].every(node => getComputedStyle(node).visibility === 'visible'); });
+                    const buttons = graph.locator('.react-flow__node button');
+                    assert.equal(await buttons.count(), 6);
+                    assert.deepEqual(await buttons.first().evaluate(node => [node.offsetWidth, node.offsetHeight]), [220, 72], 'public nodes use the original application geometry');
+                    assert.equal(await graph.getByRole('button', { pressed: true }).count(), 0, 'the original map starts without a selected skill');
                     const functions = graph.getByRole('button', { name: /^Functions, Unknown/ });
                     await functions.focus(); await page.keyboard.press('Enter');
                     assert.equal(await functions.getAttribute('aria-pressed'), 'true');
-                    await hero.getByText('Not assessed yet. Builds on Output.', { exact: true }).waitFor();
                     await page.waitForFunction(() => { const path = document.querySelector('[data-id="output->functions"] path.react-flow__edge-path'); return path && getComputedStyle(path).strokeDasharray === 'none'; });
-                    const edges = await graph.locator('.react-flow__edge').evaluateAll(nodes => nodes.map(node => ({ source: node.getAttribute('data-id'), dash: getComputedStyle(node.querySelector('path')).strokeDasharray })));
-                    assert(edges.some(edge => edge.source === 'output->functions' && edge.dash === 'none'), 'selection highlights the existing prerequisite relation');
                     await page.keyboard.press('Escape');
                     assert.equal(await functions.getAttribute('aria-pressed'), 'false');
-                    await hero.getByText('Select a skill to explore its state. Arrows lead from prerequisites to the skills that build on them.', { exact: true }).waitFor();
                     await hero.getByRole('button', { name: 'Show list', exact: true }).click();
                 }
-                const list = page.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true });
-                assert.equal(await list.getByRole('button').count(), 5);
-                await list.getByRole('button', { name: /^Expressions/ }).focus(); await page.keyboard.press('Enter');
-                await hero.getByText("Quiz evidence shows you've mastered this skill. Builds on Variables.", { exact: true }).waitFor();
-                assert.equal(await list.getByRole('button', { name: /^Expressions/ }).getAttribute('aria-pressed'), 'true');
-                await page.keyboard.press('Escape');
-                await hero.getByText('Select a skill to explore its state. Arrows lead from prerequisites to the skills that build on them.', { exact: true }).waitFor();
-                assert.equal(await list.getByRole('button', { name: /^Expressions/ }).getAttribute('aria-pressed'), 'false');
-                await page.keyboard.press('Enter');
-
-                if (width >= 900) {
+                const list = hero.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true });
+                assert.equal(await list.getByRole('listitem').count(), 6);
+                assert.equal(await list.getByRole('button').count(), 0, 'the list restores the original read-only rows');
+                for (const name of ['Variables', 'Expressions', 'Output', 'Conditionals', 'Loops', 'Functions']) await list.getByText(name, { exact: true }).waitFor();
+                assert.equal(await list.getByText('Builds on Expressions', { exact: true }).count(), 2);
+                if (width >= 600) {
                     await hero.getByRole('button', { name: 'Show map', exact: true }).click();
-                    await page.waitForFunction(() => { const glyphs = document.querySelectorAll('.react-flow__node button svg'); return glyphs.length === 5 && [...glyphs].every(node => getComputedStyle(node).visibility === 'visible'); });
                     await graph.getByRole('button', { name: /^Loops, Weak/ }).click();
-                    await hero.getByText('Quiz evidence shows a gap to review. Builds on Expressions.', { exact: true }).waitFor();
+                    assert.equal(await graph.getByRole('button', { name: /^Loops, Weak/ }).getAttribute('aria-pressed'), 'true');
+                    await hero.getByRole('button', { name: 'Show list', exact: true }).click();
+                    await hero.getByRole('button', { name: 'Show map', exact: true }).click();
+                    assert.equal(await graph.getByRole('button', { name: /^Loops, Weak/ }).getAttribute('aria-pressed'), 'true', 'Show list does not change the original graph selection');
                 }
                 assert.deepEqual(requests, ['/api/auth/refresh'], 'only the public shell restores its session; the illustration reads no learner data');
                 assert(assets.some(value => /ExampleMasteryMap-/.test(value)), 'the illustration remains a lazy chunk');
@@ -408,7 +392,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     assert.equal(requests.length, count, 'theme changes do not refetch illustration data');
                 }
                 if ([320, 1440].includes(width)) {
-                    if (width >= 900) await hero.getByRole('button', { name: 'Show list', exact: true }).click();
+                    if (width >= 600) await hero.getByRole('button', { name: 'Show list', exact: true }).click();
                     await page.evaluate(() => document.documentElement.style.fontSize = '200%'); await noOverflow(page);
                     const cta = hero.getByRole('link', { name: 'Browse courses', exact: true }); await page.keyboard.press('Tab'); await cta.focus();
                     assert(await cta.evaluate(node => node.matches(':focus-visible')), 'the course CTA remains keyboard reachable with enlarged text');
@@ -476,45 +460,134 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             const toggle = page.getByRole('button', { name: 'Show list', exact: true });
             await toggle.focus(); await page.keyboard.press('Enter');
             assert(await page.getByRole('button', { name: 'Show map', exact: true }).evaluate(node => node === document.activeElement));
-            await page.setViewportSize({ width: 899, height: 900 });
+            await page.setViewportSize({ width: 599, height: 900 });
             await page.waitForFunction(() => document.activeElement?.textContent === 'Mastery Map');
             await page.setViewportSize({ width: 1440, height: 900 });
-            const skill = page.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('button', { name: /^Expressions/ });
-            await skill.focus();
-            await page.setViewportSize({ width: 899, height: 900 });
-            assert(await skill.evaluate(node => node === document.activeElement), 'a surviving list selection keeps focus');
+            const heading = page.getByRole('heading', { name: 'Mastery Map', exact: true });
+            await heading.focus(); await page.setViewportSize({ width: 599, height: 900 });
+            assert(await heading.evaluate(node => node === document.activeElement), 'the surviving heading keeps focus');
             await page.setViewportSize({ width: 1440, height: 900 });
             const outside = page.locator('header').getByRole('link', { name: 'Sign in', exact: true });
-            await outside.focus(); await page.setViewportSize({ width: 899, height: 900 });
+            await outside.focus(); await page.setViewportSize({ width: 599, height: 900 });
             assert(await outside.evaluate(node => node === document.activeElement), 'removing an unfocused toggle does not steal outside focus');
         });
-        await run('PR343 graph resize and application defaults', 1440, 'light', 'Learner', async ({ page, api, open }) => {
+        await run('PR343 original graph and application defaults', 1440, 'light', 'Learner', async ({ page, api, open }) => {
             api.base.state.restore = false; await open('/');
             const node = page.getByRole('button', { name: /^Loops, Weak/ }); await node.waitFor(); await node.focus();
-            for (const width of [1200, 1440, 900, 1536]) {
-                await page.setViewportSize({ width, height: 900 });
-                await page.waitForFunction(() => [...document.querySelectorAll('.react-flow__node button')].every(node => { const r = node.getBoundingClientRect(), c = node.closest('[role="group"]').getBoundingClientRect(); return r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1; }));
-                assert(await node.evaluate(element => element === document.activeElement), 'fitting on resize keeps the same focused node');
-            }
-            await page.setViewportSize({ width: 600, height: 900 });
+            const example = page.getByRole('group', { name: 'Example skill map (illustration, not learner data)', exact: true });
+            assert.deepEqual(await node.evaluate(element => [element.offsetWidth, element.offsetHeight]), [220, 72]);
+            await page.waitForFunction(() => document.querySelector('[aria-label="Example skill map (illustration, not learner data)"]').dataset.ready === 'true');
+            const original = await example.locator('.react-flow__viewport').getAttribute('style');
+            await page.setViewportSize({ width: 1200, height: 900 });
+            assert.equal(await example.locator('.react-flow__viewport').getAttribute('style'), original, 'the original graph does not refit on resize');
+            assert(await node.evaluate(element => element === document.activeElement));
+            await page.setViewportSize({ width: 599, height: 900 });
             await page.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).waitFor();
-            assert(await page.getByRole('heading', { name: 'Mastery Map', exact: true }).evaluate(element => element === document.activeElement), 'a removed focused graph recovers to its stable heading at the list breakpoint');
+            assert(await page.getByRole('heading', { name: 'Mastery Map', exact: true }).evaluate(element => element === document.activeElement));
             await page.setViewportSize({ width: 1440, height: 900 });
             api.base.state.restore = true; await open(`/courses/${api.ids.course}/mastery`);
             const production = page.locator('.react-flow__node button').first(); await production.waitFor();
-            assert.deepEqual(await production.evaluate(node => ({ width: node.offsetWidth, height: node.offsetHeight })), { width: 220, height: 72 }, 'real application maps keep their original geometry');
+            assert.deepEqual(await production.evaluate(node => ({ width: node.offsetWidth, height: node.offsetHeight })), { width: 220, height: 72 });
             const canvas = page.getByRole('group', { name: 'Skill map for Introduction to Programming', exact: true });
             const box = await canvas.boundingBox();
             const transform = () => canvas.locator('.react-flow__viewport').getAttribute('style');
             const initial = await transform();
             await page.mouse.move(box.x + box.width - 40, box.y + box.height - 40); await page.mouse.down();
             await page.mouse.move(box.x + box.width - 120, box.y + box.height - 40, { steps: 5 }); await page.mouse.up();
-            const panned = await transform(); assert.notEqual(panned, initial, 'the application map permits native pan');
+            const panned = await transform(); assert.notEqual(panned, initial);
             await page.setViewportSize({ width: 1200, height: 900 });
-            assert.equal(await transform(), panned, 'application resize does not refit over the user viewport');
-
+            assert.equal(await transform(), panned, 'application resize preserves the user viewport');
             return noOverflow(page);
         });
+        for (const width of [320, 1440]) {
+            await run(`PR343 mastery animation ${width}`, width, width === 320 ? 'dark' : 'light', null, async ({ page, open, requests }) => {
+                await page.clock.install(); await page.emulateMedia({ reducedMotion: 'no-preference' });
+                await open('/');
+                const example = page.locator('[data-mastery-example]'); await example.waitFor();
+                if (width >= 600) await example.locator('[data-ready="true"]').waitFor();
+                await example.scrollIntoViewIfNeeded();
+                await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'true');
+                assert.equal(await example.getAttribute('data-example-playing'), 'true');
+                await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
+                await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+                const initialExample = Number(await example.getAttribute('data-mastery-example'));
+                const graph = example.getByRole('group', { name: 'Example skill map (illustration, not learner data)', exact: true });
+                const viewport = width >= 600 ? await graph.locator('.react-flow__viewport').getAttribute('style') : null;
+                const exampleHeight = (await example.boundingBox()).height;
+                await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
+                for (let step = 1; step <= 5; step++) {
+                    const index = (initialExample + step) % 5;
+                    await page.clock.runFor(4000);
+                    // React Flow propagates controlled node data on the following frame.
+                    await page.clock.runFor(32);
+                    assert.equal(await example.getAttribute('data-mastery-example'), String(index));
+                    near((await example.boundingBox()).height, exampleHeight, 'cycling states keeps the illustration height');
+                    const counts = index === 0 ? { Unknown: 1, Learning: 1, Mastered: 3, Weak: 1 } : { [['Unknown', 'Learning', 'Mastered', 'Weak'][index - 1]]: 6 };
+                    for (const [state, count] of Object.entries(counts)) {
+                        const nodes = width >= 600 ? graph.getByRole('button', { name: new RegExp(`, ${state},`) })
+                            : example.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByText(state, { exact: true });
+                        await nodes.last().waitFor({ state: 'attached' });
+                        assert.equal(await nodes.count(), count, `example ${index}: ${state}`);
+                    }
+                    if (width >= 600) assert.equal(await graph.locator('.react-flow__viewport').getAttribute('style'), viewport, 'state examples never refit the graph');
+                    else {
+                        const rows = await example.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem').evaluateAll(items => items.map(item => {
+                            const [name, tag] = [...item.children].map(node => node.getBoundingClientRect());
+                            return { overlap: name.right > tag.left + 1, right: tag.right, limit: item.getBoundingClientRect().right };
+                        }));
+                        assert(rows.every(row => !row.overlap && row.right <= row.limit + 1), JSON.stringify(rows));
+                    }
+                }
+                await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
+                await page.clock.runFor(12000);
+                assert.equal(await example.getAttribute('data-mastery-example'), String(initialExample), 'Pause stops automatic changes');
+                await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
+                await page.clock.runFor(4000);
+                const next = (initialExample + 1) % 5;
+                assert.equal(await example.getAttribute('data-mastery-example'), String(next));
+                await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); });
+                await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'false');
+                await page.clock.runFor(12000);
+                assert.equal(await example.getAttribute('data-mastery-example'), String(next), 'hidden documents do not advance examples');
+                await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: false }); document.dispatchEvent(new Event('visibilitychange')); });
+                await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'true');
+                await page.clock.runFor(4000);
+                assert.equal(await example.getAttribute('data-mastery-example'), String((next + 1) % 5));
+                await page.getByRole('contentinfo').scrollIntoViewIfNeeded();
+                await page.clock.runFor(32);
+                await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'false');
+                const offscreen = await example.getAttribute('data-mastery-example');
+                await page.clock.runFor(12000);
+                assert.equal(await example.getAttribute('data-mastery-example'), offscreen, 'offscreen examples stop advancing');
+                await example.scrollIntoViewIfNeeded();
+                await page.clock.runFor(32);
+                await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'true');
+                await page.clock.runFor(4000);
+                assert.equal(await example.getAttribute('data-mastery-example'), String((Number(offscreen) + 1) % 5));
+                assert.deepEqual(requests, ['/api/auth/refresh'], 'illustrative animation does not read learner data');
+                await page.screenshot({ path: path.join(dir, `PR343-mastery-animation-${width}.png`), fullPage: true, animations: 'disabled' });
+                return noOverflow(page);
+            });
+            await run(`PR343 mastery reduced motion ${width}`, width, 'light', null, async ({ page, open }) => {
+                await page.clock.install(); await open('/');
+                const example = page.locator('[data-mastery-example]'); await example.waitFor();
+                if (width >= 600) await example.locator('[data-ready="true"]').waitFor();
+                await example.scrollIntoViewIfNeeded();
+                await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+                assert.equal(await example.getAttribute('data-example-playing'), 'false');
+                await page.clock.runFor(20000);
+                assert.equal(await example.getAttribute('data-mastery-example'), '0', 'reduced motion starts static');
+                await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
+                await page.clock.runFor(4000);
+                assert.equal(await example.getAttribute('data-mastery-example'), '1', 'explicit Play can advance independent examples');
+                const glyph = example.locator('.react-flow__node button > [aria-hidden="true"], li svg').first();
+                assert.equal(await glyph.evaluate(node => getComputedStyle(node).animationName), 'none', 'reduced motion keeps transitions instant');
+                await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
+                await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.clock.runFor(12000);
+                assert.equal(await example.getAttribute('data-mastery-example'), '1', 'explicit Pause survives a preference change');
+                return noOverflow(page);
+            });
+        }
         for (const preference of ['light', 'dark', 'system']) {
             await run(`PR343 semantic links ${preference}`, 1440, preference, 'Learner', async ({ page, api, open }) => {
                 await open(`/courses/${api.ids.course}/lessons/${api.ids.lesson}`);

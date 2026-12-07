@@ -1223,18 +1223,21 @@ action bar and Course Outline retain their owners.
 
 ### S25 refinement and public illustration — 7 December 2026
 
-The same Leader delegation, its same-day two-column Hero restoration and later
-illustrative-map refinement continuation authorize DESIGN D21-4 on PR #343. The
-later map instruction supersedes the intermediate title-only restriction; the
-Hero remains two columns with the exact headline. The “Mastery Map” illustration
-uses five synthetic skills after the Leader's follow-up removes Conditionals and
-the visible illustration subtitle. It retains the four-state legend and remaining
-acyclic prerequisites, reuses the application’s state meanings and derives selected prerequisites from
-that data. It supplies no fabricated scores, threshold values, lesson targets or
-authoritative learner recommendation. A shared graph compact/resize-fit opt-in
-applies only to this public example; application maps retain their geometry and
-viewport ownership. Graph/list selection is local presentation, never a write or
-learner-specific read. DESIGN owns its responsive geometry and copy.
+The Leader’s PR #343 delegation and follow-ups authorize DESIGN D21-4. The latest
+follow-up restores all six original skills, including Conditionals, and the visible
+illustration subtitle. Graph/list rendering, shared graph/layout, viewport and
+selection follow `main` (`8b998ff5`), with the Mastery Map title and manual Show list
+/ Show map control; the original read-only list is automatic below 600 px. There
+is no compact geometry, resize-fit opt-in or selected-skill detail panel.
+
+The requested repeating animation is a deck of independent synthetic examples:
+the original mixed states and one example for each of Unknown, Learning, Mastered
+and Weak. It is explicitly labelled, controllable and respects reduced motion and
+document/viewport visibility (DESIGN owns timing and presentation). These are not learner transitions,
+automatic decay, API results or mastery calculations. No learner read/write,
+score, threshold or recommendation is invented. Application graph rendering and
+quiz-owned mastery policy are unchanged. The two-column Hero and exact headline
+stay effective.
 
 The Leader’s subsequent header follow-up omits S25’s Catalogue link because the
 Hero CTA already opens `/courses`; the footer and application navigation retain
@@ -2012,7 +2015,7 @@ session, expiry, 401 handling, guards and every API call are unchanged.
 
 | Component | Disposition | Basis |
 | --- | --- | --- |
-| S25 landing page at `/` | Activated | Static content; public Catalogue access through the Hero CTA/footer, Sign in, Create account and skip link; the fixed public example is titled “Mastery Map” in its own lazily loaded chunk (`ExampleMasteryMap`), with accessible illustration labels and a list below 900 px (S25 / D21-4). A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
+| S25 landing page at `/` | Activated | Static content; public Catalogue access through the Hero CTA/footer, Sign in, Create account and skip link; the fixed public example is titled “Mastery Map” in its own lazily loaded chunk (`ExampleMasteryMap`), with accessible illustration labels, the original list below 600 px and a manual list toggle above that (S25 / D21-4). A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
 | Public navigation | Activated | Logo → `/` for visitors, → start page when signed in; Catalogue for everyone; Sign in / Create account (drawer footer below 900 px); the sign-in and registration logo links to `/`. |
 | S6 Learner home at `/home` | Activated (active memberships only) | Learner-only guard; reads `GET /api/me/courses?status=active` (CT22.membership). Rows link to course detail. Resume, progress and Up next are not rendered: CT22 progress/resume, Adaptive, Assessment and Interaction are pending; the full design stays in `/preview`. |
 | F2 session-ended notice | Activated | After a session present in this tab ends without signing out (timer, resume/focus checks or a current-session 401), `/login` shows “Your session ended. Sign in again to continue.” once. Observed in the router from `useAuth()`; the provider and session policy are untouched. Not shown after sign-out or for a fresh document. |

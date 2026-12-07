@@ -40,17 +40,4 @@ describe('mastery graph presentation layout', () => {
         expect(far.zoom).toBe(0.75); expect(far.x).toBe(Math.round(600 - 32 - (828 + 220) * 0.75));
         expect(initialGraphViewport({ width: 2000, height: 272 }, { width: 600, height: 420 }, { focus: { x: 0, y: 0 } }).x).toBe(32);
     });
-    it('fits compact illustrative nodes and their prerequisite branches using the actual node bounds', () => {
-        const skills = [skill('a'), skill('b', ['a']), skill('c', ['a']), skill('d', ['b']), skill('e', ['b']), skill('f', ['c'])];
-        const positions = masteryGraphLayout(skills, { nodeWidth: 176, columnGap: 32, rowGap: 16 });
-        const extent = graphExtent(positions, 176);
-        expect(extent).toEqual({ width: 592, height: 248 });
-        expect(orderedSkillIds(positions)).toEqual(orderedSkillIds(masteryGraphLayout(skills)));
-        const viewport = initialGraphViewport(extent, { width: 540, height: 264 }, { padding: 16, minZoom: .85, nodeWidth: 176, focus: positions.get('f') });
-        for (const position of positions.values()) {
-            expect(viewport.x + position.x * viewport.zoom).toBeGreaterThanOrEqual(15);
-            expect(viewport.x + (position.x + 176) * viewport.zoom).toBeLessThanOrEqual(525);
-            expect(viewport.y + (position.y + NODE_HEIGHT) * viewport.zoom).toBeLessThanOrEqual(249);
-        }
-    });
 });

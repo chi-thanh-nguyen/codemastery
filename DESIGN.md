@@ -1747,7 +1747,9 @@ Motion conveys state only. No page-load choreography, no scroll-triggered
 reveals, no parallax, no animated scheme switch. `prefers-reduced-motion: reduce`
 makes every transition instant and replaces shimmer with a static fill; the
 existing theme-level reduced-motion rules and `motion.reducedMotion: 'system'`
-remain.
+remain. S25’s explicitly authorized independent-example deck is the only public
+automatic illustration; its Pause/Play, reduced-motion and visibility rules are
+owned by S25, without affecting application mastery updates.
 
 Hover feedback uses existing semantic roles and `motion.fast` for background,
 foreground, border and shadow changes across native links and shared controls.
@@ -2935,25 +2937,29 @@ pill. Registration remains in the header from 600 px and a quiet Hero action bel
 600 px; beside it from 1200 px (below
 it otherwise) a `bg.canvas` `rounded.xl` card holding the example Mastery Map
 from fixed synthetic data, titled "Mastery Map", with the four-state legend.
-Accessible graph/list names identify the example; there is no visible illustration
-subtitle. It uses the same shared graph as the
-application, with a public-only compact geometry (176 × 72 px nodes, 32 px column
-and 16 px row gaps; 264 px canvas) so its short skill names stay readable inside
-the Hero. Its five synthetic skills are Variables, Expressions, Output, Loops and
-Functions, retaining their states and prerequisite relationships; Conditionals is
-omitted at the Leader's request. Loops starts selected: its Weak state and active prerequisite edge
-illustrate quiz-derived mastery without claiming a learner recommendation. A
-compact selected-skill area reuses the application’s state meaning and names the
-prerequisites from that same data; it invents no scores, thresholds or lesson
-recommendations. Selection works by pointer or keyboard, Escape clears it and
-both graph/list views preserve it. The list is automatic below 900 px, where fitting the graph would shrink its
-labels, and available through one quiet Show list / Show map control above that. Only the illustration
-refits on container resize, retaining the focused node while the graph stays
-mounted; a breakpoint that replaces a focused view or removes the focused view
-toggle recovers to the map heading. Surviving list controls and outside focus stay
-where they are. Application maps keep their
-220 × 72 px geometry and user viewport. The graph remains a lazy chunk; the caption
-states that mastery follows submitted quiz evidence, not lesson completion (D21-4). Below, a
+Accessible graph/list names identify the illustration. The Leader’s latest
+follow-up restores all six original skills, including Conditionals, and the visible
+“Illustration · not learner data” subtitle. Graph rendering, 220 × 72 px nodes,
+layout, initial viewport and selection follow `main` (`8b998ff5`): no initial
+selection and `zoom={0.6}`. The original read-only list is automatic below 600 px;
+from 600 px Show list / Show map switches views without changing selection.
+A reserved list badge column keeps row heights stable while state labels change;
+rows wrap at enlarged text instead of clipping either label.
+A removed focused view or toggle recovers to the map heading; outside focus stays
+where it is. There is no added skill-detail panel, compact geometry or resize-fit
+policy. Shared application graph/layout code stays unchanged from `main`.
+
+The same follow-up authorizes a public-only repeating deck: the original mixed
+example, then examples with all skills Unknown, Learning, Mastered and Weak.
+“Independent example 1 of 5” identifies separate synthetic snapshots, never a
+learner timeline, automatic decay or mastery arithmetic. Each lasts four seconds;
+a 200 ms state-glyph pulse uses `motion.standard` and `motion.easeIn`, without
+fading text/focus rings, moving nodes or resetting the viewport. Pause/Play controls the deck. Reduced
+motion starts static; explicit Play may change examples with instant transitions.
+An offscreen illustration or hidden document pauses advancement; unmounting
+cancels the timer and observation. No learner
+read/write, score, threshold or authoritative recommendation is invented. The
+illustration remains a lazy chunk (D21-4). Below, a
 canvas section with top corners: “How a course works” is a noninteractive ordered
 process, with one functional quiz/book/map icon in each neutral 36 px node and a
 continuous neutral connector. Its first step makes diagnostic availability and
@@ -3580,7 +3586,7 @@ verification does not establish independent acceptance or protected integration.
 
 **Authority:** the Leader’s PR #343 implementation/remediation instruction and its
 same-day Hero-restoration, illustrative-map refinement, review remediation and
-Guidance-tooltip/compact-navigation and Landing-header follow-ups. These are delegated design/frontend
+Guidance-tooltip/compact-navigation, Landing-header and main-baseline map-restoration follow-ups. These are delegated design/frontend
 selections, not independent review, personal Leader acceptance or release.
 
 | ID | Decision | Scope and retained constraints |
@@ -3588,7 +3594,7 @@ selections, not independent review, personal Leader acceptance or release.
 | D21-1 | One compact centred Previous/Next footer traverses eligible entries and resource-page boundaries | Supersedes D20-1 and only D17-3’s separate pagination presentation. Preserves owner reads/order/sizes, independent groups, semantic families, native actions, identity, focus, retry and cancellation; CT16 Guidance r2 owns lifecycle details. |
 | D21-2 | Ordinary text links consume shared semantic Link styling, including links on tinted asides | Corrects unstyled Lesson skill links; leaves navigation, tile/action and on-chrome roles distinct. No routing or security change. |
 | D21-3 | Desktop contextual content scrolls independently beneath the measured sticky header | Shared Page behavior for overflowing asides; document scrolling and the Course Outline remain independent. Below 1200 px or without a usable viewport gap, content returns to natural document flow. Offsets use existing session/history memory only. Aside surfaces and palettes are unchanged. |
-| D21-4 | Keep S25’s original two-column Hero; make its Mastery Map a compact, truthful product illustration | The Leader’s Landing-header follow-up supersedes only D15-1’s duplicate S25 Catalogue item; the Hero CTA and footer retain `/courses` access. The map-refinement continuation supersedes the earlier title-only restriction, retaining the restored Hero; the subsequent follow-up removes Conditionals and the visible illustration subtitle. Shared graph opt-ins improve public node readability and resize fitting only; the remaining synthetic skills, domain state meanings, prerequisite selection, an equivalent list and brief explanation communicate mastery without invented recommendations. Headline, academic/licensing disclosures, lazy loading, authentication and application-map defaults remain unchanged. |
+| D21-4 | Keep the two-column S25 Hero and original Map rendering, with a controllable illustration deck | The latest Leader follow-up restores Conditionals and the illustration subtitle, and authorizes separate repeating examples of all four mastery states with Pause/Play and reduced-motion behavior. Graph/layout and viewport behavior follow `main` (`8b998ff5`); Show list / Show map and the Mastery Map title remain. The header follow-up supersedes only D15-1’s duplicate S25 Catalogue item; the Hero CTA/footer retain `/courses` access. Headline, academic/licensing disclosures, lazy loading and authentication stay unchanged. |
 
 ### Contract reconciliation record (r8)
 

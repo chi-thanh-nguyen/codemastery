@@ -608,11 +608,11 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
                 await context.close();
             }
         });
-        await check('header order: landing Catalogue → Theme → Sign in → Create account; workspace Theme → utilities → account menu (D15-1)', async () => {
+        await check('header order: landing Theme → Sign in → Create account (D21-4); workspace Theme → utilities → account menu (D15-1)', async () => {
             const { context, page } = await newPage();
             await page.goto(url('/')); await ready(page);
             const landing = await page.locator('header :is(a, button):visible').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : node.textContent.trim()));
-            assert.deepEqual(landing, ['Catalogue', 'Theme', 'Sign in', 'Create account']);
+            assert.deepEqual(landing, ['Theme', 'Sign in', 'Create account']);
             await page.goto(url('/preview?screen=learner-home')); await ready(page);
             const right = await page.locator('header :is(button, a[aria-label]):visible').evaluateAll((nodes) => nodes.map((node) => (node.getAttribute('aria-label') ?? node.textContent).replace(/^(Theme|Account menu|Notifications).*/, '$1')));
             assert.deepEqual(right.slice(-3), ['Theme', 'Notifications', 'Account menu']);
@@ -3942,7 +3942,7 @@ async function runRefinementEngine(playwright, engine, baseUrl) {
     };
     try {
         for (const preference of ['light', 'dark']) {
-            await run(`CR landing tab sequence ${preference}`, { width: 1440, height: 1000 }, preference, async page => {
+            await run(`CR landing tab sequence through Browse courses ${preference}`, { width: 1440, height: 1000 }, preference, async page => {
                 await goto(page, '/'); await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
                 await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex'); });
                 const key = engine === 'webkit' ? 'Alt+Tab' : 'Tab', names = [];
@@ -3950,7 +3950,7 @@ async function runRefinementEngine(playwright, engine, baseUrl) {
                     await page.keyboard.press(key);
                     names.push(await page.evaluate(() => { const n = document.activeElement; return n.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : n.getAttribute('aria-label') || n.textContent.trim(); }));
                 }
-                assert.deepEqual(names, ['Skip to main content', 'Catalogue', 'Theme', 'Sign in', 'Create account']);
+                assert.deepEqual(names, ['Skip to main content', 'Theme', 'Sign in', 'Create account', 'Browse courses']);
                 return { names };
             }, { restore: false });
             for (const width of [390, 1280]) for (const reducedMotion of ['no-preference', 'reduce']) {
@@ -4743,8 +4743,8 @@ async function runExploratoryEngine(playwright, engine, baseUrl) {
                 await page.locator('main').getByText(expected, { exact: false }).first().waitFor();
                 if (id === 'public:/') {
                     await page.getByRole('heading', { name: 'Mastery Map', exact: true }).waitFor();
-                    if (width < 900) { assert.equal(await page.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem').count(), 5); }
-                    else await page.waitForFunction(() => document.querySelector('main [aria-label="Example skill map (illustration, not learner data)"]')?.getAttribute('data-ready') === 'true' && document.querySelectorAll('main .react-flow__node').length === 5 && [...document.querySelectorAll('main .react-flow__node')].every(n => getComputedStyle(n).visibility === 'visible' && Number(getComputedStyle(n).opacity) === 1));
+                    if (width < 600) { assert.equal(await page.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem').count(), 6); }
+                    else await page.waitForFunction(() => document.querySelector('main [aria-label="Example skill map (illustration, not learner data)"]')?.getAttribute('data-ready') === 'true' && document.querySelectorAll('main .react-flow__node').length === 6 && [...document.querySelectorAll('main .react-flow__node')].every(n => getComputedStyle(n).visibility === 'visible' && Number(getComputedStyle(n).opacity) === 1));
                 }
                 if (id === 'public:/reset-password') {
                     await page.locator('input[name="password"]').fill('Synthetic-password-340!');

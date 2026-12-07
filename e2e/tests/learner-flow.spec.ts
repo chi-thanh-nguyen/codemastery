@@ -175,10 +175,10 @@ test.describe('public landing and Learner start', () => {
         if (width < 600) await expect(hero.getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
         else await expect(hero.getByRole('link', { name: 'Create account' })).toHaveCount(0);
         await expect(hero.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
-        await expect(hero.getByText('Illustration · not learner data', { exact: true })).toHaveCount(0);
-        await expect(hero.getByText('Conditionals', { exact: true })).toHaveCount(0);
-        if (width < 900) await expect(hero.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('button')).toHaveCount(5);
-        else await expect(hero.locator('.react-flow__node button')).toHaveCount(5);
+        await expect(hero.getByText('Illustration · not learner data', { exact: true })).toBeVisible();
+        await expect(hero.getByText('Conditionals', { exact: true })).toBeVisible();
+        if (width < 600) await expect(hero.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem')).toHaveCount(6);
+        else await expect(hero.locator('.react-flow__node button')).toHaveCount(6);
         await expectNoPageOverflow(page);
         // ADR014: the only request is one bearer-less session check against the (absent) refresh cookie.
         expect(api).toEqual([{ method: 'POST', path: '/api/auth/refresh', bearer: false }]);
