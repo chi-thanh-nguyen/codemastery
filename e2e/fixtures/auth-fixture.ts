@@ -1,3 +1,4 @@
+import { registrationProof } from './mailbox';
 /**
  * Shared E2E fixtures: target URLs from the global setup, synthetic accounts and
  * real UI sign-in/sign-out. Accounts are unique per test, so tests stay independent
@@ -52,7 +53,7 @@ export function newAccount(label = 'Learner'): Account {
 }
 
 export async function registerThroughApi(request: APIRequestContext, account: Account) {
-    const response = await request.post(new URL('/api/auth/register', target.api).href, { data: account });
+    const response = await request.post(new URL('/api/auth/register', target.api).href, { data: { ...account, ...await registrationProof(target.api, account.email) } });
     expect(response.status(), 'registration through the API').toBe(201);
 }
 

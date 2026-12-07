@@ -13,6 +13,17 @@ their own evidence.
 
 ## Prerequisites and authorization boundaries
 
+For V014/Auth email, keep registration and recovery admission closed after restore
+until an authorized operator retires restored reset capabilities, registration
+challenges and refresh sessions/tokens, rotates the independent OTP key, and
+reconciles provider usage lost since the captured ledger. A safe reconstruction
+must not reset reservations to zero or replay mail; exhausted/unknown budgets stay
+closed pending reconciliation. A pre-V014 binary accepts unverified registration
+and is not an approved rollback target. Use a compatible forward fix or an
+explicitly authorized coordinated restore with the existing schema/image gates.
+Restore qualification and matching row counts alone establish none of these
+post-restore security/admission conditions.
+
 | Prerequisite | Required evidence or boundary |
 | --- | --- |
 | Authority | Separate capture/setup, update, destructive restore and data-loss decisions as applicable. No automatic restore or overwriting newer data. |

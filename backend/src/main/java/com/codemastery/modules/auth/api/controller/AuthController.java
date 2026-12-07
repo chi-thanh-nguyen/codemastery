@@ -10,6 +10,7 @@ import com.codemastery.modules.auth.api.dto.AuthResponse.PasswordResetAcknowledg
 import com.codemastery.modules.auth.api.dto.AuthResponse.PasswordResetCompleted;
 import com.codemastery.modules.auth.api.dto.UserResponse;
 import com.codemastery.modules.auth.application.service.AuthService;
+import com.codemastery.modules.auth.application.service.AuthEmailService;
 import com.codemastery.modules.auth.application.service.PasswordResetService;
 import com.codemastery.modules.auth.application.service.RefreshSessionService;
 import com.codemastery.modules.auth.application.service.RefreshSessionService.IssuedSession;
@@ -46,14 +47,16 @@ public class AuthController {
     private final RefreshSessionService sessions;
 
     private final RefreshCookieSecurity cookies;
+    private final AuthEmailService emails;
 
     public AuthController(AuthService auth, JwtTokenProvider tokens, PasswordResetService passwordResets,
-                          RefreshSessionService sessions, RefreshCookieSecurity cookies) {
+                          RefreshSessionService sessions, RefreshCookieSecurity cookies, AuthEmailService emails) {
         this.auth = auth;
         this.tokens = tokens;
         this.passwordResets = passwordResets;
         this.sessions = sessions;
         this.cookies = cookies;
+        this.emails = emails;
     }
 
     /**
@@ -92,8 +95,21 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<UserResponse> register(@Valid @RequestBody RegisterRequest request) {
-        UserResponse result = UserResponse.from(auth.register(request.email(), request.password(), request.displayName()));
+        UserResponse result = UserResponse.from(auth.register(request.email(), request.password(), request.displayName(),
+                request.challenge(), request.code()));
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(result);
+    }
+
+    @PostMapping(path = "/registration-email-requests", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AuthEmailService.VerificationRequested> requestRegistrationEmail(@RequestBody byte[] json) {
+        var request=AuthRequests.parseRegistrationEmailRequest(AuthRequests.requireUtf8(json), false);
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(emails.request(request.email(), null));
+    }
+
+    @PostMapping(path = "/registration-email-resends", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AuthEmailService.VerificationRequested> resendRegistrationEmail(@RequestBody byte[] json) {
+        var request=AuthRequests.parseRegistrationEmailRequest(AuthRequests.requireUtf8(json), true);
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(emails.request(request.email(), request.challenge()));
     }
 
     /** CT02-REST: JSON-only public request; other media types are rejected with CT18 415. */
@@ -127,7 +143,8 @@ public class AuthController {
                                       Class<? extends HttpMessageConverter<?>> converterType,
                                       ServerHttpRequest request, ServerHttpResponse response) {
             String path = request.getURI().getPath();
-            if ("/api/auth/register".equals(path) || "/api/auth/login".equals(path)
+            if ("/api/auth/registration-email-requests".equals(path) || "/api/auth/registration-email-resends".equals(path)
+                    || "/api/auth/register".equals(path) || "/api/auth/login".equals(path)
                     || "/api/auth/refresh".equals(path) || "/api/auth/logout".equals(path)
                     || "/api/auth/password-reset-requests".equals(path)
                     || "/api/auth/password-resets".equals(path)) {

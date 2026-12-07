@@ -1,0 +1,271 @@
+package com.codemastery.integration;
+
+import com.codemastery.common.config.AppConfig;
+import com.codemastery.common.exception.BusinessRuleException;
+import com.codemastery.modules.auth.application.service.AuthEmailService;
+import com.codemastery.modules.auth.application.service.AuthService;
+import com.codemastery.modules.auth.domain.repository.AuthEmailRepository;
+import com.codemastery.modules.auth.domain.repository.UserRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import jakarta.validation.Validator;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.filter.DelegatingFilterProxy;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.http.MediaType;
+import tools.jackson.databind.json.JsonMapper;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import static org.junit.jupiter.api.Assertions.*;
+
+@Import(RegistrationMailbox.class)
+@TestPropertySource(properties={"REGISTRATION_EMAIL_ENABLED=true", "REGISTRATION_OTP_SECRET=1122334455667788990011223344556677889900112233445566778899001122",
+        "JWT_SECRET=ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100"})
+class AuthEmailIntegrationTest extends AbstractIntegrationTest {
+    @Autowired JdbcTemplate jdbc;
+    @Autowired AuthEmailRepository state;
+    @Autowired UserRepository users;
+    @Autowired Validator validator;
+    @Autowired PlatformTransactionManager manager;
+    @Autowired AppConfig.PasswordResetActivation activation;
+    @Autowired WebApplicationContext context;
+    private MockMvc mvc;
+    private final AtomicReference<Instant> time=new AtomicReference<>(Instant.parse("2026-12-07T12:00:00Z"));
+    private final Map<String,String> delivered=new ConcurrentHashMap<>();
+    private final List<String> accounts=new ArrayList<>();
+    private Clock clock;
+    private AuthEmailService email;
+    private AuthService auth;
+    private TransactionTemplate tx;
+    private boolean failDelivery;
+    @BeforeEach void setup() {
+        mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(new DelegatingFilterProxy("springSecurityFilterChain",context)).build();
+        tx=new TransactionTemplate(manager);
+        clock=new Clock() {
+            public ZoneId getZone(){return ZoneOffset.UTC;}
+            public Clock withZone(ZoneId zone){return this;}
+            public Instant instant(){return time.get();}
+        };
+        email=new AuthEmailService(state,users,new AppConfig.AuthEmailSettings(true,"ab".repeat(32),90,2700,20,600),
+                activation,message->{ if(failDelivery) throw new IllegalStateException("synthetic failure"); delivered.put(message.recipient(),message.code()); },
+                validator,manager,new SimpleMeterRegistry(),clock,Runnable::run);
+        auth=new AuthService(users,validator,email);
+        jdbc.update("DELETE FROM public.auth_email_budgets");
+    }
+    @AfterEach void cleanup() {
+        cleanupSharedPostgresql(()->{
+            for(String address:accounts) {
+                jdbc.update("DELETE FROM public.registration_challenges WHERE email=?",address);
+                jdbc.update("DELETE FROM public.password_reset_tokens WHERE user_id IN (SELECT id FROM users WHERE email=?)",address);
+                jdbc.update("DELETE FROM public.refresh_tokens WHERE session_id IN (SELECT id FROM refresh_sessions WHERE user_id IN (SELECT id FROM users WHERE email=?))",address);
+                jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id IN (SELECT id FROM users WHERE email=?)",address);
+                jdbc.update("DELETE FROM public.users WHERE email=?",address);
+                RegistrationMailbox.CODES.remove(address);
+            }
+            jdbc.update("DELETE FROM public.auth_email_limits");
+            jdbc.update("DELETE FROM public.auth_email_budgets");
+        });
+    }
+    private String address(){String value="otp-"+UUID.randomUUID()+"@example.test"; accounts.add(value); return value;}
+    private String start(String address){return email.request(address,null).challenge();}
+    private Object create(String address,String handle,String code){return auth.register(address,"synthetic-password-123","Synthetic Learner",handle,code);}
+    private long count(String table){return jdbc.queryForObject("SELECT count(*) FROM public."+table,Long.class);}
+    private void advance(long seconds){time.updateAndGet(now->now.plusSeconds(seconds));}
+    @Test void createsOnlyAfterOwnershipProofAndConsumesEveryChallenge() {
+        String a=address(), first=start(a), code=delivered.get(a), second=start(a);
+        assertEquals(0,users.findByEmail(a).stream().count());
+        assertNotEquals(first,second);
+        create(a,first,code);
+        assertTrue(users.findByEmail(a).isPresent());
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM public.registration_challenges WHERE email=?",Integer.class,a));
+        assertThrows(BusinessRuleException.class,()->email.createVerified(a,first,code,()->"replay"));
+    }
+    @Test void wrongAttemptCountersCommitAndCannotBeResetByNewRequesters() {
+        String a=address(), handle=start(a), correct=delivered.get(a);
+        String wrong=correct.equals("000000")?"000001":"000000";
+        for(int n=0;n<5;n++) assertThrows(BusinessRuleException.class,()->create(a,handle,wrong));
+        assertEquals(5,jdbc.queryForObject("SELECT failures FROM public.registration_challenges WHERE email=?",Integer.class,a));
+        assertThrows(BusinessRuleException.class,()->create(a,handle,correct));
+        String other=start(a), otherCode=delivered.get(a);
+        for(int n=0;n<5;n++) assertThrows(BusinessRuleException.class,()->create(a,other,otherCode.equals("000000")?"000001":"000000"));
+        String third=start(a), thirdCode=delivered.get(a);
+        assertThrows(BusinessRuleException.class,()->create(a,third,thirdCode));
+        assertFalse(users.findByEmail(a).isPresent());
+    }
+    @Test void quotaRejectionPreservesAnEarlierValidCodeAndRecoveryReserve() {
+        String a=address(), handle=start(a), code=delivered.get(a);
+        jdbc.update("UPDATE public.auth_email_budgets SET registration=70,recovery=0");
+        advance(61); email.request(a,handle);
+        assertEquals(code,delivered.get(a));
+        assertEquals(Boolean.TRUE,tx.execute(status->email.reserveRecovery(address(),time.get())));
+        create(a,handle,code);
+    }
+    @Test void fullQuotaAlsoPreventsRecoveryReservation() {
+        jdbc.update("INSERT INTO public.auth_email_budgets VALUES ('2026-12-07',90,0)");
+        assertEquals(Boolean.FALSE,tx.execute(status->email.reserveRecovery(address(),time.get())));
+    }
+    @Test void smtpUnknownOutcomeRetainsReservationAndRequiresDeliberateResend() {
+        failDelivery=true; String a=address(),handle=start(a);
+        assertEquals(1,count("registration_challenges"));
+        assertEquals(1,jdbc.queryForObject("SELECT registration FROM public.auth_email_budgets",Integer.class));
+        failDelivery=false; advance(61); email.request(a,handle);
+        create(a,handle,delivered.get(a));
+        assertEquals(2,jdbc.queryForObject("SELECT registration FROM public.auth_email_budgets",Integer.class));
+    }
+    @Test void codeExpiryAndAbsoluteDeadlineAreBothEnforced() {
+        String a=address(),handle=start(a),old=delivered.get(a);
+        advance(600); assertThrows(BusinessRuleException.class,()->create(a,handle,old));
+        email.request(a,handle); advance(601); email.request(a,handle);
+        String latest=delivered.get(a); advance(599);
+        assertThrows(BusinessRuleException.class,()->create(a,handle,latest));
+    }
+    @Test void failureOfAccountCreationRollsBackProofConsumption() {
+        String a=address(),handle=start(a),code=delivered.get(a);
+        assertThrows(IllegalStateException.class,()->email.createVerified(a,handle,code,()->{throw new IllegalStateException("synthetic rollback");}));
+        create(a,handle,code); assertTrue(users.findByEmail(a).isPresent());
+    }
+    @Test void concurrentProofConsumptionCreatesExactlyOneAccount() throws Exception {
+        String a=address(),handle=start(a),code=delivered.get(a);
+        ExecutorService workers=Executors.newFixedThreadPool(2);
+        CountDownLatch start=new CountDownLatch(1);
+        Callable<Boolean> call=()->{start.await();try {create(a,handle,code);return true;}catch(BusinessRuleException conflict){return false;}};
+        try {
+            Future<Boolean> one=workers.submit(call),two=workers.submit(call);start.countDown();
+            assertNotEquals(one.get(15,TimeUnit.SECONDS),two.get(15,TimeUnit.SECONDS));
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM public.users WHERE email=?",Integer.class,a));
+        } finally {workers.shutdownNow();assertTrue(workers.awaitTermination(15,TimeUnit.SECONDS));}
+    }
+    @Test void disabledRegistrationHasNoUnverifiedFallback() {
+        AuthEmailService disabled=new AuthEmailService(state,users,new AppConfig.AuthEmailSettings(false,null,90,2700,20,600),
+                activation,message->{throw new AssertionError("must not send");},validator,manager,new SimpleMeterRegistry(),Clock.systemUTC(),Runnable::run);
+        assertEquals(503,assertThrows(BusinessRuleException.class,()->disabled.request(address(),null)).getStatus().value());
+        assertEquals(503,assertThrows(BusinessRuleException.class,()->disabled.createVerified(address(),"A".repeat(43),"123456",()->"bypass")).getStatus().value());
+    }
+    @Test void databaseStoresNeitherPlaintextOtpNorPlaintextHandle() {
+        String a=address(),handle=start(a),code=delivered.get(a);
+        var row=jdbc.queryForMap("SELECT * FROM public.registration_challenges WHERE email=?",a);
+        assertEquals(32,((byte[])row.get("handle_digest")).length);
+        assertEquals(32,((byte[])row.get("code_digest")).length);
+        assertFalse(row.toString().contains(handle));assertFalse(row.toString().contains(code));
+    }
+    @Test void productionApiRequiresProofAndCreatesOnlyThroughTheGeneratedMailboxCode() throws Exception {
+        String a=address();
+        var json=JsonMapper.builder().build();
+        var body=new HashMap<String,String>(Map.of("email",a,"password","synthetic-password-123","displayName","API Learner"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        var requested=mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/registration-email-requests")
+                .header("Authorization","Bearer unrelated-invalid").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("email",a))))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isAccepted())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control","no-store"))
+                .andReturn();
+        body.put("challenge",json.readTree(requested.getResponse().getContentAsString()).get("challenge").asString());
+        String correct=RegistrationMailbox.await(a);
+        body.put("code",correct.equals("000000")?"000001":"000000");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        assertEquals(1,jdbc.queryForObject("SELECT failures FROM registration_challenges WHERE email=?",Integer.class,a));
+        assertTrue(users.findByEmail(a).isEmpty());
+        body.put("code",correct);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().doesNotExist("Set-Cookie"));
+    }
+    @Test void closedEmailApiRejectsDuplicateUnknownAndTypedInvalidBodies() throws Exception {
+        for(String body:List.of("{\"email\":\"one@example.test\",\"email\":\"two@example.test\"}",
+                "{\"email\":42}","{\"email\":\"one@example.test\",\"role\":\"admin\"}","{}",
+                "{\"email\":\"one@example.test\"} {\"email\":\"two@example.test\"}")) {
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/registration-email-requests")
+                    .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control","no-store"));
+        }
+    }
+    @Test void invalidProofDoesNotRevealWhetherAnAccountExists() throws Exception {
+        String existing=address(),handle=start(existing),code=delivered.get(existing);
+        create(existing,handle,code);
+        String response=null;
+        for(String a:List.of(existing,address())) {
+            var body=JsonMapper.builder().build().writeValueAsString(Map.of("email",a,"password","synthetic-password-123",
+                    "displayName","API Learner","challenge","A".repeat(43),"code","123456"));
+            var result=mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/register")
+                    .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest()).andReturn();
+            if(response==null) response=result.getResponse().getContentAsString();
+            else assertEquals(response,result.getResponse().getContentAsString());
+        }
+    }
+    @Test void anOuterTransactionCannotRollbackWrongAttemptAccounting() {
+        String a=address(),handle=start(a),code=delivered.get(a);
+        assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(status->email.createVerified(a,handle,code,()->"unsupported caller")));
+        create(a,handle,code); // Unsupported participation neither consumes nor bypasses proof.
+    }
+    private AuthEmailService anotherInstance(String key, java.util.concurrent.Executor executor) {
+        return new AuthEmailService(state,users,new AppConfig.AuthEmailSettings(true,key,90,2700,20,600),activation,
+                message->delivered.put(message.recipient(),message.code()),validator,manager,new SimpleMeterRegistry(),clock,executor);
+    }
+    @Test void rejectedAndStaleQueueWorkNeverReplacesAValidProof() {
+        String a=address(),handle=start(a),code=delivered.get(a);
+        var rejected=anotherInstance("ab".repeat(32),task->{throw new RejectedExecutionException();});
+        assertEquals(handle,rejected.request(a,handle).challenge());
+        var queue=new ArrayList<Runnable>();var stale=anotherInstance("ab".repeat(32),queue::add);
+        String abandoned=address();stale.request(abandoned,null);advance(31);queue.getFirst().run();
+        assertFalse(delivered.containsKey(abandoned));create(a,handle,code);
+    }
+    @Test void restartPreservesProofAndKeyRotationInvalidatesItWithoutResettingCounters() {
+        String a=address(),handle=start(a),old=delivered.get(a);
+        var restarted=anotherInstance("ab".repeat(32),Runnable::run);
+        String wrong=old.equals("000000")?"000001":"000000";
+        assertThrows(BusinessRuleException.class,()->restarted.createVerified(a,handle,wrong,()->"denied"));
+        var rotated=anotherInstance("cd".repeat(32),Runnable::run);
+        assertThrows(BusinessRuleException.class,()->rotated.createVerified(a,handle,old,()->"denied"));
+        assertEquals(2,jdbc.queryForObject("SELECT failures FROM registration_challenges WHERE email=?",Integer.class,a));
+        advance(61);rotated.request(a,handle);
+        new AuthService(users,validator,rotated).register(a,"synthetic-password-123","Rotated",handle,delivered.get(a));
+        assertTrue(users.findByEmail(a).isPresent());
+    }
+    @Nested
+    @TestPropertySource(properties="AUTH_EMAIL_DAILY_LIMIT=invalid")
+    class InvalidEmailBudget {
+        @Test void existingLoginAndHealthContinueWhileNewRegistrationIsClosed() throws Exception {
+            assertEquals(0,context.getBean(AppConfig.AuthEmailSettings.class).dailyLimit());
+            String a=address();
+            String password="synthetic-password-123";
+            jdbc.update("INSERT INTO users VALUES (?,?,?,?,?,?)",UUID.randomUUID(),a,
+                    new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder.BCryptVersion.$2B,14).encode(password),
+                    "Existing Learner","learner","active");
+            var json=JsonMapper.builder().build();
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("email",a,"password",password))))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/registration-email-requests")
+                    .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("email",a))))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isServiceUnavailable());
+        }
+    }
+    @Test void concurrentQuotaReservationsCannotSpendTheRecoveryReserve() throws Exception {
+        var addresses=new ArrayList<String>();for(int n=0;n<80;n++) addresses.add(address());
+        ExecutorService workers=Executors.newFixedThreadPool(8);
+        try {
+            List<Future<?>> pending=new ArrayList<>();
+            for(String a:addresses) pending.add(workers.submit(()->email.request(a,null)));
+            for(Future<?> task:pending) task.get(30,TimeUnit.SECONDS);
+            assertEquals(70,delivered.size());
+            assertEquals(70,jdbc.queryForObject("SELECT registration FROM public.auth_email_budgets",Integer.class));
+            assertEquals(Boolean.TRUE,tx.execute(status->email.reserveRecovery(address(),time.get())));
+        } finally {workers.shutdownNow();assertTrue(workers.awaitTermination(15,TimeUnit.SECONDS));}
+    }
+}

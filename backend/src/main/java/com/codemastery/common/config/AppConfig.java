@@ -37,6 +37,46 @@ public class AppConfig {
     private static final Logger LOGGER = LoggerFactory.getLogger(AppConfig.class);
 
     @Bean
+    public AuthEmailSettings authEmailSettings(Environment environment) {
+        try { return readAuthEmailSettings(environment); }
+        catch (RuntimeException invalidEmailConfiguration) {
+            LOGGER.warn("Transactional Auth email is inactive: check REGISTRATION_EMAIL_ENABLED and AUTH_EMAIL_* settings.");
+            return new AuthEmailSettings(false, null, 0, 0, 0, 0);
+        }
+    }
+
+    private AuthEmailSettings readAuthEmailSettings(Environment environment) {
+        String enabled = environment.getProperty("REGISTRATION_EMAIL_ENABLED", "false");
+        if (!enabled.equals("true") && !enabled.equals("false")) throw invalid("REGISTRATION_EMAIL_ENABLED");
+        String key = environment.getProperty("REGISTRATION_OTP_SECRET", "");
+        boolean validKey = key.matches("[0-9a-fA-F]{64}")
+                && !key.equalsIgnoreCase(environment.getProperty("codemastery.security.jwt.secret",
+                        environment.getProperty("JWT_SECRET", "")))
+                && !key.equals(environment.getProperty("SMTP_PASSWORD", ""));
+        boolean active = enabled.equals("true") && validKey;
+        if (enabled.equals("true") && !validKey) LOGGER.warn("Registration email verification is inactive: invalid REGISTRATION_OTP_SECRET");
+        return new AuthEmailSettings(active, validKey ? key : null,
+                environment.getProperty("AUTH_EMAIL_DAILY_LIMIT", Integer.class, 90),
+                environment.getProperty("AUTH_EMAIL_MONTHLY_LIMIT", Integer.class, 2700),
+                environment.getProperty("AUTH_EMAIL_RECOVERY_DAILY_RESERVE", Integer.class, 20),
+                environment.getProperty("AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE", Integer.class, 600));
+    }
+
+    public record AuthEmailSettings(boolean registrationEnabled, String otpSecret, int dailyLimit,
+                                    int monthlyLimit, int recoveryDailyReserve, int recoveryMonthlyReserve) {
+        public AuthEmailSettings {
+            boolean inactive = !registrationEnabled && otpSecret == null && dailyLimit == 0 && monthlyLimit == 0
+                    && recoveryDailyReserve == 0 && recoveryMonthlyReserve == 0;
+            if (registrationEnabled && (otpSecret == null || !otpSecret.matches("[0-9a-fA-F]{64}")))
+                throw invalid("REGISTRATION_OTP_SECRET");
+            if (!inactive && (dailyLimit < 1 || monthlyLimit < dailyLimit || recoveryDailyReserve < 1
+                    || recoveryDailyReserve >= dailyLimit || recoveryMonthlyReserve < recoveryDailyReserve
+                    || recoveryMonthlyReserve >= monthlyLimit)) throw invalid("AUTH_EMAIL budget settings");
+        }
+        @Override public String toString() { return "AuthEmailSettings[redacted]"; }
+    }
+
+    @Bean
     public FilterRegistrationBean<CorrelationIdFilter> correlationIdFilterRegistration() {
         var registration = new FilterRegistrationBean<>(new CorrelationIdFilter());
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);

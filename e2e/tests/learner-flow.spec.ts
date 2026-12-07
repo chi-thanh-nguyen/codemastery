@@ -1,3 +1,4 @@
+import { mailbox } from '../fixtures/mailbox';
 /**
  * Group A authentication, learner and Administrator reporting journeys through the real frontend, REST API and PostgreSQL.
  * Runs against the disposable stack from fixtures/local-stack.ts (or E2E_BASE_URL).
@@ -277,18 +278,23 @@ test.describe('accounts and sessions', () => {
         await page.locator('#register-password').fill('short');
         await expect(page.getByRole('list', { name: 'Password rules' })).toBeVisible();
         await page.locator('#register-confirm').fill('short');
-        await page.getByRole('button', { name: 'Create account', exact: true }).click();
+        await page.getByRole('button', { name: 'Send verification code', exact: true }).click();
         await expect(page).toHaveURL(/\/register$/);
         await expect(page.locator('#register-password')).toHaveAttribute('aria-invalid', 'true');
 
         await page.locator('#register-password').fill(account.password);
         await page.locator('#register-confirm').fill(account.password);
-        await page.getByRole('button', { name: 'Create account', exact: true }).click();
+        await page.getByRole('button', { name: 'Send verification code', exact: true }).click();
+        const codeMail = await mailbox(account.email, 'Verify your CodeMastery email');
+        const code = codeMail.text.match(/code is: ([0-9]{6})/)?.[1];
+        if (!code) throw new Error('Verification code missing from isolated mailbox');
+        await page.locator('#register-code').fill(code);
+        await page.getByRole('button', { name: 'Verify and create account', exact: true }).click();
         await expect(page.getByText('Account created. Sign in to continue.')).toBeVisible();
 
         // The same email cannot be registered twice; the API answers without creating a second account.
-        const duplicate = await page.request.post(new URL('/api/auth/register', target.api).href, { data: account });
-        expect(duplicate.status()).toBe(409);
+        const duplicate = await page.request.post(new URL('/api/auth/register', target.api).href, { data: { ...account, challenge: 'A'.repeat(43), code: '123456' } });
+        expect(duplicate.status()).toBe(400);
 
         await signIn(page, account);
         const stored = await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length, cookie: document.cookie }));

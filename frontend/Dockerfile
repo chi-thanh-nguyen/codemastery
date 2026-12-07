@@ -28,6 +28,12 @@ ARG MAX_UPLOAD_SIZE
 COPY <<'NGINX' /render/default.conf
 # HTTPS ingress for the single approved origin (CT17 P1/P7, B2/B3).
 
+# Only the socket peer identifies the client: forwarding headers remain discarded.
+# Separate budgets allow a 50-person campus NAT burst without unbounded admission.
+limit_req_zone $binary_remote_addr zone=auth_email_ip:1m rate=30r/m;
+limit_req_zone $server_name zone=auth_email_global:1m rate=5r/s;
+limit_req_zone $binary_remote_addr zone=auth_proof_ip:1m rate=30r/m;
+
 # Missing or unexpected TLS server name: refuse the handshake, show no
 # certificate. Requests whose Host is not the approved name also land here.
 server {
@@ -98,6 +104,57 @@ server {
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
+        proxy_pass $backend;
+    }
+
+    location = /api/auth/registration-email-requests {
+        add_header X-Robots-Tag noindex always;
+        add_header Cache-Control no-store always;
+        if ($request_uri ~* "^[^?]*(;|%3b)") { return 400; }
+        client_max_body_size 8k;
+        limit_req zone=auth_email_ip burst=100 nodelay;
+        limit_req zone=auth_email_global burst=100 nodelay;
+        limit_req_status 429;
+        proxy_pass $backend;
+    }
+    location = /api/auth/registration-email-resends {
+        add_header X-Robots-Tag noindex always;
+        add_header Cache-Control no-store always;
+        if ($request_uri ~* "^[^?]*(;|%3b)") { return 400; }
+        client_max_body_size 8k;
+        limit_req zone=auth_email_ip burst=100 nodelay;
+        limit_req zone=auth_email_global burst=100 nodelay;
+        limit_req_status 429;
+        proxy_pass $backend;
+    }
+    location = /api/auth/register {
+        add_header X-Robots-Tag noindex always;
+        add_header Cache-Control no-store always;
+        if ($request_uri ~* "^[^?]*(;|%3b)") { return 400; }
+        client_max_body_size 8k;
+        limit_req zone=auth_proof_ip burst=60 nodelay;
+        limit_req zone=auth_email_global burst=100 nodelay;
+        limit_req_status 429;
+        proxy_pass $backend;
+    }
+    location = /api/auth/password-reset-requests {
+        add_header X-Robots-Tag noindex always;
+        add_header Cache-Control no-store always;
+        if ($request_uri ~* "^[^?]*(;|%3b)") { return 400; }
+        client_max_body_size 8k;
+        limit_req zone=auth_email_ip burst=100 nodelay;
+        limit_req zone=auth_email_global burst=100 nodelay;
+        limit_req_status 429;
+        proxy_pass $backend;
+    }
+    location = /api/auth/password-resets {
+        add_header X-Robots-Tag noindex always;
+        add_header Cache-Control no-store always;
+        if ($request_uri ~* "^[^?]*(;|%3b)") { return 400; }
+        client_max_body_size 8k;
+        limit_req zone=auth_proof_ip burst=60 nodelay;
+        limit_req zone=auth_email_global burst=100 nodelay;
+        limit_req_status 429;
         proxy_pass $backend;
     }
 

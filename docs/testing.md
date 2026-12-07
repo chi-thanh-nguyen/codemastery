@@ -119,7 +119,7 @@ A Docker Engine able to build that Dockerfile is required; no host database,
 Compose stack, fixed database port or real `.env` is required.
 
 The base uses the `test` profile and a MOCK web environment. Flyway applies the
-current V001–V013 migrations and Hibernate validates the schema. The
+current V001–V014 migrations and Hibernate validates the schema. The
 [test profile](../backend/src/test/resources/application-test.yml) disables the
 general scheduler and supplies explicit disabled reminder (`false/1000/90/2`)
 and quiz-auto-submit (`false/1000/2`) inputs, plus synthetic
@@ -698,6 +698,38 @@ SMTP diagnostics require actual encoded-credential and ordinary-log positive
 controls; supported STARTTLS/trust/hostname/authentication failures must submit no
 message. Provider configuration and arbitrary replacement transports retain their
 recorded trust limits.
+
+#### Transactional Auth email fixtures
+
+[AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026)
+requires real PostgreSQL transaction/lock tests for proof consumption, persisted
+wrong guesses, cumulative limits, concurrent creation/reservations, quota denial
+without replacement, restart, rollback and disabled configuration. Use
+`AuthEmailIntegrationTest`, the registration cases in `AuthorizationIntegrationTest`
+and `AuthEmailSettingsTest`; these fixtures never activate a production bypass.
+
+`infrastructure/testing/auth-email/` supplies a lifecycle-owned SMTP sink that
+requires STARTTLS and AUTH, with per-run synthetic credentials and certificates.
+Runtime-role/ingress tests and managed sample-data use the same fixture. The
+runtime-role test also exercises 50 concurrent synthetic requests; that isolated
+capacity check does not establish provider throughput or a production SLA.
+
+The disposable E2E stack defaults to owned loopback HTTPS, with a temporary
+frontend certificate, same-origin API proxy and verified backend-to-SMTP trust.
+`E2E_EMAIL_HTTPS=false` retains HTTP for lifecycle stubs; external targets keep
+normal TLS verification. To run the mailbox-to-form flows:
+
+```bash
+cd e2e
+E2E_EMAIL_HTTPS=true npm test -- auth-email.spec.ts --project=chromium-desktop --project=chromium-mobile
+```
+
+The focused suite reads OTP/reset proofs through Node, disables automatic
+trace/failure screenshots and captures theme layouts before entering a code.
+It checks actual signup/sign-in, fragment erasure, reset and replay rejection.
+Do not attach mailbox contents or proof-bearing artifacts. Local sink submission
+proves neither Resend authentication nor real mailbox delivery; independent QA,
+protected integration and deployment acceptance remain separate.
 
 ### Course structure, progress and transaction participation
 

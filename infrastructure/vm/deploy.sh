@@ -342,6 +342,20 @@ PYUPLOAD
     need_secret_charset "${k}"
   done
 
+  # Selected Resend binding: validate only names; never echo credentials.
+  local reg_enabled; reg_enabled="$(env_get REGISTRATION_EMAIL_ENABLED)"
+  [[ -z "${reg_enabled}" || "${reg_enabled}" =~ ^(true|false)$ ]] || fail "Invalid REGISTRATION_EMAIL_ENABLED."
+  if [[ "${reg_enabled}" == true || -n "$(env_get SMTP_HOST)" ]]; then
+    for k in SMTP_HOST SMTP_USERNAME SMTP_PASSWORD PASSWORD_RESET_EMAIL_FROM PASSWORD_RESET_FRONTEND_ORIGIN; do need "${k}"; done
+    need_secret_charset SMTP_PASSWORD
+    [[ "$(env_get SMTP_HOST)" == smtp.resend.com && "$(env_get SMTP_USERNAME)" == resend ]] || fail "SMTP binding must match the selected Resend provider."
+    [[ "$(env_get PASSWORD_RESET_EMAIL_FROM)" == noreply@auth.codemastery.app ]] || fail "Unexpected Auth sender."
+    [[ "$(env_get PASSWORD_RESET_FRONTEND_ORIGIN)" == "${ORIGIN}" ]] || fail "Recovery origin must equal the approved release origin."
+  fi
+  if [[ "${reg_enabled}" == true ]]; then
+    [[ "$(env_get REGISTRATION_OTP_SECRET)" =~ ^[0-9A-Fa-f]{64}$ ]] || fail "REGISTRATION_OTP_SECRET must be 64 hexadecimal characters."
+    [[ "$(env_get REGISTRATION_OTP_SECRET)" != "$(env_get JWT_SECRET)" ]] || fail "OTP and JWT secrets must be independent."
+  fi
   [[ "$(env_get JWT_SECRET)" =~ ^[0-9A-Fa-f]{64}$ ]] \
     || fail "JWT_SECRET must be exactly 64 hexadecimal characters."
 
@@ -356,6 +370,25 @@ value = sys.argv[1]
 sys.exit(0 if re.fullmatch(r"[0-9]+", value) and 1 <= int(value) <= 2147483647 else 1)
 PYQUIZ
   done
+
+  python3 - "${ENV_FILE}" <<'PYEMAIL' || fail "Invalid Auth email budget, TTL or independent secret configuration."
+import sys
+values = {}
+for line in open(sys.argv[1]):
+    if line.strip() and not line.lstrip().startswith("#") and "=" in line:
+        k, v = line.rstrip("\n").split("=", 1); values[k] = v
+try:
+    d, m, rd, rm = (int(values.get(k) or default) for k, default in
+        (("AUTH_EMAIL_DAILY_LIMIT", "90"), ("AUTH_EMAIL_MONTHLY_LIMIT", "2700"),
+         ("AUTH_EMAIL_RECOVERY_DAILY_RESERVE", "20"), ("AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE", "600")))
+    assert 1 <= rd < d <= 100 and rd <= rm < m <= 3000 and d <= m
+    assert values.get("PASSWORD_RESET_TOKEN_TTL", "PT30M") == "PT30M"
+    if values.get("REGISTRATION_EMAIL_ENABLED") == "true":
+        assert values["REGISTRATION_OTP_SECRET"].lower() != values["JWT_SECRET"].lower()
+        assert values["REGISTRATION_OTP_SECRET"] != values.get("SMTP_PASSWORD")
+except (ValueError, KeyError, AssertionError):
+    sys.exit(1)
+PYEMAIL
 
   # distinct bootstrap, migrator and runtime identities and credentials.
   local pg_user db_user fw_user
@@ -497,6 +530,9 @@ allowed_environment = {
                 "STORAGE_ENDPOINT", "STORAGE_PATH_STYLE_ACCESS", "STORAGE_BUCKET",
                 "STORAGE_REGION", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
                 "JWT_SECRET", "JWT_EXPIRATION", "CORS_ALLOWED_ORIGINS", "MAX_UPLOAD_SIZE",
+                "REGISTRATION_EMAIL_ENABLED", "REGISTRATION_OTP_SECRET", "AUTH_EMAIL_DAILY_LIMIT", "AUTH_EMAIL_MONTHLY_LIMIT",
+                "AUTH_EMAIL_RECOVERY_DAILY_RESERVE", "AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE", "SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD",
+                "PASSWORD_RESET_EMAIL_FROM", "PASSWORD_RESET_FRONTEND_ORIGIN", "PASSWORD_RESET_TOKEN_TTL",
                 "APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS", "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE",
                 "APP_DEADLINE_REMINDER_ENABLED", "APP_DEADLINE_REMINDER_DELAY_MS", "APP_DEADLINE_REMINDER_LEAD_MINUTES", "APP_DEADLINE_REMINDER_BATCH_SIZE",
                 "ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS", "ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS",
@@ -751,6 +787,14 @@ bindings("backend", ("DB_NAME", "DB_USER", "DB_PASSWORD", "SPRING_FLYWAY_URL",
                      "APP_DEADLINE_REMINDER_ENABLED", "APP_DEADLINE_REMINDER_DELAY_MS",
                      "APP_DEADLINE_REMINDER_LEAD_MINUTES", "APP_DEADLINE_REMINDER_BATCH_SIZE"))
 bindings("minio", ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"))
+email_defaults = {"REGISTRATION_EMAIL_ENABLED": "false", "REGISTRATION_OTP_SECRET": "",
+                  "AUTH_EMAIL_DAILY_LIMIT": "90", "AUTH_EMAIL_MONTHLY_LIMIT": "2700",
+                  "AUTH_EMAIL_RECOVERY_DAILY_RESERVE": "20", "AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE": "600",
+                  "SMTP_HOST": "", "SMTP_USERNAME": "", "SMTP_PASSWORD": "", "PASSWORD_RESET_EMAIL_FROM": "",
+                  "PASSWORD_RESET_FRONTEND_ORIGIN": "", "PASSWORD_RESET_TOKEN_TTL": "PT30M"}
+for key, default in email_defaults.items():
+    if str(be.get(key, "")) != str(expected.get(key, default) or default):
+        problems.append("backend %s differs from authoritative email configuration" % key)
 bindings("minio-init", ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY"))
 for k, v in {"DB_HOST": "postgres", "DB_PORT": "5432", "STORAGE_ENDPOINT": "http://minio:9000",
              "STORAGE_PATH_STYLE_ACCESS": "true", "SERVER_PORT": "8080",
@@ -1423,6 +1467,9 @@ audit_logs               SELECT,INSERT  -                                       
 password_reset_tokens    SELECT,INSERT,DELETE -                                  id,user_id,token_digest,issued_at,expires_at
 refresh_sessions         SELECT,INSERT,DELETE UPDATE(revoked_at)                 id,user_id,created_at,expires_at,revoked_at
 refresh_tokens           SELECT,INSERT,DELETE UPDATE(consumed_at)                id,session_id,token_digest,issued_at,expires_at,consumed_at
+registration_challenges SELECT,INSERT,DELETE UPDATE(code_digest,issued_at,expires_at,sends,failures) handle_digest,email,code_digest,created_at,issued_at,expires_at,deadline_at,sends,failures
+auth_email_limits        SELECT,INSERT,DELETE UPDATE(uses)                      key_digest,window_at,uses
+auth_email_budgets       SELECT,INSERT,DELETE UPDATE(recovery,registration)     day,recovery,registration
 flyway_schema_history    -              -                                        *
 '
 

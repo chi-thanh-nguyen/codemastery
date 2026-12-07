@@ -14,6 +14,7 @@ import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent;
 import com.codemastery.modules.auth.infrastructure.security.JwtTokenProvider;
 import com.codemastery.modules.auth.application.service.RefreshSessionService;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailDelivery;
+import com.codemastery.modules.auth.api.dto.AuthRequests;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.health.contributor.Health;
@@ -90,7 +91,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
 /** Actual registration, login rejection and persistence over the configured Auth stack. */
-@Import(AuthorizationIntegrationTest.RequiredDependencyHealth.class)
+@Import({AuthorizationIntegrationTest.RequiredDependencyHealth.class, RegistrationMailbox.class})
 class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -160,6 +161,12 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     @DynamicPropertySource
     static void provideEphemeralJwtSecret(DynamicPropertyRegistry registry) {
         registry.add("JWT_SECRET", () -> JWT_SECRET);
+        registry.add("REGISTRATION_EMAIL_ENABLED", () -> "true");
+        registry.add("REGISTRATION_OTP_SECRET", () -> "12".repeat(32));
+        registry.add("AUTH_EMAIL_DAILY_LIMIT", () -> "100000");
+        registry.add("AUTH_EMAIL_MONTHLY_LIMIT", () -> "10000000");
+        registry.add("AUTH_EMAIL_RECOVERY_DAILY_RESERVE", () -> "1000");
+        registry.add("AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE", () -> "10000");
         // F02 forces 11 concurrent issuance transactions plus one lock holder.
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "20");
     }
@@ -171,6 +178,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             cleanupSharedPostgresql(() -> {
                 org.mockito.Mockito.reset(resetEmailDelivery);
                 for (String email : testEmails) {
+                    jdbc.update("DELETE FROM public.registration_challenges WHERE email=?", email);
+                    RegistrationMailbox.CODES.remove(email);
                     jdbc.update("DELETE FROM public.password_reset_tokens WHERE user_id IN "
                             + "(SELECT id FROM public.users WHERE email = ?)", email);
                     jdbc.update("DELETE FROM public.refresh_tokens WHERE session_id IN (SELECT s.id FROM "
@@ -381,8 +390,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             case "ISO-8859-1" -> "René";
             default -> "René 🌱";
         };
-        byte[] registerJson = (prefix + JSON.writeValueAsString(Map.of(
-                "email", email, "password", password, "displayName", name))).getBytes(charset);
+        byte[] registerJson = (prefix + JSON.writeValueAsString(withRegistrationProof(Map.of(
+                "email", email, "password", password, "displayName", name)))).getBytes(charset);
         byte[] loginJson = (prefix + JSON.writeValueAsString(Map.of("email", email, "password", password)))
                 .getBytes(charset);
         mvc.perform(post("/api/auth/register").contentType(contentType).content(registerJson))
@@ -957,7 +966,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void duplicateCanonicalEmailReturns409WithoutChangingPersistedAccount() throws Exception {
+    void duplicateWithoutProofIsGenericAndDoesNotChangeTheAccount() throws Exception {
         String email = newEmail();
         String password = syntheticPassword();
         testEmails.add(email);
@@ -971,12 +980,12 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 "email", "  " + email.toUpperCase(Locale.ROOT) + " ",
                 "password", syntheticPassword(),
                 "displayName", "Replacement QA01 Learner"))
-                .andExpect(status().isConflict())
+                .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("about:blank"))
-                .andExpect(jsonPath("$.title").value("Conflict"))
-                .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.detail").value("The request conflicts with an existing resource."))
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.detail").value("Verification code is invalid or expired. Request a new code if needed."))
                 .andExpect(jsonPath("$.instance").value("/api/auth/register"))
                 .andReturn();
 
@@ -989,15 +998,15 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void concurrentCanonicalRegistrationsProduceOneCreatedAndOneConflict() throws Exception {
+    void concurrentCanonicalRegistrationsConsumeOneProofAndCreateOnlyOneAccount() throws Exception {
         String email = newEmail();
         String password = syntheticPassword();
         testEmails.add(email);
-        String firstBody = JSON.writeValueAsString(Map.of(
-                "email", email, "password", password, "displayName", "QA01 Concurrent Learner"));
-        String secondBody = JSON.writeValueAsString(Map.of(
+        String firstBody = JSON.writeValueAsString(withRegistrationProof(Map.of(
+                "email", email, "password", password, "displayName", "QA01 Concurrent Learner")));
+        String secondBody = JSON.writeValueAsString(withRegistrationProof(Map.of(
                 "email", " " + email.toUpperCase(Locale.ROOT) + " ",
-                "password", password, "displayName", "QA01 Concurrent Learner"));
+                "password", password, "displayName", "QA01 Concurrent Learner")));
 
         ExecutorService executor = boundedWorkers(Executors.newFixedThreadPool(2));
         CountDownLatch ready = new CountDownLatch(2);
@@ -1013,7 +1022,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             List<Integer> statuses = new ArrayList<>(List.of(
                     first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS)));
             statuses.sort(Integer::compareTo);
-            assertEquals(List.of(201, 409), statuses);
+            assertEquals(201, statuses.getFirst());
+            assertEquals(400, statuses.getLast(), "The consumed proof must be rejected without an account probe");
             assertEquals(1L, userCount(email));
             String storedHash = jdbc.queryForObject(
                     "SELECT password_hash FROM public.users WHERE email = ?", String.class, email);
@@ -1542,8 +1552,13 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             String email = newEmail();
             String password = syntheticPassword();
             testEmails.add(email);
-            register(Map.of("email", email, "password", password, "displayName", "QA01 Inactive Recovery"))
-                    .andExpect(status().isCreated());
+            // Existing accounts remain usable; disabled transport must not create an
+            // unverified replacement account through the newly proof-required API.
+            jdbc.update("INSERT INTO public.users VALUES (?,?,?,?,?,?)", UUID.randomUUID(), email,
+                    PASSWORDS.encode(password), "QA01 Existing Account", "learner", "active");
+            mvc.perform(post("/api/auth/registration-email-requests").contentType(MediaType.APPLICATION_JSON)
+                    .content(JSON.writeValueAsString(Map.of("email",newEmail()))))
+                    .andExpect(status().isServiceUnavailable());
             mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                             .content(JSON.writeValueAsString(Map.of("email", email, "password", password))))
                     .andExpect(status().isOk());
@@ -3468,11 +3483,24 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         };
     }
 
+    private Map<String,String> withRegistrationProof(Map<String,String> request) throws Exception {
+        var result=new HashMap<>(request);
+        String email=new AuthRequests.PasswordResetRequest(request.get("email")).email();
+        result.put("challenge", "A".repeat(43)); result.put("code", "123456");
+        if (email==null || !context.getBean(jakarta.validation.Validator.class).validate(new AuthRequests.PasswordResetRequest(email)).isEmpty()
+                || userCount(email)>0) return result;
+        var response=mvc.perform(post("/api/auth/registration-email-requests").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(Map.of("email",email)))).andExpect(status().isAccepted()).andReturn();
+        result.put("challenge",JSON.readTree(response.getResponse().getContentAsString()).get("challenge").asString());
+        result.put("code",RegistrationMailbox.await(email));
+        return result;
+    }
+
     private org.springframework.test.web.servlet.ResultActions register(Map<String, String> request)
             throws Exception {
         return mvc.perform(post("/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(JSON.writeValueAsString(request)));
+                .content(JSON.writeValueAsString(withRegistrationProof(request))));
     }
 
     private long userCount(String email) {

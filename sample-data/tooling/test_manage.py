@@ -1482,6 +1482,7 @@ class LoadingRecovery(unittest.TestCase):
                     return {'id':'unit-result'}
                 task.mutate=mutate
                 task.get=lambda *args:body
+                task.registration_proof=lambda email:{"challenge":"A"*43,"code":"123456"}
                 if body=={'content':[safe]}:
                     task.admin_account_scenarios(self.catalogue,memberships)
                     self.assertEqual(task.state['status'],'ready')

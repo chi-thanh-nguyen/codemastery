@@ -2,7 +2,8 @@ import { ApiError, formFailure, isRecord, protocolError } from '../../../shared/
 
 export type UserRole = 'Learner' | 'Instructor' | 'Administrator';
 export interface PublicUser { id: string; displayName: string; role: UserRole }
-export interface RegisterRequest { email: string; password: string; displayName: string }
+export interface RegistrationDetails { email: string; password: string; displayName: string }
+export interface RegisterRequest extends RegistrationDetails { challenge: string; code: string }
 export interface LoginRequest { email: string; password: string }
 export interface LoginResponse { accessToken: string; tokenType: 'Bearer'; expiresIn: 900; user: PublicUser }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -69,10 +70,19 @@ export function canonicalDisplayName(value: string) {
     }
     return displayName;
 }
-export function registrationInput(payload: RegisterRequest): RegisterRequest {
+export function registrationInput(payload: RegistrationDetails): RegistrationDetails {
     const email = canonicalEmail(payload.email), displayName = canonicalDisplayName(payload.displayName);
     checkPassword(payload.password);
     return { email, displayName, password: payload.password };
+}
+
+export interface RegistrationEmailResponse { message: string; challenge: string; retryAfterSeconds: 60 }
+export const registrationEmailMessage = 'If registration is available, a verification code will be sent. Check your inbox.';
+export function decodeRegistrationEmail(value: unknown): RegistrationEmailResponse {
+    if (!isRecord(value) || !exactKeys(value, ['message', 'challenge', 'retryAfterSeconds'])
+        || value.message !== registrationEmailMessage || value.retryAfterSeconds !== 60
+        || typeof value.challenge !== 'string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value.challenge)) throw protocolError();
+    return { message: registrationEmailMessage, challenge: value.challenge, retryAfterSeconds: 60 };
 }
 export function loginInput(payload: LoginRequest): LoginRequest {
     return { email: canonicalEmail(payload.email), password: payload.password };
@@ -80,7 +90,7 @@ export function loginInput(payload: LoginRequest): LoginRequest {
 
 /** Presentation only: operation-specific, code-owned feedback; never expose server diagnostics. */
 export function authenticationFailure(error: unknown, operation: 'login' | 'register') {
-    const failure = formFailure(error, operation === 'login' ? ['email', 'password'] : ['email', 'password', 'displayName', 'confirmPassword']);
+    const failure = formFailure(error, operation === 'login' ? ['email', 'password'] : ['email', 'password', 'displayName', 'confirmPassword', 'code']);
     if (!(error instanceof ApiError)) return { ...failure, message: 'The request could not be completed. Please try again.' };
     if (error.kind === 'network') return { message: "We couldn't reach CodeMastery. Check your connection and try again.", fields: {} };
     if (error.kind !== 'http') return failure;

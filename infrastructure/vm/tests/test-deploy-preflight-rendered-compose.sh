@@ -149,6 +149,52 @@ reject() {
     exit 1
   fi
 }
+# Auth email: defaults remain disabled, while a complete selected-provider binding
+# is admitted without contacting SMTP. Every rendered input retains file authority.
+email_env() {
+  bash -c 'source "$1"; write_smoke_env "$2" "$3"' _ \
+    infrastructure/release/release.sh "$origin" "$work/env/.env"
+  {
+    printf 'REGISTRATION_EMAIL_ENABLED=true\nREGISTRATION_OTP_SECRET=%s\n' "$(openssl rand -hex 32)"
+    printf 'SMTP_HOST=smtp.resend.com\nSMTP_USERNAME=resend\nSMTP_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+    printf 'PASSWORD_RESET_EMAIL_FROM=noreply@auth.codemastery.app\nPASSWORD_RESET_FRONTEND_ORIGIN=%s\nPASSWORD_RESET_TOKEN_TTL=PT30M\n' "$origin"
+    printf 'AUTH_EMAIL_DAILY_LIMIT=90\nAUTH_EMAIL_MONTHLY_LIMIT=2700\nAUTH_EMAIL_RECOVERY_DAILY_RESERVE=20\nAUTH_EMAIL_RECOVERY_MONTHLY_RESERVE=600\n'
+  } >> "$work/env/.env"
+}
+email_env
+if ! output="$(preflight 2>&1)" || [[ "$output" != *"PREFLIGHT OK"* ]]; then
+  printf '%s\n' "$output"; exit 1
+fi
+for key in REGISTRATION_EMAIL_ENABLED REGISTRATION_OTP_SECRET SMTP_HOST SMTP_USERNAME SMTP_PASSWORD PASSWORD_RESET_EMAIL_FROM PASSWORD_RESET_FRONTEND_ORIGIN PASSWORD_RESET_TOKEN_TTL AUTH_EMAIL_DAILY_LIMIT AUTH_EMAIL_MONTHLY_LIMIT AUTH_EMAIL_RECOVERY_DAILY_RESERVE AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE; do
+  reject "backend $key differs from authoritative email configuration" "rendered-email-$key" <<EOF
+services:
+  backend:
+    environment:
+      $key: "unrecorded"
+EOF
+done
+for mutation in daily monthly reserve ttl flag host jwt-key smtp-key; do
+  email_env
+  python3 - "$work/env/.env" "$mutation" <<'PYEMAIL'
+import pathlib, sys
+path, mutation = pathlib.Path(sys.argv[1]), sys.argv[2]
+values = dict(line.split("=", 1) for line in path.read_text().splitlines() if line and not line.startswith("#"))
+changes = {"daily": ("AUTH_EMAIL_DAILY_LIMIT", "101"), "monthly": ("AUTH_EMAIL_MONTHLY_LIMIT", "3001"),
+           "reserve": ("AUTH_EMAIL_RECOVERY_DAILY_RESERVE", "0"), "ttl": ("PASSWORD_RESET_TOKEN_TTL", "PT5M"),
+           "flag": ("REGISTRATION_EMAIL_ENABLED", "invalid"), "host": ("SMTP_HOST", "smtp.invalid"),
+           "jwt-key": ("REGISTRATION_OTP_SECRET", values["JWT_SECRET"].upper()),
+           "smtp-key": ("REGISTRATION_OTP_SECRET", values["SMTP_PASSWORD"])}
+key, value = changes[mutation]
+values[key] = value
+path.write_text("\n".join(k + "=" + v for k, v in values.items()) + "\n")
+PYEMAIL
+  if output="$(preflight 2>&1)"; then echo "Accepted invalid Auth email configuration: $mutation" >&2; exit 1; fi
+  [[ "$output" == *'Invalid Auth email'* || "$output" == *'REGISTRATION_EMAIL_ENABLED'* || "$output" == *'selected Resend'* || "$output" == *'independent'* ]] \
+    || { echo "Wrong Auth email rejection: $mutation" >&2; exit 1; }
+done
+printf '%s\n' '  accepted selected-provider email bindings and refused rendered/configuration drift (no SMTP connection)'
+bash -c 'source "$1"; write_smoke_env "$2" "$3"' _ \
+  infrastructure/release/release.sh "$origin" "$work/env/.env"
 # Each effective scheduler input must retain its validated authoritative-file value.
 # Exercise invalid values and valid-but-unrecorded operator choices, with reminders disabled.
 for key in APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE APP_DEADLINE_REMINDER_ENABLED APP_DEADLINE_REMINDER_DELAY_MS APP_DEADLINE_REMINDER_LEAD_MINUTES APP_DEADLINE_REMINDER_BATCH_SIZE; do

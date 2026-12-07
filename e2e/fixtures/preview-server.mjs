@@ -10,7 +10,7 @@
 //
 // Run as: node preview-server.mjs --root <frontend> --outDir <dir> --host <h> --port <n>
 //                                --control <socket> --run <runId> [--strictPort]
-import { chmodSync, unlinkSync } from 'node:fs';
+import { chmodSync, unlinkSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -130,7 +130,9 @@ try {
     const { preview } = await loadVite();
     server = await preview({
         root, configFile: undefined, logLevel: 'error',
-        build: { outDir }, preview: { host, port, strictPort },
+        build: { outDir }, preview: { host, port, strictPort,
+            ...(value('--tls-cert') ? { https: { cert: readFileSync(value('--tls-cert')), key: readFileSync(value('--tls-key')) },
+                proxy: { '/api': { target: value('--api-proxy') } } } : {}) },
     });
     startControlChannel();
     // SIGTERM remains honoured for the supervised path, where the parent still holds this child's
