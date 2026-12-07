@@ -2460,15 +2460,17 @@ delegation of 8 December 2026 authorizes this email-only adaptation under
 It does not change the S2 web flows or their implementation gates.
 
 - The Leader's same-day critical-refinement follow-up replaces the initial
-  text-only header with the official logo and wordmark. One 600 px fluid ink
+  text-only header with the official logo and wordmark. One full-message-width ink
   frame contains the brand header and a 4 px inset `bg.surface` canvas; 44 px
   desktop/28 px mobile content insets, with a quiet 13/22 px security footer
-  below the frame on `bg.canvas`.
+  below the frame on `bg.canvas`. The Leader's desktop gutter correction removes
+  the earlier 600 px clamp and fixed Outlook wrapper: keep 8 px outer side gutters,
+  16 px top/bottom padding (12 px mobile), fixed typography and fluid tables.
 - The packaged 654 × 120 PNG renders the unchanged `favicon.svg` and approved
   Poppins 800 wordmark at 3× the canonical 40 px lockup proportions (12 px gap,
   25 px wordmark, −0.035em tracking, 0.04em optical offset). It carries source/font
   provenance and uses the existing [Poppins licence](frontend/public/Poppins-OFL.txt).
-  CID delivery makes no remote image/font request; `alt="CodeMastery"` retains
+  CID delivery makes no remote image/font request; brand-blue `alt="CodeMastery"` retains
   identity when images are unavailable. No third-party artwork is introduced.
 - System sans with Arial/Helvetica fallback adapts the product UI face to email;
   sentence-case 32/39 px heading (28/35 px mobile), 16/26 px intro and 14/23 px
@@ -2490,6 +2492,13 @@ It does not change the S2 web flows or their implementation gates.
   images and stripped CSS; browser previews alone do not qualify real email clients.
   Public [React Email recreations](https://react.email/templates) informed hierarchy
   and restraint; no reference template, copy or artwork is reused.
+- Gmail iOS can ignore the dark query and recolour the ink frame while leaving
+  its CID image unchanged. Keep the frame's inline solid-colour image paint
+  (`linear-gradient` with two identical `ink-950` stops), solid `bgcolor` and
+  CSS colour fallback matched to the PNG ground. This is a client-compatibility
+  paint layer, not a visible gradient. Do not freeze the content/CTA palette or
+  opt the message out of dark mode. Check forced recolouring separately from
+  the authored dark scheme; a browser model is not device acceptance.
 
 ### S3 Catalogue
 
@@ -3956,6 +3965,7 @@ Verified by unit tests, the browser harness (Chromium and WebKit) and E2E.
 
 | Revision | Date | Change |
 | --- | --- | --- |
+| Transactional Auth Gmail/client corrections | 2026-12-08 | Leader's screenshots and explicit dark-mode and desktop-gutter correction requests authorize S2 inline frame paint, image-alt fallback and a full-message-width canvas. Preserves the canonical asset, typography, dark preference and Auth behavior; browser evidence remains separate from real-client acceptance. |
 | Transactional Auth email refinement | 2026-12-08 | Leader's explicit critical-refinement follow-up authorizes the S2 composition replacement, official logo/Poppins CID asset, typography, code/CTA and footer refinement. OpenAI Codex with Impeccable; original artwork geometry, technical invariants and protected acceptance gates remain unchanged. |
 | Transactional Auth email presentation | 2026-12-08 | OpenAI Codex with Impeccable under the Leader's explicit “Premium Transactional Auth Email Design” delegation (§§1, 3, 6, 10): S2 email-only layout, copy and client-compatible typography/theme adaptations, under AUTH-EMAIL-PRESENTATION r1. Author verification, independent acceptance, protected integration and deployment remain separate. No third-party artwork or template is reused. |
 | PR #360 sign-in navigation amendment | 2026-12-07 | Leader's explicit request removes the redundant "Browse courses" link from Sign in and authorizes the necessary S2 clarification. Shared spacing, other Auth navigation and authentication behavior remain unchanged. |

@@ -661,6 +661,52 @@ class AuthServiceTest {
                     .contains("&lt;&gt;&amp;&quot;&#39;"));
         }
 
+        @Test
+        void smtpBrandFramePaintMatchesThePackagedImageWithoutADarkMediaQuery() throws Exception {
+            String imageGround;
+            try (var source = new org.springframework.core.io.ClassPathResource("email/codemastery-brand.png").getInputStream()) {
+                var image = javax.imageio.ImageIO.read(source);
+                assertNotNull(image);
+                imageGround = "#%06X".formatted(image.getRGB(0, 0) & 0xFFFFFF);
+            }
+            for (boolean registration : List.of(true, false)) {
+                MimeMessage sent = composedMail(adapter -> {
+                    if (registration) adapter.send(new AuthEmailService.RegistrationEmail("learner@example.test", "001234"));
+                    else adapter.send(new ResetEmailMessage("learner@example.test",
+                            "https://codemastery.test/reset-password#token=abc", now));
+                });
+                String html = htmlAlternative(assertAlternatives(sent));
+                var frame = java.util.regex.Pattern.compile(
+                        "<td class=\"brand-frame\" bgcolor=\"([^\"]+)\" style=\"([^\"]+)\"").matcher(html);
+                assertTrue(frame.find(), "both purposes need the same protected brand frame");
+                assertEquals(imageGround, frame.group(1), "solid fallback matches the CID image ground");
+                var paint = java.util.regex.Pattern.compile(
+                        "background:linear-gradient\\((#[0-9A-F]{6}),(#[0-9A-F]{6})\\)").matcher(frame.group(2));
+                assertTrue(paint.find(), "inline image paint survives an ignored dark media query");
+                assertEquals(imageGround, paint.group(1));
+                assertEquals(imageGround, paint.group(2), "identical stops render a flat colour, not decoration");
+                assertTrue(frame.group(2).contains("background-color:" + imageGround), "retain the no-image-CSS fallback");
+            }
+        }
+
+        @Test
+        void smtpEmailCanvasUsesTheMessageWidthWithoutAFixedDesktopClamp() throws Exception {
+            for (boolean registration : List.of(true, false)) {
+                MimeMessage sent = composedMail(adapter -> {
+                    if (registration) adapter.send(new AuthEmailService.RegistrationEmail("learner@example.test", "001234"));
+                    else adapter.send(new ResetEmailMessage("learner@example.test",
+                            "https://codemastery.test/reset-password#token=abc", now));
+                });
+                String html = htmlAlternative(assertAlternatives(sent));
+                var canvas = java.util.regex.Pattern.compile(
+                        "<table class=\"email-canvas\"[^>]+style=\"([^\"]+)\"").matcher(html);
+                assertTrue(canvas.find());
+                assertTrue(canvas.group(1).contains("width:100%"));
+                assertFalse(canvas.group(1).contains("max-width"), "use the available message pane instead of a centred card clamp");
+                assertFalse(html.contains("width=\"600\""), "Outlook must not retain the old fixed-width wrapper");
+            }
+        }
+
         private MimeMessage composedMail(java.util.function.Consumer<SmtpPasswordResetEmailAdapter> send) throws Exception {
             JavaMailSender mail = mock(JavaMailSender.class);
             Session session = Session.getInstance(new Properties());

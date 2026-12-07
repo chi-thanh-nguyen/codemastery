@@ -736,6 +736,12 @@ sender identity, exact code/fragment preservation, escaping, equivalent guidance
 the HTML-related MIME part, exact packaged PNG/constant CID, base64 transfer
 and the existing sink DATA-size bound
 under the [format amendment](decisions/authentication.md#transactional-email-presentation--8-december-2026).
+The frame-paint regression compares its inline image/solid fallbacks with the
+packaged PNG ground. Render a separate forced-recolour case with dark media
+queries removed and CID pixels preserved; retain the failing old-frame control.
+This models the reported Gmail iOS failure, not the client's full rendering engine.
+The fluid-canvas regression rejects the old desktop/Outlook width clamp; check
+message-pane widths beyond 600 px as well as the mobile widths in DESIGN.md.
 It runs as non-root. Its transport probes require remote rejection of TLS 1.0/1.1,
 verified TLS 1.2/1.3, and refusal of plaintext/unauthenticated/wrong-key submission.
 Runtime-role/ingress tests and managed sample-data use the same fixture. The

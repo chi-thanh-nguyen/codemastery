@@ -62,6 +62,8 @@ record AuthEmailTemplate(String plainText, String html) {
     private static String frame(String title, String preheader, String body, String security) {
         // Inline styles and fluid tables are the baseline. Media queries only enhance it;
         // the email client's scheme is independent of the website's stored preference.
+        // A same-colour background image keeps Gmail iOS forced recolouring from
+        // separating the ink frame from the unchanged, ink-backed CID brand image.
         return """
                 <!doctype html>
                 <html lang="en">
@@ -79,7 +81,7 @@ record AuthEmailTemplate(String plainText, String html) {
                       .otp { font-size:44px !important; letter-spacing:8px !important; margin-right:-8px !important; }
                     }
                     @media screen and (max-width:480px) {
-                      .outer { padding:20px 12px !important; }
+                      .outer { padding:12px 8px !important; }
                       .header { padding:24px 28px !important; }
                       .content { padding:28px 28px 32px !important; }
                       .footer { padding:20px 24px 0 !important; }
@@ -107,13 +109,12 @@ record AuthEmailTemplate(String plainText, String html) {
                 <body style="margin:0;padding:0;width:100%%;background-color:#F6F6F7;-webkit-text-size-adjust:100%%;">
                   <div aria-hidden="true" style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">%s</div>
                   <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F6F6F7" style="background-color:#F6F6F7;">
-                    <tr><td class="outer" align="center" style="padding:40px 16px;">
-                      <!--[if mso]><table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
-                      <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="width:100%%;max-width:600px;table-layout:fixed;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif;">
-                        <tr><td bgcolor="#0A0B0F" style="background-color:#0A0B0F;border-radius:28px;">
+                    <tr><td class="outer" align="center" style="padding:16px 8px;">
+                      <table class="email-canvas" role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="width:100%%;table-layout:fixed;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif;">
+                        <tr><td class="brand-frame" bgcolor="#0A0B0F" style="background:linear-gradient(#0A0B0F,#0A0B0F);background-color:#0A0B0F;border-radius:28px;">
                           <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="table-layout:fixed;">
                             <tr><td class="header" style="padding:28px 40px 24px;color:#FFFFFF;">
-                              <img src="cid:codemastery-brand" alt="CodeMastery" width="218" height="40" style="display:block;width:218px;max-width:100%%;height:auto;border:0;color:#FFFFFF;font-size:22px;font-weight:700;">
+                              <img src="cid:codemastery-brand" alt="CodeMastery" width="218" height="40" style="display:block;width:218px;max-width:100%%;height:auto;border:0;color:#0866F2;font-size:22px;font-weight:700;">
                             </td></tr>
                             <tr><td style="padding:0 4px 4px;">
                               <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="table-layout:fixed;">
@@ -129,7 +130,6 @@ record AuthEmailTemplate(String plainText, String html) {
                           <p style="margin:0;">%s</p>
                         </td></tr>
                       </table>
-                      <!--[if mso]></td></tr></table><![endif]-->
                     </td></tr>
                   </table>
                 </body>
