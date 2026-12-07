@@ -4917,6 +4917,43 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
         for (const scheme of ['light', 'dark']) for (const width of [1440, 390]) for (const role of ['Learner', 'Instructor']) {
             const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: scheme, reducedMotion: 'reduce' });
             await context.addInitScript(scheme => localStorage.setItem('codemastery.theme', scheme), scheme);
+            await context.addInitScript(() => {
+                // Harness-only: distinguish a delivered response from decoded/cache-settled reads.
+                const state = window.__completionReplies = { reads: [], releaseDecode: null };
+                const fetch = window.fetch.bind(window);
+                window.fetch = async (...args) => {
+                    const input = args[0], url = new URL(input instanceof Request ? input.url : input, location.href);
+                    if (url.pathname !== '/api/me/up-next/replies') return fetch(...args);
+                    const signal = args[1]?.signal ?? (input instanceof Request ? input.signal : undefined);
+                    const read = { page: Number(url.searchParams.get('page')), phase: 'fetch', cancelled: signal?.aborted ?? false };
+                    const abort = () => { read.cancelled = true; };
+                    signal?.addEventListener('abort', abort, { once: true });
+                    state.reads.push(read);
+                    let response;
+                    try { response = await fetch(...args); }
+                    catch (error) { signal?.removeEventListener('abort', abort); read.phase = 'failed'; throw error; }
+                    const json = response.json.bind(response);
+                    response.json = async () => {
+                        try {
+                            const value = await json();
+                            if (read.page === 1 && state.reads.filter(item => item.page === 1).length === 1) {
+                                await new Promise(resolve => { state.releaseDecode = resolve; read.phase = 'decode-held'; });
+                            }
+                            return value;
+                        } finally {
+                            // A task runs after the JSON consumer's entire promise/microtask chain,
+                            // including synchronous DTO decoding, cache.set and task cleanup. No timed delay.
+                            const channel = new MessageChannel();
+                            channel.port1.onmessage = () => {
+                                signal?.removeEventListener('abort', abort);
+                                read.phase = 'settled'; channel.port1.close(); channel.port2.close();
+                            };
+                            channel.port2.postMessage(null);
+                        }
+                    };
+                    return response;
+                };
+            });
             const api = createExploratoryApi(role, { recommendedPractice: true }), page = await context.newPage();
             api.base.state.notifications = [];
             const requests = [], errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -4935,7 +4972,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                 results: [{ ...resourceRow, id: attempt, resourceId: attempt, quizId: quiz, kind: 'QUIZ_RESULT', title: 'Existing result', scorePercentage: 80 }],
                 replies: Array.from({ length: 6 }, (_, n) => ({ ...resourceRow, id: `30000000-0000-4000-8000-${String(n+1).padStart(12,'0')}`, resourceId: lesson, kind: 'REPLY', title: 'Existing discussion', body: `Reply number ${n+1}` })),
             };
-            let holdPage, releasePage, warmedReplies, failActivity = false, failReplyPage = false;
+            let holdPage, releasePage, holdPrevious, releasePrevious, failActivity = false, failReplyPage = false;
             await context.route('**/api/**', async route => {
                 const request = route.request(), url = new URL(request.url()), p = url.pathname;
                 requests.push({ method: request.method(), path: p, query: Object.fromEntries(url.searchParams) });
@@ -4943,11 +4980,11 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                     assert.equal(request.method(),'GET');
                     const group=p.split('/').at(-1), pageIndex = Number(url.searchParams.get('page') ?? 0), size = Number(url.searchParams.get('size') ?? 3);
                     if (holdPage && group==='replies' && pageIndex===1) { holdPage(); await new Promise(resolve=>{releasePage=resolve;}); }
+                    if (holdPrevious && group==='replies' && pageIndex===0) { holdPrevious(); await new Promise(resolve=>{releasePrevious=resolve;}); }
                     if (failReplyPage && group==='replies' && pageIndex===1) return route.fulfill(problem(500,'Synthetic reply page failure',p));
                     if (failActivity && group==='results') return route.fulfill(problem(500,'Synthetic result failure',p));
                     const data=resourceRows[group];
                     await route.fulfill(ok({content:data.slice(pageIndex*size,(pageIndex+1)*size),page:pageIndex,size,totalElements:data.length,totalPages:Math.ceil(data.length/size)}));
-                    if (group==='replies' && pageIndex===1) warmedReplies?.();
                     return;
                 }
                 if (p === '/api/me/notifications/activity') {
@@ -4966,10 +5003,19 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                 return api.handle(route);
             });
             const goto = async target => { await page.goto(new URL(target, baseUrl).href); await page.locator('h1').first().waitFor(); };
+            const waitForReplyReads = () => page.waitForFunction(() => {
+                const reads = window.__completionReplies.reads;
+                return reads.length > 0 && reads.every(read => read.cancelled || read.phase === 'settled');
+            }, null, { timeout: 7000 });
+            const waitForHeldDecode = () => page.waitForFunction(() => window.__completionReplies.reads.some(read => read.phase === 'decode-held'), null, { timeout: 7000 });
+            const releaseDecode = () => page.evaluate(() => window.__completionReplies.releaseDecode?.());
+            const completeReplyPrefetch = async () => {
+                await waitForHeldDecode(); await releaseDecode(); await waitForReplyReads();
+            };
             try {
                 if (role === 'Learner') {
                     for (const target of ['/home', `/courses/${course}/learn`, `/courses/${course}/lessons/${lesson}`]) {
-                        const warmed = new Promise(resolve => { warmedReplies = resolve; });
+                        const replyReadStart = requests.filter(row => row.path === '/api/me/up-next/replies').length;
                         await goto(target);
                         const resultsRegion=page.getByRole('region',{name:'Results',exact:true}), repliesRegion=page.getByRole('region',{name:'Replies',exact:true});
                         await resultsRegion.locator('[data-guidance-tone="mint"]').waitFor();
@@ -4984,10 +5030,27 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                                 await repliesRegion.getByRole('button', { name: 'Next entry', exact: true }).click();
                                 await repliesRegion.getByText(`Reply number ${n}`, { exact: true }).waitFor();
                             }
+                            await completeReplyPrefetch();
                         };
+                        // A response has arrived, but its JSON promise is deliberately still pending.
+                        await waitForHeldDecode();
+                        for (const n of [2, 3]) {
+                            await repliesRegion.getByRole('button', { name: 'Next entry', exact: true }).click();
+                            await repliesRegion.getByText(`Reply number ${n}`, { exact: true }).waitFor();
+                        }
+                        const pendingNext = repliesRegion.getByRole('button', { name: 'Next entry', exact: true });
+                        const prefetchReads = requests.filter(row => row.path === '/api/me/up-next/replies').slice(replyReadStart);
+                        assert.deepEqual(prefetchReads.map(row => row.query.page), ['0', '1']);
+                        await pendingNext.focus(); await pendingNext.click();
+                        await repliesRegion.locator('[aria-busy="true"]').waitFor();
+                        assert.equal(await pendingNext.getAttribute('aria-disabled'), 'true');
+                        assert(await pendingNext.evaluate(node => document.activeElement === node));
+                        await releaseDecode(); await waitForReplyReads();
+                        await repliesRegion.getByText('Reply number 4', { exact: true }).waitFor();
+                        assert.equal(requests.filter(row => row.path === '/api/me/up-next/replies').length - replyReadStart, prefetchReads.length, 'boundary reuses the pending prefetch without another read');
+                        // A fresh document now exercises a completed speculative prefetch, not reuse.
+                        await goto(target);
                         await finishFirstReplyPage();
-                        await waitForAcknowledgement(warmed);
-                        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
                         const next=repliesRegion.getByRole('navigation',{name:'Replies entries'}).getByRole('button',{name:'Next entry',exact:true});
                         let requested;const started=new Promise(resolve=>{requested=resolve;});holdPage=requested;
                         await next.focus();await next.click();await waitForAcknowledgement(started);
@@ -5000,16 +5063,30 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         assert.equal(requests.filter(row=>row.path==='/api/me/up-next/replies').length,readsBeforeLocal,'cached refresh permits local navigation without another read');
                         await next.focus();
                         releasePage();holdPage=undefined;
+                        await waitForReplyReads();
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
                         assert(await next.evaluate(node=>document.activeElement===node));
+                        let previousRequested;
+                        const previousStarted = new Promise(resolve => { previousRequested = resolve; });
+                        holdPrevious = previousRequested;
                         await repliesRegion.getByRole('button',{name:'Previous entry',exact:true}).click();await repliesRegion.getByText('Reply number 3',{exact:true}).waitFor();
+                        await waitForAcknowledgement(previousStarted); holdPrevious = null;
+                        const previousRead = await page.evaluate(() => window.__completionReplies.reads.findLastIndex(read => read.page === 0));
+                        assert(await page.evaluate(index => {
+                            const read = window.__completionReplies.reads[index];
+                            return read.phase === 'fetch' && !read.cancelled;
+                        }, previousRead), 'Previous revalidation is still awaiting response headers');
                         failReplyPage=true;await next.focus();await next.click();
                         await repliesRegion.getByRole('alert').waitFor();
                         assert(await next.evaluate(node=>document.activeElement===node),'Pager focus survives page failure');
                         assert.equal(await next.getAttribute('aria-disabled'),'true');
+                        assert(await page.evaluate(index => window.__completionReplies.reads[index].cancelled, previousRead), 'Next cancels the held Previous revalidation before retry settlement');
+                        releasePrevious(); releasePrevious = null;
                         failReplyPage=false;
                         const retry = repliesRegion.getByRole('button',{name:'Try again',exact:true});
                         await retry.focus(); await retry.press('Enter');
+                        await waitForReplyReads();
+                        await repliesRegion.getByRole('alert').waitFor({ state: 'detached' });
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
                         assert(await repliesRegion.getByRole('heading',{name:'Replies',exact:true}).evaluate(node=>document.activeElement===node),'retry keeps keyboard focus in the group after its control disappears');
                         await repliesRegion.getByRole('button',{name:'Previous entry',exact:true}).click();await repliesRegion.getByText('Reply number 3',{exact:true}).waitFor();
@@ -5093,7 +5170,8 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                 failures.push({ name: `${role} ${scheme} ${width}`, error: error.stack || String(error) });
             } finally {
                 allPageErrors.push(...errors.map(error => `${role} ${scheme} ${width}: ${error}`));
-                releasePage?.(); await context.close();
+                await releaseDecode().catch(() => {});
+                releasePage?.(); releasePrevious?.(); await context.close();
             }
         }
     } finally { await browser.close(); }
