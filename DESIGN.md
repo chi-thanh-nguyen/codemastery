@@ -2459,27 +2459,37 @@ delegation of 8 December 2026 authorizes this email-only adaptation under
 [AUTH-EMAIL-PRESENTATION-2026-12-08-r1](docs/decisions/authentication.md#transactional-email-presentation--8-december-2026).
 It does not change the S2 web flows or their implementation gates.
 
-- One fluid, 560 px maximum-width sheet: `bg.frame` header with a 22 px bold
-  `CodeMastery` text wordmark; `bg.surface` content on `bg.canvas`, 24 px outer
-  corners, 40 px desktop/24 px mobile content insets. No artwork substitute,
-  remote logo or font dependency: Arial/Helvetica and Courier for the code are
-  deliberate email-client fallbacks for the product faces.
-- Sentence-case 30 px heading (28 px mobile), 16/26 px body, 14/22 px supporting
-  copy. Registration leads with “Verify your email”, one selectable six-digit
-  code in `accent.link` on `bg.canvas`, then the exact ten-minute/code and
+- The Leader's same-day critical-refinement follow-up replaces the initial
+  text-only header with the official logo and wordmark. One 600 px fluid ink
+  frame contains the brand header and a 4 px inset `bg.surface` canvas; 44 px
+  desktop/28 px mobile content insets, with a quiet 13/22 px security footer
+  below the frame on `bg.canvas`.
+- The packaged 654 × 120 PNG renders the unchanged `favicon.svg` and approved
+  Poppins 800 wordmark at 3× the canonical 40 px lockup proportions (12 px gap,
+  25 px wordmark, −0.035em tracking, 0.04em optical offset). It carries source/font
+  provenance and uses the existing [Poppins licence](frontend/public/Poppins-OFL.txt).
+  CID delivery makes no remote image/font request; `alt="CodeMastery"` retains
+  identity when images are unavailable. No third-party artwork is introduced.
+- System sans with Arial/Helvetica fallback adapts the product UI face to email;
+  sentence-case 32/39 px heading (28/35 px mobile), 16/26 px intro and 14/23 px
+  supporting copy. Registration leads with “Verify your email”, one contiguous,
+  selectable monospace code on the brand-blue wash (deep blue in dark), then
+  the exact ten-minute/code and
   thirty-minute/window limit, same-browser instruction and private-code guidance.
   The unsolicited-request note explicitly says no account has been created.
 - Recovery leads with “Reset your password”, one `control.primary` pill CTA
-  (“Reset password”), thirty-minute expiry and the complete, wrapping reset URL
-  as a copyable fallback. A separated closing note explains unsolicited requests.
+  (“Reset password”, full-width on mobile), thirty-minute expiry and the complete, wrapping reset URL
+  in a separated 13/21 px fallback section. The footer explains unsolicited requests.
   Neither email adds navigation, marketing, account claims or another Auth action.
 - Tables and inline critical CSS preserve hierarchy when media queries or rounded
   corners are stripped. The client's light/dark preference enhances the inline
   light baseline with the existing graphite/mist/blue roles; it cannot read the
   website's stored Light/Dark/System preference. No email theme control or storage.
   Client-forced recolouring remains a qualification limit. Check 320, 390 and
-  800 px widths, selectable code, wrapping URL, keyboard CTA, contrast and stripped
-  CSS; browser previews alone do not qualify real email clients.
+  800 px widths, selectable code, wrapping URL, keyboard CTA, contrast, blocked
+  images and stripped CSS; browser previews alone do not qualify real email clients.
+  Public [React Email recreations](https://react.email/templates) informed hierarchy
+  and restraint; no reference template, copy or artwork is reused.
 
 ### S3 Catalogue
 
@@ -3946,6 +3956,7 @@ Verified by unit tests, the browser harness (Chromium and WebKit) and E2E.
 
 | Revision | Date | Change |
 | --- | --- | --- |
+| Transactional Auth email refinement | 2026-12-08 | Leader's explicit critical-refinement follow-up authorizes the S2 composition replacement, official logo/Poppins CID asset, typography, code/CTA and footer refinement. OpenAI Codex with Impeccable; original artwork geometry, technical invariants and protected acceptance gates remain unchanged. |
 | Transactional Auth email presentation | 2026-12-08 | OpenAI Codex with Impeccable under the Leader's explicit “Premium Transactional Auth Email Design” delegation (§§1, 3, 6, 10): S2 email-only layout, copy and client-compatible typography/theme adaptations, under AUTH-EMAIL-PRESENTATION r1. Author verification, independent acceptance, protected integration and deployment remain separate. No third-party artwork or template is reused. |
 | PR #360 sign-in navigation amendment | 2026-12-07 | Leader's explicit request removes the redundant "Browse courses" link from Sign in and authorizes the necessary S2 clarification. Shared spacing, other Auth navigation and authentication behavior remain unchanged. |
 | PR #360 Auth verification amendment | 2026-12-07 | OpenAI Codex, with Impeccable, under the Project Leader's explicit "Complete Transactional Email Implementation and Focused Audit (PR #360)" instruction: section 1 authorizes necessary contract/documentation changes; section 3 expressly delegates UI/UX decisions; section 7 names affected design documentation. This is the explicit delegation required by Change control above. Changes only F1/S2 registration interaction to match the owning AUTH-EMAIL-2026-12-07-r1 contract, preserving visual tokens/layouts and unrelated design decisions. Unmerged implementation and author verification do not assert independent acceptance or deployment. |

@@ -610,7 +610,7 @@ class AuthServiceTest {
             assertEquals("Reset your CodeMastery password", sent.getSubject());
             Multipart alternatives = assertAlternatives(sent);
             String plain = (String) alternatives.getBodyPart(0).getContent();
-            String html = (String) alternatives.getBodyPart(1).getContent();
+            String html = htmlAlternative(alternatives);
             assertEquals("A password reset was requested for your CodeMastery account.\n\n"
                     + "If you requested this, use the link below. It expires 30 minutes after it was issued:\n\n"
                     + link + "\n\nIf you did not request this, you can ignore this email.", plain);
@@ -631,13 +631,13 @@ class AuthServiceTest {
             assertEquals("Verify your CodeMastery email", sent.getSubject());
             Multipart alternatives = assertAlternatives(sent);
             String plain = (String) alternatives.getBodyPart(0).getContent();
-            String html = (String) alternatives.getBodyPart(1).getContent();
+            String html = htmlAlternative(alternatives);
             assertTrue(plain.startsWith("Your CodeMastery registration code is: " + code + "\n"));
-            assertTrue(html.contains(">" + code + "</p>"), "one selectable text node, preserving leading zeros");
+            assertTrue(html.contains(">" + code + "</span>"), "one selectable text node, preserving leading zeros");
             assertFalse(html.contains("href="), "verification has no alternate action or magic link");
             for (String content : List.of(plain, html)) {
                 assertTrue(content.contains("verify your email and create your CodeMastery account"));
-                assertTrue(content.contains("10 minutes after it was issued"));
+                assertTrue(content.contains("10 minutes after issue"));
                 assertTrue(content.contains("30-minute registration window ends, whichever comes first"));
                 assertTrue(content.contains("only in the browser where you requested it"));
                 assertTrue(content.contains("Keep this code private."));
@@ -652,12 +652,12 @@ class AuthServiceTest {
                     "learner@example.test", link, now)));
             Multipart alternatives = assertAlternatives(sent);
             assertTrue(((String) alternatives.getBodyPart(0).getContent()).contains(link));
-            String html = (String) alternatives.getBodyPart(1).getContent();
+            String html = htmlAlternative(alternatives);
             assertTrue(html.contains("#token=synthetic&amp;probe=&quot;&lt;é&gt;&#39;"));
             assertFalse(html.contains(link));
             MimeMessage registration = composedMail(adapter -> adapter.send(new AuthEmailService.RegistrationEmail(
                     "learner@example.test", "<>&\"'")));
-            assertTrue(((String) assertAlternatives(registration).getBodyPart(1).getContent())
+            assertTrue(htmlAlternative(assertAlternatives(registration))
                     .contains("&lt;&gt;&amp;&quot;&#39;"));
         }
 
@@ -671,7 +671,12 @@ class AuthServiceTest {
             // Exercise real MIME serialization and transfer decoding, not only the in-memory parts.
             ByteArrayOutputStream wire = new ByteArrayOutputStream();
             sent.getValue().writeTo(wire);
+            assertTrue(wire.size() < 65536, "complete inline image fits the existing SMTP fixture DATA limit");
             return new MimeMessage(session, new java.io.ByteArrayInputStream(wire.toByteArray()));
+        }
+
+        private String htmlAlternative(Multipart alternatives) throws Exception {
+            return (String) ((Multipart) alternatives.getBodyPart(1).getContent()).getBodyPart(0).getContent();
         }
 
         private Multipart assertAlternatives(MimeMessage sent) throws Exception {
@@ -685,12 +690,26 @@ class AuthServiceTest {
             Multipart alternatives = (Multipart) sent.getContent();
             assertEquals(2, alternatives.getCount());
             assertTrue(alternatives.getBodyPart(0).isMimeType("text/plain"));
-            assertTrue(alternatives.getBodyPart(1).isMimeType("text/html"));
-            for (int i = 0; i < 2; i++) {
-                assertTrue(alternatives.getBodyPart(i).getContentType().toLowerCase(Locale.ROOT).contains("charset=utf-8"));
+            assertTrue(alternatives.getBodyPart(1).isMimeType("multipart/related"));
+            assertEquals("text/html", new jakarta.mail.internet.ContentType(
+                    alternatives.getBodyPart(1).getContentType()).getParameter("type"));
+            Multipart related = (Multipart) alternatives.getBodyPart(1).getContent();
+            assertEquals(2, related.getCount(), "HTML root plus exactly one inline brand image");
+            assertTrue(related.getBodyPart(0).isMimeType("text/html"));
+            assertTrue(related.getBodyPart(1).isMimeType("image/png"));
+            assertEquals("inline", related.getBodyPart(1).getDisposition());
+            assertArrayEquals(new String[] {"<codemastery-brand>"}, related.getBodyPart(1).getHeader("Content-ID"));
+            assertArrayEquals(new String[] {"base64"}, related.getBodyPart(1).getHeader("Content-Transfer-Encoding"));
+            try (var expected = new org.springframework.core.io.ClassPathResource("email/codemastery-brand.png").getInputStream();
+                 var actual = related.getBodyPart(1).getInputStream()) {
+                assertArrayEquals(expected.readAllBytes(), actual.readAllBytes(), "canonical packaged PNG survives MIME transfer");
             }
-            String html = ((String) alternatives.getBodyPart(1).getContent()).toLowerCase(Locale.ROOT);
-            for (String forbidden : List.of("<script", "<img", "<svg", "<iframe", "<form", "@import", "url(",
+            assertTrue(alternatives.getBodyPart(0).getContentType().toLowerCase(Locale.ROOT).contains("charset=utf-8"));
+            assertTrue(related.getBodyPart(0).getContentType().toLowerCase(Locale.ROOT).contains("charset=utf-8"));
+            String html = htmlAlternative(alternatives).toLowerCase(Locale.ROOT);
+            assertEquals(1, html.split("<img ", -1).length - 1, "only the fixed inline brand asset");
+            assertTrue(html.contains("src=\"cid:codemastery-brand\" alt=\"codemastery\" width=\"218\" height=\"40\""));
+            for (String forbidden : List.of("<script", "<svg", "<iframe", "<form", "@import", "url(",
                     "<link", "@font-face", "javascript:", "data:")) {
                 assertFalse(html.contains(forbidden), "no external resources, tracking or active content: " + forbidden);
             }

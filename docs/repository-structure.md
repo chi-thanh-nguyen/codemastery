@@ -410,6 +410,8 @@ codemastery/
 │       │   └── resources/
 │       │       ├── application.yml
 │       │       ├── logback-spring.xml
+│       │       ├── email/
+│       │       │   └── codemastery-brand.png
 │       │       └── db/
 │       │           └── migration/
 │       │               ├── V001__create_auth_schema.sql
@@ -1446,6 +1448,11 @@ additionally authorizes `AuthEmailTemplate.java` in the same Auth-owned email
 package, solely for the two fixed presentations and their shared frame
 ([format amendment](decisions/authentication.md#transactional-email-presentation--8-december-2026)).
 No template framework, resource pipeline, dependency or module boundary is added.
+The same-day critical-refinement follow-up additionally authorizes the single
+packaged `backend/src/main/resources/email/codemastery-brand.png`: the unchanged
+canonical SVG and approved Poppins wordmark, rasterized for inline CID delivery.
+Source/font hashes and rendering proportions are embedded in the PNG metadata;
+the canonical artwork, fonts and their licence remain in their original locations.
 
 <a id="adr014-hybrid-authentication-file-additions--16-november-2026"></a>
 

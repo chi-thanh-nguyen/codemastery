@@ -87,9 +87,14 @@ This supersedes only the plain-text-only format restrictions in AUTH-EMAIL r1,
 CT02 delivery and the AU07 transport record; their historical rationale and all
 other constraints remain effective. It grants no independent acceptance or deployment.
 
-Both purposes use UTF-8 `multipart/alternative` (plain text first, HTML second),
-the configured bare From address with display name `CodeMastery`, and the existing
-subjects. Fixed templates escape inserted values; the selectable six-digit OTP
+The Leader's same-day critical-refinement follow-up additionally authorizes the
+official CodeMastery logo. Both purposes use UTF-8 `multipart/alternative` (plain
+text first, HTML representation second); that representation is `multipart/related`
+with HTML first and one fixed, packaged PNG referenced by a constant CID. Image
+loading is local to the message, not a remote request. Composition failures remain
+isolated to delivery; inactive delivery does not read the asset. Preserve the
+configured bare From address, display name `CodeMastery` and existing subjects.
+Fixed templates escape inserted values; the selectable six-digit OTP
 and exact trusted reset URL/fragment remain unchanged. Both alternatives explain
 the same purpose, expiry, browser binding where applicable and unsolicited-request
 guidance. No remote resources, tracking, new provider/configuration, capability in

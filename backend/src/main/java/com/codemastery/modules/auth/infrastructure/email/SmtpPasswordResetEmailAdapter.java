@@ -12,12 +12,15 @@ import jakarta.mail.Session;
 import jakarta.mail.Transport;
 import jakarta.mail.Message;
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.ContentType;
 import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
+import jakarta.activation.DataHandler;
+import jakarta.mail.util.ByteArrayDataSource;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
@@ -25,6 +28,7 @@ import java.util.Properties;
 import org.eclipse.angus.mail.smtp.SMTPTransport;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mail.MailPreparationException;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.stereotype.Component;
@@ -145,11 +149,25 @@ public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery, Regist
             plain.setText(content.plainText(), StandardCharsets.UTF_8.name());
             MimeBodyPart html = new MimeBodyPart();
             html.setText(content.html(), StandardCharsets.UTF_8.name(), "html");
+            MimeBodyPart logo = new MimeBodyPart();
+            try (var image = new ClassPathResource("email/codemastery-brand.png").getInputStream()) {
+                logo.setDataHandler(new DataHandler(new ByteArrayDataSource(image.readAllBytes(), "image/png")));
+            }
+            logo.setDisposition(MimeBodyPart.INLINE);
+            logo.setContentID("<codemastery-brand>");
+            MimeMultipart related = new MimeMultipart("related");
+            related.addBodyPart(html);
+            related.addBodyPart(logo);
+            MimeBodyPart presentation = new MimeBodyPart();
+            presentation.setContent(related);
+            ContentType relatedType = new ContentType(related.getContentType());
+            relatedType.setParameter("type", "text/html");
+            presentation.setHeader("Content-Type", relatedType.toString());
             MimeMultipart alternatives = new MimeMultipart("alternative");
             alternatives.addBodyPart(plain);
-            alternatives.addBodyPart(html);
+            alternatives.addBodyPart(presentation);
             message.setContent(alternatives);
-        } catch (MessagingException | UnsupportedEncodingException failure) {
+        } catch (MessagingException | IOException failure) {
             throw new MailPreparationException("Unable to compose Auth email", failure);
         }
         pace();

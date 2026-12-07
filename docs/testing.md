@@ -732,7 +732,9 @@ ownership. `capacity.py --transport-only`, run inside the owned sink, also check
 single-part/alternative messages, UTF-8, quoted-printable/base64, subject, proof
 extraction, sequence and freshness; HTML and attachments cannot supply the proof.
 `AuthServiceTest.PasswordRecovery` covers serialized MIME for both fixed templates,
-sender identity, exact code/fragment preservation, escaping and equivalent guidance
+sender identity, exact code/fragment preservation, escaping, equivalent guidance,
+the HTML-related MIME part, exact packaged PNG/constant CID, base64 transfer
+and the existing sink DATA-size bound
 under the [format amendment](decisions/authentication.md#transactional-email-presentation--8-december-2026).
 It runs as non-root. Its transport probes require remote rejection of TLS 1.0/1.1,
 verified TLS 1.2/1.3, and refusal of plaintext/unauthenticated/wrong-key submission.
