@@ -19,9 +19,6 @@ cert, key = work.name + "/cert.pem", work.name + "/key.pem"
 subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                 "-subj", "/CN=smtp", "-addext", "subjectAltName=DNS:smtp,DNS:localhost,IP:127.0.0.1",
                 "-keyout", key, "-out", cert], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-tls_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
-tls_context.load_cert_chain(cert, key)
 username, password = os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"]
 
 
@@ -50,6 +47,11 @@ class SMTP(socketserver.BaseRequestHandler):
                 elif verb == "STARTTLS" and not tls:
                     reply("220 Begin TLS")
                     stream.close()
+                    # Keep restriction and use in one local flow so scanners also see
+                    # the TLS floor; retain the secure default cipher/options policy.
+                    tls_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+                    tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+                    tls_context.load_cert_chain(cert, key)
                     sock = tls_context.wrap_socket(sock, server_side=True)
                     stream = sock.makefile("rb")
                     tls = True

@@ -5,7 +5,7 @@ import type { RoleStartPath } from '../../routes/routePaths';
 import { bindAuthSession } from '../../shared/api/httpClient';
 import { ApiError, cancelled } from '../../shared/types/apiTypes';
 import { endSession, login as apiLogin, refreshSession, registerLearner } from '../../features/auth/api/authApi';
-import { accessSessionId, loginExpiresAt } from '../../features/auth/types/authTypes';
+import { accessSessionId, loginDeadline } from '../../features/auth/types/authTypes';
 import type { LoginRequest, LoginResponse, PublicUser, RegisterRequest } from '../../features/auth/types/authTypes';
 
 interface Session { user: PublicUser; accessToken: string; expiresAt: number; generation: number; controller: AbortController; signal: AbortSignal; sid: string | null }
@@ -39,7 +39,7 @@ export const AuthContext = createContext<AuthContextValue | undefined>(undefined
 
 /** Renew the access token this long before its expiry; transient failures retry at RETRY_MS. */
 export const RENEW_LEAD_MS = 60_000;
-/** Floor between renewals, so a browser clock running ahead of the server cannot loop refreshes. */
+/** Floor between proactive renewals for responses with a nearly exhausted budget. */
 const MIN_RENEW_DELAY_MS = 30_000;
 const RETRY_MS = 10_000;
 const REFRESH_TIMEOUT_MS = 15_000;
@@ -108,11 +108,12 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
     const explicitLogout = useRef(false);
     const alive = useRef(true), returnPath = useRef<'/profile' | null>(null);
     const pending = useRef(new Set<AbortController>()), lastLogin = useRef<AbortController | null>(null);
-    const restoreRun = useRef(0), retryTimer = useRef<number | undefined>(undefined), lastWake = useRef(0);
+    const restoreRun = useRef(0), retryTimer = useRef<number | undefined>(undefined), lastWake = useRef(-Infinity);
+    const wakePending = useRef(false);
     /** Settles when the latest explicit sign-in has finished, whatever its outcome (ADR014 §17, A01). */
     const loginSettled = useRef<Promise<void>>(Promise.resolve());
     const channel = useRef<BroadcastChannel | null>(null);
-    const eligible = useCallback(() => session.current && Date.now() < session.current.expiresAt ? session.current : null, []);
+    const eligible = useCallback(() => session.current && performance.now() < session.current.expiresAt ? session.current : null, []);
     const broadcast = useCallback((type: 'signed-in' | 'signed-out') => { try { channel.current?.postMessage({ type }); } catch { /* closed */ } }, []);
     /**
      * Ends the installed session. `endsIntent` (sign-out here or in another tab, unmount) also cancels
@@ -137,9 +138,8 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
      * the generation, so mounted pages and their requests stay current; anything else is a replacement.
      */
     const install = useCallback((response: LoginResponse, replace: boolean, keep?: AbortController) => {
-        // Date.now is only the local timer coordinate; remaining lifetime comes
-        // from the request's monotonic budget, never a client/server epoch comparison.
-        const expiresAt = loginExpiresAt(response, Date.now()), sid = accessSessionId(response.accessToken);
+        // Preserve the request's monotonic coordinate; wall-clock changes cannot alter it.
+        const expiresAt = loginDeadline(response), sid = accessSessionId(response.accessToken);
         const current = session.current;
         if (!replace && current && current.user.id === response.user.id && current.sid === sid) {
             const next = { ...current, user: response.user, accessToken: response.accessToken, expiresAt };
@@ -201,15 +201,15 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         } catch (error) {
             if (!alive.current || value !== generation.current || !session.current) return;
             if (refused(error)) { clear(); return; }
-            if (Date.now() + RETRY_MS < session.current.expiresAt) retryTimer.current = window.setTimeout(() => { void renew(value); }, RETRY_MS);
+            if (performance.now() + RETRY_MS < session.current.expiresAt) retryTimer.current = window.setTimeout(() => { void renew(value); }, RETRY_MS);
         }
     }, [clear, install]);
     const expire = useCallback(() => {
         if (!session.current || eligible()) return;
         clear();
         // A sleeping device can wake after expiry: the refresh cookie may still restore the session.
-        // Rate-limited, so a badly skewed browser clock cannot turn expiry into a refresh loop.
-        if (refreshSessions && Date.now() - lastWake.current >= MIN_RENEW_DELAY_MS) { lastWake.current = Date.now(); void restore(); }
+        // Rate-limited so repeated expiry signals cannot loop cookie restoration.
+        if (refreshSessions && performance.now() - lastWake.current >= MIN_RENEW_DELAY_MS) { lastWake.current = performance.now(); void restore(); }
     }, [clear, eligible, refreshSessions, restore]);
     const isCurrent = useCallback((value: number) => !!eligible() && generation.current === value, [eligible]);
     useLayoutEffect(() => {
@@ -248,20 +248,30 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         return () => { tabs.close(); if (channel.current === tabs) channel.current = null; };
     }, [clear, refreshSessions, restoresOnLoad, restore]);
     useEffect(() => {
-        window.addEventListener('focus', expire);
-        window.addEventListener('pageshow', expire);
-        document.addEventListener('visibilitychange', expire);
-        const timer = snapshot ? window.setTimeout(expire, Math.max(0, snapshot.expiresAt - Date.now())) : undefined;
+        const wake = () => {
+            if (document.visibilityState === 'hidden') return;
+            expire();
+            // Some platforms pause performance.now during OS sleep. Ask the server on
+            // resume even when the local budget remains; overlapping wake signals share work.
+            const current = eligible();
+            if (!refreshSessions || !current || wakePending.current) return;
+            wakePending.current = true;
+            void renew(current.generation).finally(() => { wakePending.current = false; });
+        };
+        window.addEventListener('focus', wake);
+        window.addEventListener('pageshow', wake);
+        document.addEventListener('visibilitychange', wake);
+        const timer = snapshot ? window.setTimeout(expire, Math.max(0, snapshot.expiresAt - performance.now())) : undefined;
         const renewal = snapshot && refreshSessions
-            ? window.setTimeout(() => { void renew(snapshot.generation); }, Math.max(MIN_RENEW_DELAY_MS, snapshot.expiresAt - RENEW_LEAD_MS - Date.now()))
+            ? window.setTimeout(() => { void renew(snapshot.generation); }, Math.max(MIN_RENEW_DELAY_MS, snapshot.expiresAt - RENEW_LEAD_MS - performance.now()))
             : undefined;
         return () => {
-            window.removeEventListener('focus', expire);
-            window.removeEventListener('pageshow', expire);
-            document.removeEventListener('visibilitychange', expire);
+            window.removeEventListener('focus', wake);
+            window.removeEventListener('pageshow', wake);
+            document.removeEventListener('visibilitychange', wake);
             window.clearTimeout(timer); window.clearTimeout(renewal);
         };
-    }, [snapshot, expire, refreshSessions, renew]);
+    }, [snapshot, eligible, expire, refreshSessions, renew]);
     const operation = useCallback((signal?: AbortSignal) => {
         const controller = new AbortController();
         const abort = () => controller.abort();

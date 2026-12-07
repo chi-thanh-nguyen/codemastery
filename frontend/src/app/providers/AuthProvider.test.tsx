@@ -13,7 +13,7 @@ import type { AuthContextValue } from './AuthProvider';
 import { useAuth } from '../../features/auth/hooks/useAuth';
 import { LoginPage } from '../../features/auth/pages/LoginPage';
 import { RegisterPage } from '../../features/auth/pages/RegisterPage';
-import { registrationEmailMessage, registrationInput, canonicalEmail, stripInput, decodeLoginResponse, decodePublicUser, passwordResetConfirmInput, passwordResetCompletedMessage, passwordResetRequestedMessage } from '../../features/auth/types/authTypes';
+import { registrationEmailMessage, registrationInput, canonicalEmail, stripInput, decodeLoginResponse, loginDeadline, decodePublicUser, passwordResetConfirmInput, passwordResetCompletedMessage, passwordResetRequestedMessage } from '../../features/auth/types/authTypes';
 import { confirmPasswordReset, requestPasswordReset, requestRegistrationEmail } from '../../features/auth/api/authApi';
 import type { UserRole } from '../../features/auth/types/authTypes';
 import { request } from '../../shared/api/httpClient';
@@ -25,7 +25,7 @@ const user = (displayName = 'Person A', role: UserRole = 'Learner') => ({ id, di
 const encode = (value: unknown) => btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 function response(name = 'Person A', role: UserRole = 'Learner', claims = {}) {
     const iat = Math.floor(Date.now() / 1000);
-    return { tokenType: 'Bearer', expiresIn: 900, user: user(name, role), accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, iss: 'codemastery', aud: 'codemastery-api', iat, exp: iat + 900, ...claims })}.${'A'.repeat(43)}` };
+    return { tokenType: 'Bearer', expiresIn: 900, user: user(name, role), accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, iss: 'codemastery', aud: 'codemastery-api', sid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', iat, exp: iat + 900, ...claims })}.${'A'.repeat(43)}` };
 }
 const json = (value: unknown, status = 200, media = 'application/json') => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': media } });
 const payload = { challenge: 'A'.repeat(43), code: '123456', email: ' LEARNER@EXAMPLE.COM ', password: ' exact password  ', displayName: '  Learner  ' };
@@ -33,7 +33,7 @@ function deferred() { let resolve!: (value: Response) => void; const promise = n
 let root: Root, host: HTMLDivElement, auth: AuthContextValue, fetcher: ReturnType<typeof vi.fn>;
 function Probe() { auth = useAuth(); return <output aria-label="Session">{auth.user?.displayName ?? 'Anonymous'}</output>; }
 beforeEach(() => {
-    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-25T10:00:00Z')); vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }); vi.setSystemTime(new Date('2026-10-25T10:00:00Z')); vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher); host = document.createElement('div'); document.body.append(host); root = createRoot(host); localStorage.clear(); sessionStorage.clear();
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
@@ -155,6 +155,15 @@ describe('CT01 input predicates through FE03 boundaries', () => {
     });
     it.each(['K@example.com', 'İ@example.com', 'é@example.com', 'a@ｅxample.com', 'a\u00a0@example.com', 'a..b@example.com', 'a@-example.com', 'a@example.com.', 'missing-at', 'a b@example.com'])('rejects email %# before canonicalization', (email) => { expect(() => canonicalEmail(email)).toThrow(); });
     it.each([' LEARNER@EXAMPLE.COM ', '\tPerson+tag@EXAMPLE.COM\n'])('canonicalizes ASCII email %#', (email) => { expect(canonicalEmail(email)).toBe(email.trim().toLowerCase()); });
+    it.each([-7_200_000, 7_200_000])('keeps the resend duration stable after a wall-clock jump of %s ms', async offset => {
+        await mount(<RegisterPage />); await fillRegister(); await enterCode();
+        const resend = () => [...host.querySelectorAll('button')].find(button => button.textContent?.startsWith('Resend code'))!;
+        vi.setSystemTime(Date.now() + offset);
+        await act(async () => vi.advanceTimersByTime(1000));
+        expect(resend().disabled).toBe(true);
+        await act(async () => vi.advanceTimersByTime(59_000));
+        expect(resend().disabled).toBe(false); expect(fetcher).toHaveBeenCalledTimes(1);
+    });
     it('registration whitelists payload, trims name, expects 201 and never authenticates', async () => {
         await mount(<RegisterPage />); await fillRegister(); await enterCode(); fetcher.mockResolvedValueOnce(json(user(), 201)); await submit();
         expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ email: 'learner@example.com', password: payload.password, displayName: 'Learner', challenge: payload.challenge, code: payload.code }); expect(fetcher.mock.calls[0][1].headers.has('Authorization')).toBe(false);
@@ -270,18 +279,29 @@ describe('real provider concurrency, expiry and projection', () => {
     });
     it.each(['timer', 'focus', 'pageshow', 'visibilitychange', 'request'])('expires before admission on %s', async (event) => {
         await mount(); await signIn(); if (event === 'timer') await act(async () => vi.advanceTimersByTime(900000));
-        else { vi.setSystemTime(new Date(Date.now() + 900000)); expect(auth.isAuthenticated).toBe(false); await act(async () => {
+        else { vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 900000); expect(auth.isAuthenticated).toBe(false); await act(async () => {
             if (event === 'request') await expect(request('/courses', { method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: (v) => v })).rejects.toMatchObject({ status: 401 });
             else (event === 'visibilitychange' ? document : window).dispatchEvent(new Event(event));
         }); }
         expect(auth.user).toBeNull(); expect(host.textContent).toBe('Anonymous'); expect(fetcher).toHaveBeenCalledTimes(1);
     });
+    it.each([-7_200_000, 7_200_000])('keeps an active session on its monotonic lifetime after a wall-clock jump of %s ms', async offset => {
+        await mount(); await signIn();
+        const generation = auth.generation, signal = auth.sessionSignal!;
+        vi.setSystemTime(Date.now() + offset);
+        expect(auth.isAuthenticated).toBe(true);
+        expect(auth.isCurrent(generation)).toBe(true);
+        await act(async () => vi.advanceTimersByTime(899_000));
+        expect(auth.isAuthenticated).toBe(false);
+        expect(signal.aborted).toBe(true);
+        expect(host.textContent).toBe('Anonymous');
+    });
     it('deducts time spent awaiting the login response instead of granting a new lifetime at receipt', async () => {
-        const monotonic=vi.spyOn(performance,'now').mockReturnValue(10),work=deferred(),issued=response();
+        const work=deferred(),issued=response();
         await mount();fetcher.mockReturnValueOnce(work.promise);
         let pending!:Promise<unknown>;
         await act(async()=>{pending=auth.login(payload);});
-        monotonic.mockReturnValue(898_010);
+        await act(async () => vi.advanceTimersByTime(898_000));
         await act(async()=>{work.resolve(json(issued));await pending;});
         await act(async()=>vi.advanceTimersByTime(999));expect(auth.isAuthenticated).toBe(true);
         await act(async()=>vi.advanceTimersByTime(1));expect(auth.isAuthenticated).toBe(false);
@@ -302,6 +322,24 @@ describe('real provider concurrency, expiry and projection', () => {
         await act(async()=>work.resolve(json(issued)));
         expect(await pending).toMatchObject({kind:'protocol'});expect(auth.user).toBeNull();
     });
+    it('keeps timing metadata bound to the decoded response identity and refuses late installation', () => {
+        const decoded = decodeLoginResponse(response());
+        expect(() => loginDeadline({ ...decoded })).toThrow();
+        expect(loginDeadline(decoded)).toBe(899_000);
+        vi.advanceTimersByTime(899_000);
+        expect(() => loginDeadline(decoded)).toThrow();
+    });
+    it('refuses a refresh-shaped login response when body decoding consumes the remaining budget', async () => {
+        const issued = response(), received = json(issued);
+        let finish!: (value: unknown) => void;
+        vi.spyOn(received, 'json').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+        await mount(); fetcher.mockResolvedValueOnce(received);
+        let pending!: Promise<unknown>;
+        await act(async () => { pending = auth.login(payload).catch(error => error); });
+        await act(async () => vi.advanceTimersByTime(899_000));
+        await act(async () => finish(issued));
+        expect(await pending).toMatchObject({ kind: 'protocol' }); expect(auth.user).toBeNull();
+    });
     it.each([-7_200_000,7_200_000])('accepts login when the device adjusts its wall clock by %s ms during the request', async offset=>{
         const issued=response(),work=deferred();await mount();fetcher.mockReturnValueOnce(work.promise);
         let pending!:Promise<unknown>;
@@ -316,6 +354,9 @@ describe('real provider concurrency, expiry and projection', () => {
         await mount(); fetcher.mockResolvedValueOnce(json(mutate(response()))); await act(async () => { await expect(auth.login(payload)).rejects.toMatchObject({ kind: 'protocol' }); }); expect(auth.user).toBeNull();
     });
     it.each([{ iss: 'other' }, { aud: 'other' }, { sub: '00000000-0000-4000-8000-000000000002' }, { iat: -1, exp: 899 }, { iat: 0, exp: 899 }, { exp: '900' }])('rejects JWT claim/lifetime %#', (claims) => { expect(() => decodeLoginResponse(response('A', 'Learner', claims))).toThrow(); });
+    it.each([undefined, null, 42, 'not-a-session', 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'])('rejects a missing or noncanonical session claim: %s', sid => {
+        expect(() => decodeLoginResponse(response('A', 'Learner', { sid }))).toThrow();
+    });
     it('StrictMode cleanup clears timers/binding and fresh mount starts anonymous', async () => {
         await mount(undefined, true); await signIn(); await act(async () => root.unmount()); root = createRoot(host); expect(vi.getTimerCount()).toBe(0);
         await expect(request('/courses', { method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: (v) => v })).rejects.toMatchObject({ status: 401 }); await mount(undefined, true); expect(auth.user).toBeNull(); expect(localStorage.length + sessionStorage.length).toBe(0);
@@ -823,13 +864,53 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
             expect(held).toEqual(['codemastery-auth-session', 'codemastery-auth-session', 'codemastery-auth-session']);
         } finally { Reflect.deleteProperty(navigator, 'locks'); }
     });
+    it.each(['focus', 'pageshow', 'visibilitychange'])('revalidates on %s even when the OS suspended the monotonic clock', async event => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const generation = auth.generation, work = deferred();
+        fetcher.mockReturnValueOnce(work.promise);
+        // Advancing only the wall clock represents sleep on a platform that pauses performance.now.
+        vi.setSystemTime(Date.now() + 3_600_000);
+        await act(async () => {
+            (event === 'visibilitychange' ? document : window).dispatchEvent(new Event(event));
+            window.dispatchEvent(new Event('focus'));
+        });
+        expect(calls('/api/auth/refresh')).toHaveLength(2);
+        await act(async () => work.resolve(json(null, 401))); await settle();
+        expect(auth.isAuthenticated).toBe(false); expect(auth.isCurrent(generation)).toBe(false);
+        expect(host.textContent).toBe('Anonymous');
+    });
+    it('does not refresh on a hidden visibility event and discards wake renewal after sign-out', async () => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+        expect(calls('/api/auth/refresh')).toHaveLength(1);
+        visibility.mockReturnValue('visible');
+        const work = deferred(); fetcher.mockReturnValueOnce(work.promise);
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        fetcher.mockResolvedValueOnce(empty()); await act(async () => auth.logout());
+        await act(async () => work.resolve(json(session()))); await settle();
+        expect(auth.user).toBeNull();
+    });
+    it.each([-7_200_000, 7_200_000])('keeps renewal/retry scheduling monotonic after a wall-clock jump of %s ms', async offset => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const generation = auth.generation;
+        vi.setSystemTime(Date.now() + offset);
+        fetcher.mockRejectedValueOnce(new Error('offline'));
+        await act(async () => vi.advanceTimersByTime(839_000)); await settle();
+        expect(calls('/api/auth/refresh')).toHaveLength(2); expect(auth.isCurrent(generation)).toBe(true);
+        fetcher.mockResolvedValueOnce(json(session()));
+        await act(async () => vi.advanceTimersByTime(10_000)); await settle();
+        expect(calls('/api/auth/refresh')).toHaveLength(3); expect(auth.isCurrent(generation)).toBe(true);
+        await act(async () => vi.advanceTimersByTime(1000));
+        expect(calls('/api/auth/refresh')).toHaveLength(3);
+    });
     it('waking after expiry restores from the cookie once, rate-limited', async () => {
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
-        vi.setSystemTime(new Date(Date.now() + 901_000));
+        vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 901_000);
         fetcher.mockResolvedValueOnce(json(session()));
         await act(async () => window.dispatchEvent(new Event('focus'))); await settle();
         expect(calls('/api/auth/refresh')).toHaveLength(2); expect(auth.user?.displayName).toBe('Person A'); expect(auth.restoring).toBe(false);
-        vi.setSystemTime(new Date(Date.now() + 901_000));
+        vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 901_000);
         await act(async () => window.dispatchEvent(new Event('focus'))); await settle();
         expect(calls('/api/auth/refresh')).toHaveLength(3);
     });
@@ -884,11 +965,12 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
     });
     it('F05: the old session expiring while a sign-in is in flight does not cancel it', async () => {
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const monotonic = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 898_000);
         const work = deferred(); fetcher.mockReturnValueOnce(work.promise);
         let signedIn!: Promise<number>;
         await act(async () => { signedIn = auth.login(payload); });
         fetcher.mockResolvedValueOnce(json(null, 401));
-        vi.setSystemTime(new Date(Date.now() + 901_000));
+        monotonic.mockReturnValue(performance.now() + 2_000);
         await act(async () => window.dispatchEvent(new Event('focus'))); await settle();
         await act(async () => work.resolve(json(session('Person B', sidB)))); await act(async () => { await signedIn; });
         expect(auth.user?.displayName).toBe('Person B');

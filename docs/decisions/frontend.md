@@ -6,20 +6,28 @@ CT16 records are scoped technical decisions. ADR004 establishes the effectivenes
 
 ## Decision and revision map
 
-### Auth response timing — CT16-AUTH-CLOCK-2026-12-08-r1
+### Auth response timing — CT16-AUTH-CLOCK-2026-12-08-r2
 
 The Leader's 8 December PR #360 instruction authorizes verification and repair of
 device-dependent sign-in refusal after registration. This bounded clarification
 refines only the frontend receipt/expiry projection; backend JWT validation,
 PT15M lifetime, zero skew, session authority and API representations stay unchanged.
+The Leader's subsequent PR #360 focused security/integration review with remediation
+also authorizes this r2 correction: it supersedes only r1's wall-clock projection,
+retaining its request-bound budget and precision deduction. Remediation verification
+is author-side; independent acceptance remains separate.
 
 Successful login/refresh issues a fresh token. The browser validates its fixed
 profile and `exp - iat = expiresIn = 900`, without comparing server epochs with
 the device wall clock. A private monotonic deadline starts before request dispatch;
 its budget deducts one second for the issuer's whole-second truncation. Network,
-body and coordination time consume that budget. Installation projects only the
-remaining budget onto the existing local timer coordinate; it never restarts the
-lifetime at receipt or installation. An exhausted budget is refused. No timing
+body and coordination time consume that budget. Installation and all eligibility,
+expiry, renewal and retry checks retain that monotonic coordinate; changing the
+device wall clock never changes the budget. It never restarts at receipt or
+installation. An exhausted budget is refused. Visible focus, pageshow and visibility
+wake signals revalidate through the existing single-flight refresh, including on
+platforms whose monotonic clock pauses during sleep; overlapping wake signals share
+work. The required canonical session UUID is checked before installation. No timing
 metadata enters the wire DTO or persistent storage. Backend signature, future-iat,
 expiry and current-session checks remain authoritative for every protected call.
 

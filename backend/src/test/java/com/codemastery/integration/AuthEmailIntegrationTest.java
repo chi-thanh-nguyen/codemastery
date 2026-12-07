@@ -153,6 +153,26 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
         String a=address(),handle=start(a);create(a,handle,delivered.get(a));
         assertEquals(Boolean.TRUE,tx.execute(status->email.reserveRecovery(address(),time.get())));
     }
+    @Test void deniedRecoveryIssuancePreservesThePreviouslyDeliveredToken() {
+        String a=address(), handle=start(a);
+        create(a,handle,delivered.get(a));
+        var messages=new ArrayList<com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailMessage>();
+        var resets=new com.codemastery.modules.auth.application.service.PasswordResetService(users,manager,activation,
+                messages::add,validator,clock,Runnable::run,new SimpleMeterRegistry());
+        org.springframework.test.util.ReflectionTestUtils.setField(resets,"emailAdmission",email);
+        resets.requestReset(a);
+        assertEquals(1,messages.size());
+        byte[] before=jdbc.queryForObject("SELECT token_digest FROM password_reset_tokens WHERE user_id=(SELECT id FROM users WHERE email=?)",byte[].class,a);
+        jdbc.update("UPDATE auth_email_budgets SET recovery=90,registration=0");
+        advance(61);resets.requestReset(a);
+        assertEquals(1,messages.size(),"Quota denial must not submit another message");
+        assertArrayEquals(before,jdbc.queryForObject("SELECT token_digest FROM password_reset_tokens WHERE user_id=(SELECT id FROM users WHERE email=?)",byte[].class,a));
+        String link=messages.getFirst().resetLink(),token=link.substring(link.indexOf("#token=")+7);
+        resets.resetPassword(token,"replacement-synthetic-password-123");
+        assertTrue(users.findResetTokenByDigest(before).isEmpty());
+        assertTrue(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().matches(
+                "replacement-synthetic-password-123",users.findByEmail(a).orElseThrow().passwordHash()));
+    }
     @Test void fullQuotaAlsoPreventsRecoveryReservation() {
         jdbc.update("INSERT INTO public.auth_email_budgets VALUES ('2026-12-07',90,0)");
         assertEquals(Boolean.FALSE,tx.execute(status->email.reserveRecovery(address(),time.get())));

@@ -136,6 +136,7 @@ function loginLifetime(response: LoginResponse): number {
     if (parts.length !== 3 || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(parts[2])) throw protocolError();
     const header = jwtPart(parts[0]), claims = jwtPart(parts[1]);
     if (!isRecord(header) || header.alg !== 'HS256' || header.typ !== 'JWT' || !isRecord(claims) ||
+        typeof claims.sid !== 'string' || !uuid.test(claims.sid) || claims.sid !== claims.sid.toLowerCase() ||
         claims.iss !== 'codemastery' || !(claims.aud === 'codemastery-api' ||
             Array.isArray(claims.aud) && claims.aud.every((entry) => typeof entry === 'string') && claims.aud.includes('codemastery-api')) ||
         typeof claims.sub !== 'string' || !uuid.test(claims.sub) || claims.sub.toLowerCase() !== response.user.id.toLowerCase() ||
@@ -145,11 +146,11 @@ function loginLifetime(response: LoginResponse): number {
     // anchor before dispatch, so network/body/coordination delays never extend the grant.
     return (Math.min(response.expiresIn, (claims.exp as number) - (claims.iat as number)) - 1) * 1000;
 }
-/** Project the remaining request-bound budget onto this document's local timer coordinate. */
-export function loginExpiresAt(response: LoginResponse, receivedAt: number): number {
-    const remaining = (loginDeadlines.get(response) ?? -Infinity) - performance.now();
-    if (!Number.isFinite(receivedAt) || !Number.isFinite(remaining) || remaining <= 0) throw protocolError();
-    return receivedAt + remaining;
+/** Keep the private request deadline in its original monotonic coordinate for the entire session. */
+export function loginDeadline(response: LoginResponse): number {
+    const deadline = loginDeadlines.get(response) ?? -Infinity;
+    if (!Number.isFinite(deadline) || deadline <= performance.now()) throw protocolError();
+    return deadline;
 }
 /**
  * The access token's refresh-session claim (`sid`, ADR014 §3), decoded only so the provider can
@@ -167,7 +168,7 @@ export function decodeLoginResponse(value: unknown, requestedAt = performance.no
     const response: LoginResponse = { accessToken: value.accessToken, tokenType: 'Bearer', expiresIn: 900, user: decodePublicUser(value.user) };
     if (!Number.isFinite(requestedAt) || requestedAt > performance.now()) throw protocolError();
     loginDeadlines.set(response, requestedAt + loginLifetime(response));
-    loginExpiresAt(response, 0);
+    loginDeadline(response);
     return Object.freeze(response);
 }
 export interface PasswordResetRequestPayload { email: string }

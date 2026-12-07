@@ -1,6 +1,7 @@
 import { ApiError, cancelled, isRecord, protocolError } from '../types/apiTypes';
 import type { ProblemDetail } from '../types/apiTypes';
 
+/** expiresAt is a document-local performance.now deadline, never a wall-clock epoch. */
 export interface HttpSession { generation: number; accessToken: string; expiresAt: number; signal?: AbortSignal }
 export interface AuthSessionAccess {
     capture(): HttpSession | null;
@@ -206,7 +207,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         }
         const session = options.auth === 'authenticated' ? access?.capture() : undefined;
         // The captured bearer must be valid when dispatched; renewal never replays this request.
-        if (session && Date.now() >= session.expiresAt) throw cancelled();
+        if (session && performance.now() >= session.expiresAt) throw cancelled();
         const cookieOperation = options.auth === 'public' && options.method === 'POST' && cookieOperations.has(path);
         const signals = [options.signal, session?.signal].filter((signal): signal is AbortSignal => !!signal);
         const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
@@ -216,7 +217,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
             // Consult the live expiry while still rejecting logout, replacement and session end.
             const live = access?.capture();
             return !!live && live.generation === session.generation && !live.signal?.aborted
-                && Date.now() < live.expiresAt && !!access?.isCurrent(session.generation);
+                && performance.now() < live.expiresAt && !!access?.isCurrent(session.generation);
         };
         const current = () => !signal?.aborted && options.isCurrent?.() !== false && sessionCurrent();
         const requireCurrent = () => { if (!current()) throw cancelled(); };

@@ -32,12 +32,12 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
     const [failure, setFailure] = useState<{ message: string; fields: Record<string, string> } | null>(null);
     const [challenge, setChallenge] = useState<string | null>(null), [code, setCode] = useState('');
     const [requestingCode, setRequestingCode] = useState(false), [notice, setNotice] = useState<string | null>(null);
-    const [retryAt, setRetryAt] = useState(0), [now, setNow] = useState(Date.now());
+    const [retryAt, setRetryAt] = useState(0), [now, setNow] = useState(performance.now());
     const codeInput = useRef<HTMLInputElement>(null);
     useEffect(() => {
         if (!challenge) return;
         codeInput.current?.focus();
-        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        const timer = window.setInterval(() => setNow(performance.now()), 1000);
         return () => window.clearInterval(timer);
     }, [challenge]);
     const form = useRef<HTMLFormElement>(null), summary = useRef<HTMLDivElement>(null);
@@ -63,7 +63,7 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
             const active = document.activeElement;
             if (active instanceof HTMLInputElement && form.current?.contains(active)) active.blur();
             setChallenge(response.challenge); setCode('');
-            setRetryAt(Date.now() + response.retryAfterSeconds * 1000); setNow(Date.now());
+            setRetryAt(performance.now() + response.retryAfterSeconds * 1000); setNow(performance.now());
             codeInput.current?.focus();
         } catch (error) {
             if (current()) { focusError.current = submissionFocus.finish(); setFailure(authenticationFailure(error, 'register')); }

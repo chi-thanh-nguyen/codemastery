@@ -358,7 +358,7 @@ test.describe('accounts and sessions', () => {
         await attacker.goto(new URL('/courses', other).href);
         for (const operation of ['refresh', 'logout']) {
             await attacker.evaluate(async (url) => { await fetch(url, { method: 'POST', credentials: 'include', mode: 'no-cors' }).catch(() => undefined); },
-                new URL(`/api/auth/${operation}`, target.api).href);
+                new URL(`/api/auth/${operation}`, target.browserApi).href);
         }
         await expect.poll(() => ['/api/auth/refresh', '/api/auth/logout'].every((path) => answers.some((answer) => answer.path === path))).toBe(true);
         expect(answers.every((answer) => answer.status === 403), JSON.stringify(answers)).toBe(true);
@@ -395,7 +395,7 @@ test.describe('accounts and sessions', () => {
         // Server side: the sign-out then revoked the session and deleted the cookie.
         await expect.poll(async () => (await context.cookies()).length).toBe(0);
         const status = await other.evaluate(async (url) => (await fetch(url, { method: 'POST', credentials: 'include' })).status,
-            new URL('/api/auth/refresh', target.api).href);
+            new URL('/api/auth/refresh', target.browserApi).href);
         expect(status).toBe(401);
         await other.close();
     });
@@ -430,7 +430,7 @@ test.describe('accounts and sessions', () => {
         expect(await page.evaluate(() => typeof navigator.locks?.request)).toBe('function');
         // A second real sign-in through this context's API client replaces the shared cookie with a
         // new session (no broadcast), so the tab's next renewal genuinely returns another sid.
-        const replaced = await page.request.post(new URL('/api/auth/login', target.api).href,
+        const replaced = await page.request.post(new URL('/api/auth/login', target.browserApi).href,
             { headers: { Origin: new URL(target.base).origin }, data: { email: learner.email, password: learner.password } });
         expect(replaced.status()).toBe(200);
         const logins: string[] = [];
@@ -565,7 +565,7 @@ test.describe('accounts and sessions', () => {
         await expect(page.getByText("You're signed in as an Instructor. This page is for learners.")).toBeVisible();
 
         // Backend authorization is independent of the hidden link and the route guard.
-        const login = await page.request.post(new URL('/api/auth/login', target.api).href, { data: { email: instructor!.email, password: instructor!.password } });
+        const login = await page.request.post(new URL('/api/auth/login', target.browserApi).href, { data: { email: instructor!.email, password: instructor!.password } });
         const token = (await login.json()).accessToken as string;
         const denied = await page.request.put(new URL(`/api/courses/${fixture.primary}/membership`, target.api).href, { headers: { Authorization: `Bearer ${token}` } });
         expect(denied.status()).toBe(403);

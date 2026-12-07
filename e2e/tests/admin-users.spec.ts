@@ -9,8 +9,8 @@ test('FE20 directory, role authority, lock revocation and unlock against the dis
     if (!email || !password) throw new Error('Disposable Administrator fixture is missing');
     const administrator = { email, password, displayName: 'E2E User Administrator' }, learner = newAccount('FE20');
     await registerThroughApi(request, learner);
-    const api = (path: string) => new URL('/api' + path, target.api).href;
-    const isolated = await playwrightRequest.newContext();
+    const api = (path: string) => new URL('/api' + path, target.browserApi).href;
+    const isolated = await playwrightRequest.newContext({ ignoreHTTPSErrors: target.fixture && new URL(target.browserApi).protocol === 'https:' && new URL(target.browserApi).hostname === '127.0.0.1' });
     try {
         const signedIn = await isolated.post(api('/auth/login'), { data: { email: learner.email, password: learner.password } });
         expect(signedIn.status()).toBe(200);

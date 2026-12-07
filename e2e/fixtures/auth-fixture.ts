@@ -14,6 +14,8 @@ export interface Account { email: string; password: string; displayName: string 
 export const target = {
     get base() { return process.env.E2E_BASE_URL ?? ''; },
     get api() { return process.env.E2E_API_URL ?? process.env.E2E_BASE_URL ?? ''; },
+    /** Browser traffic uses the owned HTTPS proxy; direct bearer-only test clients retain the backend URL. */
+    get browserApi(): string { return this.fixture && new URL(this.base).protocol === 'https:' ? this.base : this.api; },
     /** True only for the disposable stack, whose catalogue fixture is known. */
     get fixture() { return process.env.E2E_STACK === 'disposable'; },
     get instructor(): Account | null {

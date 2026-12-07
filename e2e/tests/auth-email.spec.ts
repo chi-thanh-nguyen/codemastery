@@ -30,6 +30,21 @@ test('accepts the same newly registered account with different device clocks', a
             test.info().annotations.push({ type: 'clock-evidence', description: JSON.stringify({ offsetMs, loginStatus: result.status() }) });
             await expect(page, `valid server login with device offset ${offsetMs}`).toHaveURL(new RegExp('/home$'));
             expect((await protectedAccess).status()).toBe(200);
+            // Change the clock after installation and navigate without reloading the provider.
+            // Real protected reads must remain admitted in both directions.
+            for (const jump of [-7_200_000, 14_400_000]) {
+                await page.evaluate(delta => {
+                    const wallTime = Date.now.bind(Date);
+                    Date.now = () => wallTime() + delta;
+                }, jump);
+                await page.getByRole('button', { name: /^Account menu,/ }).click();
+                await page.getByRole('menuitem', { name: 'Profile', exact: true }).click();
+                await expect(page).toHaveURL(new RegExp('/profile$'));
+                const read = page.waitForResponse(r => ['/api/me/courses', '/api/me/course-progress'].includes(new URL(r.url()).pathname));
+                await page.getByRole('link', { name: 'CodeMastery home', exact: true }).click();
+                await expect(page).toHaveURL(new RegExp('/home$'));
+                expect((await read).status()).toBe(200);
+            }
             const restoredAccess = page.waitForResponse(r => ['/api/me/courses', '/api/me/course-progress'].includes(new URL(r.url()).pathname));
             await page.reload();
             await expect(page, `cookie restore with device offset ${offsetMs}`).toHaveURL(new RegExp('/home$'));

@@ -704,6 +704,12 @@ controls; supported STARTTLS/trust/hostname/authentication failures must submit 
 message. Provider configuration and arbitrary replacement transports retain their
 recorded trust limits.
 
+Auth timing regressions independently control wall and monotonic clocks: post-login
+clock changes must preserve the original deadline, transport ownership, renewal and
+retry schedule. OTP resend countdowns retain their full duration across clock changes.
+Wake checks cover paused monotonic clocks, overlapping signals,
+refusal and sign-out; login/refresh responses require a canonical session UUID.
+
 #### Transactional Auth email fixtures
 
 [AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026)
@@ -725,6 +731,10 @@ and enabled; quota, TTL and secret-independence checks must not rely on `assert`
 
 The disposable E2E stack defaults to owned loopback HTTPS, with a temporary
 frontend certificate, same-origin API proxy and verified backend-to-SMTP trust.
+Browser request observers and cookie-based API clients use that proxy origin;
+bearer-only fixture clients may use the separately bound loopback backend. The
+private preview identity reports its actual HTTP/HTTPS listener and target admission
+retains the exact scheme, port, process, daemon and resource-ownership checks.
 `E2E_EMAIL_HTTPS=false` retains HTTP for lifecycle stubs; external targets keep
 normal TLS verification. To run the mailbox-to-form flows:
 

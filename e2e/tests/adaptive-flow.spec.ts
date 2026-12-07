@@ -209,7 +209,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const skipReads = observeCompletedResponses(page, [
         ['GET', `${course}/mastery-map`], ['GET', `${course}/adaptive-guidance`],
         ['GET', `/lessons/${initialProgress.nextLessonId}/discussion`], ['PUT', `${course}/resume`],
-    ].map(([method, path]) => r => r.method() === method && new URL(r.url()).origin === target.api
+    ].map(([method, path]) => r => r.method() === method && new URL(r.url()).origin === target.browserApi
         && new URL(r.url()).pathname === `/api${path}`
         && (method !== 'PUT' || r.postDataJSON()?.lessonId === initialProgress.nextLessonId)));
     try {
@@ -1196,7 +1196,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         // Check initial browser request URLs against the admitted frontend and API origins.
         await page.context().route('**/*', async route => {
             const url = new URL(route.request().url());
-            const allowed = url.origin === (url.pathname.startsWith('/api/') ? target.api : target.base);
+            const allowed = url.origin === (url.pathname.startsWith('/api/') ? target.browserApi : target.base);
             if (!allowed) {
                 adaptivePageErrors.get(page)?.push('Browser request refused: outside the admitted disposable target');
                 await route.abort();
@@ -1297,7 +1297,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
             ['GET', `/courses/${fx.courseId}/lessons/${fx.lessons[0].id}/practice-recommendation`],
             ['GET', `/lessons/${fx.lessons[0].id}/discussion`],
             ['PUT', `/courses/${fx.courseId}/resume`],
-        ].map(([method, path]) => r => r.method() === method && new URL(r.url()).origin === target.api
+        ].map(([method, path]) => r => r.method() === method && new URL(r.url()).origin === target.browserApi
             && new URL(r.url()).pathname === `/api${path}`
             && (method !== 'PUT' || r.postDataJSON()?.lessonId === fx.lessons[0].id)));
         try {
@@ -1377,7 +1377,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
                     const practice = page.getByRole('link', { name: 'Start practice', exact: true });
                     await expect(practice).toHaveAttribute('href', `${course}/quizzes/${quiz.id}`);
                     const introHistory = observeCompletedResponses(page, [r => r.method() === 'GET'
-                        && new URL(r.url()).origin === target.api && new URL(r.url()).pathname === `/api${course}/quizzes/${quiz.id}/attempts`]);
+                        && new URL(r.url()).origin === target.browserApi && new URL(r.url()).pathname === `/api${course}/quizzes/${quiz.id}/attempts`]);
                     try {
                         await practice.click();
                         const [introResponse] = await introHistory.completed;

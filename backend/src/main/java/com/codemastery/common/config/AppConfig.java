@@ -52,7 +52,8 @@ public class AppConfig {
         boolean validKey = key.matches("[0-9a-fA-F]{64}")
                 && !key.equalsIgnoreCase(environment.getProperty("codemastery.security.jwt.secret",
                         environment.getProperty("JWT_SECRET", "")))
-                && !key.equals(environment.getProperty("SMTP_PASSWORD", ""));
+                && !key.equals(environment.getProperty("codemastery.security.password-reset.smtp-password",
+                        environment.getProperty("SMTP_PASSWORD", "")));
         boolean active = enabled.equals("true") && validKey;
         if (enabled.equals("true") && !validKey) LOGGER.warn("Registration email verification is inactive: invalid REGISTRATION_OTP_SECRET");
         return new AuthEmailSettings(active, validKey ? key : null,
