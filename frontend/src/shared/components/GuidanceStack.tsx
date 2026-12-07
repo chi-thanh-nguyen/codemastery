@@ -186,7 +186,7 @@ export function GuidanceEntry({ entry, component = 'li', contentId }: {
         {/* A long meta (a course title) wraps to its own line instead of squeezing the type label. */}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.25, rowGap: .25, px: .5, mb: 1.5, minHeight: 28 }}>
             <PresentationIcon name={entry.icon} sx={{ fontSize: 20, color: tone.strong }} />
-            <Typography component="span" sx={{ fontWeight: 600, fontSize: '0.9375rem', flex: '1 0 auto', maxWidth: 'calc(100% - 30px)' }}>{entry.type}</Typography>
+            <Typography component="span" sx={{ fontWeight: 600, fontSize: '0.9375rem', flex: '1 0 auto', maxWidth: 'calc(100% - 30px)', overflowWrap: 'anywhere' }}>{entry.type}</Typography>
             {entry.meta && <Typography component="span" sx={{ fontSize: '0.8125rem', fontWeight: 500, color: roles.text.strongSecondary, ml: 'auto', maxWidth: '100%', overflowWrap: 'anywhere' }}>{entry.meta}</Typography>}
         </Box>
         <Box data-guidance-body sx={{ bgcolor: tone.soft, borderRadius: `${radius.md}px`, px: 2, py: 1.75, overflowWrap: 'anywhere', '& p': { m: 0 } }}>{entry.body}</Box>

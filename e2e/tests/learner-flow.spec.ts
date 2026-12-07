@@ -229,14 +229,19 @@ test.describe('public landing and Learner start', () => {
             nextLessonId: fixture.primaryFirstLesson, nextLessonTitle: 'What a Program Is',
         })] });
         const list = page.getByRole('list', { name: 'Your active courses' });
-        await expect(list.getByRole('link', { name: fixture.primaryTitle, exact: true })).toHaveAttribute('href', `/courses/${fixture.primary}`);
+        const course = list.getByRole('listitem').filter({ has: page.getByRole('link', { name: fixture.primaryTitle, exact: true }) });
+        await expect(course).toHaveCount(1);
+        await expect(course.getByRole('link', { name: fixture.primaryTitle, exact: true })).toHaveAttribute('href', `/courses/${fixture.primary}`);
         // FE33 replaces the loading-time instructor detail with authoritative progress and a canonical action.
-        await expect(list.getByRole('progressbar', { name: `${fixture.primaryTitle} progress`, exact: true })).toHaveAttribute('aria-valuenow', '0');
-        await expect(list.getByText('0 of 2 lessons · 0%', { exact: true })).toBeVisible();
-        await expect(list.getByRole('link', { name: `Next lesson in ${fixture.primaryTitle}: What a Program Is`, exact: true }))
+        const progress = course.getByRole('progressbar', { name: `${fixture.primaryTitle} progress`, exact: true });
+        await expect(progress).toHaveAttribute('aria-valuenow', '0');
+        await expect(progress).toHaveAttribute('aria-valuetext', '0 of 2 lessons · 0%');
+        await expect(course.getByText('0 of 2 lessons', { exact: true })).toBeVisible();
+        await expect(course.getByText('0%', { exact: true })).toBeVisible();
+        await expect(course.getByRole('link', { name: `Next lesson in ${fixture.primaryTitle}: What a Program Is`, exact: true }))
             .toHaveAttribute('href', `/courses/${fixture.primary}/lessons/${fixture.primaryFirstLesson}`);
         await expectNoPageOverflow(page);
-        await list.getByRole('link', { name: fixture.primaryTitle, exact: true }).click();
+        await course.getByRole('link', { name: fixture.primaryTitle, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}$`));
         await expect(page.getByText('Membership: Active')).toBeVisible();
     });

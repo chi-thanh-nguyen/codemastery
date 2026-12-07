@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 /** Contract-shaped responses exercise real production consumers. Native Safari and backend remain separate. */
-module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi, caseFilter }) => {
+module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi, waitForAcknowledgement, caseFilter }) => {
     const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Native Safari Password AutoFill/generation', 'Real backend', 'Screen readers', 'Physical devices'] };
     let browser;
     try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
@@ -306,12 +306,12 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 if (!shrink && index === 1) warmed();
             });
             try {
-                await open('/home'); await warm;
+                await open('/home'); await waitForAcknowledgement(warm);
                 const section = page.getByRole('region', { name: 'Deadlines', exact: true }), pager = section.getByRole('navigation');
                 await pager.getByText('1 of 4', { exact: true }).waitFor();
                 const next = pager.getByRole('button', { name: 'Next entry' });
                 await next.click(); await next.click(); await pager.getByText('3 of 4', { exact: true }).waitFor();
-                shrink = true; await next.click(); await recovery;
+                shrink = true; await next.click(); await waitForAcknowledgement(recovery);
                 await pager.getByText('Loading entries…', { exact: true }).waitFor();
                 assert.equal(await section.getByText('Deadline 4', { exact: true }).count(), 1, 'retain the last displayed card during recovery');
                 assert.equal(await section.locator('[aria-busy="true"]').count(), 1);
@@ -346,13 +346,14 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     if (ordinal === 1) warmed();
                 });
                 const target = teaching ? '/teach' : ['home', 'deadlines', 'replies'].includes(consumer) ? '/home' : `/courses/${api.ids.course}/${consumer === 'course' ? 'learn' : `lessons/${api.ids.lesson}`}`;
+                try {
                 await open(target);
                 const section = page.getByRole('region', { name: title, exact: true });
                 const local = section.getByRole('navigation', { name: `${title} entries`, exact: true });
                 await local.waitFor();
                 assert.equal(await section.getByRole('navigation').count(), 1, 'one navigation mechanism');
                 await local.getByText(`1 of ${size + 1}`, { exact: true }).waitFor();
-                await warm;
+                await waitForAcknowledgement(warm);
                 await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 const before = requests.filter(value => value.startsWith(endpoint)).length;
                 assert.equal(before, 2, 'only the current page and one adjacent page are read');
@@ -392,13 +393,13 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 });
                 await next.press('Enter');
                 await section.getByText(entryTitle(size + 1), { exact: true }).waitFor();
-                await started;
+                await waitForAcknowledgement(started);
                 await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 const samples = await page.evaluate(() => { const value = window.__guidanceTransition; value.observer.disconnect(); return value.samples; });
                 assert(samples.length > 1 && samples.every(sample => sample.card && !sample.busy && !sample.skeleton), JSON.stringify(samples));
                 for (const sample of samples) near(sample.top, firstPagerTop, 'cached boundary keeps footer position');
                 const response = page.waitForResponse(value => new URL(value.url()).pathname === endpoint && new URL(value.url()).searchParams.get('page') === '1');
-                releaseRefresh(); await (await response).finished();
+                releaseRefresh(); await waitForAcknowledgement((await response).finished());
                 await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 assert.equal(await local.getByRole('status').textContent(), `${size + 1} of ${size + 1}`);
                 assert.equal(await section.getByRole('navigation').count(), 1, 'singleton server pages retain boundary navigation');
@@ -445,6 +446,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await section.scrollIntoViewIfNeeded();
                 await page.screenshot({ path: path.join(dir, `guidance-${consumer}-${width}-${preference}.png`), fullPage: true });
                 return { ...geometry, ...await noOverflow(page) };
+                } finally { releaseRefresh(); }
             });
         }
         for (const [width, preference] of [[320, 'light'], [600, 'dark'], [900, 'system'], [1199, 'light'], [1200, 'dark'], [1440, 'light'], [1920, 'system']]) {
@@ -628,7 +630,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
         });
         for (const width of [320, 1440]) {
             await run(`PR343 mastery animation ${width}`, width, width === 320 ? 'dark' : 'light', null, async ({ page, open, requests }) => {
-                await page.clock.install(); await page.emulateMedia({ reducedMotion: 'no-preference' });
+                // Start static so no unrecorded autoplay phase elapses before the clock is paused.
+                await page.clock.install();
                 await open('/');
                 const example = page.locator('[data-mastery-example]'); await example.waitFor();
                 if (width >= 600) {
@@ -637,10 +640,10 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 }
                 await example.scrollIntoViewIfNeeded();
                 await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-                await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'true');
-                assert.equal(await example.getAttribute('data-example-playing'), 'true');
-                await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
                 await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+                await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
+                await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
+                await page.emulateMedia({ reducedMotion: 'no-preference' });
                 // Flush React Flow's pending measurement after fast-forwarding the clock.
                 await page.clock.runFor(32);
                 if (width >= 600) await page.waitForFunction(() => document.querySelectorAll('[aria-label="Example skill map (illustration, not learner data)"] .react-flow__edge-path').length === 5);
@@ -719,15 +722,25 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await page.clock.runFor(12000);
                 near(await currentCaption.evaluate(node => node.getAnimations()[0].currentTime), paused, 'Pause freezes the sliding caption');
                 assert.equal(await example.getAttribute('data-mastery-example'), String(initialExample), 'Pause stops automatic changes');
+                // A fresh static mount starts a known full dwell; frame flushing in the journey above must not
+                // become an assumed timer phase for this independent remaining-time oracle.
+                await page.emulateMedia({ reducedMotion: 'reduce' });
+                await page.clock.resume(); // let bootstrap/Suspense mount before freezing this new static instance
+                await page.reload(); await example.waitFor(); await example.scrollIntoViewIfNeeded();
+                await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+                await page.clock.runFor(32);
+                assert.equal(await example.getAttribute('data-mastery-example'), '0');
                 await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
-                await page.clock.runFor(1000);
+                await page.clock.runFor(1600);
                 await example.getByRole('button', { name: 'Pause illustration', exact: true }).click();
                 await page.clock.runFor(12000);
+                assert.equal(await example.getAttribute('data-mastery-example'), '0');
                 await example.getByRole('button', { name: 'Play illustration', exact: true }).click();
-                await page.clock.runFor(2500);
-                assert.equal(await example.getAttribute('data-mastery-example'), String(initialExample), 'resume preserves the partially elapsed step');
-                await page.clock.runFor(1600);
-                const next = (initialExample + 1) % 7;
+                await page.clock.runFor(3399);
+                assert.equal(await example.getAttribute('data-mastery-example'), '0', 'resume preserves the 3400ms remaining dwell');
+                await page.clock.runFor(1);
+                await page.clock.runFor(32); // commit the timer's React/graph update
+                const next = 1;
                 assert.equal(await example.getAttribute('data-mastery-example'), String(next));
                 await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); });
                 await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'false');
@@ -748,7 +761,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await page.waitForFunction(() => document.querySelector('[data-mastery-example]').dataset.examplePlaying === 'true');
                 await page.clock.runFor(5000);
                 assert.equal(await example.getAttribute('data-mastery-example'), String((Number(offscreen) + 1) % 7));
-                assert.deepEqual(requests, ['/api/auth/refresh'], 'illustrative animation does not read learner data');
+                assert.deepEqual(requests, ['/api/auth/refresh', '/api/auth/refresh'], 'each mount only checks the public session; illustration reads no learner data');
                 await page.screenshot({ path: path.join(dir, `PR343-mastery-animation-${width}.png`), fullPage: true, animations: 'disabled' });
                 return noOverflow(page);
             });
@@ -812,11 +825,16 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 const index = +(new URL(route.request().url()).searchParams.get('page') || 0);
                 return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: notices.slice(index * 5, index * 5 + 5), page: index, size: 5, totalPages: 2, totalElements: 6 }) });
             });
+            const adjacentRead = page.waitForResponse(response => {
+                const url = new URL(response.url());
+                return url.pathname === '/api/me/teaching/readiness' && url.searchParams.get('page') === '1';
+            });
             await open('/teach');
             const readiness = page.getByRole('region', { name: 'Adaptive readiness', exact: true }), tasks = page.getByRole('region', { name: 'Task updates', exact: true });
             await readiness.getByText('No eligible items here. Keep browsing.', { exact: true }).waitFor();
             await tasks.getByText('Task 1', { exact: true }).waitFor();
-            assert.equal(requests.filter(value => value.startsWith('/api/me/teaching/readiness')).length, 1, 'empty filtering does not crawl pages');
+            await waitForAcknowledgement((await adjacentRead).finished());
+            assert.equal(requests.filter(value => value.startsWith('/api/me/teaching/readiness')).length, 2, 'only the current page and its immediate neighbour are read');
             await readiness.getByRole('button', { name: 'Next entry', exact: true }).click(); await readiness.getByText('Readiness 5', { exact: true }).waitFor();
             for (let index = 1; index <= 6; index++) {
                 if (index > 1) await tasks.getByRole('button', { name: 'Next entry', exact: true }).click();
@@ -824,8 +842,13 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 assert.equal(await tasks.locator('[data-guidance-tone]').getAttribute('data-guidance-tone'), index % 2 ? 'butter' : 'sky');
             }
             assert.equal(await tasks.getByRole('button', { name: 'Next entry', exact: true }).getAttribute('aria-disabled'), 'true');
+            const taskRevalidation = page.waitForResponse(response => {
+                const url = new URL(response.url());
+                return url.pathname === '/api/me/notifications/activity' && url.searchParams.get('page') === '0';
+            });
             await tasks.getByRole('button', { name: 'Previous entry', exact: true }).click(); await tasks.getByText('Task 5', { exact: true }).waitFor();
-            assert.equal(requests.filter(value => value.startsWith('/api/me/notifications/activity')).length, 3, 'task paging stays independent of readiness');
+            await waitForAcknowledgement((await taskRevalidation).finished());
+            assert.equal(requests.filter(value => value.startsWith('/api/me/notifications/activity')).length, 4, 'task prefetch and activation revalidation stay independent of readiness');
             assert(requests.filter(value => value.startsWith('/api/me/notifications')).every(value => !value.includes('/read')), 'opening activity performs no acknowledgement');
             return noOverflow(page);
         });

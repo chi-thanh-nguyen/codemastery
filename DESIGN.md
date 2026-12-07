@@ -1620,8 +1620,10 @@ the current and immediate adjacent decoded pages in memory. A cache hit displays
 immediately without a loading state while a foreground read revalidates it; an
 in-flight prefetch is reused. A cache miss keeps the selected card in place while
 announcing loading and guarding forward navigation. Previous can cancel that miss
-and resume the displayed snapshot without replaying its read. Fresh bounds that
-remove that snapshot guard both directions during recovery. Speculative errors
+and resume a settled displayed snapshot without replaying its read; an interrupted
+activation must revalidate again. Fresh bounds that remove that snapshot prevent
+resuming it; Previous may read an earlier valid page during pending or failed
+bounds recovery. Speculative errors
 stay quiet; foreground errors retain explicit retry, and access refusals (403/404)
 clear cached/displayed data. Session, route, Course or reader replacement aborts
 and discards that owner’s pages. No persisted cache or immutable snapshot is

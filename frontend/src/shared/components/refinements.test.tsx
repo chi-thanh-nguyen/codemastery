@@ -391,6 +391,52 @@ describe('PR344 password and public footer', () => {
 });
 
 describe('PR343 unified resource navigation', () => {
+    it('revalidates an interrupted cached activation after cancelling the following miss', async () => {
+        type Page = { content: string[]; totalPages: number };
+        const pending: { page: number; signal: AbortSignal; finish: (data: Page) => void }[] = [];
+        let activations = 0;
+        const read = vi.fn((page: number, options: { signal: AbortSignal }) => {
+            if (page === 0 || page === 1 && ++activations === 1) return Promise.resolve({ content: page ? ['b', 'c'] : ['a'], totalPages: 3 });
+            return new Promise<Page>(finish => pending.push({ page, signal: options.signal, finish }));
+        });
+        await render(<PagedGuidanceGroup identity="interrupted" title="Results" read={read} entry={id => row(id)} />);
+        await click(button('Next entry'));
+        expect(host.textContent).toContain('Reason b');
+        const interrupted = pending.find(task => task.page === 1)!;
+        await click(button('Next entry')); await click(button('Next entry'));
+        expect(host.querySelector('[aria-busy="true"]')).not.toBeNull();
+        expect(interrupted.signal.aborted).toBe(true);
+        await click(button('Previous entry'));
+        expect(host.textContent).toContain('Reason c');
+        expect(pending.find(task => task.page === 2)!.signal.aborted).toBe(true);
+        expect(read.mock.calls.filter(([page]) => page === 1)).toHaveLength(3);
+        await act(async () => interrupted.finish({ content: ['obsolete'], totalPages: 3 }));
+        expect(host.textContent).not.toContain('obsolete');
+        await act(async () => pending.filter(task => task.page === 1).at(-1)!.finish({ content: ['fresh-b', 'c'], totalPages: 3 }));
+        await click(button('Previous entry'));
+        expect(host.querySelector('[data-guidance-action]')?.getAttribute('href')).toBe('/courses/fresh-b');
+    });
+    it.each(['pending', 'failed'])('allows an earlier valid page during %s bounds recovery without resuming the removed snapshot', async phase => {
+        let shrink = false, recoverySignal!: AbortSignal;
+        const read = vi.fn((page: number, options: { signal: AbortSignal }) => {
+            if (!shrink && page === 3) return Promise.reject(new ApiError('network', 'Unavailable'));
+            if (shrink && page === 1) {
+                recoverySignal = options.signal;
+                return phase === 'failed' ? Promise.reject(new ApiError('network', 'Unavailable')) : new Promise<{ content: string[]; totalPages: number }>(() => {});
+            }
+            return Promise.resolve({ content: shrink ? page === 0 ? ['fresh-a', 'fresh-b'] : [] : [`page-${page}`], totalPages: shrink ? 2 : 4 });
+        });
+        await render(<PagedGuidanceGroup identity="recovery-fallback" title="Results" read={read} entry={id => row(id)} />);
+        await click(button('Next entry')); await click(button('Next entry'));
+        shrink = true; await click(button('Next entry'));
+        expect(host.textContent).toContain('Reason page-2');
+        expect(button('Previous entry').getAttribute('aria-disabled')).toBe('false');
+        const ownedRecovery = recoverySignal;
+        await click(button('Previous entry'));
+        expect(ownedRecovery.aborted).toBe(true);
+        expect(host.querySelector('[data-guidance-page]')?.getAttribute('data-guidance-page')).toBe('0');
+        expect(host.querySelector('[data-guidance-body]')?.textContent).toBe('Reason fresh-b');
+    });
     it('resets reserved card height when root rem size changes while inherited element metrics stay fixed', async () => {
         const prior = document.documentElement.style.fontSize;
         let height = 100, notify!: ResizeObserverCallback;

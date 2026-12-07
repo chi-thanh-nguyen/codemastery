@@ -1251,8 +1251,10 @@ combine independent groups, persist snapshots, invent a TTL or infer immutabilit
 Activate a cached page immediately and revalidate it in the background, reusing
 any in-flight read for that page. On a miss retain the selected card, announce
 loading and guard repeated forward reads. Previous may cancel the miss and resume
-the displayed snapshot without replaying its read, unless fresh bounds have
-removed that page. Fresh responses replace only
+a settled displayed snapshot without replaying its read; an interrupted activation
+must revalidate again. Fresh bounds that remove the displayed page prevent resuming
+it, but Previous may read an earlier page than the valid recovery target, even
+during pending or failed recovery. Fresh responses replace only
 their own page; use their own count/destination fields and preserve an eligible
 selected ID. Changed bounds invalidate incompatible cached neighbours and cancel
 out-of-bounds work; shrinking bounds recover to the last valid page with traversal
@@ -2095,7 +2097,7 @@ session, expiry, 401 handling, guards and every API call are unchanged.
 
 | Component | Disposition | Basis |
 | --- | --- | --- |
-| S25 landing page at `/` | Activated | Static content; public Catalogue access through the Hero CTA/footer, Sign in, Create account and skip link; the fixed public example is titled “Mastery Map” in its own lazily loaded chunk (`ExampleMasteryMap`), with accessible illustration labels, the original list below 600 px and a manual list toggle above that (S25 / D21-4). A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
+| S25 landing page at `/` | Activated route; PR #343 refinements await protected integration | The existing public route, authentication destinations, skip link and lazy illustration remain activated. PR #343 refines the header, Hero and illustration, including its title, manual list toggle and quiz journey (DESIGN S25 / D21-4); these refinements are implemented on that PR, not yet integrated. A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
 | Public navigation | Activated | Logo → `/` for visitors, → start page when signed in; Catalogue for everyone; Sign in / Create account (drawer footer below 900 px); the sign-in and registration logo links to `/`. |
 | S6 Learner home at `/home` | Activated (active memberships only) | Learner-only guard; reads `GET /api/me/courses?status=active` (CT22.membership). Rows link to course detail. Resume, progress and Up next are not rendered: CT22 progress/resume, Adaptive, Assessment and Interaction are pending; the full design stays in `/preview`. |
 | F2 session-ended notice | Activated | After a session present in this tab ends without signing out (timer, resume/focus checks or a current-session 401), `/login` shows “Your session ended. Sign in again to continue.” once. Observed in the router from `useAuth()`; the provider and session policy are untouched. Not shown after sign-out or for a fresh document. |

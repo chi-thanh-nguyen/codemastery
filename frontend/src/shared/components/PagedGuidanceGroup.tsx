@@ -142,7 +142,7 @@ export function useGuidancePages<P extends GuidancePage<unknown>>({ identity, re
     isCurrent?: () => boolean;
 }) {
     type Task = { controller: AbortController; promise: Promise<P> };
-    const owner = useMemo(() => ({ cache: new Map<number, P>(), tasks: new Map<number, Task>(), alive: false, bounds: undefined as number | undefined }), [identity, read, isCurrent]);
+    const owner = useMemo(() => ({ cache: new Map<number, P>(), settledPages: new Set<number>(), tasks: new Map<number, Task>(), alive: false, bounds: undefined as number | undefined }), [identity, read, isCurrent]);
     const [selection, setSelection] = useState({ identity, page: 0, revision: 0, resume: false });
     const { page, revision, resume } = selection.identity === identity ? selection : { page: 0, revision: 0, resume: false };
     const key = `${page}|${revision}`;
@@ -160,14 +160,14 @@ export function useGuidancePages<P extends GuidancePage<unknown>>({ identity, re
         return () => {
             owner.alive = false;
             for (const task of owner.tasks.values()) task.controller.abort();
-            owner.tasks.clear(); owner.cache.clear();
+            owner.tasks.clear(); owner.cache.clear(); owner.settledPages.clear();
         };
     }, [owner]);
     useLayoutEffect(() => {
         if (!(isCurrent?.() ?? true)) return;
         let foreground = true;
         for (const [index, task] of owner.tasks) if (Math.abs(index - page) > 1) { task.controller.abort(); owner.tasks.delete(index); }
-        for (const index of owner.cache.keys()) if (Math.abs(index - page) > 1) owner.cache.delete(index);
+        for (const index of owner.cache.keys()) if (Math.abs(index - page) > 1) { owner.cache.delete(index); owner.settledPages.delete(index); }
         const fetchPage = (index: number): Task => {
             const existing = owner.tasks.get(index);
             if (existing) return existing;
@@ -187,16 +187,17 @@ export function useGuidancePages<P extends GuidancePage<unknown>>({ identity, re
         const cached = owner.cache.get(page);
         if (cached && (page === 0 || page < cached.totalPages)) {
             setDisplay({ owner, page, data: cached });
-            // Cancelling a cache-miss navigation returns to the displayed snapshot without replaying reads.
-            if (resume) { setResult({ owner, key }); return; }
+            // Only a finished activation can resume without a read; an interrupted revalidation remains provisional.
+            if (resume && owner.settledPages.has(page)) { setResult({ owner, key }); return; }
         }
+        owner.settledPages.delete(page);
         const task = fetchPage(page);
         task.promise.then(data => {
             if (!foreground || !owner.alive || !(isCurrent?.() ?? true)) return;
             owner.bounds = data.totalPages;
             // Neighbours with different bounds belong to another population snapshot.
             for (const [index, prior] of owner.cache) if (index !== page && (prior.totalPages !== data.totalPages
-                || prior.totalElements !== data.totalElements || prior.size !== data.size)) owner.cache.delete(index);
+                || prior.totalElements !== data.totalElements || prior.size !== data.size)) { owner.cache.delete(index); owner.settledPages.delete(index); }
             for (const [index, pending] of owner.tasks) if (index >= data.totalPages) {
                 pending.controller.abort(); owner.tasks.delete(index);
             }
@@ -205,6 +206,7 @@ export function useGuidancePages<P extends GuidancePage<unknown>>({ identity, re
                 setSelection({ identity, page: Math.max(0, data.totalPages - 1), revision: revision + 1, resume: false });
                 return;
             }
+            owner.settledPages.add(page);
             setDisplay({ owner, page, data }); setResult({ owner, key });
             // Only a foreground success warms its immediate neighbours; speculative success never crawls onward.
             for (const adjacent of [page - 1, page + 1]) if (adjacent >= 0 && adjacent < data.totalPages && !owner.cache.has(adjacent)) {
@@ -214,7 +216,7 @@ export function useGuidancePages<P extends GuidancePage<unknown>>({ identity, re
             if (!foreground || !owner.alive || task.controller.signal.aborted || !(isCurrent?.() ?? true)) return;
             owner.cache.delete(page);
             if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) {
-                owner.cache.clear();
+                owner.cache.clear(); owner.settledPages.clear();
                 for (const pending of owner.tasks.values()) pending.controller.abort();
                 owner.tasks.clear(); setDisplay(undefined);
             }
@@ -231,7 +233,8 @@ export function useGuidancePages<P extends GuidancePage<unknown>>({ identity, re
     };
     return { data: shown?.data ?? null, page: shown?.page ?? page, pages: shown?.data.totalPages ?? 0, loading, refreshing: active && !settled && usable(cached), error,
         retry: () => choose(page),
-        previous: shown && (loading || error) && page !== shown.page ? shown.page < (owner.bounds ?? shown.data.totalPages) ? () => choose(shown.page, true) : undefined
+        previous: shown && (loading || error) && page !== shown.page ? shown.page < (owner.bounds ?? shown.data.totalPages) ? () => choose(shown.page, true)
+            : page > 0 ? () => choose(page - 1) : undefined
             : (shown?.page ?? page) > 0 ? () => choose((shown?.page ?? page) - 1) : undefined,
         next: !loading && !error && shown && shown.page + 1 < shown.data.totalPages ? () => choose(shown.page + 1) : undefined };
 }
