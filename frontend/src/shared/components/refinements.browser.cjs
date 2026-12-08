@@ -2,13 +2,15 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 /** Contract-shaped responses exercise real production consumers. Native Safari and backend remain separate. */
 module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi, waitForAcknowledgement, caseFilter }) => {
+    const caseTerms = caseFilter?.split('|').map(term => term.trim()).filter(Boolean);
+    if (caseTerms && !caseTerms.length) throw new Error('The browser case filter must contain a non-empty term.');
     const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Native Safari Password AutoFill/generation', 'Real backend', 'Screen readers', 'Physical devices'] };
     let browser;
     try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
     const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
     const near = (a, b, label) => assert(Math.abs(a - b) < 1.5, `${label}: ${a} vs ${b}`);
     const run = async (name, width, preference, role, body) => {
-        if (caseFilter && !caseFilter.split('|').some(part => name.includes(part))) return;
+        if (caseTerms && !caseTerms.some(term => name.includes(term))) return;
         const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width <= 390, colorScheme: 'dark', reducedMotion: 'reduce' });
         const api = createExploratoryApi(role, { recommendedPractice: true }), requests = [], external = [], assets = [];
         await context.addInitScript(value => {
@@ -39,6 +41,31 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
     };
     try {
         // Supplementary F16–F26 cases. A "|" separated filter selects related deltas without the full historical run.
+        for (const preference of ['light', 'dark', 'system']) await run('PR359 delta quoted links ' + preference, 900, preference, 'Learner', async ({ page, api, open }) => {
+            api.lesson.contentMarkdown = '[Ordinary link](/courses)\n\n> [Quoted link](/courses)\n>\n> > [Nested quote link](/courses)';
+            await open(`/courses/${api.ids.course}/lessons/${api.ids.lesson}`);
+            const markdown = page.locator('main article [data-markdown="lesson"]').first();
+            await markdown.getByRole('link', { name: 'Nested quote link', exact: true }).waitFor();
+            const paint = await markdown.evaluate(node => {
+                const role = value => {
+                    const probe = document.createElement('span'); probe.style.color = value; document.body.append(probe);
+                    const color = getComputedStyle(probe).color; probe.remove(); return color;
+                };
+                const ordinary = role('var(--mui-palette-roles-accent-link)'), tinted = role('var(--mui-palette-roles-accent-linkOnTint)');
+                const luminance = value => {
+                    const channels = value.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+                    return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
+                };
+                return [...node.querySelectorAll('a')].map(link => {
+                    const color = getComputedStyle(link).color, quote = link.closest('blockquote');
+                    const fg = luminance(color), bg = quote ? luminance(getComputedStyle(quote).backgroundColor) : null;
+                    return { text: link.textContent, color, expected: quote ? tinted : ordinary, contrast: bg === null ? null : (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05) };
+                });
+            });
+            assert.equal(paint.length, 3);
+            for (const link of paint) { assert.equal(link.color, link.expected, JSON.stringify(link)); if (link.contrast !== null) assert(link.contrast >= 4.5, JSON.stringify(link)); }
+            await noOverflow(page); await page.screenshot({ path: path.join(dir, 'delta-quoted-links-' + preference + '.png'), fullPage: true }); return paint;
+        });
         for (const preference of ['light','dark','system']) await run('PR359 supplementary table links ' + preference,1440,preference,'Administrator',async({page,open})=>{
             await open('/admin'); const link=page.getByRole('button',{name:'Introduction to Programming',exact:true});
             await link.waitFor(); const row=page.locator('tr').filter({has:link}); await row.hover({position:{x:500,y:20}});
@@ -67,6 +94,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             }));
             await open('/courses'); await page.locator('[data-course-mark="cpp"]').waitFor();
             assert.deepEqual(await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => node.dataset.courseMark)), ['python','typescript','c','cpp','generic','generic']);
+            await page.waitForFunction(() => [...document.querySelectorAll('[data-course-mark] img')].every(img => img.complete && img.naturalWidth > 0));
             const optical = await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => {
                 const r = node.getBoundingClientRect(), img = node.querySelector('img'), art = img?.getBoundingClientRect();
                 return { size: r.width, height: r.height, background: getComputedStyle(node).backgroundColor,
@@ -107,7 +135,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                         while (ancestor) { const value=rgb(getComputedStyle(ancestor).backgroundColor); if (value.length === 3 || value[3] === 1) { ground=value; break; } ancestor=ancestor.parentElement; }
                         if (!ground) continue;
                         const fg=luminance(rgb(css.color)), bg=luminance(ground), ratio=(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
-                        const large=parseFloat(css.fontSize)>=24 || parseFloat(css.fontSize)>=18.66 && Number(css.fontWeight)>=700;
+                        const large=Number.parseFloat(css.fontSize)>=24 || Number.parseFloat(css.fontSize)>=18.66 && Number(css.fontWeight)>=700;
                         checked++; if (ratio < (large?3:4.5)) failures.push({ text:node.textContent.trim().slice(0,90), color:css.color, ratio });
                     }
                     return { checked, failures };
@@ -160,7 +188,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 const forced = await unread.locator('[data-notification-unread]').evaluate(node => ({ width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height,
                     background: getComputedStyle(node).backgroundColor, border: getComputedStyle(node).borderTopWidth }));
                 assert.equal(forced.width, 8); assert.equal(forced.height, 8); assert.notEqual(forced.background, 'rgba(0, 0, 0, 0)');
-                assert(parseFloat(forced.border) > 0, 'forced colours retain a real boundary');
+                assert(Number.parseFloat(forced.border) > 0, 'forced colours retain a real boundary');
             }
             await noOverflow(page); await page.screenshot({ path: path.join(dir, 'supplementary-inbox-' + preference + '.png'), fullPage: true });
             return { state: before };
@@ -181,8 +209,13 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 const aside = page.getByRole('complementary', { name: 'Lesson details', exact: true });
                 await aside.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.', { exact: true }).waitFor();
                 assert((await aside.textContent()).includes('Mastery states reflect the latest submitted quiz evidence for each skill.'));
-                const headings = await aside.locator('h2').evaluateAll(nodes => nodes.map(node => ({ title: node.textContent, size: getComputedStyle(node).fontSize })));
-                assert(headings.filter(h => ['Skills in this lesson','Up next'].includes(h.title)).every(h => h.size === '18px'));
+                const headings = [];
+                for (const title of ['Skills in this lesson', 'Up next']) {
+                    const heading = aside.getByRole('heading', { name: title, level: 2, exact: true });
+                    assert.equal(await heading.count(), 1, title + ' is a semantic peer heading');
+                    const size = await heading.evaluate(node => getComputedStyle(node).fontSize);
+                    assert.equal(size, '18px'); headings.push({ title, size });
+                }
                 const geometry = await warning.evaluate(node => {
                     const message = node.querySelector('.MuiAlert-message'), icon = node.querySelector('.MuiAlert-icon svg'), close = node.querySelector('.cm-alert-dismiss');
                     const firstText = document.createTreeWalker(message, NodeFilter.SHOW_TEXT).nextNode(), range = document.createRange();
@@ -205,7 +238,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 if (engine === 'chromium') {
                     await page.emulateMedia({ forcedColors: 'active' });
                     const focus = await close.evaluate(node => ({ width:getComputedStyle(node).outlineWidth, style:getComputedStyle(node).outlineStyle }));
-                    assert(parseFloat(focus.width) >= 2 && focus.style !== 'none');
+                    assert(Number.parseFloat(focus.width) >= 2 && focus.style !== 'none');
                 }
                 await noOverflow(page);
                 assert((await aside.locator('a').first().getAttribute('href')).includes('/mastery?skill=' + api.ids.skill));
@@ -223,14 +256,14 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             const geometry=await alert.evaluate(node=>{
                 const title=node.querySelector('.MuiAlertTitle-root'),range=document.createRange();range.selectNodeContents(title);
                 const first=range.getClientRects()[0],icon=node.querySelector('.MuiAlert-icon svg').getBoundingClientRect();
-                return {firstLine:first.y+first.height/2,icon:icon.y+icon.height/2,message:node.querySelector('.MuiAlert-message').getBoundingClientRect().height,font:parseFloat(getComputedStyle(title).fontSize)};
+                return {firstLine:first.y+first.height/2,icon:icon.y+icon.height/2,message:node.querySelector('.MuiAlert-message').getBoundingClientRect().height,font:Number.parseFloat(getComputedStyle(title).fontSize)};
             });
             assert(Math.abs(geometry.firstLine-geometry.icon)<geometry.font*.2,JSON.stringify(geometry)); // Scales with title ink metrics; never the whole message centre.
             const simple=page.getByRole('alert').filter({hasText:'Information alert.'});
             const line=await simple.evaluate(node=>{
                 const message=node.querySelector('.MuiAlert-message'),range=document.createRange();range.selectNodeContents(message);
                 const first=range.getClientRects()[0],icon=node.querySelector('.MuiAlert-icon svg').getBoundingClientRect();
-                return {firstLine:first.y+first.height/2,icon:icon.y+icon.height/2,font:parseFloat(getComputedStyle(message).fontSize)};
+                return {firstLine:first.y+first.height/2,icon:icon.y+icon.height/2,font:Number.parseFloat(getComputedStyle(message).fontSize)};
             });
             assert(Math.abs(line.firstLine-line.icon)<line.font*.2,JSON.stringify(line));
             await noOverflow(page); await page.screenshot({path:path.join(dir,'supplementary-titled-'+width+'.png'),fullPage:true});
@@ -386,10 +419,11 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await page.getByRole('alert').waitFor(); assert.equal((await page.getByRole('alert').textContent()).trim(),proofFailure);
                 await code.fill('000042'); assert.equal(await page.getByRole('alert').count(),0,'editing clears only code feedback');
                 await page.clock.fastForward(60000);const resend=page.getByRole('button',{name:'Resend code',exact:true});await resend.focus();await resend.press('Enter');
-                await page.getByText("Request received. Delivery isn't confirmed.",{exact:false}).waitFor();
+                const acknowledgement = page.getByRole('status').filter({ hasText: "Request received. Delivery isn't confirmed." });
+                await acknowledgement.waitFor(); assert.equal(await acknowledgement.count(), 1);
+                assert.equal(await acknowledgement.evaluate(node => Boolean(node.closest('.MuiAlert-root') || node.querySelector('.MuiAlert-root'))), false, 'resend acknowledgement is plain polite text');
                 assert.equal(await code.inputValue(),'000042','generic acknowledgement preserves the current code');
                 assert(await page.getByRole('button',{name:/^Resend code in/}).evaluate(node=>node===document.activeElement),'keyboard resend retains focus during its delay');
-                assert.equal(await page.getByRole('status').filter({hasText:'Request received.'}).locator('.MuiAlert-icon').count(),0,'acknowledgement is concise text without a persistent Alert');
                 assert.equal(await page.getByRole('link',{name:'reset your password',exact:true}).getAttribute('href'),'/forgot-password');
                 await noOverflow(page); await page.screenshot({path:path.join(dir,`PR359-verification-${width}-${preference}.png`),fullPage:true});
                 if([320,1440].includes(width)) {
@@ -1310,6 +1344,10 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             for (let index = 1; index <= 6; index++) {
                 if (index > 1) await tasks.getByRole('button', { name: 'Next entry', exact: true }).click();
                 await tasks.getByText(`Task ${index}`, { exact: true }).waitFor();
+                const timestamp = tasks.locator('time');
+                assert.equal(await timestamp.count(), 1);
+                assert.equal(await timestamp.getAttribute('datetime'), notices[index - 1].createdAt);
+                assert.equal(await timestamp.textContent(), await page.evaluate(value => new Date(value).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }), notices[index - 1].createdAt));
                 assert.equal(await tasks.locator('[data-guidance-tone]').getAttribute('data-guidance-tone'), index % 2 ? 'butter' : 'sky');
             }
             assert.equal(await tasks.getByRole('button', { name: 'Next entry', exact: true }).getAttribute('aria-disabled'), 'true');

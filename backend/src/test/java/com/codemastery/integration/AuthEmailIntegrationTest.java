@@ -290,9 +290,37 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
         String latest=delivered.get(a); advance(599);
         assertThrows(BusinessRuleException.class,()->create(a,handle,latest));
     }
-    @Test void failureOfAccountCreationRollsBackProofConsumption() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+    void failureOfAccountCreationRollsBackProofConsumption(boolean afterConsumption) {
         String a=address(),handle=start(a),code=delivered.get(a);
-        assertThrows(IllegalStateException.class,()->email.createVerified(a,handle,code,()->{throw new IllegalStateException("synthetic rollback");}));
+        var proof=jdbc.queryForMap("SELECT * FROM registration_challenges WHERE email=?",a);
+        long allowance=jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Long.class);
+        assertThrows(IllegalStateException.class,()->email.createVerified(a,handle,code,()->{
+            var created=users.save(new com.codemastery.modules.auth.domain.model.User(UUID.randomUUID(),a,
+                    (String)org.springframework.test.util.ReflectionTestUtils.getField(AuthService.class,"DUMMY_HASH"),
+                    "Rollback fixture",com.codemastery.modules.auth.domain.model.Role.LEARNER,
+                    com.codemastery.modules.auth.domain.model.AccountStatus.ACTIVE));
+            assertTrue(users.findByEmail(a).isPresent(),"The failure must follow a real account write");
+            if(afterConsumption) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void beforeCommit(boolean readOnly) {
+                                assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM registration_challenges WHERE email=?",Integer.class,a),
+                                        "The commit failure must follow proof consumption");
+                                throw new IllegalStateException("synthetic commit failure");
+                            }
+                        });
+                return created;
+            }
+            throw new IllegalStateException("synthetic rollback");
+        }));
+        assertTrue(users.findByEmail(a).isEmpty(),"The failed creation must leave no partial account");
+        assertEquals(allowance,jdbc.queryForObject("SELECT sum(uses) FROM auth_email_limits",Long.class),
+                "Account-creation failure must roll back verification admission");
+        var retained=jdbc.queryForMap("SELECT * FROM registration_challenges WHERE email=?",a);
+        assertArrayEquals((byte[])proof.get("code_digest"),(byte[])retained.get("code_digest"));
+        assertEquals(proof.get("failures"),retained.get("failures"));
         create(a,handle,code); assertTrue(users.findByEmail(a).isPresent());
     }
     @Test void concurrentProofConsumptionCreatesExactlyOneAccount() throws Exception {

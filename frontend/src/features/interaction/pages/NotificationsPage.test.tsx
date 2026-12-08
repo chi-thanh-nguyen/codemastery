@@ -11,6 +11,8 @@ import { appTheme } from '../../../app/theme/theme';
 import { notificationHref } from '../components/NotificationItem';
 import type { NotificationDestination } from '../api/notificationApi';
 import { NotificationBell } from '../components/NotificationBell';
+import { NotificationActivity } from '../components/NotificationActivity';
+import * as notificationApi from '../api/notificationApi';
 import { LiveNotificationsPage, NotificationsPage, notificationDay } from './NotificationsPage';
 import type { NotificationsState } from '../hooks/useNotifications';
 const id = '00000000-0000-3000-8000-000000000001';
@@ -29,6 +31,23 @@ async function render() {
     </Route></Routes></MemoryRouter></AuthContext.Provider></ThemeProvider>));
 }
 async function click(text: string) { const button = [...host.querySelectorAll('button')].find((node) => node.textContent === text)!; expect(button).toBeTruthy(); await act(async () => button.click()); }
+
+it('renders the production Task updates visible and machine-readable event timestamp', async () => {
+    const createdAt = '2026-12-06T08:00:05Z';
+    const read = vi.spyOn(notificationApi, 'readNotificationActivity').mockResolvedValue({
+        content: [{ ...row, createdAt, type: 'GRADING', destination: { kind: 'GRADING', courseId: id, resourceId: id } }],
+        page: 0, size: 5, totalPages: 1, totalElements: 1,
+    });
+    await act(async () => root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={{
+        user: { id, role: 'Instructor', displayName: 'Synthetic' }, generation: 1, isCurrent: () => true,
+    } as unknown as AuthContextValue}><MemoryRouter><NotificationActivity title="Task updates" /></MemoryRouter></AuthContext.Provider></ThemeProvider>));
+    const group = host.querySelector('section[aria-label="Task updates"]');
+    expect(group).not.toBeNull(); expect(read).toHaveBeenCalled();
+    const timestamp = group!.querySelector('time');
+    expect(timestamp?.getAttribute('datetime')).toBe(createdAt);
+    expect(timestamp?.textContent).toBe(new Date(createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }));
+    expect(group!.textContent).toContain(row.message);
+});
 
 describe('S15 and F10 production presentation', () => {
     it('renders plain text, calendar groups, explicit actions and one list surface with no inferred destinations', async () => {

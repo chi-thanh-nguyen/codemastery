@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, isValidElement, useState } from 'react';
+import { createRequire } from 'node:module';
 import type { RootContent } from 'hast';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
@@ -45,11 +46,33 @@ const row = (id: string, group = 'Recommendations', tone: GuidanceEntryData['ton
     id, group, tone, icon: 'route', type: `Type ${id}`, meta: `Course ${id}`, body: <p>Reason {id}</p>, action: { label: `Open ${id}`, href: `/courses/${id}` },
 });
 
+describe('PR359 browser selection boundaries', () => {
+    const browserScenarios = createRequire(import.meta.url)('./refinements.browser.cjs');
+    it('rejects an all-empty supplied filter before launching a browser', async () => {
+        const launch = vi.fn();
+        await expect(browserScenarios({ playwright: { chromium: { launch } }, engine: 'chromium', caseFilter: ' |  |' })).rejects.toThrow('non-empty term');
+        expect(launch).not.toHaveBeenCalled();
+    });
+    it('does not run unrelated cases when a missing name has a trailing separator', async () => {
+        const close = vi.fn(), newContext = vi.fn();
+        const result = await browserScenarios({ playwright: { chromium: { launch: async () => ({ close, newContext }) } },
+            engine: 'chromium', out: '/tmp/pr359-case-filter', caseFilter: 'No such case|' });
+        expect(newContext).not.toHaveBeenCalled(); expect(result.passed).toEqual([]); expect(result.failed).toEqual([]); expect(close).toHaveBeenCalledOnce();
+    });
+    it('still selects a valid alternative after an unmatched filter term', async () => {
+        const close = vi.fn(), newContext = vi.fn().mockRejectedValue(new Error('selected scenario'));
+        await expect(browserScenarios({ playwright: { chromium: { launch: async () => ({ close, newContext }) } },
+            engine: 'chromium', out: '/tmp/pr359-case-filter', caseFilter: 'No such case|PR359 supplementary Theme light' })).rejects.toThrow('selected scenario');
+        expect(newContext).toHaveBeenCalledOnce(); expect(close).toHaveBeenCalledOnce();
+    });
+});
+
 describe('PR359 supplementary consistency', () => {
     it.each([
         ['C', 'c'], ['C Programming', 'c'], ['Programming in C.', 'c'], ['Learn C', 'c'],
         ['C++ Fundamentals', 'cpp'], ['Learn C++: templates', 'cpp'], ['(C++)', 'cpp'],
         ['C / C++', null], ['C and Python', null], ['C++ and TypeScript', null],
+        ['C Programming and Go', null], ['C++ and Go', null], ['Python and Go', null],
         ['C# Fundamentals', null], ['C Sharp programming', null], ['CSharp Basics', null],
         ['Java versus JavaScript', null], ['Python and JavaScript', null], ['Java Basics', null],
         ['CSS', null], ['CMake', null], ['ABC', null], ['Chapter C', null], ['Grade C', null],
@@ -324,6 +347,16 @@ describe('PR344 syntax and source fidelity', () => {
         expect(quote.textContent).toBe('A quoted explanation.');
         expect(style.backgroundColor).toBe(roles.bg.fill); expect(style.borderRadius).toBe(`${radius.sm}px`);
         expect(Number.parseFloat(style.borderLeftWidth) || 0).toBe(0);
+    });
+    it('gives authored quote links the tinted-ground foreground without changing ordinary prose links', async () => {
+        await render(<MarkdownRenderer markdown={'[Ordinary prose](/courses)\n\n> [Quoted link](/courses)\n>\n> > [Nested quote link](/courses)'} />);
+        const quotes = [...host.querySelectorAll('blockquote')];
+        expect(quotes).toHaveLength(2);
+        for (const quote of quotes) {
+            expect(getComputedStyle(quote).getPropertyValue('--cm-link-foreground')).toBe(roles.accent.linkOnTint);
+            expect(quote.querySelector('a')?.getAttribute('href')).toBe('/courses');
+        }
+        expect(getComputedStyle(host.querySelector('[data-markdown] > p')!).getPropertyValue('--cm-link-foreground')).toBe('');
     });
     it.each(['missing', 'startup error', 'message error', 'timeout'])('keeps the source intact on worker %s', async failure => {
         const { HighlightedCode } = await import('./codeHighlight');

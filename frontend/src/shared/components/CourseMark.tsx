@@ -65,7 +65,7 @@ const LANGUAGE_NAMES: { pattern: RegExp; id: CourseLanguage | null }[] = [
     { pattern: /(?:^|[^\w+#-])c#(?![\w#])|\bc\s*sharp\b/i, id: null },
     { pattern: /(?:^|[^\w+#-])c(?![\w+#-])/i, id: 'c' },
     { pattern: /\bobjective[ -]c(?:\+\+)?\b/i, id: null },
-    { pattern: /\b(?:kotlin|swift|ruby|php|rust|golang|scala|haskell|dart|perl|lua|matlab|fortran|cobol)\b/i, id: null },
+    { pattern: /\b(?:kotlin|swift|ruby|php|rust|go|golang|scala|haskell|dart|perl|lua|matlab|fortran|cobol)\b/i, id: null },
 ];
 
 function languageIn(text: string | null | undefined): CourseLanguage | null | 'none' {
