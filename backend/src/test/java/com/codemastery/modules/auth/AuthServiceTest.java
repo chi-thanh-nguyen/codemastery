@@ -611,15 +611,16 @@ class AuthServiceTest {
             Multipart alternatives = assertAlternatives(sent);
             String plain = (String) alternatives.getBodyPart(0).getContent();
             String html = htmlAlternative(alternatives);
-            assertEquals("A password reset was requested for your CodeMastery account.\n\n"
-                    + "If you requested this, use the link below. It expires 30 minutes after it was issued:\n\n"
-                    + link + "\n\nIf you did not request this, you can ignore this email.", plain);
+            assertEquals("We received a password reset request for your CodeMastery account.\n\n"
+                    + "Reset your password using this link:\n\n" + link
+                    + "\n\nThis link expires 30 minutes after it was issued."
+                    + "\n\nIf you didn't request a password reset, you can ignore this email.", plain);
             assertEquals(2, html.split("href=\"" + java.util.regex.Pattern.quote(link) + "\"", -1).length - 1);
             assertTrue(html.contains(">" + link + "</a>"));
             assertTrue(html.contains(">Reset password</a>"));
             for (String content : List.of(plain, html)) {
                 assertTrue(content.contains("30 minutes after it was issued"));
-                assertTrue(content.contains("If you did not request this, you can ignore this email."));
+                assertTrue(content.contains("If you didn't request a password reset, you can ignore this email."));
             }
         }
 
@@ -637,11 +638,11 @@ class AuthServiceTest {
             assertFalse(html.contains("href="), "verification has no alternate action or magic link");
             for (String content : List.of(plain, html)) {
                 assertTrue(content.contains("verify your email and create your CodeMastery account"));
-                assertTrue(content.contains("10 minutes after issue"));
+                assertTrue(content.contains("10 minutes after it was issued"));
                 assertTrue(content.contains("30-minute registration window ends, whichever comes first"));
                 assertTrue(content.contains("only in the browser where you requested it"));
-                assertTrue(content.contains("Keep this code private."));
-                assertTrue(content.contains("If you did not request this, ignore this email. No account has been created."));
+                assertTrue(content.contains("Keep it private."));
+                assertTrue(content.contains("If you didn't request this, you can ignore this email. No account has been created."));
             }
         }
 
@@ -1186,7 +1187,7 @@ class AuthServiceTest {
                     Base64.getEncoder().encodeToString(SubmissionServer.USER.getBytes(StandardCharsets.UTF_8)),
                     Base64.getEncoder().encodeToString(SubmissionServer.SECRET.getBytes(StandardCharsets.UTF_8)),
                     "https://codemastery.test/reset-password#token=abc", "token=abc", "learner@example.test",
-                    "auth@codemastery.test", "A password reset was requested", "Reset your CodeMastery password")) {
+                    "auth@codemastery.test", "We received a password reset request", "Reset your CodeMastery password")) {
                 assertFalse(output.contains(secret), "sensitive SMTP diagnostics were emitted");
             }
             String compact = output.replaceAll("\\s", "").toLowerCase(Locale.ROOT);

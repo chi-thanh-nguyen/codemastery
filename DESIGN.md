@@ -2461,9 +2461,15 @@ It does not change the S2 web flows or their implementation gates.
 
 - The Leader's same-day critical-refinement follow-up replaces the initial
   text-only header with the official logo and wordmark. One full-message-width ink
-  frame contains the brand header and a 4 px inset `bg.surface` canvas; 44 px
-  desktop/28 px mobile content insets, with a quiet 13/22 px security footer
-  below the frame on `bg.canvas`. The Leader's desktop gutter correction removes
+  frame contains the brand header and a 4 px inset `bg.surface` canvas. The Leader's
+  subsequent Gmail composition/copy refinement places the 13/22 px security notice
+  inside that canvas, after a subtle divider (32 px separation/24 px top padding).
+  Use 48 px desktop content padding and 36 px vertical/28 px horizontal mobile
+  padding; the header uses 40/32 px top/bottom spacing (32/28 px mobile) and aligns
+  with the content column. This increases the frame's vertical proportions through
+  spacing and useful content, without a forced height. The outer surround matches
+  `bg.surface` in both schemes, with no separate grey mat or external footer.
+  The Leader's desktop gutter correction removes
   the earlier 600 px clamp and fixed Outlook wrapper: keep 8 px outer side gutters,
   16 px top/bottom padding (12 px mobile), fixed typography and fluid tables.
 - The packaged 654 × 120 PNG renders the unchanged `favicon.svg` and approved
@@ -2481,7 +2487,11 @@ It does not change the S2 web flows or their implementation gates.
   The unsolicited-request note explicitly says no account has been created.
 - Recovery leads with “Reset your password”, one `control.primary` pill CTA
   (“Reset password”, full-width on mobile), thirty-minute expiry and the complete, wrapping reset URL
-  in a separated 13/21 px fallback section. The footer explains unsolicited requests.
+  in a 13/21 px fallback section; reserve the divider for the final security notice.
+  Copy is concise, direct English in both MIME alternatives: registration retains
+  its exact proof prefix; expiry runs from issue, never receipt, and the earlier
+  registration-window cutoff still applies. Keep same-browser/private-code guidance,
+  the no-account-created statement and purpose-specific unsolicited-request advice.
   Neither email adds navigation, marketing, account claims or another Auth action.
 - Tables and inline critical CSS preserve hierarchy when media queries or rounded
   corners are stripped. The client's light/dark preference enhances the inline
@@ -3965,6 +3975,7 @@ Verified by unit tests, the browser harness (Chromium and WebKit) and E2E.
 
 | Revision | Date | Change |
 | --- | --- | --- |
+| Transactional Auth composition and copy | 2026-12-08 | Leader's explicit Gmail-based refinement moves security guidance into the frame, removes the grey surround, increases vertical spacing and refines both MIME alternatives. Preserves branding, fluid width, client-colour protection, proof conventions and authentication semantics. |
 | Transactional Auth Gmail/client corrections | 2026-12-08 | Leader's screenshots and explicit dark-mode and desktop-gutter correction requests authorize S2 inline frame paint, image-alt fallback and a full-message-width canvas. Preserves the canonical asset, typography, dark preference and Auth behavior; browser evidence remains separate from real-client acceptance. |
 | Transactional Auth email refinement | 2026-12-08 | Leader's explicit critical-refinement follow-up authorizes the S2 composition replacement, official logo/Poppins CID asset, typography, code/CTA and footer refinement. OpenAI Codex with Impeccable; original artwork geometry, technical invariants and protected acceptance gates remain unchanged. |
 | Transactional Auth email presentation | 2026-12-08 | OpenAI Codex with Impeccable under the Leader's explicit “Premium Transactional Auth Email Design” delegation (§§1, 3, 6, 10): S2 email-only layout, copy and client-compatible typography/theme adaptations, under AUTH-EMAIL-PRESENTATION r1. Author verification, independent acceptance, protected integration and deployment remain separate. No third-party artwork or template is reused. |
