@@ -726,6 +726,33 @@ fixture deletion, including when mailbox waiting fails.
 
 `infrastructure/testing/auth-email/` supplies a lifecycle-owned SMTP sink that
 requires STARTTLS and AUTH, with per-run synthetic credentials and certificates.
+Its mailbox decodes the actual `text/plain` MIME body (including charset and
+transfer encoding), retaining single-part compatibility and envelope-recipient
+ownership. `capacity.py --transport-only`, run inside the owned sink, also checks
+single-part/alternative messages, UTF-8, quoted-printable/base64, subject, proof
+extraction, sequence and freshness; HTML and attachments cannot supply the proof.
+`AuthServiceTest.PasswordRecovery` covers serialized MIME for both fixed templates,
+sender identity, exact code/fragment preservation, escaping, equivalent guidance,
+the HTML-related MIME part, exact packaged PNG/constant CID, base64 transfer
+and the existing sink DATA-size bound
+under the [format amendment](decisions/authentication.md#transactional-email-presentation--8-december-2026).
+The frame-paint regression compares its inline image/solid fallbacks with the
+packaged PNG ground. Render a separate forced-recolour case with dark media
+queries removed and CID pixels preserved; retain the failing old-frame control.
+This models the reported Gmail iOS failure, not the client's full rendering engine.
+The fluid-canvas regression rejects the old desktop/Outlook width clamp; check
+message-pane widths beyond 600 px as well as the mobile widths in DESIGN.md.
+Check that each unsolicited-request notice remains inside the content/frame after
+its divider, including with stripped CSS. Refined plain/HTML copy must retain the
+registration proof prefix, issue-based expiry, earlier registration cutoff,
+same-browser/private-code guidance, no-account-created statement and exact reset URL.
+For OTP typography, verify exact six-digit selection and balanced centring at
+mobile/desktop widths and with the stylesheet removed; retain a single text node.
+Repeat at 200% text size: the message must not overflow, and the labelled OTP
+region must remain keyboard-scrollable without splitting or shrinking the code.
+Recipient refusal includes MIME groups (even empty or single-member groups);
+one address object alone does not establish one SMTP mailbox. Missing/unreadable
+brand assets must submit nothing for either purpose, without retry.
 It runs as non-root. Its transport probes require remote rejection of TLS 1.0/1.1,
 verified TLS 1.2/1.3, and refusal of plaintext/unauthenticated/wrong-key submission.
 Runtime-role/ingress tests and managed sample-data use the same fixture. The

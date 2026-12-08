@@ -104,7 +104,10 @@ class SMTP(socketserver.BaseRequestHandler):
                             break
                         data.extend(part[1:] if part.startswith(b"..") else part)
                     parsed = BytesParser(policy=email.policy.default).parsebytes(bytes(data))
-                    text = parsed.get_payload(decode=True).decode(parsed.get_content_charset() or "utf-8")
+                    plain = parsed.get_body(preferencelist=("plain",))
+                    if plain is None:
+                        raise ValueError("Synthetic message has no plain-text body")
+                    text = plain.get_content()
                     with mutex:
                         messages.append({"id": len(messages) + 1, "to": recipients[:], "subject": str(parsed["Subject"]), "text": text})
                     reply("250 Stored in isolated mailbox")

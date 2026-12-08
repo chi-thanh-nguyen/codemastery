@@ -130,7 +130,7 @@ FROM eclipse-temurin:25.0.5_8-jre-noble@sha256:23481dc33a759b79d62814ceb1ec27a0d
 # repositories and refuses unavailable exact versions. No unbounded upgrade.
 RUN apt-get update -o APT::Update::Error-Mode=any \
     && apt-get install -y --no-install-recommends --only-upgrade \
-        libexpat1=2.6.1-2ubuntu0.8 libssl3t64=3.0.13-0ubuntu3.18 \
+        libexpat1=2.6.1-2ubuntu0.9 libssl3t64=3.0.13-0ubuntu3.18 \
         openssl=3.0.13-0ubuntu3.18 bsdutils=1:2.39.3-9ubuntu6.7 \
         libblkid1=2.39.3-9ubuntu6.7 libmount1=2.39.3-9ubuntu6.7 \
         libsmartcols1=2.39.3-9ubuntu6.7 libuuid1=2.39.3-9ubuntu6.7 \

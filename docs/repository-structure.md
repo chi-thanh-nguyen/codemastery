@@ -115,7 +115,8 @@ codemastery/
 │       │   │               │       │   ├── RestSecurityErrorHandler.java
 │       │   │               │       │   └── SecurityConfig.java
 │       │   │               │       └── email/
-│       │   │               │           └── SmtpPasswordResetEmailAdapter.java
+│       │   │               │           ├── SmtpPasswordResetEmailAdapter.java
+│       │   │               │           └── AuthEmailTemplate.java
 │       │   │               ├── course/
 │       │   │               │   ├── api/
 │       │   │               │   │   ├── controller/
@@ -409,6 +410,8 @@ codemastery/
 │       │   └── resources/
 │       │       ├── application.yml
 │       │       ├── logback-spring.xml
+│       │       ├── email/
+│       │       │   └── codemastery-brand.png
 │       │       └── db/
 │       │           └── migration/
 │       │               ├── V001__create_auth_schema.sql
@@ -1439,6 +1442,17 @@ CODEOWNERS rules cover them and are unchanged. The immutable canonical tree rema
 unchanged; this is an explicit addition, not a reinterpretation of its original
 inventory. No other directory, module or file and no execution of V007 against a
 shared or production database are approved.
+
+The Leader's “Premium Transactional Auth Email Design” task of 8 December 2026
+additionally authorizes `AuthEmailTemplate.java` in the same Auth-owned email
+package, solely for the two fixed presentations and their shared frame
+([format amendment](decisions/authentication.md#transactional-email-presentation--8-december-2026)).
+No template framework, resource pipeline, dependency or module boundary is added.
+The same-day critical-refinement follow-up additionally authorizes the single
+packaged `backend/src/main/resources/email/codemastery-brand.png`: the unchanged
+canonical SVG and approved Poppins wordmark, rasterized for inline CID delivery.
+Source/font hashes and rendering proportions are embedded in the PNG metadata;
+the canonical artwork, fonts and their licence remain in their original locations.
 
 <a id="adr014-hybrid-authentication-file-additions--16-november-2026"></a>
 
