@@ -2481,9 +2481,14 @@ It does not change the S2 web flows or their implementation gates.
 - System sans with Arial/Helvetica fallback adapts the product UI face to email;
   sentence-case 32/39 px heading (28/35 px mobile), 16/26 px intro and 14/23 px
   supporting copy. Registration leads with “Verify your email”, one contiguous,
-  selectable monospace code on the brand-blue wash (deep blue in dark), then
-  the exact ten-minute/code and
-  thirty-minute/window limit, same-browser instruction and private-code guidance.
+  selectable monospace code on the brand-blue wash (deep blue in dark), without
+  a redundant caption. The Leader's OTP refinement uses weight 600 and size/line
+  height/tracking of 44/56/2 px inline, 48/60/2 px mobile and 56/68/5 px desktop.
+  Keep 24 px vertical well padding (28 px desktop), 8 px horizontal padding,
+  and positive left padding equal to tracking to centre the visible digit run
+  without negative margins. No inserted spaces, split digits or fixed well height.
+  Then show the exact ten-minute code expiry and earlier thirty-minute registration
+  cutoff, same-browser instruction and private-code guidance.
   The unsolicited-request note explicitly says no account has been created.
 - Recovery leads with “Reset your password”, one `control.primary` pill CTA
   (“Reset password”, full-width on mobile), thirty-minute expiry and the complete, wrapping reset URL

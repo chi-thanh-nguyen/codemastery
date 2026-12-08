@@ -22,10 +22,9 @@ record AuthEmailTemplate(String plainText, String html) {
         String body = "<p class=\"secondary\" style=\"margin:0 0 32px;color:#50545C;\">" + REGISTRATION_INTRO + "</p>"
                 + """
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                  <tr><td class="well" align="center" bgcolor="#E3EEFF" style="padding:28px 8px;border-radius:16px;background-color:#E3EEFF;">
-                    <p style="margin:0;line-height:56px;"><span class="otp" style="display:inline-block;margin-right:-4px;color:#15171C;font-family:'SFMono-Regular',Consolas,'Liberation Mono','Courier New',monospace;font-size:40px;font-weight:600;letter-spacing:4px;">"""
+                  <tr><td class="well" align="center" bgcolor="#E3EEFF" style="padding:24px 8px;border-radius:16px;background-color:#E3EEFF;">
+                    <p style="margin:0;"><span class="otp" style="display:block;padding-left:2px;text-align:center;color:#15171C;font-family:'SFMono-Regular',Consolas,'Liberation Mono','Courier New',monospace;font-size:44px;font-weight:600;line-height:56px;letter-spacing:2px;white-space:nowrap;">"""
                 + HtmlUtils.htmlEscape(code, "UTF-8") + "</span></p>" + """
-                    <p class="code-label" style="margin:8px 0 0;color:#0652C4;font-size:14px;line-height:20px;">Verification code</p>
                   </td></tr>
                 </table>
                 """
@@ -78,7 +77,8 @@ record AuthEmailTemplate(String plainText, String html) {
                     a:focus-visible { outline:2px solid #0866F2; outline-offset:4px; }
                     ::selection { background:#E3EEFF; color:#15171C; }
                     @media screen and (min-width:481px) {
-                      .otp { font-size:44px !important; letter-spacing:8px !important; margin-right:-8px !important; }
+                      .well { padding:28px 8px !important; }
+                      .otp { font-size:56px !important; line-height:68px !important; letter-spacing:5px !important; padding-left:5px !important; }
                     }
                     @media screen and (max-width:480px) {
                       .outer { padding:12px 8px !important; }
@@ -87,7 +87,7 @@ record AuthEmailTemplate(String plainText, String html) {
                       .cta { width:100%% !important; }
                       .cta a { display:block !important; }
                       h1 { font-size:28px !important; line-height:35px !important; }
-                      .otp { letter-spacing:6px !important; margin-right:-6px !important; }
+                      .otp { font-size:48px !important; line-height:60px !important; }
                     }
                     @media (prefers-color-scheme:dark) {
                       body, .email-background, .outer { background-color:#23262D !important; }
@@ -96,7 +96,7 @@ record AuthEmailTemplate(String plainText, String html) {
                       .secondary { color:#B4B8C0 !important; }
                       .well { background-color:#1B2E4D !important; }
                       .otp { color:#ECEDEF !important; }
-                      .code-label, .link { color:#6AA8FF !important; }
+                      .link { color:#6AA8FF !important; }
                       .button { background-color:#ECEDEF !important; color:#15171C !important; border-color:#ECEDEF !important; }
                       .security { border-color:#363A43 !important; color:#B4B8C0 !important; }
                       a:focus-visible { outline-color:#7DB7FF; }

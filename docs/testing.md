@@ -746,6 +746,8 @@ Check that each unsolicited-request notice remains inside the content/frame afte
 its divider, including with stripped CSS. Refined plain/HTML copy must retain the
 registration proof prefix, issue-based expiry, earlier registration cutoff,
 same-browser/private-code guidance, no-account-created statement and exact reset URL.
+For OTP typography, verify exact six-digit selection and balanced centring at
+mobile/desktop widths and with the stylesheet removed; retain a single text node.
 It runs as non-root. Its transport probes require remote rejection of TLS 1.0/1.1,
 verified TLS 1.2/1.3, and refusal of plaintext/unauthenticated/wrong-key submission.
 Runtime-role/ingress tests and managed sample-data use the same fixture. The

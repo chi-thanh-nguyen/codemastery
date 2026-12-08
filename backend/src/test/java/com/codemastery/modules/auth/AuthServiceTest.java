@@ -635,6 +635,7 @@ class AuthServiceTest {
             String html = htmlAlternative(alternatives);
             assertTrue(plain.startsWith("Your CodeMastery registration code is: " + code + "\n"));
             assertTrue(html.contains(">" + code + "</span>"), "one selectable text node, preserving leading zeros");
+            assertFalse(html.contains("Verification code</p>"), "the code needs no redundant caption");
             assertFalse(html.contains("href="), "verification has no alternate action or magic link");
             for (String content : List.of(plain, html)) {
                 assertTrue(content.contains("verify your email and create your CodeMastery account"));
