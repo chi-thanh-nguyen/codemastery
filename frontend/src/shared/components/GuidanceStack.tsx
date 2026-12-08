@@ -30,6 +30,8 @@ export interface GuidanceStackProps {
     entries: GuidanceEntryData[];
     emptyText?: ReactNode;
     headingLevel?: 'h2' | 'h3';
+    /** Compact peer sections in the Lesson details aside use the existing Title step. */
+    headingVariant?: 'h2' | 'h4';
     titleId?: string;
 }
 
@@ -96,7 +98,7 @@ class GuidanceList extends Component<{ children: ReactNode; label: string }, obj
 }
 
 /** Stacked, colour-coded guidance entries for the contextual aside (DESIGN.md › Guidance Stack). */
-export function GuidanceStack({ title, entries, emptyText = 'Nothing else needs your attention.', headingLevel = 'h2', titleId }: GuidanceStackProps) {
+export function GuidanceStack({ title, entries, emptyText = 'Nothing else needs your attention.', headingLevel = 'h2', headingVariant = 'h2', titleId }: GuidanceStackProps) {
     const list = useRef<GuidanceList>(null);
     const [snapshot, setSnapshot] = useState(() => reconcileGroups([], entries, 0));
     let current = snapshot;
@@ -106,7 +108,7 @@ export function GuidanceStack({ title, entries, emptyText = 'Nothing else needs 
         setSnapshot(current);
     }
     return <Box>
-        {title && <Typography component={headingLevel} variant="h2" id={titleId} sx={{ mb: 3, overflowWrap: 'anywhere' }}>{title}</Typography>}
+        {title && <Typography component={headingLevel} variant={headingVariant} id={titleId} sx={{ mb: headingVariant === 'h4' ? 1.5 : 3, overflowWrap: 'anywhere' }}>{title}</Typography>}
         <GuidanceList ref={list} label={title ?? 'Guidance'}>
             {current.groups.map(group => <GuidanceGroup key={group.key} group={group} onSelect={selected => {
                 setSnapshot(value => ({ ...value, groups: value.groups.map(item => item.key === group.key ? { ...item, selected } : item) }));
@@ -185,7 +187,7 @@ export function GuidanceEntry({ entry, component = 'li', contentId }: {
     const motionPolicy = useTheme().motion?.reducedMotion;
     const animate = motionPolicy !== 'always';
     const tone = tones[entry.tone];
-    return <Box component={component} data-guidance-entry={entry.id} data-card={entry.action ? 'guidance-action' : 'guidance-info'} data-guidance-tone={entry.tone} data-guidance-surface={entry.tone} data-guidance-intensity="tint" sx={{ ...cardHoverSx(!!entry.action, motionPolicy), bgcolor: tone.tint, borderRadius: `${radius.lg}px`, p: 2, minWidth: 0 }}>
+    return <Box component={component} data-guidance-entry={entry.id} data-card={entry.action ? 'guidance-action' : 'guidance-info'} data-guidance-tone={entry.tone} data-guidance-surface={entry.tone} data-guidance-intensity="tint" sx={{ ...cardHoverSx(!!entry.action, motionPolicy), bgcolor: tone.tint, borderRadius: `${radius.lg}px`, p: 2, minWidth: 0, '--cm-link-foreground': roles.accent.linkOnTint }}>
         <Box id={contentId} data-guidance-content={contentId ? true : undefined} tabIndex={contentId ? -1 : undefined} sx={{ minWidth: 0 }}>
         <Box data-guidance-header sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, rowGap: .5, px: .5, mb: 1.5, minHeight: 28 }}>
             <PresentationIcon name={entry.icon} sx={{ fontSize: 20, color: 'inherit', flexShrink: 0 }} />

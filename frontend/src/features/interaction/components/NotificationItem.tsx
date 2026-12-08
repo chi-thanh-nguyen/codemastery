@@ -69,17 +69,20 @@ export function NotificationItem({ notification, onMarkRead, pending = false, hr
             display:'grid', placeItems:'center' }}><PresentationIcon name={category.icon} sx={{fontSize:20}} /></Box>
         <Box sx={{ minWidth:0 }}>
             <Box sx={{ display:'flex', flexWrap:'wrap', alignItems:'center', gap:1, mb:.75 }}>
-                <Typography component="h3" sx={{ fontSize:'.9375rem', fontWeight:notification.read ? 500 : 600, color:notification.read ? roles.text.strongSecondary : roles.text.primary }}>{category.label}</Typography>
-                {!notification.read && <Box component="span" sx={{ typography:'caption', fontWeight:600, px:1, py:.25, borderRadius:`${radius.pill}px`, bgcolor:roles.bg.surface, color:roles.text.primary }}>Unread</Box>}
+                <Typography component="h3" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, minWidth: 0, fontSize:'.9375rem', fontWeight:notification.read ? 500 : 600, color:notification.read ? roles.text.strongSecondary : roles.text.primary }}>
+                    <span>{category.label}</span>
+                    {!notification.read && <Box component="span" aria-hidden data-notification-unread sx={{ width: 8, height: 8, flexShrink: 0, borderRadius: '50%', bgcolor: roles.accent.linkOnTint,
+                        '@media (forced-colors: active)': { bgcolor: 'CanvasText', border: '1px solid CanvasText', forcedColorAdjust: 'none' } }} />}
+                    <span className="cm-visually-hidden">{notification.read ? ', Read' : ', Unread'}</span>
+                </Typography>
             </Box>
             <Typography component="p" data-notification-message sx={{ m:0, fontWeight:400, whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}>{notification.message}</Typography>
             <Box sx={{ display:'flex', flexWrap:'wrap', alignItems:'center', columnGap:1, mt:1, color:roles.text.secondary }}>
                 <Typography component="time" dateTime={notification.createdAt} variant="caption">{notification.createdAtLabel}</Typography>
-                {notification.read && <Typography component="span" variant="caption">Read</Typography>}
             </Box>
             {(href || !notification.read && onMarkRead) && <Box sx={{ display:'flex', flexWrap:'wrap', columnGap:2, mt:.5, alignItems:'center' }}>
                 {href && <Box component={Link} to={href} data-notification-link aria-label={`${label}: ${notification.message}`} sx={{ display:'inline-flex', alignItems:'center', minHeight:44,
-                    color:roles.accent.link, fontSize:'.9375rem', fontWeight:500, textDecoration:'none', borderRadius:`${radius.xs}px`, transition:interactionTransition,
+                    color:notification.read ? roles.accent.link : roles.accent.linkOnTint, fontSize:'.9375rem', fontWeight:500, textDecoration:'none', borderRadius:`${radius.xs}px`, transition:interactionTransition,
                     '&:hover':{textDecoration:'underline',textUnderlineOffset:'3px'}, '&:focus-visible':{outline:`2px solid ${roles.focus.ring}`,outlineOffset:2} }}>{label}</Box>}
                 {!notification.read && onMarkRead && <Button variant="text" size="small" disabled={pending} aria-busy={pending || undefined}
                     sx={{ minHeight:44, px:1, color:roles.text.secondary }} onClick={() => onMarkRead(notification.id)}>Mark as read</Button>}

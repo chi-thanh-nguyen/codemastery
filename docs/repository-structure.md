@@ -767,6 +767,8 @@ codemastery/
 │           │   ├── StatusViews.tsx
 │           │   ├── Tile.tsx
 │           │   ├── ViewRail.tsx
+│           │   ├── course-logo-c.svg
+│           │   ├── course-logo-cpp.svg
 │           │   ├── course-logo-python.svg
 │           │   ├── course-logo-typescript.svg
 │           │   ├── presentation.browser.cjs
@@ -2060,3 +2062,18 @@ six-position presentation of one native verification input. It consumes existing
 form/theme roles and introduces no dependency, shared authentication owner or
 architecture-level directory. Supporting regressions extend the existing Auth,
 Guidance, notification and browser harness files.
+
+### PR #359 supplementary Course Mark assets — 9 December 2026
+
+The Leader's explicit F16–F26 implementation/shared-component delegation
+authorizes two assets alongside the existing CourseMark registry:
+
+- `frontend/src/shared/components/course-logo-c.svg`: MIT-licensed Devicon
+  community C artwork, with the full upstream notice in the file.
+- `frontend/src/shared/components/course-logo-cpp.svg`: unchanged Standard C++
+  Foundation artwork under its educational-use terms.
+
+[DESIGN D25-5](../DESIGN.md#design-decisions-of-r25-9-december-2026) and the
+registry own provenance, conservative resolution and optical sizing. No module,
+dependency, API metadata or parallel structure is added; immutable originals
+and other placement decisions remain unchanged.

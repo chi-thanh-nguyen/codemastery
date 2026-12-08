@@ -206,6 +206,11 @@ describe('registration OTP lifecycle', () => {
     it('presents one native six-position field and truthful email context with recovery for every acknowledgement', async () => {
         await mount(<RegisterPage />); await fillRegister(); await enterCode();
         expect(host.querySelector('h1')?.textContent).toBe('Verify your email');
+        expect(host.textContent).not.toContain('Complete your Learner account registration.');
+        expect(host.textContent).not.toContain('Code requested for');
+        expect(host.textContent).toContain('10 minutes after issue');
+        expect(host.textContent).toContain('30-minute registration cutoff');
+        expect(host.textContent).toContain("resending doesn't extend the cutoff");
         expect(host.textContent).toContain('learner@example.com');
         expect(host.querySelectorAll('[data-verification-code] input')).toHaveLength(1);
         expect(host.querySelectorAll('[data-verification-code] [aria-hidden="true"] > div')).toHaveLength(6);

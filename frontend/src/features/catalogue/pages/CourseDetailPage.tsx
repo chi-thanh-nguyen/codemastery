@@ -5,6 +5,7 @@ import { PageHeader, PageSearchMetadata } from '../../../shared/components/PageH
 import { LoadingView, ErrorView } from '../../../shared/components/StatusViews';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { PathSpine } from '../../../shared/components/PathSpine';
+import { CourseMark } from '../../../shared/components/CourseMark';
 import { FactList, Tile } from '../../../shared/components/Tile';
 import { Page } from '../../../layouts/DashboardLayout';
 import { getPublishedCourseById } from '../api/catalogueApi';
@@ -59,7 +60,7 @@ export function CourseDetailPage({ courseId, onBack, membershipActions }: Course
             <PageSearchMetadata title={`${course.title} | CodeMastery`} description={course.description}
                 path={ROUTE_PATHS.COURSE_DETAIL.replace(':courseId', encodeURIComponent(course.id))} indexable />
             <PageHeader title={course.title} back={back}
-                meta={<Typography sx={{ color: 'text.secondary' }}>Instructor · {instructorLabel(course.instructorDisplayName)}</Typography>}
+                meta={<><CourseMark title={course.title} description={course.description} size={32} /><Typography sx={{ color: 'text.secondary' }}>Instructor · {instructorLabel(course.instructorDisplayName)}</Typography></>}
                 actions={membershipActions} />
             <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 2fr) minmax(260px, 1fr)' }, alignItems: 'start', overflowWrap: 'anywhere' }}>
                 <Box sx={{ minWidth: 0, display: 'grid', gap: 3 }}>

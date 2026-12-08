@@ -14,6 +14,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { PasswordField } from '../../features/auth/components/PasswordField';
 import { LandingFooter, LandingRestoringView } from '../../features/catalogue/pages/LandingPage';
 import { LandingPage } from '../../features/catalogue/pages/LandingPage';
+import { COURSE_LOGOS, CourseMark, courseLanguage } from './CourseMark';
 import { PathSpine, type SpineNode } from './PathSpine';
 import { NotificationItem, notificationPresentation } from '../../features/interaction/components/NotificationItem';
 import { tokenizeCode } from './codeHighlight.worker';
@@ -42,6 +43,64 @@ const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[
 const click = async (node: HTMLElement) => act(async () => node.click());
 const row = (id: string, group = 'Recommendations', tone: GuidanceEntryData['tone'] = 'lilac'): GuidanceEntryData => ({
     id, group, tone, icon: 'route', type: `Type ${id}`, meta: `Course ${id}`, body: <p>Reason {id}</p>, action: { label: `Open ${id}`, href: `/courses/${id}` },
+});
+
+describe('PR359 supplementary consistency', () => {
+    it.each([
+        ['C', 'c'], ['C Programming', 'c'], ['Programming in C.', 'c'], ['Learn C', 'c'],
+        ['C++ Fundamentals', 'cpp'], ['Learn C++: templates', 'cpp'], ['(C++)', 'cpp'],
+        ['C / C++', null], ['C and Python', null], ['C++ and TypeScript', null],
+        ['C# Fundamentals', null], ['C Sharp programming', null], ['CSharp Basics', null],
+        ['Java versus JavaScript', null], ['Python and JavaScript', null], ['Java Basics', null],
+        ['CSS', null], ['CMake', null], ['ABC', null], ['Chapter C', null], ['Grade C', null],
+        ['Objective-C', null], ['Objective-C++', null], ['C+++', null], ['C++17', null],
+    ] as const)('conservatively resolves %s to %s', (title, expected) => expect(courseLanguage({ title })).toBe(expected));
+    it('keeps title precedence and refuses multi-language descriptions without guessing', () => {
+        expect(courseLanguage({ title: 'C++ Basics', description: 'Comparison with Python.' })).toBe('cpp');
+        expect(courseLanguage({ title: 'Programming', description: 'Learn C programming.' })).toBe('c');
+        expect(courseLanguage({ title: 'Programming', description: 'C and C++ programming.' })).toBeNull();
+        expect(courseLanguage({ title: 'C# Basics', description: 'Python examples.' })).toBeNull();
+    });
+    it('uses one fallback drawing and unchanged neutral containers at both sizes', async () => {
+        await render(<>{[32,48].flatMap(size => ['C Programming','C++ Basics','C# Basics','Pointers','Memory'].map(title => <CourseMark key={String(size) + title} title={title} size={size} />))}</>);
+        const generic = [...host.querySelectorAll('[data-course-mark="generic"]')];
+        expect(new Set(generic.map(mark => mark.querySelector('svg')?.innerHTML)).size).toBe(1);
+        for (const mark of host.querySelectorAll('[data-course-mark]')) {
+            expect(getComputedStyle(mark).backgroundColor).toBe(roles.bg.courseMark);
+            expect(mark.getAttribute('aria-hidden')).toBe('true');
+        }
+        expect(Object.keys(COURSE_LOGOS)).toEqual(['python','typescript','c','cpp']);
+    });
+    it.each([false,true])('discloses read state programmatically and draws only the unread glyph (read=%s)', async read => {
+        const mark=vi.fn();
+        await render(<NotificationItem notification={{id:'n',type:'CONTENT',message:'A complete message.',read,createdAtLabel:'10:00',dayGroup:'Today'}} onMarkRead={mark} href="/courses/a" />);
+        expect(host.querySelectorAll('[data-notification-unread]')).toHaveLength(read?0:1);
+        expect(host.querySelector('h3 .cm-visually-hidden')?.textContent).toBe(read?', Read':', Unread');
+        expect(host.querySelector('[data-notification-link]')?.textContent).toBe('Open notification');
+        expect(mark).not.toHaveBeenCalled();
+    });
+    const luminance=(hex:string) => {
+        const c=hex.slice(1).match(/../g)!.map(value => Number.parseInt(value,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+        return .2126*c[0]+.7152*c[1]+.0722*c[2];
+    };
+    const contrast=(a:string,b:string) => (Math.max(luminance(a),luminance(b))+.05)/(Math.min(luminance(a),luminance(b))+.05);
+    it.each(['light','dark'] as const)('retains readable semantic foregrounds across the %s scheme', scheme => {
+        const r=themeRoles[scheme];
+        for (const ground of [r.bg.canvas,r.bg.surface,r.bg.fill,r.bg.raised,r.bg.hover]) {
+            expect(contrast(r.text.primary,ground)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(r.text.secondary,ground)).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const family of Object.values(r.tone)) for (const ground of [family.tint,family.soft]) {
+            expect(contrast(r.text.primary,ground)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(r.text.strongSecondary,ground)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(r.accent.linkOnTint,ground)).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(contrast(r.accent.linkOnTint,r.bg.fill)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(r.accent.linkOnTint,r.bg.selected)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(r.text.onChromeMuted,r.bg.frame)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(r.text.onChrome,r.bg.frame)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(r.text.inverse,r.bg.inverse)).toBeGreaterThanOrEqual(4.5);
+    });
 });
 
 describe('PR344 explicit guidance groups', () => {
@@ -216,10 +275,10 @@ describe('PR344 F-J presentation invariants',()=>{
         }
         expect([...host.querySelectorAll('ol')][1].querySelector('[data-path-line]')).toBeNull();
     });
-    it('uses one functional icon per public process step and no learner progress states',async()=>{
+    it('uses the shared static Path Spine without learner progress states',async()=>{
         await render(<LandingPage exampleMap={<p>Example map fixture</p>}/>);
         const steps=host.querySelector('ol[aria-label="How a course works"]')!;
-        expect(steps.querySelectorAll('li')).toHaveLength(3);expect(steps.querySelectorAll('svg')).toHaveLength(3);expect(steps.querySelector('[data-node]')).toBeNull();
+        expect(steps.querySelectorAll('li')).toHaveLength(3);expect(steps.querySelectorAll('svg')).toHaveLength(0);expect([...steps.querySelectorAll('[data-node]')].map(node=>node.getAttribute('data-node'))).toEqual(['static','static','static']);
         for(const title of ['Design your course','Assess understanding','Follow learner progress'])expect(host.textContent).toContain(title);
         expect([...host.querySelectorAll('a')].find(a=>a.textContent==='Already an instructor? Sign in')?.getAttribute('href')).toBe('/login');
         expect(host.querySelectorAll('footer')).toHaveLength(1);
@@ -227,7 +286,7 @@ describe('PR344 F-J presentation invariants',()=>{
     it.each(['CONTENT','DEADLINE','RESULT','REPLY','RECOMMENDATION','GRADING',undefined] as const)('renders typed inbox semantics without message inference: %s',async type=>{
         const mark=vi.fn(),message='Legacy-looking <script>text</script>\n'+ 'Full message '.repeat(70);
         await render(<NotificationItem notification={{id:'n',type,message,read:false,createdAtLabel:'10:00',dayGroup:'Today'}} onMarkRead={mark}/>);
-        expect(host.querySelector('h3')?.textContent).toBe(notificationPresentation(type).label);expect(host.querySelector('[data-notification-message]')?.textContent).toBe(message);
+        expect(host.querySelector('h3 > span')?.textContent).toBe(notificationPresentation(type).label);expect(host.querySelector('[data-notification-message]')?.textContent).toBe(message);
         expect(getComputedStyle(host.querySelector('[data-notification-message]')!).fontWeight).toBe('400');
         expect(host.querySelector('script,a')).toBeNull();expect(host.textContent).toContain('Unread');expect(mark).not.toHaveBeenCalled();
         await click([...host.querySelectorAll('button')].find(b=>b.textContent==='Mark as read')!);expect(mark).toHaveBeenCalledExactlyOnceWith('n');

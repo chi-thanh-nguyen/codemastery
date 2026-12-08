@@ -19,6 +19,7 @@ import type { LearningReaders } from '../hooks/useCourseLearning';
 import { useCourseLearning } from '../hooks/useCourseLearning';
 import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
 import { isDestinationLive } from '../../../routes/routePaths';
+import { roles } from '../../../app/theme/theme';
 
 export interface CourseLearningPageProps {
     courseTitle: string;
@@ -165,13 +166,13 @@ export function LiveCourseLearningPage({ courseId, readers, renderPlacement, act
 }
 
 /** Learning-owned presentation of the route-composed advice; no client selects a target or Quiz. */
-export function createLearningGuidance(courseId:string, course:LearningCourseStructure, projection:LearningProjection|null, practice:RecommendedPractice|null, navigate:(href:string)=>void):GuidanceEntryData[] {
+export function createLearningGuidance(courseId:string, course:LearningCourseStructure, projection:LearningProjection|null, practice:RecommendedPractice|null, navigate:(href:string)=>void, includeMasteryStatement=true):GuidanceEntryData[] {
     if(!projection) return [];
     if(!projection.adaptiveEnabled) return [{id:'adaptive-off',tone:'sky',icon:'info',type:'Adaptive guidance',body:<Typography variant="body2">Adaptive guidance is off for this course. Follow the lessons in order.</Typography>}];
     const entries:GuidanceEntryData[]=[];
     const r=projection.recommendation;
     const title=r?course.syllabus.flatMap(ch=>ch.lessons).find(l=>l.id.toLowerCase()===r.lessonId.toLowerCase())?.title:undefined;
-    const statement=<Typography variant="caption" sx={{display:'block',color:'text.secondary'}}>Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>;
+    const statement=includeMasteryStatement ? <Typography variant="caption" sx={{display:'block',color:roles.text.strongSecondary}}>Mastery states reflect the latest submitted quiz evidence for each skill.</Typography> : null;
     if(r && title!==undefined){
         const href=`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(r.lessonId)}`;
         entries.push({id:'current-guidance',group:'Recommendations',tone:'lilac',icon:'route',type:r.kind==='remedial'?'Remedial':'Continue',
@@ -193,6 +194,7 @@ export function createLearningGuidance(courseId:string, course:LearningCourseStr
     return entries;
 }
 export function LearningAdviceFeedback({loading,error,retry,practiceLoading,practiceError,retryPractice}:{loading:boolean;error:boolean;retry:()=>void;practiceLoading:boolean;practiceError:boolean;retryPractice:()=>void}) {
+    if (!loading && !error && !practiceLoading && !practiceError) return null;
     return <Box sx={{display:'grid',gap:2}}>
         {loading && <Typography role="status" variant="body2">Loading adaptive guidance…</Typography>}
         {error && <Alert severity="warning" role="status" action={<Button onClick={retry}>Try again</Button>}>Couldn't load course skills, guidance and prerequisite advice.</Alert>}

@@ -172,7 +172,7 @@ export function Page({ children, aside, asideLabel, width = 'wide', stickyAside 
         gridTemplateColumns: aside ? { xs: 'minmax(0, 1fr)', lg: `minmax(0, 1fr) ${presentationTokens.asideWidth}px`, xl: `minmax(0, 1fr) ${presentationTokens.asideWidthWide}px` } : 'minmax(0, 1fr)' }}>
         <Box sx={{ ...padding, minWidth: 0, width: '100%', maxWidth: aside ? undefined : paddedMax, mx: aside ? 0 : 'auto', boxSizing: 'border-box',
             ...(aside && width !== 'wide' ? { '& > *': { maxWidth } } : {}) }}>{children}</Box>
-        {aside && <Box component="aside" aria-label={asideLabel} sx={{ minWidth: 0, bgcolor: roles.bg.fill, boxSizing: 'border-box',
+        {aside && <Box component="aside" aria-label={asideLabel} sx={{ minWidth: 0, bgcolor: roles.bg.fill, boxSizing: 'border-box', '--cm-link-foreground': roles.accent.linkOnTint,
             px: { xs: 2, sm: 3 }, py: { xs: 3, lg: stickyAside ? 0 : 5 }, mx: { xs: 2, sm: 3, md: 4, lg: 0 }, mb: { xs: 4, lg: 0 },
             ...(stackedAsideMaxWidth ? { justifySelf: { xs: 'center', lg: 'stretch' }, width: { xs: `calc(100% - ${PAGE_PADDING_PX.xs * 2}px)`, sm: `calc(100% - ${PAGE_PADDING_PX.sm * 2}px)`, md: `calc(100% - ${PAGE_PADDING_PX.md * 2}px)`, lg: 'auto' }, maxWidth: { xs: stackedAsideMaxWidth, lg: 'none' } } : {}),
             borderRadius: { xs: `${radius.lg}px`, lg: 0 } }}>

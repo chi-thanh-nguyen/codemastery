@@ -58,7 +58,7 @@ export function FileUploadField({ label, requirements, state, onSelect, disabled
             {selectionError && !error && <Typography key={selectionAttempt} id={`${id}-error`} sx={{ color: 'error.main' }}>{selectionError}</Typography>}
             {state.kind === 'uploading' && <Box><Typography variant="body2" sx={{ mb: 1 }}>Uploading {state.fileName}…</Typography><LinearProgress variant={state.percent === undefined ? 'indeterminate' : 'determinate'} value={state.percent} aria-label={`Uploading ${state.fileName}`} /></Box>}
             {state.kind === 'accepted' && <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', bgcolor: roles.tone.mint.tint, borderRadius: `${radius.md}px`, px: 2, py: 1.5 }}>
-                <PresentationIcon name="check-circle" sx={{ color: roles.tone.mint.strong }} /><Box><Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{state.fileName}</Typography>{state.detail && <Typography variant="caption">{state.detail}</Typography>}</Box>
+                <PresentationIcon name="check-circle" sx={{ color: roles.tone.mint.strong }} /><Box><Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{state.fileName}</Typography>{state.detail && <Typography variant="caption" sx={{ color: roles.text.strongSecondary }}>{state.detail}</Typography>}</Box>
             </Box>}
             {state.kind === 'rejected' && !error && !selectionError && <Box key={selectionAttempt} sx={{ display: 'flex', gap: 1.5, alignItems: 'center', bgcolor: roles.tone.rose.tint, borderRadius: `${radius.md}px`, px: 2, py: 1.5 }}>
                 <PresentationIcon name="alert-circle" sx={{ color: roles.tone.rose.strong }} /><Typography id={`${id}-error`}>{state.message}</Typography>

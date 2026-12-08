@@ -102,7 +102,7 @@ export function QuizAttemptPage({ quizTitle, questions, answers, currentIndex, o
                 <ThemeControl />
                 {/* Below 600 px the bar keeps exit, Theme, timer and Submit; title and counter move into the navigator strip (D10-1). */}
                 <Typography component="p" sx={{ display: { xs: 'none', sm: 'block' }, fontWeight: 600, fontSize: '1rem', minWidth: 0, flex: { sm: '1 1 auto', md: '0 1 auto' }, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quizTitle}</Typography>
-                <Typography component="p" className="cm-tabular" sx={{ color: roles.chrome.muted, flex: 1, textAlign: 'center', display: { xs: 'none', md: 'block' } }}>Question {currentIndex + 1} of {questions.length}</Typography>
+                <Typography component="p" className="cm-tabular" sx={{ color: roles.text.onChromeMuted, flex: 1, textAlign: 'center', display: { xs: 'none', md: 'block' } }}>Question {currentIndex + 1} of {questions.length}</Typography>
                 <Box sx={{ display: 'contents', '& > *': { ml: { xs: 'auto', sm: 0 } } }}><QuizTimer remainingSeconds={remainingSeconds} totalSeconds={totalSeconds} /></Box>
                 <Button variant="contained" color="onChrome" size="small" onClick={() => setDialog('submit')} disabled={locked}>Submit quiz</Button>
             </Box>
@@ -521,7 +521,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                     <Typography component="p" sx={{ display: { xs: 'none', sm: 'block' }, fontWeight: 600, fontSize: '1rem', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: { sm: '1 1 auto', md: '0 1 auto' } }}>
                         {cachedQuizSummary(auth.generation, courseId, quizId)?.title ?? `Attempt ${attempt.attemptNumber}`}
                     </Typography>
-                    <Typography component="p" className="cm-tabular" sx={{ color: roles.chrome.muted, flex: 1, textAlign: 'center', display: { xs: 'none', md: 'block' } }}>
+                    <Typography component="p" className="cm-tabular" sx={{ color: roles.text.onChromeMuted, flex: 1, textAlign: 'center', display: { xs: 'none', md: 'block' } }}>
                         Question {currentIndex + 1} of {questions.length}
                     </Typography>
                     <Box sx={{ display: 'contents', '& > *': { ml: { xs: 'auto', sm: 0 } } }}>

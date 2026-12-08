@@ -317,7 +317,7 @@ describe('isolated design preview', () => {
         await press('Mark as complete'); expect(host.textContent).toContain('Saving…');
         await settle(800);
         expect(host.querySelector('[aria-label="Lesson actions"]')?.textContent).toContain('Lesson completed');
-        expect(host.textContent).toContain("Completing a lesson doesn't change skill mastery. Mastery states reflect the latest submitted quiz evidence for each skill.");
+        expect(host.textContent).toContain("Mastery states reflect the latest submitted quiz evidence for each skill.");
         expect(fetcher).not.toHaveBeenCalled();
     });
 

@@ -1354,6 +1354,21 @@ backgrounds, Never-Alone cues, DTO fidelity, destinations and explicit read writ
 No domain, API, security policy or route activation changes; independent acceptance,
 protected integration and deployment remain separate.
 
+### PR #359 supplementary consistency — CT16-UI-CONSISTENCY-2026-12-09-r2
+
+**DELEGATED_APPROVED** under the Leader's explicit F16–F26 continuation.
+[DESIGN D25-1–D25-7](../../DESIGN.md#design-decisions-of-r25-9-december-2026)
+owns the bounded presentation refinements. CT11 presentation r2 narrows its
+visible acknowledgement rule; other r1 contracts remain. CourseMark adds two
+locally attributed/permitted assets and conservative language resolution;
+it adds no metadata or per-course mapping. The auth-owned AutoFill paint
+preserves native controls and declares its platform limits. Alert baseline and
+dismiss styling remain shared; unrelated IconButtons retain their states.
+No backend, public API, schema, dependency, architecture, route activation,
+credential storage, mutation replay or security-policy change. F01–F15 state,
+cancellation/focus, recovery, contextual-scroll and Theme-positioning ownership,
+independent acceptance, protected integration and release remain unchanged.
+
 ### S25 refinement and public illustration — 7 December 2026
 
 The Leader’s PR #343 delegation and follow-ups authorize DESIGN D21-4. All six

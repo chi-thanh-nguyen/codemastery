@@ -3,7 +3,7 @@ import { Box, Button, Link as TextLink, Typography } from '@mui/material';
 import { Link } from 'react-router';
 import { BrandWordmark } from '../../../shared/components/BrandLogo';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
-import type { PresentationIconName } from '../../../shared/components/PresentationIcon';
+import { PathSpine } from '../../../shared/components/PathSpine';
 import { ThemeControl } from '../../../shared/components/AppHeader';
 import { presentationTokens, radius, roles } from '../../../app/theme/theme';
 
@@ -12,10 +12,10 @@ export interface LandingPageProps {
     exampleMap: ReactNode;
 }
 
-const steps: { icon: PresentationIconName; title: string; body: string }[] = [
-    { icon: 'quiz', title: 'Choose your starting point', body: "If your course offers a diagnostic and you are eligible, take it or start from the beginning. The canonical course order stays the same." },
-    { icon: 'book', title: 'Learn in course order', body: 'Lessons, practice quizzes and assignments from your instructor, in one shared path.' },
-    { icon: 'map', title: 'See your skills and the next step', body: 'On adaptive-enabled courses, submitted quizzes update skill mastery. Recommendations explain why a lesson is suggested.' },
+const steps = [
+    { title: 'Choose your starting point', body: "If your course offers a diagnostic and you are eligible, take it or start from the beginning. The canonical course order stays the same." },
+    { title: 'Learn in course order', body: 'Lessons, practice quizzes and assignments from your instructor, in one shared path.' },
+    { title: 'See your skills and the next step', body: 'On adaptive-enabled courses, submitted quizzes update skill mastery. Recommendations explain why a lesson is suggested.' },
 ];
 
 const onChrome = { '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': { outline: `2px solid ${roles.focus.onChrome}`, outlineOffset: 2 } };
@@ -35,22 +35,22 @@ export function LandingRestoringView() {
             <ThemeControl />
         </Box>
         <Box component="main" id="main-content" tabIndex={-1} sx={{ px: { xs: 2, sm: 4 }, pt: { xs: 6, md: 10 }, maxWidth: 1440, mx: 'auto' }}>
-            <Typography role="status" sx={{ color: roles.chrome.muted }}>Restoring your session…</Typography>
+            <Typography role="status" sx={{ color: roles.text.onChromeMuted }}>Restoring your session…</Typography>
         </Box>
     </Box>;
 }
 
 /** S25 only: project identity and real destinations, without implying institutional sponsorship. */
 export function LandingFooter() {
-    const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 44, color: roles.chrome.muted,
+    const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 44, color: roles.text.onChromeMuted,
         textDecoration: 'none', '&:hover': { color: roles.text.onChrome, textDecoration: 'underline' } };
     return <Box component="footer" aria-label="About CodeMastery" sx={{ color: roles.text.onChrome, ...onChrome }}>
         <Box sx={{ maxWidth: 1440, mx: 'auto', px: { xs: 2, sm: 4 }, pt: 5, pb: 3, boxSizing: 'border-box' }}>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'minmax(0, 2fr) repeat(2, minmax(0, 1fr))' }, columnGap: 6, rowGap: 3 }}>
                 <Box sx={{ minWidth: 0, gridColumn: { sm: '1 / -1', md: 'auto' } }}>
                     <BrandWordmark size={32} />
-                    <Typography variant="body2" sx={{ mt: 2, color: roles.chrome.muted, maxWidth: '48ch' }}>Mastery-based programming learning, with course lessons, practice and explained recommendations.</Typography>
-                    <Typography variant="body2" sx={{ mt: 1, color: roles.chrome.muted, maxWidth: '48ch' }}>A Software Engineering project developed at Ho Chi Minh City University of Technology (HCMUT).</Typography>
+                    <Typography variant="body2" sx={{ mt: 2, color: roles.text.onChromeMuted, maxWidth: '48ch' }}>Mastery-based programming learning, with course lessons, practice and explained recommendations.</Typography>
+                    <Typography variant="body2" sx={{ mt: 1, color: roles.text.onChromeMuted, maxWidth: '48ch' }}>A Software Engineering project developed at Ho Chi Minh City University of Technology (HCMUT).</Typography>
                 </Box>
                 <Box component="nav" aria-label="Platform">
                     <Typography component="h2" variant="body1" sx={{ fontWeight: 600, mb: 1 }}>Platform</Typography>
@@ -70,8 +70,8 @@ export function LandingFooter() {
                 </Box>
             </Box>
             <Box sx={{ mt: 3, pt: 2, borderTop: `1px solid ${roles.chrome.raised}`, display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between' }}>
-                <Typography variant="caption" sx={{ color: roles.chrome.muted }}>© 2026 CodeMastery contributors. Source code: MIT.</Typography>
-                <Typography variant="caption" sx={{ color: roles.chrome.muted }}>Learning materials and third-party assets retain their own licenses.</Typography>
+                <Typography variant="caption" sx={{ color: roles.text.onChromeMuted }}>© 2026 CodeMastery contributors. Source code: MIT.</Typography>
+                <Typography variant="caption" sx={{ color: roles.text.onChromeMuted }}>Learning materials and third-party assets retain their own licenses.</Typography>
             </Box>
         </Box>
     </Box>;
@@ -98,7 +98,7 @@ export function LandingPage({ exampleMap }: LandingPageProps) {
                 display: 'grid', gap: { xs: 4, md: 6 }, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 5fr) minmax(0, 6fr)' }, alignItems: 'center' }}>
                 <Box sx={{ minWidth: 0, overflowWrap: 'anywhere', ...onChrome }}>
                     <Typography id="landing-title" component="h1" variant="display" sx={{ maxWidth: '24ch', textWrap: 'balance' }}>Learn programming at the pace of what you actually know.</Typography>
-                    <Typography sx={{ mt: 3, color: roles.chrome.muted, fontSize: '1.125rem', maxWidth: '46ch' }}>Structured programming courses, with lessons, practice and assessments in one place. On adaptive-enabled courses, quiz evidence updates skill mastery and informs explained guidance.</Typography>
+                    <Typography sx={{ mt: 3, color: roles.text.onChromeMuted, fontSize: '1.125rem', maxWidth: '46ch' }}>Structured programming courses, with lessons, practice and assessments in one place. On adaptive-enabled courses, quiz evidence updates skill mastery and informs explained guidance.</Typography>
                     <Box sx={{ mt: 3, display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
                         <Button component={Link} to="/courses" variant="contained" color="onChrome" endIcon={<PresentationIcon name="arrow-right" />}>Browse courses</Button>
                         <Button component={Link} to="/register" variant="text" color="inherit" sx={{ display: { xs: 'inline-flex', sm: 'none' }, color: roles.text.onChrome }}>Create account</Button>
@@ -112,14 +112,12 @@ export function LandingPage({ exampleMap }: LandingPageProps) {
                     gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 5fr) minmax(0, 6fr)' } }}>
                     <Box>
                         <Typography component="h2" variant="h2" sx={{ mb: 4, maxWidth: '24ch' }}>How a course works</Typography>
-                        <Box component="ol" aria-label="How a course works" sx={{ listStyle:'none', m:0, p:0 }}>
-                            {steps.map((step, index) => <Box component="li" key={step.title} sx={{ position:'relative', display:'grid', gridTemplateColumns:'36px minmax(0, 1fr)', columnGap:2, pb:index===steps.length-1?0:3 }}>
-                                {index < steps.length-1 && <Box aria-hidden sx={{ position:'absolute', left:17, top:36, bottom:0, width:2, bgcolor:roles.line.hairline }} />}
-                                <Box aria-hidden sx={{ position:'relative', zIndex:1, width:36, height:36, borderRadius:'50%', bgcolor:roles.bg.fill, color:roles.accent.link, display:'grid', placeItems:'center' }}><PresentationIcon name={step.icon} sx={{ fontSize:20 }} /></Box>
-                                <Box sx={{ pt:.5, minWidth:0 }}><Typography component="h3" variant="h3">{step.title}</Typography>
-                                    <Typography sx={{ mt:1, color:'text.secondary', maxWidth:'56ch' }}>{step.body}</Typography></Box>
-                            </Box>)}
-                        </Box>
+                        <PathSpine density="rows" listLabel={() => 'How a course works'} sections={[{ id: 'process', items: steps.map((step, index) => ({
+                            id: step.title, node: 'static', content: <Box sx={{ pt: .5, pb: index === steps.length - 1 ? 0 : 3, minWidth: 0 }}>
+                                <Typography component="h3" variant="h3">{step.title}</Typography>
+                                <Typography sx={{ mt: 1, color: 'text.secondary', maxWidth: '56ch' }}>{step.body}</Typography>
+                            </Box>,
+                        })) }]} />
                     </Box>
                     <Box component="section" aria-labelledby="landing-instructors">
                         <Typography id="landing-instructors" component="h2" variant="h2">For instructors</Typography>

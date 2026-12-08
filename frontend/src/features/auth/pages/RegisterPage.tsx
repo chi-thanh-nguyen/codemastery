@@ -9,7 +9,7 @@ export function RegisterPage() {
     const [registered, setRegistered] = useState(false);
     const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
     return <AuthLayout title={registered ? 'Account created' : verificationEmail ? 'Verify your email' : 'Create account'}
-        subtitle={registered ? 'Your Learner account is ready.' : verificationEmail ? 'Complete your Learner account registration.' : 'Start learning with CodeMastery. Accounts you create here are Learner accounts.'}>
+        subtitle={registered ? 'Your Learner account is ready.' : verificationEmail ? '' : 'Start learning with CodeMastery. Accounts you create here are Learner accounts.'}>
         {registered ? <>
             <Alert severity="success" role="status" sx={{ mb: 3 }}>Account created. Sign in to continue.</Alert>
             <Button variant="contained" fullWidth component={Link} to="/login">Sign in</Button>

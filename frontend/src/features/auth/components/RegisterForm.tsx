@@ -95,10 +95,9 @@ export function RegisterForm({ onSuccess, onVerificationChange }: RegisterFormPr
         work.current?.abort(); work.current = null; submissionFocus.finish(); setChallenge(null); setCode('');
         setPassword(''); setConfirm(''); setFailure(null); setLoading(false); setRequestingCode(false);
     };
-    const feedback = <Box id="register-feedback" sx={challenge ? { minHeight: '6.5rem', display: 'grid', alignContent: 'start' } : undefined}>
+    const feedback = <Box id="register-feedback">
         {failure ? <Alert ref={summary} tabIndex={-1} severity="error">{failure.message}</Alert>
-            : notice ? <Alert severity="info" role="status">{notice}</Alert>
-                : challenge ? <Typography variant="body2" sx={{ color: 'text.secondary' }}>No code, or unable to verify? Check your email address and spam folder, or start again. Request limits still apply.</Typography> : null}
+            : notice ? <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{notice}</Typography> : null}
     </Box>;
     return <><Box component="form" ref={form} aria-label={challenge ? 'Verify your email' : 'Create account'} aria-busy={loading} noValidate sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }} onSubmit={async (event) => {
         event.preventDefault(); if (loading || work.current) return;
@@ -138,9 +137,8 @@ export function RegisterForm({ onSuccess, onVerificationChange }: RegisterFormPr
         {!challenge && (failure || notice) && feedback}
         {challenge ? <>
             <Box>
-                <Typography variant="body2" sx={{ color: 'text.secondary' }}>Code requested for</Typography>
                 <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{canonicalEmail(email)}</Typography>
-                <Typography variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>If registration is available, a code will be sent. Check your inbox and spam folder.</Typography>
+                <Typography variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>If registration is available, a code will be sent. Use the latest code in this browser.</Typography>
             </Box>
             <VerificationCodeField value={code} inputRef={codeInput} error={!!failure?.fields.code} readOnly={loading && !requestingCode}
                 onChange={next => {
@@ -152,7 +150,6 @@ export function RegisterForm({ onSuccess, onVerificationChange }: RegisterFormPr
                         return Object.keys(fields).length ? { ...current, fields } : null;
                     });
                 }} />
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>Use this browser. Codes expire 10 minutes after issue or at the 30-minute registration cutoff. A newly issued code replaces the previous code.</Typography>
         </> : <>
         <TextField id="register-displayName" name="displayName" label="Display name" autoComplete="name" required fullWidth slotProps={{ htmlInput: { readOnly: loading } }}
             value={displayName} onChange={(event) => setName(event.target.value)} onBlur={() => revalidate('displayName')} error={!!failure?.fields.displayName} helperText={failure?.fields.displayName ?? 'Shown to instructors and in your profile.'} />
@@ -171,14 +168,17 @@ export function RegisterForm({ onSuccess, onVerificationChange }: RegisterFormPr
         <Button type="submit" variant="contained" fullWidth {...pendingSubmitProps(loading)} sx={{ mt: .5 }}>{challenge ? 'Verify and create account' : 'Send verification code'}</Button>
         {challenge && <>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between', alignItems: 'center' }}>
-                <Button type="button" variant="outlined" {...pendingSubmitProps(loading || now < retryAt)}
+                <Button type="button" variant="text" {...pendingSubmitProps(loading || now < retryAt)}
                     onClick={() => { if (!loading && now >= retryAt) void sendCode(true); }}>
                     {now < retryAt ? `Resend code in ${Math.ceil((retryAt - now) / 1000)}s` : 'Resend code'}
                 </Button>
                 <Button type="button" onClick={startAgain}>Start again</Button>
             </Box>
-            {feedback}
-            <Typography variant="body2" sx={{ borderTop: `1px solid ${roles.line.hairline}`, pt: 2 }}>Already registered? <TextLink component={Link} to="/login" sx={{ fontWeight: 600 }}>Sign in</TextLink> or <TextLink component={Link} to="/forgot-password" sx={{ fontWeight: 600 }}>reset your password</TextLink>.</Typography>
+            {(failure || notice) && feedback}
+            <Box sx={{ borderTop: `1px solid ${roles.line.hairline}`, pt: 2, display: 'grid', gap: 1 }}>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>No code? Check your email address and spam folder, or start again. Request limits still apply.</Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>Already registered? <TextLink component={Link} to="/login" sx={{ fontWeight: 600 }}>Sign in</TextLink> or <TextLink component={Link} to="/forgot-password" sx={{ fontWeight: 600 }}>reset your password</TextLink>.</Typography>
+            </Box>
         </>}
         {loading && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <CircularProgress size={18} aria-labelledby="register-status" /><Typography id="register-status" variant="body2">{requestingCode ? 'Requesting your code…' : 'Verifying your code…'}</Typography>

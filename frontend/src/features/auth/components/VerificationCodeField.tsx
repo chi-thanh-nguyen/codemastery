@@ -53,6 +53,6 @@ export function VerificationCodeField({ value, onChange, inputRef, error, readOn
                         letterSpacing: 'calc((100cqi + 8px) / 6 - 1ch)', paddingLeft: 'calc(((100cqi + 8px) / 6 - 8px - 1ch) / 2)',
                         '&:focus': { outline: 'none' } } }} />
         </Box>
-        <FormHelperText id="register-code-help" sx={{ mx: 0, mt: 1 }}>Six digits from your latest email.</FormHelperText>
+        <FormHelperText id="register-code-help" sx={{ mx: 0, mt: 1 }}>Codes expire 10 minutes after issue or at the 30-minute registration cutoff. A newly issued code replaces the previous code; resending doesn't extend the cutoff.</FormHelperText>
     </FormControl>;
 }

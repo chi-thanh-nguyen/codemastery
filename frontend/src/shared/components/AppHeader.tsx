@@ -1,4 +1,4 @@
-import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { Box, ButtonBase, ClickAwayListener, Divider, IconButton, Menu, MenuItem, MenuList, Paper, Popper, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
@@ -118,7 +118,7 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
             choose(themeOptions[next].value);
         };
         return <Box data-theme-control="drawer" sx={{ minWidth: 0, containerType: 'inline-size' }}>
-            <Typography id={`${menuId}-label`} component="div" sx={{ mb: 1, color: roles.chrome.muted, fontSize: '0.8125rem', fontWeight: 600 }}>Theme</Typography>
+            <Typography id={`${menuId}-label`} component="div" sx={{ mb: 1, color: roles.text.onChromeMuted, fontSize: '0.8125rem', fontWeight: 600 }}>Theme</Typography>
             {/* At normal text size: a 44 px chrome-raised track, with three equal full-height hit areas. */}
             <Box role="radiogroup" aria-labelledby={`${menuId}-label`} sx={{ display: 'flex', height: 44, borderRadius: `${radius.pill}px`, bgcolor: roles.chrome.raised,
                 // Keep the normal 44 px track. When enlarged text cannot fit three segments, retain the glyphs and
@@ -131,7 +131,7 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                         role="radio" aria-checked={active} aria-describedby={option.value === 'system' ? `${menuId}-system` : undefined} tabIndex={active ? 0 : -1} onClick={() => choose(option.value)}
                         onKeyDown={(event) => onRadioKeyDown(event, index)}
                         sx={{ position: 'relative', zIndex: 0, flex: '1 1 0', minWidth: 0, height: 44, gap: .5, borderRadius: `${radius.pill}px`,
-                            color: active ? roles.control.onChrome.text : roles.chrome.muted, fontSize: '0.8125rem', fontWeight: active ? 600 : 500,
+                            color: active ? roles.control.onChrome.text : roles.text.onChromeMuted, fontSize: '0.8125rem', fontWeight: active ? 600 : 500,
                             // The visible pill is 36 px tall, inset by the 4 px track padding.
                             '&::before': { content: '""', position: 'absolute', zIndex: -1, inset: 4, transition: interactionTransition, borderRadius: `${radius.pill}px`,
                                 bgcolor: active ? roles.control.onChrome.background : 'transparent' },
@@ -194,7 +194,7 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                 onMouseEnter={() => { hovering.current = true; staleHover.current = false; escaped.current = false; }}
                 onMouseLeave={() => { hovering.current = false; staleHover.current = false; }}
                 onBlur={() => { restoredFocus.current = false; escaped.current = false; }}
-                sx={{ flexShrink: 0, width: 44, height: 44, bgcolor: 'transparent', color: roles.chrome.muted,
+                sx={{ flexShrink: 0, width: 44, height: 44, bgcolor: 'transparent', color: roles.text.onChromeMuted,
                     '&:hover': { bgcolor: roles.chrome.raised, color: roles.text.onChrome }, '&.Mui-focusVisible': focusRingOnChrome }}>
                 <PresentationIcon name={selected.icon} sx={{ fontSize: 20 }} />
             </IconButton>
@@ -217,15 +217,19 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                         <Box role="group" aria-label="Theme">
                             {themeOptions.map((option, index) => {
                                 const active = index === checkedIndex;
-                                return <MenuItem key={option.value} component="div" role="menuitemradio" aria-checked={active} aria-describedby={option.value === 'system' ? `${menuId}-system` : undefined} selected={active}
+                                return <Fragment key={option.value}>
+                                {index === 1 && <AccountMenuDivider />}
+                                <MenuItem component="div" role="menuitemradio" aria-checked={active} aria-describedby={option.value === 'system' ? `${menuId}-system` : undefined} selected={active}
                                     onClick={(event) => { choose(option.value); event.currentTarget.focus(); }}
-                                    sx={{ minHeight: 44, color: roles.text.primary }}>
-                                    <PresentationIcon name={option.icon} sx={{ fontSize: 20, color: roles.text.secondary, flexShrink: 0 }} />
+                                    sx={{ minHeight: 44, color: roles.text.primary,
+                                        '&&.Mui-selected': { bgcolor: 'transparent', fontWeight: 600 },
+                                        '&&:hover, &&.Mui-focusVisible, &&.Mui-selected:hover, &&.Mui-selected.Mui-focusVisible': { bgcolor: roles.bg.raisedHover, boxShadow: 'none' } }}>
+                                    <PresentationIcon name={option.icon} sx={{ fontSize: 20, flexShrink: 0 }} />
                                     <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
                                         <Box component="span" sx={{ display: 'block', fontSize: '0.9375rem', fontWeight: 'inherit' }}>{option.label}</Box>
                                     </Box>
                                     {active && <PresentationIcon name="check" sx={{ fontSize: 20, flexShrink: 0 }} />}
-                                </MenuItem>;
+                                </MenuItem></Fragment>;
                             })}
                         </Box>
                     </MenuList>
@@ -447,7 +451,7 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
     } : {};
     return <Box component="header" ref={headerRef} data-sticky-header data-canvas-reach={raised ? '' : undefined} data-reach-for={raised ? selectedNavId : undefined}
         data-reach-x={raised ? reach?.x : undefined}
-        sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: 'common.white', [theme.breakpoints.up('md')]: cut }}>
+        sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: roles.text.onChrome, [theme.breakpoints.up('md')]: cut }}>
         <Box ref={bar} sx={{ position: 'relative', '--cm-mobile-header': { xs: '1', md: '0' }, display: 'flex', alignItems: 'center', gap: { xs: 1, md: denseNavigation ? 1 : 2 },
             height: { xs: presentationTokens.topBarHeightCompact, sm: presentationTokens.topBarHeight }, px: { xs: 1.5, sm: 2.5, md: denseNavigation ? 1.5 : 3 },
             maxWidth: 1600, mx: 'auto', '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome,
@@ -462,7 +466,7 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
                 position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)',
             } } }}>
             {onMenuToggle && <IconButton aria-label="Toggle navigation" aria-expanded={!!menuOpen} onClick={onMenuToggle}
-                sx={{ display: { md: 'none' }, color: 'common.white', '&:hover': { bgcolor: roles.chrome.raised } }}><PresentationIcon name="menu" /></IconButton>}
+                sx={{ display: { md: 'none' }, color: roles.text.onChrome, '&:hover': { bgcolor: roles.chrome.raised } }}><PresentationIcon name="menu" /></IconButton>}
             <Box data-brand-slot sx={{ flex: { xs: '1 1 0', md: '0 1 auto' }, minWidth: 44, display: 'flex',
                 // Range measurement retains the natural text width while this one-pixel box prevents scroll overflow.
                 ...(compactBrand ? { '& [data-wordmark]': { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' } } : {}) }}>
@@ -498,12 +502,12 @@ function TopNavItem({ item, current, iconOnly, onSelect }: { item: NavItem; curr
             onSelect(item.id);
         }}
         sx={{ position: 'relative', height: 44, minWidth: 44, px: iconOnly ? 1.5 : 2, gap: 1, borderRadius: `${radius.pill}px`, fontSize: '0.9375rem', fontWeight: current ? 600 : 500,
-            color: current ? 'common.white' : roles.chrome.muted, whiteSpace: 'nowrap', transition: `background-color ${motion.fast}ms, color ${motion.fast}ms`,
-            '&:hover': { bgcolor: roles.chrome.raised, color: 'common.white' }, '& svg': { fontSize: 20 } }}>
+            color: current ? roles.text.onChrome : roles.text.onChromeMuted, whiteSpace: 'nowrap', transition: `background-color ${motion.fast}ms, color ${motion.fast}ms`,
+            '&:hover': { bgcolor: roles.chrome.raised, color: roles.text.onChrome }, '& svg': { fontSize: 20 } }}>
         {item.icon}
         <Box component="span" data-nav-label className={iconOnly ? 'cm-visually-hidden' : undefined}>{item.label}</Box>
         {item.badge !== undefined && item.badge !== '' && item.badge !== 0 && <Box component="span" data-nav-badge sx={{ minWidth: 20, px: .625, borderRadius: `${radius.pill}px`,
-            bgcolor: roles.brand.badge, color: 'common.white', fontSize: '0.8125rem', fontWeight: 600, lineHeight: '20px', textAlign: 'center' }}>{item.badge}</Box>}
+            bgcolor: roles.brand.badge, color: roles.text.onChrome, fontSize: '0.8125rem', fontWeight: 600, lineHeight: '20px', textAlign: 'center' }}>{item.badge}</Box>}
     </ButtonBase>;
     // Keep the control mounted when measurement changes its presentation, preserving focus.
     return <Tooltip describeChild title={iconOnly ? item.label : ''}>{content}</Tooltip>;
@@ -522,13 +526,13 @@ export function AccountMenu({ userId, displayName, role, renderItems }: AccountM
     return <>
         <ButtonBase data-account-menu aria-haspopup="menu" aria-expanded={!!anchor} aria-label={`Account menu, ${displayName}, ${role}`}
             onClick={(event) => setAnchor(event.currentTarget)}
-            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: { xs: 52, md: 'min-content' }, flexShrink: { xs: 0, md: 1 }, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: 'common.white',
+            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: { xs: 52, md: 'min-content' }, flexShrink: { xs: 0, md: 1 }, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: roles.text.onChrome,
                 '&:hover': { bgcolor: roles.chrome.raised } }}>
             <Monogram name={displayName} userId={userId} />
             <Box sx={{ display: { xs: 'none', md: 'block' }, textAlign: 'left', width: 180, minWidth: 'min-content', maxWidth: 180, flex: '1 1 auto' }}>
                 {/* The role supplies the minimum width; a long name may use the existing ellipsis. */}
                 <Typography component="span" sx={{ display: 'block', width: 0, minWidth: '100%', fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</Typography>
-                <Typography component="span" sx={{ display: 'block', fontSize: '0.8125rem', fontWeight: 500, color: roles.chrome.muted, lineHeight: 1.3, whiteSpace: 'nowrap' }}>{role}</Typography>
+                <Typography component="span" sx={{ display: 'block', fontSize: '0.8125rem', fontWeight: 500, color: roles.text.onChromeMuted, lineHeight: 1.3, whiteSpace: 'nowrap' }}>{role}</Typography>
             </Box>
             <PresentationIcon name="chevron-down" sx={{ fontSize: 18, display: { xs: 'none', md: 'block' } }} />
         </ButtonBase>
@@ -562,10 +566,10 @@ export function HeaderIconButton({ label, icon, badge, onClick, href, current = 
     const button = <Tooltip title={label}>
         <IconButton aria-label={name} aria-current={current ? 'page' : undefined} onClick={onClick} {...(href ? { component: 'a', href } : {})}
             sx={{ position: 'relative', flexShrink: 0, gridArea: 'utility', justifySelf: 'center',
-                color: 'common.white', bgcolor: current ? roles.chrome.raised : undefined, '&:hover': { bgcolor: roles.chrome.raised } }}>
+                color: roles.text.onChrome, bgcolor: current ? roles.chrome.raised : undefined, '&:hover': { bgcolor: roles.chrome.raised } }}>
             <PresentationIcon name={icon} sx={wideBadge ? { fontSize: 20 } : undefined} />
             {!!badge && !wideBadge && <Box component="span" aria-hidden sx={{ position: 'absolute', top: 0, right: 0, minWidth: 20, height: 20, px: .5, borderRadius: `${radius.pill}px`,
-                bgcolor: roles.brand.badge, color: 'common.white', fontSize: '0.8125rem', fontWeight: 600, lineHeight: '20px', textAlign: 'center', border: `2px solid ${roles.bg.frame}`, boxSizing: 'content-box' }}>{badge}</Box>}
+                bgcolor: roles.brand.badge, color: roles.text.onChrome, fontSize: '0.8125rem', fontWeight: 600, lineHeight: '20px', textAlign: 'center', border: `2px solid ${roles.bg.frame}`, boxSizing: 'content-box' }}>{badge}</Box>}
         </IconButton>
     </Tooltip>;
     // Keep the anchor's ancestry stable when an asynchronous count crosses the badge threshold.
@@ -574,7 +578,7 @@ export function HeaderIconButton({ label, icon, badge, onClick, href, current = 
         {/* Above the glyph, inside reserved horizontal space and the compact bar's height.
             Pointer transparency supplements containment; it is not the overlap fix. */}
         {wideBadge && <Box component="span" aria-hidden sx={{ gridArea: 'utility', alignSelf: 'start', justifySelf: 'end', transform: 'translateY(-8px)', pointerEvents: 'none',
-            minWidth: 20, px: .5, borderRadius: `${radius.pill}px`, bgcolor: roles.brand.badge, color: 'common.white',
+            minWidth: 20, px: .5, borderRadius: `${radius.pill}px`, bgcolor: roles.brand.badge, color: roles.text.onChrome,
             fontSize: '0.8125rem', fontWeight: 600, lineHeight: '16px', whiteSpace: 'nowrap', border: `2px solid ${roles.bg.frame}` }}>{badge}</Box>}
     </Box>;
 }

@@ -131,7 +131,7 @@ export function SessionNavigation() {
         </MenuItem>,
     ]} />;
     return <>
-        <Button component={Link} to="/login" variant="text" color="inherit" size="small" sx={{ color: 'common.white' }}>Sign in</Button>
+        <Button component={Link} to="/login" variant="text" color="inherit" size="small" sx={{ color: roles.text.onChrome }}>Sign in</Button>
         {/* Below 900 px "Create account" lives in the navigation drawer so the bar never overflows at large text sizes. */}
         <Button component={Link} to="/register" variant="contained" color="onChrome" size="small" sx={{ display: { xs: 'none', md: 'inline-flex' } }}>Create account</Button>
     </>;

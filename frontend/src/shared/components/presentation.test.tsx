@@ -3,7 +3,7 @@ import { act, startTransition, StrictMode, Suspense, useLayoutEffect, useState }
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { Button, ThemeProvider } from '@mui/material';
+import { Button, MenuItem, MenuList, ThemeProvider } from '@mui/material';
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { appTheme, identityPalette, identitySlots, identitySlot, applyThemeScheme, brandFontStack, codeFontStack, color, control, fontStack, isThemePreference, pathLine, presentationTokens, readStoredThemePreference, readSystemScheme, resolveThemeScheme, shadow, themeAnnouncement, themeButtonLabel, themeRoles, ThemePreferenceContext, writeStoredThemePreference } from '../../app/theme/theme';
 import type { ThemePreference } from '../../app/theme/theme';
@@ -43,6 +43,7 @@ function flattenRoles(value: object, prefix = ''): Record<string, string> {
 }
 const lightRoleValues = flattenRoles(themeRoles.light);
 function resolveRoleColor(value: string) {
+    if (value.startsWith('var(--cm-link-foreground, ')) value = value.slice('var(--cm-link-foreground, '.length, -1);
     const token = value.match(/^var\(--mui-palette-roles-([^)]+)\)$/)?.[1];
     const hex = token ? lightRoleValues[token] : value === 'var(--mui-palette-common-white)' ? '#FFFFFF' : undefined;
     if (!hex || !/^#[\da-f]{6}$/i.test(hex)) return value;
@@ -527,7 +528,7 @@ describe('Lit Path design-system primitives', () => {
         expect(courseLanguage({ title: 'Pythonic patterns' })).toBeNull();
         expect(courseLanguage({ title: 'Course 01', description: 'Practice course number 1 for catalogue paging.' })).toBeNull();
     });
-    it('shows every course mark on one neutral container: the official logo, otherwise a Deep Logo Blue code glyph; never letters, ink or a gradient', async () => {
+    it('shows every course mark on one neutral container: approved artwork, otherwise one Deep Logo Blue programming glyph; no per-course initials, ink or gradient', async () => {
         await render(<><CourseTile title="Python Fundamentals" description="Variables and loops." href="#" onOpen={() => undefined} />
             <CourseTile title="Introduction to Programming" description="Demo course for the Interim catalogue" href="#" onOpen={() => undefined} /></>);
         const [python, generic] = host.querySelectorAll<HTMLElement>('[data-course-mark]');
@@ -577,7 +578,7 @@ describe('Lit Path design-system primitives', () => {
         expect(host.innerHTML).not.toContain(id);
     });
     it('sizes each logo optically: the visible artwork fills its own share of the container, centred, unstretched', async () => {
-        await render(<><CourseMark title="Python Fundamentals" /><CourseMark title="TypeScript Basics" /><CourseMark title="Python Fundamentals" size={32} /></>);
+        await render(<><CourseMark title="Python Fundamentals" /><CourseMark title="TypeScript Basics" /><CourseMark title="Python Fundamentals" size={32} /><CourseMark title="C Programming" /><CourseMark title="C++ Fundamentals" size={32} /></>);
         for (const mark of host.querySelectorAll<HTMLElement>('[data-course-mark]')) {
             const spec = COURSE_LOGOS[mark.dataset.courseMark as keyof typeof COURSE_LOGOS];
             const size = parseFloat(getComputedStyle(mark).width), img = mark.querySelector('img')!, style = getComputedStyle(img);
@@ -658,6 +659,10 @@ describe('Lit Path design-system primitives', () => {
         const system = group.querySelector('[role="menuitemradio"]')!;
         expect(document.getElementById(system.getAttribute('aria-describedby')!)?.textContent).toBe('Follows your device. Currently Dark.');
         expect(menu.textContent).not.toContain('Matches your device');
+        expect(group.querySelectorAll('hr')).toHaveLength(1);
+        expect(group.querySelector('hr')?.previousElementSibling?.textContent).toBe('System');
+        expect(group.querySelector('hr')?.nextElementSibling?.textContent).toBe('Light');
+        expect(group.querySelector('hr')?.hasAttribute('tabindex')).toBe(false);
         // The chosen item gets focus on opening; the page behind is not hidden from assistive technology.
         expect(document.activeElement?.textContent).toContain('System');
         expect(host.closest('[aria-hidden="true"]')).toBeNull();
@@ -676,6 +681,7 @@ describe('Lit Path design-system primitives', () => {
         await key(document.activeElement!, 'ArrowDown'); // wraps back to System
         expect(document.activeElement).toBe(items()[0]);
         await key(document.activeElement!, 'End'); expect(document.activeElement).toBe(items()[2]);
+        await key(document.activeElement!, 's'); expect(document.activeElement).toBe(items()[0]);
         await key(document.activeElement!, 'Home'); expect(document.activeElement).toBe(items()[0]);
         await key(document.activeElement!, 'ArrowDown');
         await key(document.activeElement!, 'Enter');
@@ -1286,24 +1292,28 @@ describe('Menu item states (D13-4) as rendered by the shared MuiMenuItem overrid
             expect(hoveredValue(item, 'min-height')).toBe('44px');
         }
     });
-    it('a hovered item never takes the selected fill; selected + hover keeps it and adds the ring; keyboard focus adds the 2 px ring on the item\'s own fill', async () => {
-        await render(<ThemeControl />);
+    it('Theme uses neutral hover/focus while general menu selection keeps its fill and ring', async () => {
+        await render(<><ThemeControl /><MenuList><MenuItem selected data-general-menu>General selection</MenuItem></MenuList></>);
         await click(host.querySelector('button[aria-haspopup="menu"]'));
         const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
         const [system, light] = items(); // System is selected (the test provider's preference)
         expect(system.getAttribute('aria-checked')).toBe('true');
-        // At rest: only the selected item is filled.
-        expect(styleColor(system, 'background-color')).toBe(SELECTED);
+        // Theme selection is expressed by weight and check, without a blue wash.
+        expect(styleColor(system, 'background-color')).toBe('rgba(0, 0, 0, 0)');
         expect(getComputedStyle(system).fontWeight).toBe('600');
         expect(styleColor(light, 'background-color')).not.toBe(SELECTED);
-        // Hover: the unselected item takes bg.raised-hover, never bg.selected; the selected one keeps its fill and gains the ring.
+        // Theme hover uses one neutral surface; general selected menus retain D13-4.
         expect(resolveRoleColor(hoveredValue(light, 'background-color'))).toBe(HOVER);
-        expect(resolveRoleColor(hoveredValue(system, 'background-color'))).toBe(SELECTED);
-        expect(hoveredValue(system, 'box-shadow')).toMatch(/^inset 0 0 0 1px var\(--mui-palette-roles-line-strong\)$/);
+        expect(resolveRoleColor(hoveredValue(system, 'background-color'))).toBe(HOVER);
+        expect(hoveredValue(system, 'box-shadow')).toBe('none');
+        const general = host.querySelector('[data-general-menu]')!;
+        expect(styleColor(general, 'background-color')).toBe(SELECTED);
+        expect(resolveRoleColor(hoveredValue(general, 'background-color'))).toBe(SELECTED);
+        expect(hoveredValue(general, 'box-shadow')).toMatch(/^inset 0 0 0 1px var\(--mui-palette-roles-line-strong\)$/);
         expect(hoveredValue(light, 'box-shadow')).not.toMatch(/inset/);
-        // Keyboard focus on the selected item (the menu opens with focus on it): bg.selected with the 2 px focus ring.
+        // Keyboard focus opens on the selected item, with the neutral surface and 2 px ring.
         expect(document.activeElement).toBe(system);
-        expect(resolveRoleColor(hoveredValue(system, 'background-color', true))).toBe(SELECTED);
+        expect(resolveRoleColor(hoveredValue(system, 'background-color', true))).toBe(HOVER);
         expect(hoveredValue(system, 'outline', true)).toMatch(/^2px solid/);
         // An unselected item in the keyboard-focus state: bg.raised-hover (not bg.selected) and the same ring.
         expect(resolveRoleColor(hoveredValue(light, 'background-color', true))).toBe(HOVER);
