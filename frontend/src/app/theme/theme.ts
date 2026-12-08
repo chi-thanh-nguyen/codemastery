@@ -732,16 +732,16 @@ export const appTheme = createTheme({
             defaultProps: { variant: 'standard' },
             styleOverrides: {
                 root: { borderRadius: radius.md, padding: '12px 16px', fontSize: '0.9375rem', lineHeight: 1.5, color: roles.text.primary, alignItems: 'flex-start',
+                    '& .MuiAlert-icon': { color: 'inherit' },
                     // Programmatic summary focus announces static feedback. Its actions keep their own rings.
                     '&[tabindex="-1"]:focus': { outline: 'none' },
                     variants: [
-                        { props: { severity: 'success' }, style: { backgroundColor: tones.mint.tint, '& .MuiAlert-icon': { color: tones.mint.strong } } },
-                        { props: { severity: 'warning' }, style: { backgroundColor: tones.butter.tint, '& .MuiAlert-icon': { color: tones.butter.strong } } },
-                        { props: { severity: 'error' }, style: { backgroundColor: tones.rose.tint, '& .MuiAlert-icon': { color: tones.rose.strong } } },
-                        // Information glyphs use the sky text step (brand-700 in light, brand-300 in dark), as before.
-                        { props: { severity: 'info' }, style: { backgroundColor: tones.sky.tint, '& .MuiAlert-icon': { color: tones.sky.text } } },
+                        { props: { severity: 'success' }, style: { backgroundColor: tones.mint.tint } },
+                        { props: { severity: 'warning' }, style: { backgroundColor: tones.butter.tint } },
+                        { props: { severity: 'error' }, style: { backgroundColor: tones.rose.tint } },
+                        { props: { severity: 'info' }, style: { backgroundColor: tones.sky.tint } },
                     ] },
-                icon: { padding: '2px 0', marginRight: 12, opacity: 1 },
+                icon: { padding: '2px 0', marginRight: 12, opacity: 1, color: 'inherit' },
                 message: { padding: '2px 0', overflowWrap: 'anywhere' },
                 action: { paddingTop: 0, marginRight: -4, alignItems: 'center' },
             },

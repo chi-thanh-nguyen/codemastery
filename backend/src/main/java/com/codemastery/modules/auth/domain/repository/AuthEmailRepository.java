@@ -11,7 +11,8 @@ public interface AuthEmailRepository {
     int activeChallenges(String email, Instant now);
     void insert(Challenge challenge);
     void reissue(byte[] handle, byte[] code, Instant issued, Instant expires);
-    void fail(byte[] handle);
+    /** One bounded statement for every well-shaped proof; only an eligible email-bound challenge spends an allowance. */
+    boolean recordVerificationAttempt(byte[] handle, String email, Instant now, byte[] limitKey, Instant window, boolean matches);
     void consumeEmail(String email);
     boolean admit(byte[] key, Instant window, int limit);
     boolean reserve(LocalDate day, boolean recovery, int daily, int monthly, int reserveDay, int reserveMonth);

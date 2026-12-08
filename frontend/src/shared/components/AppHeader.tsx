@@ -202,8 +202,12 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
         {status}
         {/* A non-modal popup: the rest of the page (and the Focus bar's attempt) stays exposed and unchanged. */}
         {/* role="presentation" replaces the Popper's default role="tooltip", which would wrap the menu. */}
-        <Popper open={open} anchorEl={button.current} placement="bottom-start" role="presentation" sx={{ zIndex: 'modal' }}
-            modifiers={[{ name: 'offset', options: { offset: [0, 8] } }, { name: 'preventOverflow', options: { padding: 8 } }]}>
+        <Popper open={open} anchorEl={button.current} placement="bottom-end" role="presentation" sx={{ zIndex: 'modal' }}
+            popperOptions={{ strategy: 'fixed' }}
+            modifiers={[{ name: 'offset', options: { offset: [0, 8] } }, { name: 'preventOverflow', options: { padding: 8 } },
+                // A sticky trigger uses viewport coordinates. Avoid a transformed absolute layer that must
+                // counter-scroll after paint (especially in WebKit); the body portal escapes header masks.
+                { name: 'computeStyles', options: { adaptive: false, gpuAcceleration: false } }]}>
             <ClickAwayListener onClickAway={(event) => { if (!button.current?.contains(event.target as Node)) close(false); }}>
                 <Paper sx={{ width: 240, maxWidth: 'calc(100vw - 16px)', boxSizing: 'border-box', p: 1, bgcolor: roles.bg.raised, color: roles.text.primary,
                     borderRadius: `${radius.lg}px`, boxShadow: `${shadow.raised}, inset 0 0 0 1px ${roles.line.floating}` }}>

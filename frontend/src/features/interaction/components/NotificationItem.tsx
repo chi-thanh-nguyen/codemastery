@@ -63,13 +63,14 @@ export function NotificationItem({ notification, onMarkRead, pending = false, hr
     const category = notificationPresentation(notification.type), tone = tones[category.tone];
     const label = notification.destination ? destinationLabels[notification.destination.kind] : 'Open notification';
     return <Box data-notification-type={notification.type ?? 'legacy'} data-notification-read={String(notification.read)} sx={{ display:'grid', gridTemplateColumns:'40px minmax(0, 1fr)',
-        alignItems:'start', gap:2, px:{xs:2,sm:3}, py:2.5 }}>
+        alignItems:'start', gap:2, px:{xs:2,sm:3}, py:2.5,
+        bgcolor: notification.read ? roles.bg.surface : roles.bg.fill }}>
         <Box aria-hidden data-notification-icon sx={{ width:40, height:40, borderRadius:'50%', bgcolor:tone.tint, color:tone.strong,
             display:'grid', placeItems:'center' }}><PresentationIcon name={category.icon} sx={{fontSize:20}} /></Box>
         <Box sx={{ minWidth:0 }}>
             <Box sx={{ display:'flex', flexWrap:'wrap', alignItems:'center', gap:1, mb:.75 }}>
-                <Typography component="h3" sx={{ fontSize:'.9375rem', fontWeight:600 }}>{category.label}</Typography>
-                {!notification.read && <Box component="span" sx={{ typography:'caption', px:1, py:.25, borderRadius:`${radius.pill}px`, border:`1px solid ${roles.line.strong}`, color:roles.text.secondary }}>Unread</Box>}
+                <Typography component="h3" sx={{ fontSize:'.9375rem', fontWeight:notification.read ? 500 : 600, color:notification.read ? roles.text.strongSecondary : roles.text.primary }}>{category.label}</Typography>
+                {!notification.read && <Box component="span" sx={{ typography:'caption', fontWeight:600, px:1, py:.25, borderRadius:`${radius.pill}px`, bgcolor:roles.bg.surface, color:roles.text.primary }}>Unread</Box>}
             </Box>
             <Typography component="p" data-notification-message sx={{ m:0, fontWeight:400, whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}>{notification.message}</Typography>
             <Box sx={{ display:'flex', flexWrap:'wrap', alignItems:'center', columnGap:1, mt:1, color:roles.text.secondary }}>

@@ -138,6 +138,18 @@ describe('PR344 explicit guidance groups', () => {
         expect(button('Next entry').getAttribute('aria-disabled')).toBe('true');
         await click(button('Previous entry')); expect(host.textContent).toContain('Reason b');
     });
+    it('keeps event time in the header, prioritizes the unchanged resource title and omits only duplicate context', async () => {
+        const time='2026-12-09T08:00:00Z';
+        await render(<GuidanceStack entries={[{...row('a'),title:'Exact resource title',context:'Course context',meta:'Due Dec 9, 8:00 AM',dateTime:time}]} />);
+        const card=host.querySelector('[data-guidance-entry]')!;
+        expect(card.querySelector('[data-guidance-header] time')?.getAttribute('datetime')).toBe(time);
+        expect(card.querySelector('[data-guidance-body] time')).toBeNull();
+        expect(card.querySelector('[data-guidance-title]')?.textContent).toBe('Exact resource title');
+        expect(card.querySelector('[data-guidance-body]')?.textContent).toContain('Course context');
+        await render(<GuidanceStack entries={[{...row('a'),title:'Exact resource title',context:'Exact resource title'}]} />);
+        expect(host.querySelector('[data-guidance-body]')?.textContent?.match(/Exact resource title/g)).toHaveLength(1);
+        expect(host.querySelector('time')).toBeNull();
+    });
     it('never groups by color alone, moves entries across intervening families, or collapses warnings', async () => {
         await render(<GuidanceStack entries={[row('a'), row('b', 'Readiness'), row('c', 'Readiness', 'butter'), row('d'), { ...row('e'), group: undefined }]} />);
         expect(host.querySelectorAll('[data-guidance-surface]')).toHaveLength(5);

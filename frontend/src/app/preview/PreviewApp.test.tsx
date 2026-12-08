@@ -79,6 +79,14 @@ async function waitUntil(done: () => boolean, what: string, timeoutMs = 3000) {
 async function settle(ms: number) { await act(async () => { vi.advanceTimersByTime(ms); }); }
 
 describe('isolated design preview', () => {
+    it('keeps Teaching attention course-led while preserving its sample task context', async () => {
+        await mount('?screen=teaching');
+        expect([...host.querySelectorAll('[data-guidance-title]')].map(node => node.textContent)).toEqual(Array(3).fill('Introduction to Programming'));
+        expect(host.textContent).toContain('Trace and fix three short programs');
+        expect(host.textContent).toContain('For Loops');
+        expect(host.textContent).toContain('Can I change the list while looping over it?');
+        expect(fetcher).not.toHaveBeenCalled();
+    });
     it('persists an explicit global preference and keeps it active when storage writes fail', async () => {
         await mountGlobalShell();
         const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Theme: System (currently Light)"]')!;

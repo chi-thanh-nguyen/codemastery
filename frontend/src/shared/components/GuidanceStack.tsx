@@ -17,6 +17,10 @@ export interface GuidanceEntryData {
     icon: PresentationIconName;
     type: string;
     meta?: string;
+    /** Header event time only. A deadline's meta is explicitly prefixed with "Due". */
+    dateTime?: string;
+    title?: string;
+    context?: string;
     body: ReactNode;
     action?: GuidanceAction;
 }
@@ -183,13 +187,16 @@ export function GuidanceEntry({ entry, component = 'li', contentId }: {
     const tone = tones[entry.tone];
     return <Box component={component} data-guidance-entry={entry.id} data-card={entry.action ? 'guidance-action' : 'guidance-info'} data-guidance-tone={entry.tone} data-guidance-surface={entry.tone} data-guidance-intensity="tint" sx={{ ...cardHoverSx(!!entry.action, motionPolicy), bgcolor: tone.tint, borderRadius: `${radius.lg}px`, p: 2, minWidth: 0 }}>
         <Box id={contentId} data-guidance-content={contentId ? true : undefined} tabIndex={contentId ? -1 : undefined} sx={{ minWidth: 0 }}>
-        {/* A long meta (a course title) wraps to its own line instead of squeezing the type label. */}
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.25, rowGap: .25, px: .5, mb: 1.5, minHeight: 28 }}>
-            <PresentationIcon name={entry.icon} sx={{ fontSize: 20, color: tone.strong }} />
-            <Typography component="span" sx={{ fontWeight: 600, fontSize: '0.9375rem', flex: '1 0 auto', maxWidth: 'calc(100% - 30px)', overflowWrap: 'anywhere' }}>{entry.type}</Typography>
-            {entry.meta && <Typography component="span" sx={{ fontSize: '0.8125rem', fontWeight: 500, color: roles.text.strongSecondary, ml: 'auto', maxWidth: '100%', overflowWrap: 'anywhere' }}>{entry.meta}</Typography>}
+        <Box data-guidance-header sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, rowGap: .5, px: .5, mb: 1.5, minHeight: 28 }}>
+            <PresentationIcon name={entry.icon} sx={{ fontSize: 20, color: 'inherit', flexShrink: 0 }} />
+            <Typography component="span" sx={{ fontWeight: 600, fontSize: '0.9375rem', flex: '1 1 auto', maxWidth: 'calc(100% - 28px)', overflowWrap: 'anywhere' }}>{entry.type}</Typography>
+            {entry.meta && <Typography component={entry.dateTime ? 'time' : 'span'} dateTime={entry.dateTime} sx={{ fontSize: '0.8125rem', fontWeight: 500, color: roles.text.strongSecondary, ml: 'auto', maxWidth: '100%', overflowWrap: 'anywhere' }}>{entry.meta}</Typography>}
         </Box>
-        <Box data-guidance-body sx={{ bgcolor: tone.soft, borderRadius: `${radius.md}px`, px: 2, py: 1.75, overflowWrap: 'anywhere', '& p': { m: 0 } }}>{entry.body}</Box>
+        <Box data-guidance-body sx={{ bgcolor: tone.soft, borderRadius: `${radius.md}px`, px: 2, py: 1.75, overflowWrap: 'anywhere', display: 'grid', gap: 1 }}>
+            {entry.title && <Typography data-guidance-title sx={{ fontSize: '1.125rem', fontWeight: 600, lineHeight: 1.35 }}>{entry.title}</Typography>}
+            {entry.context && entry.context !== entry.title && <Typography variant="caption" sx={{ color: roles.text.strongSecondary }}>{entry.context}</Typography>}
+            {entry.body != null && <Box sx={{ display: 'grid', gap: 1, fontSize: '.9375rem', color: roles.text.strongSecondary, '& > p': { m: 0 } }}>{entry.body}</Box>}
+        </Box>
         {entry.action && <ButtonBase key={entry.id} data-guidance-action component="a" href={entry.action.href ?? '#'}
             onClick={(event: MouseEvent) => {
                 const action = entry.action;

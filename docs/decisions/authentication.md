@@ -77,6 +77,34 @@ integration, activation, deployment and residual-risk acceptance remain separate
   provider usage before reopening admission; migration/restore alone proves none
   of those operational conditions.
 
+### Registration verification work — 9 December 2026
+
+**AUTH-EMAIL-VERIFY-2026-12-09-r1 — bounded Leader-delegated decision for
+[PR #359](https://github.com/chi-thanh-nguyen/codemastery/pull/359).** The explicit
+F01–F15 instruction authorizes this defensive refinement of AUTH-EMAIL r1’s
+verification work and the synchronized S2 presentation. It changes no public
+payload, response, proof predicate, schema, quota, expiry or session contract.
+
+Every well-shaped proof computes its HMAC and compares fixed-length digests,
+including unknown/foreign proofs. After the email advisory lock, use one challenge
+read and one conditional admission/failure statement for unknown, foreign,
+expired, exhausted and wrong proofs. Only an eligible, email-bound challenge
+spends the existing ten/hour allowance; a wrong eligible attempt commits its
+failure before the generic refusal. Unknown inputs create no counter or challenge
+row, and foreign/expired/exhausted proofs spend no other challenge’s allowance.
+Account creation/consumption remain atomic and BCrypt remains behind valid proof.
+No dummy BCrypt, artificial delay, extra global mutex or padding write is added.
+Database/cache/scheduler effects can still vary; this is bounded work equalization,
+not a constant-latency or production exploitability guarantee.
+
+Request/resend 202 acknowledges best-effort work only: it establishes neither
+challenge persistence, code replacement nor delivery. The UI retains the entered
+code, treats `retryAfterSeconds` as a request delay, offers the same sign-in/reset
+and start-again recovery to everyone, and never infers authoritative expiry or
+account existence. [DESIGN.md S2](../../DESIGN.md#s2-sign-in-create-account-and-recovery)
+owns presentation. AUTH-EMAIL r1’s queue bounds, secure randomness, budgets/recovery
+reserves, no automatic replay and operational/independent acceptance gates remain.
+
 ### Transactional email presentation — 8 December 2026
 
 **AUTH-EMAIL-PRESENTATION-2026-12-08-r1 — bounded Leader-delegated decision.**

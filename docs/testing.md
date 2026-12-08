@@ -724,6 +724,24 @@ other classes keep their original database. Teardown settles every registration
 worker after prior queued tasks, or quarantines and proves termination before any
 fixture deletion, including when mailbox waiting fails.
 
+PR #359 verification regressions retain those isolation boundaries. Exercise
+unknown, foreign, expired, exhausted and wrong proofs without allocating arbitrary
+counter rows or spending another challenge’s allowance. Compare public request,
+resend, invalid-proof and login responses across synthetic account populations;
+hold recovery work in a test-owned queue before any delivery. Bounded timing
+samples are diagnostics without pass/fail latency thresholds: interleave cases,
+exclude fixture setup, retain generic responses and report environment limits.
+They do not establish production exploitability or constant latency.
+
+From `frontend/`, `npm run test:browser -- --pr344 --case PR359 --engine chromium,webkit`
+selects the focused verification-field, Guidance, inbox and Theme regressions in
+the existing harness. Check native value/selection and explicit submission,
+retained OTP on resend, three themes, narrow widths/enlarged text, header event
+times, unchanged resource titles, neutral unread hierarchy and popup geometry
+during actual scroll events. The existing `--case 'PR343 aside'` scenarios cover
+bounded scrolling and history restoration. Inspect captures as well as geometry;
+WebKit is not direct Safari, OS AutoFill, assistive-technology or device acceptance.
+
 `infrastructure/testing/auth-email/` supplies a lifecycle-owned SMTP sink that
 requires STARTTLS and AUTH, with per-run synthetic credentials and certificates.
 Its mailbox decodes the actual `text/plain` MIME body (including charset and

@@ -160,9 +160,9 @@ describe('CT01 input predicates through FE03 boundaries', () => {
         const resend = () => [...host.querySelectorAll('button')].find(button => button.textContent?.startsWith('Resend code'))!;
         vi.setSystemTime(Date.now() + offset);
         await act(async () => vi.advanceTimersByTime(1000));
-        expect(resend().disabled).toBe(true);
+        expect(resend().getAttribute('aria-disabled')).toBe('true');
         await act(async () => vi.advanceTimersByTime(59_000));
-        expect(resend().disabled).toBe(false); expect(fetcher).toHaveBeenCalledTimes(1);
+        expect(resend().getAttribute('aria-disabled')).toBeNull(); expect(fetcher).toHaveBeenCalledTimes(1);
     });
     it('registration whitelists payload, trims name, expects 201 and never authenticates', async () => {
         await mount(<RegisterPage />); await fillRegister(); await enterCode(); fetcher.mockResolvedValueOnce(json(user(), 201)); await submit();
@@ -191,6 +191,74 @@ describe('CT01 input predicates through FE03 boundaries', () => {
     });
 });
 describe('registration OTP lifecycle', () => {
+    it('retains keyboard focus and guards duplicate resends throughout pending work and the request delay', async () => {
+        await mount(<RegisterPage />); await fillRegister(); await enterCode();
+        await act(async () => vi.advanceTimersByTime(60_000));
+        const resend=[...host.querySelectorAll('button')].find(b=>b.textContent==='Resend code')!;
+        await act(async () => resend.focus());
+        const work=deferred();fetcher.mockReturnValueOnce(work.promise);
+        await act(async () => resend.click());
+        expect(document.activeElement).toBe(resend);expect(resend.getAttribute('aria-disabled')).toBe('true');
+        await act(async () => resend.click());expect(fetcher).toHaveBeenCalledTimes(2);
+        await act(async () => work.resolve(json({message:registrationEmailMessage,challenge:payload.challenge,retryAfterSeconds:60},202)));
+        expect(document.activeElement).toBe(resend);expect(resend.getAttribute('aria-disabled')).toBe('true');
+    });
+    it('presents one native six-position field and truthful email context with recovery for every acknowledgement', async () => {
+        await mount(<RegisterPage />); await fillRegister(); await enterCode();
+        expect(host.querySelector('h1')?.textContent).toBe('Verify your email');
+        expect(host.textContent).toContain('learner@example.com');
+        expect(host.querySelectorAll('[data-verification-code] input')).toHaveLength(1);
+        expect(host.querySelectorAll('[data-verification-code] [aria-hidden="true"] > div')).toHaveLength(6);
+        const input=host.querySelector<HTMLInputElement>('[name="code"]')!;
+        expect(input.autocomplete).toBe('one-time-code'); expect(input.inputMode).toBe('numeric');
+        expect(input.maxLength).toBe(6); expect(input.type).toBe('text');
+        expect(host.querySelectorAll('[role="alert"]')).toHaveLength(0);
+        expect(host.querySelector('a[href="/forgot-password"]')?.textContent).toBe('reset your password');
+        await change('code','000042'); expect(input.value).toBe('000042');
+        expect(fetcher).toHaveBeenCalledTimes(1); // Filling six digits never submits automatically.
+        await act(async () => vi.advanceTimersByTime(31*60_000));
+        expect(host.querySelector('h1')?.textContent).toBe('Verify your email'); // No locally invented expiry state.
+        await act(async () => [...host.querySelectorAll('button')].find(b=>b.textContent==='Start again')!.click());
+        expect(host.querySelector('h1')?.textContent).toBe('Create account');
+        expect(host.querySelector<HTMLInputElement>('[name="password"]')!.value).toBe('');
+        expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+    it('clears only code-owned feedback on editing and keeps unrelated unknown-outcome feedback', async () => {
+        await mount(<RegisterPage />); await fillRegister(); await enterCode();
+        const detail='Verification code is invalid or expired. Request a new code if needed.';
+        fetcher.mockResolvedValueOnce(json({type:'about:blank',title:'Bad Request',status:400,detail,instance:'/api/auth/register'},400,'application/problem+json'));
+        await submit(); expect(host.querySelector('[name="code"]')?.getAttribute('aria-invalid')).toBe('true');
+        await change('code','000042'); expect(host.querySelector('[role="alert"]')).toBeNull();
+        fetcher.mockRejectedValueOnce(new TypeError('private transport failure')); await submit();
+        const message=host.querySelector('[role="alert"]')?.textContent;
+        await change('code','000043'); expect(host.querySelector('[role="alert"]')?.textContent).toBe(message);
+        expect(message).toContain('Account creation may have finished.');
+    });
+    it('retains the entered code on failed and acknowledged resends without claiming delivery', async () => {
+        await mount(<RegisterPage />); await fillRegister(); await enterCode();
+        await act(async () => vi.advanceTimersByTime(60_000));
+        const resend=[...host.querySelectorAll('button')].find(b=>b.textContent==='Resend code')!;
+        fetcher.mockRejectedValueOnce(new TypeError('private')); await act(async () => resend.click());
+        expect(host.querySelector<HTMLInputElement>('[name="code"]')!.value).toBe(payload.code);
+        expect(resend.getAttribute('aria-disabled')).toBeNull();
+        fetcher.mockResolvedValueOnce(json({message:registrationEmailMessage,challenge:payload.challenge,retryAfterSeconds:60},202));
+        await act(async () => resend.click());
+        expect(host.querySelector<HTMLInputElement>('[name="code"]')!.value).toBe(payload.code);
+        expect(host.textContent).toContain("Delivery isn't confirmed.");
+        expect(resend.getAttribute('aria-disabled')).toBe('true'); expect(fetcher).toHaveBeenCalledTimes(3);
+    });
+    it.each(['request','resend','verify'])('maps the safe unavailable response for %s without exposing diagnostics', async operation => {
+        await mount(<RegisterPage />); await fillRegister();
+        if(operation!=='request') await enterCode();
+        const path=operation==='request'?'registration-email-requests':operation==='resend'?'registration-email-resends':'register';
+        fetcher.mockResolvedValueOnce(json({type:'about:blank',title:'Service Unavailable',status:503,detail:'PRIVATE CONFIGURATION',instance:`/api/auth/${path}`},503,'application/problem+json'));
+        if(operation==='resend') {
+            await act(async () => vi.advanceTimersByTime(60_000));
+            await act(async () => [...host.querySelectorAll('button')].find(b=>b.textContent==='Resend code')!.click());
+        } else await submit();
+        expect(host.textContent).toContain('Account registration is temporarily unavailable. Try again later.');
+        expect(host.innerHTML).not.toContain('PRIVATE CONFIGURATION');
+    });
     it.each(['request', 'resend'])('does not steal relinquished focus after a successful %s', async kind => {
         await mount(<RegisterPage />); await fillRegister();
         if (kind === 'resend') { await enterCode(); await act(async () => vi.advanceTimersByTime(60_000)); }
@@ -225,18 +293,18 @@ describe('registration OTP lifecycle', () => {
         expect(localStorage.length).toBe(0); expect(sessionStorage.length).toBe(0);
         await change('code', '123'); await submit(); expect(fetcher).toHaveBeenCalledTimes(1);
         const resend = Array.from(host.querySelectorAll('button')).find(button => button.textContent?.startsWith('Resend code'))!;
-        expect(resend.disabled).toBe(true);
-        await act(async () => vi.advanceTimersByTime(60_000)); expect(resend.disabled).toBe(false);
+        expect(resend.getAttribute('aria-disabled')).toBe('true');
+        await act(async () => vi.advanceTimersByTime(60_000)); expect(resend.getAttribute('aria-disabled')).toBeNull();
         fetcher.mockResolvedValueOnce(json({ message: registrationEmailMessage, challenge: payload.challenge, retryAfterSeconds: 60 }, 202));
         await act(async () => resend.click()); expect(fetcher).toHaveBeenCalledTimes(2);
         expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ email: 'learner@example.com', challenge: payload.challenge });
-        expect(host.querySelector<HTMLInputElement>('[name="code"]')!.value).toBe('');
+        expect(host.querySelector<HTMLInputElement>('[name="code"]')!.value).toBe('123');
     });
     it('cancels a pending create without publishing a late success or claiming rollback', async () => {
         await mount(<RegisterPage />); await fillRegister(); await enterCode();
         const work=deferred(); fetcher.mockReturnValueOnce(work.promise); await submit();
         const signal=fetcher.mock.calls[1][1].signal;
-        await act(async () => Array.from(host.querySelectorAll('button')).find(button => button.textContent==='Change details')!.click());
+        await act(async () => Array.from(host.querySelectorAll('button')).find(button => button.textContent==='Start again')!.click());
         expect(signal.aborted).toBe(true); expect(host.textContent).toContain('Account creation may have finished.');
         expect(host.querySelector<HTMLInputElement>('[name="password"]')!.value).toBe('');
         await act(async () => work.resolve(json(user(),201)));
@@ -438,7 +506,7 @@ describe('real Auth UI observable states', () => {
     it('discards an old registration conflict after changing details and replacing the email', async () => {
         await mount(<RegisterPage />); await fillRegister(); await enterCode();
         const work = deferred(); fetcher.mockReturnValueOnce(work.promise); await submit();
-        await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Change details')!.click());
+        await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Start again')!.click());
         await change('email', 'replacement@example.test');
         await act(async () => work.resolve(json({ type: 'about:blank', title: 'Conflict', status: 409, detail: 'PRIVATE', instance: '/api/auth/register' }, 409, 'application/problem+json')));
         expect(host.querySelector('[name="email"]')?.getAttribute('aria-invalid')).toBe('false');
@@ -448,7 +516,7 @@ describe('real Auth UI observable states', () => {
     it('keeps the new code request focus claim when cancelled account creation settles late', async () => {
         await mount(<RegisterPage />); await fillRegister(); await enterCode();
         const old = deferred(); fetcher.mockReturnValueOnce(old.promise); await submit();
-        await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Change details')!.click());
+        await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Start again')!.click());
         await fillRegister();
         const current = deferred(); fetcher.mockReturnValueOnce(current.promise);
         await act(async () => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus()); await submit();

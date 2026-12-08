@@ -370,6 +370,95 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
             else assertEquals(response,result.getResponse().getContentAsString());
         }
     }
+    /** Bounded diagnostic, never a timing threshold: only synthetic data in this class's private database. */
+    @Test void samplesInvalidProofWorkWithoutSendingProviderEmail() {
+        String pending=address(), handle=start(pending), correct=delivered.get(pending);
+        String existing=address(), missing=address(), unknown="A".repeat(43);
+        jdbc.update("INSERT INTO users VALUES (?,?,?,?,?,?)",UUID.randomUUID(),existing,
+                org.springframework.test.util.ReflectionTestUtils.getField(AuthService.class,"DUMMY_HASH"),
+                "Timing fixture","learner","active");
+        String wrong=correct.equals("000000")?"000001":"000000";
+        var samples=new TreeMap<String,List<Long>>();
+        var cases=List.of("pending-wrong", "existing-unknown", "missing-unknown");
+        for(int n=0;n<48;n++) {
+            // Fixture setup is outside the timed operation; keep every sample below the same abuse limits.
+            for(int offset=0;offset<cases.size();offset++) {
+                String kind=cases.get((n+offset)%cases.size());
+                jdbc.update("DELETE FROM auth_email_limits");
+                jdbc.update("UPDATE registration_challenges SET failures=0 WHERE email=?",pending);
+                String address=kind.equals("pending-wrong")?pending:kind.equals("existing-unknown")?existing:missing;
+                long before=System.nanoTime();
+                var refusal=assertThrows(BusinessRuleException.class,()->email.createVerified(address,
+                        kind.equals("pending-wrong")?handle:unknown,wrong,()->{fail("Invalid proof reached account creation");return null;}));
+                long elapsed=System.nanoTime()-before;
+                assertEquals("Verification code is invalid or expired. Request a new code if needed.",refusal.getPublicDetail());
+                if(n>=8) samples.computeIfAbsent(kind,key->new ArrayList<>()).add(elapsed);
+            }
+        }
+        samples.forEach((kind,values)->{
+            values.sort(Long::compare);
+            System.out.printf(Locale.ROOT,"AUTH_PROOF_SAMPLE %s n=%d p10=%.3f median=%.3f p90=%.3f ms%n",kind,
+                    values.size(),values.get(4)/1e6,values.get(20)/1e6,values.get(35)/1e6);
+        });
+        assertEquals(1,registrationSubmissions.get(),"Only the initial synthetic mailbox fixture is submitted");
+        assertTrue(users.findByEmail(pending).isEmpty());
+    }
+    @Test void ineligibleProofsDoNotAllocateCountersOrSpendAnotherEmailAllowance() {
+        String a=address(),handle=start(a),code=delivered.get(a),foreign=address();
+        long counters=count("auth_email_limits");
+        for(String owner:List.of(a,foreign)) {
+            assertThrows(BusinessRuleException.class,()->email.createVerified(owner,"A".repeat(43),code,()->{fail();return null;}));
+        }
+        assertThrows(BusinessRuleException.class,()->email.createVerified(foreign,handle,code,()->{fail();return null;}));
+        assertEquals(counters,count("auth_email_limits"));
+        assertEquals(0,jdbc.queryForObject("SELECT failures FROM registration_challenges WHERE email=?",Integer.class,a));
+        advance(600);
+        assertThrows(BusinessRuleException.class,()->email.createVerified(a,handle,code,()->{fail();return null;}));
+        assertEquals(counters,count("auth_email_limits"));
+        assertEquals(0,jdbc.queryForObject("SELECT failures FROM registration_challenges WHERE email=?",Integer.class,a));
+    }
+    @Test void publicAcknowledgementsAndCredentialFailuresStayAccountIndependent() throws Exception {
+        String existing=address(),missing=address();
+        jdbc.update("INSERT INTO users VALUES (?,?,?,?,?,?)",UUID.randomUUID(),existing,
+                org.springframework.test.util.ReflectionTestUtils.getField(AuthService.class,"DUMMY_HASH"),"Synthetic existing","learner","active");
+        var json=JsonMapper.builder().build();
+        for(String path:List.of("registration-email-requests","registration-email-resends","login")) {
+            String expected=null;
+            for(String a:List.of(existing,missing)) {
+                var body=new HashMap<String,String>();body.put("email",a);
+                if(path.endsWith("resends")) body.put("challenge","A".repeat(43));
+                if(path.equals("login")) body.put("password","synthetic-wrong-password");
+                var response=mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/"+path)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+                        .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().is(path.equals("login")?401:202))
+                        .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control","no-store"))
+                        .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().doesNotExist("Set-Cookie")).andReturn();
+                var value=json.readTree(response.getResponse().getContentAsString());
+                if(path.endsWith("requests")) {
+                    assertTrue(value.get("challenge").asString().matches("[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]"));
+                    ((tools.jackson.databind.node.ObjectNode)value).remove("challenge");
+                }
+                if(expected==null)expected=value.toString();else assertEquals(expected,value.toString());
+            }
+        }
+        var queued=new ArrayList<Runnable>();
+        var registration=anotherInstance("ab".repeat(32),queued::add);
+        var recovery=new com.codemastery.modules.auth.application.service.PasswordResetService(users,manager,activation,
+                message->{fail("Queued recovery must not contact a provider");},validator,clock,queued::add,new SimpleMeterRegistry());
+        var timings=new TreeMap<String,List<Long>>();
+        for(int n=0;n<20;n++) for(String a:n%2==0?List.of(existing,missing):List.of(missing,existing)) {
+            String population=a.equals(existing)?"existing":"missing";
+            for(String operation:List.of("request","resend","recovery")) {
+                long before=System.nanoTime();
+                if(operation.equals("recovery")) assertEquals("If an account matches, a password reset link will be sent.",recovery.requestReset(a).message());
+                else assertEquals(AuthEmailService.ACK,registration.request(a,operation.equals("resend")?"A".repeat(43):null).message());
+                if(n>=4)timings.computeIfAbsent(operation+"-"+population,key->new ArrayList<>()).add(System.nanoTime()-before);
+            }
+        }
+        timings.forEach((kind,values)->{values.sort(Long::compare);System.out.printf(Locale.ROOT,
+                "AUTH_ACK_SAMPLE %s n=%d median=%.3f ms%n",kind,values.size(),values.get(values.size()/2)/1e6);});
+        assertEquals(120,queued.size(),"Both purposes defer account lookup and delivery to their bounded production queues");
+    }
     @Test void anOuterTransactionCannotRollbackWrongAttemptAccounting() {
         String a=address(),handle=start(a),code=delivered.get(a);
         assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(status->email.createVerified(a,handle,code,()->"unsupported caller")));

@@ -175,15 +175,16 @@ export function createLearningGuidance(courseId:string, course:LearningCourseStr
     if(r && title!==undefined){
         const href=`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(r.lessonId)}`;
         entries.push({id:'current-guidance',group:'Recommendations',tone:'lilac',icon:'route',type:r.kind==='remedial'?'Remedial':'Continue',
-            meta:new Date(r.recommendedAt).toLocaleString('en-US'),
-            body:<Box sx={{display:'grid',gap:1}}><Typography sx={{fontWeight:600}}>{title}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{r.reason}</Typography>
+            title, context:course.title, dateTime:r.recommendedAt, meta:new Date(r.recommendedAt).toLocaleString('en-US', { dateStyle:'medium', timeStyle:'short' }),
+            body:<Box sx={{display:'grid',gap:1}}><Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{r.reason}</Typography>
                 {r.targetCompleted && <Typography variant="body2">You've completed this lesson. Reviewing it again is still recommended.</Typography>}{statement}</Box>,
             action:isDestinationLive(href,'Learner')?{label:'Open lesson',href,onClick:()=>navigate(href)}:undefined});
     }
     if(practice){
         const href=`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(practice.quizId)}`;
         entries.push({id:'recommended-practice',group:'Recommendations',tone:'lilac',icon:'quiz',type:'Recommended practice',
-            body:<Box sx={{display:'grid',gap:1}}><Typography sx={{fontWeight:600}}>{practice.quizTitle}</Typography>
+            title:practice.quizTitle, context:course.title,
+            body:<Box sx={{display:'grid',gap:1}}>
                 <Box><StatusPill tone="neutral" size="tag">{practice.difficulty[0].toUpperCase()+practice.difficulty.slice(1)}</StatusPill></Box>
                 <Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{practice.reason}</Typography>{statement}
                 {!isDestinationLive(href,'Learner') && <Typography variant="body2">Practice is not available yet.</Typography>}</Box>,

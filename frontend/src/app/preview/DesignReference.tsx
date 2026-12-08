@@ -154,7 +154,7 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
                     <CodeBlock language="python" code={'for i in range(3):\n    print(i)'} caption="Code block" />
                 </Box>
                 <Box>
-                    <GuidanceStack title="Guidance Stack" headingLevel="h3" entries={[{ id: 'g1', tone: 'lilac', icon: 'route', type: 'Recommended · Remedial', meta: 'Thu 5 Nov', body: <Typography>Review If Statements before continuing.</Typography>, action: { label: 'Open lesson', onClick: () => notify('Guidance action (sample).') } }]} />
+                    <GuidanceStack title="Guidance Stack" headingLevel="h3" entries={[{ id: 'g1', tone: 'lilac', icon: 'route', type: 'Recommended · Remedial', meta: 'Thu 5 Nov', title: 'If Statements', body: <Typography variant="body2">Review If Statements before continuing.</Typography>, action: { label: 'Open lesson', onClick: () => notify('Guidance action (sample).') } }]} />
                 </Box>
             </Box>
         </Section>

@@ -37,8 +37,24 @@ public class JdbcAuthEmailRepository implements AuthEmailRepository {
         jdbc.update("UPDATE public.registration_challenges SET code_digest=?, issued_at=?, expires_at=?, sends=sends+1 WHERE handle_digest=?",
                 code, Timestamp.from(issued), Timestamp.from(expires), handle);
     }
-    @Override public void fail(byte[] handle) {
-        jdbc.update("UPDATE public.registration_challenges SET failures=failures+1 WHERE handle_digest=? AND failures<5", handle);
+    @Override public boolean recordVerificationAttempt(byte[] handle, String email, Instant now, byte[] limitKey, Instant window, boolean matches) {
+        // Keep the same database round trips for unknown, foreign, expired, exhausted and wrong proofs.
+        // The email advisory lock is held by the caller. Unknown inputs create no counter or challenge row.
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                WITH eligible AS MATERIALIZED (
+                    SELECT handle_digest FROM public.registration_challenges
+                    WHERE handle_digest=? AND email=? AND failures<5 AND issued_at<=? AND expires_at>? AND deadline_at>?
+                ), admitted AS (
+                    INSERT INTO public.auth_email_limits (key_digest,window_at,uses)
+                    SELECT ?,?,1 WHERE EXISTS (SELECT 1 FROM eligible)
+                    ON CONFLICT (key_digest,window_at) DO UPDATE SET uses=auth_email_limits.uses+1
+                    WHERE auth_email_limits.uses<10 RETURNING 1
+                ), failed AS (
+                    UPDATE public.registration_challenges SET failures=failures+1
+                    WHERE handle_digest IN (SELECT handle_digest FROM eligible)
+                      AND EXISTS (SELECT 1 FROM admitted) AND NOT ? RETURNING 1
+                ) SELECT EXISTS (SELECT 1 FROM admitted)
+                """, Boolean.class, handle,email,Timestamp.from(now),Timestamp.from(now),Timestamp.from(now),limitKey,Timestamp.from(window),matches));
     }
     @Override public void consumeEmail(String email) {
         jdbc.update("DELETE FROM public.registration_challenges WHERE email=?", email);

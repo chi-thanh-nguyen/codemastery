@@ -2051,3 +2051,12 @@ The Leader's explicit PR #360 instruction authorizes the bounded additions in
 
 All production additions remain in existing modules/layers; no dependency,
 architecture-level directory, CODEOWNERS rule or immutable reference changes.
+
+## PR #359 registration presentation addition — 9 December 2026
+
+The Leader’s explicit F01–F15 implementation/structural delegation authorizes
+`frontend/src/features/auth/components/VerificationCodeField.tsx`: the Auth-owned
+six-position presentation of one native verification input. It consumes existing
+form/theme roles and introduces no dependency, shared authentication owner or
+architecture-level directory. Supporting regressions extend the existing Auth,
+Guidance, notification and browser harness files.

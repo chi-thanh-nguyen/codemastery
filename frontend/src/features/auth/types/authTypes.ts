@@ -89,7 +89,7 @@ export function loginInput(payload: LoginRequest): LoginRequest {
 }
 
 /** Presentation only: operation-specific, code-owned feedback; never expose server diagnostics. */
-export function authenticationFailure(error: unknown, operation: 'login' | 'register') {
+export function authenticationFailure(error: unknown, operation: 'login' | 'register' | 'registration-email-requests' | 'registration-email-resends') {
     const failure = formFailure(error, operation === 'login' ? ['email', 'password'] : ['email', 'password', 'displayName', 'confirmPassword', 'code']);
     if (!(error instanceof ApiError)) return { ...failure, message: 'The request could not be completed. Please try again.' };
     if (error.kind === 'network') return { message: "We couldn't reach CodeMastery. Check your connection and try again.", fields: {} };
@@ -99,6 +99,13 @@ export function authenticationFailure(error: unknown, operation: 'login' | 'regi
     }
     if (operation === 'register' && error.status === 409 && error.problem?.instance === '/api/auth/register') {
         return { message: 'The submitted email address is already in use. Sign in or use a different email address.', fields: { email: 'This email address is already in use.' } };
+    }
+    if (operation !== 'login' && error.status === 503 && error.problem?.instance === `/api/auth/${operation}`) {
+        return { message: 'Account registration is temporarily unavailable. Try again later. You can still sign in to an existing account.', fields: {} };
+    }
+    if (operation === 'register' && error.status === 400 && error.problem?.instance === '/api/auth/register'
+        && error.problem.detail === 'Verification code is invalid or expired. Request a new code if needed.') {
+        return { message: 'Verification code is invalid or expired. Request a new code if needed.', fields: { code: 'Check your verification code.' } };
     }
     if (error.status !== undefined && error.status >= 500) return { message: 'Something went wrong on our side. Try again in a moment.', fields: {} };
     // The transport has admitted the full ProblemDetail envelope and allowlisted codes, not its raw messages.

@@ -69,8 +69,8 @@ export function LearnerPreview({ state, setState, screen, item, go }: Props) {
     const openLesson = (id: string) => go('lesson', { item: id });
     const rec = recommendationEntry(state.recommendation, openLesson);
     const guidance: GuidanceEntryData[] = [rec,
-        { id: 'g-deadline', tone: 'butter', icon: 'calendar', type: 'Deadline', meta: 'Fri 13 Nov, 23:59', body: <Typography>Trace and fix three short programs</Typography>, action: { label: 'Open assignment', onClick: () => go('assignment', { item: 'as-trace' }) } },
-        { id: 'g-result', tone: 'mint', icon: 'check-circle', type: 'Result available', meta: 'Thu 5 Nov', body: <Typography>Loops practice quiz · Attempt 2</Typography>, action: { label: 'View result', onClick: () => go('quiz-result') } }];
+        { id: 'g-deadline', tone: 'butter', icon: 'calendar', type: 'Deadline', meta: 'Due Fri 13 Nov, 23:59', title: 'Trace and fix three short programs', context: fx.COURSE_TITLE, body: null, action: { label: 'Open assignment', onClick: () => go('assignment', { item: 'as-trace' }) } },
+        { id: 'g-result', tone: 'mint', icon: 'check-circle', type: 'Result available', meta: 'Thu 5 Nov', title: 'Loops practice quiz · Attempt 2', context: fx.COURSE_TITLE, body: null, action: { label: 'View result', onClick: () => go('quiz-result') } }];
     const sectionNav = (value: 'course' | 'mastery' | 'assessments') => <SegmentedControl label="Course sections" value={value} onChange={(next) => go(next)}
         options={[{ value: 'course', label: 'Path', icon: 'path' }, { value: 'mastery', label: 'Mastery Map', icon: 'map' }, { value: 'assessments', label: 'Assessments', icon: 'quiz' }]} />;
     const back = (label: string, target: string, extra?: Record<string, string>) => ({ label, href: '#', onClick: () => go(target, extra) });

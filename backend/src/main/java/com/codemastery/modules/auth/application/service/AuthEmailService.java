@@ -115,17 +115,16 @@ public class AuthEmailService {
         String canonical = canonical(email);
         requireHandle(handle);
         if (code == null || !code.matches("[0-9]{6}")) throw invalidProof();
+        byte[] id=hash(handle), candidate=digest(handle,canonical,code), limitKey=hash("registration-verify:"+canonical);
         record Result<T>(boolean valid, T value) {}
         Result<T> result = transactions.execute(tx -> {
             state.lockEmail(canonical);
             Instant now=clock.instant();
-            Challenge c=state.challenge(hash(handle)).orElse(null);
-            if (c==null || !c.email().equals(canonical) || c.failures()>=5 || c.issued().isAfter(now)
-                    || !now.isBefore(c.expires()) || !now.isBefore(c.deadline())) return new Result<T>(false, null);
-            if (!state.admit(hash("registration-verify:"+canonical), now.truncatedTo(ChronoUnit.HOURS), 10)) return new Result<T>(false, null);
-            if (!MessageDigest.isEqual(c.code(), digest(handle, canonical, code))) {
-                state.fail(c.handle()); return new Result<T>(false, null);
-            }
+            Challenge c=state.challenge(id).orElse(null);
+            // MAC and fixed-length comparison run even for an absent/foreign proof. BCrypt stays proof-gated.
+            boolean matches=MessageDigest.isEqual(candidate,c==null?new byte[32]:c.code()) && c!=null && c.email().equals(canonical);
+            boolean admitted=state.recordVerificationAttempt(id,canonical,now,limitKey,now.truncatedTo(ChronoUnit.HOURS),matches);
+            if (!admitted || !matches) return new Result<T>(false, null);
             T account=create.get();
             state.consumeEmail(canonical);
             return new Result<>(true, account);

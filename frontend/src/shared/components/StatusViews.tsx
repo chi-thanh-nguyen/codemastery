@@ -52,7 +52,7 @@ export interface ErrorViewProps { title?: string; message?: string; onRetry?: ()
 /** Names the problem and the recovery; never shows server diagnostics. */
 export function ErrorView({ title = 'Something went wrong', message = 'Something went wrong on our side. Try again in a moment.', onRetry, retryLabel = 'Try again', headingLevel = 'h2', action }: ErrorViewProps) {
     return <Box role="alert" sx={{ bgcolor: roles.tone.rose.tint, borderRadius: `${radius.lg}px`, p: { xs: 3, sm: 4 }, display: 'flex', gap: 2, alignItems: 'flex-start', mb: 3 }}>
-        <PresentationIcon name="alert-circle" sx={{ fontSize: 24, color: roles.tone.rose.strong, flexShrink: 0, mt: .25 }} />
+        <PresentationIcon name="alert-circle" sx={{ fontSize: 24, color: 'inherit', flexShrink: 0, mt: .25 }} />
         <Box sx={{ minWidth: 0 }}>
             <Typography component={headingLevel} variant={headingLevel === 'h1' ? 'h1' : 'h4'}>{title}</Typography>
             <Typography sx={{ mt: .5, overflowWrap: 'anywhere' }}>{message}</Typography>

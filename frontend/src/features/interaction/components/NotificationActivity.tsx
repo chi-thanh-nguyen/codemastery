@@ -23,9 +23,9 @@ export function activityEntry(row: NotificationItemModel, role: Parameters<typeo
     if (!href) return null;
     const { label, ...view } = presentation[row.type];
     const semantic = notificationPresentation(row.type);
-    return { id: row.id, group: view.type, ...view, tone: semantic.tone, icon: semantic.icon, body: <><Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{row.message}</Typography>
-        <Typography component="time" variant="caption" dateTime={row.createdAt} sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>
-            {new Date(row.createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</Typography></>,
+    return { id: row.id, group: view.type, ...view, tone: semantic.tone, icon: semantic.icon, dateTime: row.createdAt,
+        meta: new Date(row.createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+        body: <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{row.message}</Typography>,
         action: { href, label, onClick: () => navigate(href) } };
 }
 

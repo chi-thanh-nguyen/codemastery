@@ -38,6 +38,224 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
         assert(m.scroll <= m.width + 1, JSON.stringify(m)); assert.deepEqual(m.clipped, [], 'no clipped controls'); return m;
     };
     try {
+        if (engine === 'chromium') await run('PR359 audit delta OTP forced colours', 390, 'light', null, async ({ page, open }) => {
+            await page.emulateMedia({ forcedColors: 'active' });
+            await page.route('**/api/auth/registration-email-*', route => route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({
+                message: 'If registration is available, a verification code will be sent. Check your inbox.', challenge: 'A'.repeat(43), retryAfterSeconds: 60 }) }));
+            await open('/register');
+            await page.locator('#register-displayName').fill('Synthetic learner'); await page.locator('#register-email').fill('synthetic@example.test');
+            await page.locator('#register-password').fill('synthetic-password-123'); await page.locator('#register-confirm').fill('synthetic-password-123');
+            await page.getByRole('button', { name: 'Send verification code', exact: true }).click();
+            const code = page.locator('#register-code'); await code.fill('001234'); await code.press('ControlOrMeta+A');
+            await page.waitForFunction(() => {
+                const probe = document.createElement('span'); probe.style.cssText = 'background:Highlight;color:HighlightText;forced-color-adjust:none'; document.body.append(probe);
+                const expected = getComputedStyle(probe), background = expected.backgroundColor, color = expected.color; probe.remove();
+                return [...document.querySelectorAll('[data-verification-digit]')].every(node => getComputedStyle(node).backgroundColor === background && getComputedStyle(node).color === color);
+            });
+            const selection = await page.locator('[data-verification-digit]').evaluateAll(nodes => {
+                const probe = document.createElement('span'); probe.style.cssText = 'background:Highlight;color:HighlightText;forced-color-adjust:none'; document.body.append(probe);
+                const expected = { background: getComputedStyle(probe).backgroundColor, color: getComputedStyle(probe).color }; probe.remove();
+                return { active: matchMedia('(forced-colors: active)').matches, expected, digits: nodes.map(node => ({ background: getComputedStyle(node).backgroundColor, color: getComputedStyle(node).color })) };
+            });
+            assert(selection.active); assert(selection.digits.every(digit => digit.background === selection.expected.background && digit.color === selection.expected.color), JSON.stringify(selection));
+            await code.press('ArrowRight'); assert.equal(await code.evaluate(node => node.selectionStart), 6);
+            assert.equal(await page.locator('[data-verification-caret]').count(), 1);
+            await page.screenshot({ path: path.join(dir, 'PR359-audit-OTP-forced-colours.png'), fullPage: true });
+            return selection;
+        });
+        for (const preference of ['light', 'dark', 'system']) await run(`PR359 audit delta Lesson feedback ${preference}`, 1440, preference, 'Learner', async ({ page, api, open }) => {
+            await open(`/courses/${api.ids.course}/lessons/${api.ids.lesson}`);
+            const alert = page.getByRole('alert').filter({ hasText: 'Recommended review.' }); await alert.waitFor();
+            const foreground = await alert.evaluate(node => ({ icon: getComputedStyle(node.querySelector('.MuiAlert-icon')).color, text: getComputedStyle(node).color }));
+            assert.equal(foreground.icon, foreground.text, 'custom Lesson feedback shares the common Alert foreground');
+            return foreground;
+        });
+        await run('PR359 Theme document scroll stability', 1440, 'system', 'Learner', async ({ page, api, open }) => {
+            api.lesson.contentMarkdown += '\n\n' + 'Read each step and explain the result.\n\n'.repeat(180);
+            await open(`/courses/${api.ids.course}/lessons/${api.ids.lesson}`);
+            const trigger = page.getByRole('button', { name: /^Theme:/ });
+            await trigger.click();
+            await page.getByRole('menu', { name: 'Theme', exact: true }).waitFor();
+            await page.waitForFunction(() => {
+                const menu = document.querySelector('[role="menu"][aria-label="Theme"]'), button = document.querySelector('[data-theme-control="button"]');
+                return menu && button && Math.abs(menu.parentElement.parentElement.getBoundingClientRect().top - button.getBoundingClientRect().bottom - 8) < 2;
+            });
+            await page.evaluate(() => {
+                window.__themeScroll = { done: false, samples: [] };
+                const tick = () => {
+                    const menu = document.querySelector('[role="menu"][aria-label="Theme"]'), button = document.querySelector('[data-theme-control="button"]');
+                    const popup = menu.parentElement.parentElement.getBoundingClientRect(), anchor = button.getBoundingClientRect();
+                    window.__themeScroll.samples.push({ y: scrollY, gap: popup.top - anchor.bottom, right: popup.right - anchor.right });
+                    if (!window.__themeScroll.done) requestAnimationFrame(tick);
+                };
+                window.addEventListener('scrollend', () => { window.__themeScroll.done = true; }, { once: true });
+                requestAnimationFrame(tick);
+            });
+            await page.mouse.move(700, 500); await page.mouse.wheel(0, 1000);
+            await page.waitForFunction(() => window.__themeScroll.done && scrollY > 500);
+            const samples = await page.evaluate(() => window.__themeScroll.samples);
+            assert(samples.some(s => s.y > 0), 'sampled an actual document scroll');
+            const deviation = Math.max(...samples.map(s => Math.abs(s.gap - 8)));
+            assert(deviation < 2, `Theme popup follows its sticky trigger at every painted sample: ${JSON.stringify(samples)}`);
+            assert(Math.max(...samples.map(s=>Math.abs(s.right)))<2,'workspace menu end-aligns to its trigger');
+            await page.getByRole('menuitemradio', { name: 'Dark', exact: true }).click();
+            assert.equal(await page.locator('html').getAttribute('data-color-scheme'), 'dark');
+            await page.keyboard.press('Escape'); assert(await trigger.evaluate(node => node === document.activeElement));
+            return { samples: samples.length, maximumAnchorDeviation: deviation };
+        });
+        for (const shell of ['auth','landing','focus']) for (const width of [320,900,1440]) {
+            await run(`PR359 Theme ${shell} ${width}px`,width,'light',shell==='focus'?'Learner':null,async ({page,api,open,requests})=>{
+                if(shell==='focus') {
+                    await page.route(`**/api/courses/${api.ids.course}/quizzes/${api.ids.quiz}/attempts/${api.ids.attempt}`,route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
+                        courseId:api.ids.course,quizId:api.ids.quiz,attemptId:api.ids.attempt,attemptNumber:1,startedAt:new Date(Date.now()-30000).toISOString(),expiresAt:new Date(Date.now()+270000).toISOString(),status:'active',
+                        questions:[{questionId:api.ids.question,position:1,prompt:api.quiz.questions[0].question.prompt,kind:'single_choice',options:['The initial value','The updated value'],selectedOptions:[true,false]}]})}));
+                }
+                await open(shell==='auth'?'/login':shell==='landing'?'/':`/courses/${api.ids.course}/quizzes/${api.ids.quiz}/attempt?attemptId=${api.ids.attempt}`);
+                if(shell==='focus') await page.locator('input[type="radio"]:checked').waitFor({state:'attached'});
+                const before=requests.length,trigger=page.getByRole('button',{name:/^Theme:/});
+                await trigger.click();const menu=page.getByRole('menu',{name:'Theme',exact:true});await menu.waitFor();
+                await page.waitForFunction(()=>{
+                    const m=document.querySelector('[role="menu"][aria-label="Theme"]'),b=document.querySelector('[data-theme-control="button"]');
+                    if(!m||!b)return false;const popup=m.parentElement.parentElement,p=popup.getBoundingClientRect(),a=b.getBoundingClientRect();
+                    const placement=popup.getAttribute('data-popper-placement')||'';
+                    const left=Math.max(8,Math.min(placement.endsWith('-start')?a.left:a.right-p.width,innerWidth-p.width-8));
+                    const top=placement.startsWith('top')?a.top-p.height-8:a.bottom+8;
+                    return Math.abs(p.left-left)<2 && Math.abs(p.top-top)<2;
+                });
+                await page.getByRole('menuitemradio',{name:'Dark',exact:true}).click();
+                assert.equal(await page.locator('html').getAttribute('data-color-scheme'),'dark');
+                assert.equal(await trigger.getAttribute('aria-expanded'),'true','a choice keeps the non-modal menu open');
+                await page.keyboard.press('Escape');assert(await trigger.evaluate(node=>node===document.activeElement));
+                if(shell==='focus') assert.equal(await page.locator('input[type="radio"]:checked').count(),1,'theme selection retains the saved answer');
+                assert.equal(requests.length,before,'Theme causes no API read or mutation');return noOverflow(page);
+            });
+        }
+        for (const preference of ['light', 'dark', 'system']) for (const width of [320, 390, 900, 1440]) {
+            await run(`PR359 verification ${width}px ${preference}`, width, preference, null, async ({ page, open }) => {
+                await page.clock.install();
+                const challenge='A'.repeat(43), message='If registration is available, a verification code will be sent. Check your inbox.';
+                const proofFailure='Verification code is invalid or expired. Request a new code if needed.';
+                let creates=0;
+                await page.route('**/api/auth/registration-email-*', route => route.fulfill({status:202,contentType:'application/json',body:JSON.stringify({message,challenge,retryAfterSeconds:60})}));
+                await page.route('**/api/auth/register', route => { creates++;return route.fulfill({status:400,contentType:'application/problem+json',body:JSON.stringify({type:'about:blank',title:'Bad Request',status:400,detail:proofFailure,instance:'/api/auth/register'})}); });
+                await open('/register');
+                await page.locator('#register-displayName').fill('Synthetic learner'); await page.locator('#register-email').fill('synthetic@example.test');
+                await page.locator('#register-password').fill('synthetic-password-123'); await page.locator('#register-confirm').fill('synthetic-password-123');
+                await page.getByRole('button',{name:'Send verification code',exact:true}).click();
+                const code=page.locator('#register-code'); await code.waitFor();
+                await page.getByRole('heading',{name:'Verify your email',exact:true}).waitFor();
+                assert.equal(await page.locator('[data-verification-code] input').count(),1);
+                assert.equal(await code.getAttribute('autocomplete'),'one-time-code'); assert.equal(await code.getAttribute('inputmode'),'numeric');
+                await code.press('ControlOrMeta+A'); await page.keyboard.insertText('001234');
+                assert.equal(await code.inputValue(),'001234'); assert.equal(creates,0,'six digits never submit automatically');
+                await code.press('ArrowLeft'); assert.equal(await code.evaluate(node=>node.selectionStart),5,'native caret movement');
+                await code.evaluate(node=>node.setSelectionRange(2,4)); await code.press('Backspace');
+                assert.equal(await code.inputValue(),'0034'); await page.keyboard.insertText('12'); assert.equal(await code.inputValue(),'001234');
+                const geometry=await code.evaluate(input=>{
+                    const css=getComputedStyle(input), cell=input.closest('[data-verification-code]').querySelector('[aria-hidden="true"] > div').getBoundingClientRect();
+                    return {scroll:input.scrollLeft,width:input.clientWidth,slot:cell.width,font:css.fontSize,spacing:css.letterSpacing,padding:css.paddingLeft};
+                });
+                assert.deepEqual(await page.locator('[data-verification-digit]').allTextContents(),'001234'.split(''),'all six rendered digits reflect the native value');
+                await page.getByRole('button',{name:'Verify and create account',exact:true}).click();
+                await page.getByRole('alert').waitFor(); assert.equal((await page.getByRole('alert').textContent()).trim(),proofFailure);
+                await code.fill('000042'); assert.equal(await page.getByRole('alert').count(),0,'editing clears only code feedback');
+                await page.clock.fastForward(60000);const resend=page.getByRole('button',{name:'Resend code',exact:true});await resend.focus();await resend.press('Enter');
+                await page.getByText("Request received. Delivery isn't confirmed.",{exact:false}).waitFor();
+                assert.equal(await code.inputValue(),'000042','generic acknowledgement preserves the current code');
+                assert(await page.getByRole('button',{name:/^Resend code in/}).evaluate(node=>node===document.activeElement),'keyboard resend retains focus during its delay');
+                const foreground=await page.getByRole('status').filter({hasText:'Request received.'}).evaluate(alert=>({icon:getComputedStyle(alert.querySelector('.MuiAlert-icon')).color,text:getComputedStyle(alert).color}));
+                assert.equal(foreground.icon,foreground.text,'inline feedback glyph shares its text foreground');
+                assert.equal(await page.getByRole('link',{name:'reset your password',exact:true}).getAttribute('href'),'/forgot-password');
+                await noOverflow(page); await page.screenshot({path:path.join(dir,`PR359-verification-${width}-${preference}.png`),fullPage:true});
+                if([320,1440].includes(width)) {
+                    await page.evaluate(async()=>{document.documentElement.style.fontSize='200%';await document.fonts.ready;});
+                    await page.waitForFunction(()=>getComputedStyle(document.getElementById('register-code')).fontSize==='48px');
+                    await noOverflow(page);
+                    await code.focus(); await code.press('End');
+                    const enlarged=await code.evaluate(node=>({scroll:node.scrollLeft,root:document.documentElement.scrollWidth,viewport:innerWidth,
+                        field:node.clientWidth,container:node.closest('[data-verification-code]').clientWidth,font:getComputedStyle(node).fontSize,
+                        spacing:getComputedStyle(node).letterSpacing,padding:getComputedStyle(node).paddingLeft,full:node.scrollWidth}));
+                    assert.equal(enlarged.field,enlarged.container,'the sole native hit area fills its positions');
+                    // Check the rendered positions, not the transparent native control's trailing tracking.
+                    const positions=await page.locator('[data-verification-digit]').evaluateAll(nodes=>nodes.map(node=>{
+                        const glyph=node.getBoundingClientRect(),slot=node.parentElement.getBoundingClientRect();
+                        return {text:node.textContent,left:glyph.left,right:glyph.right,slotLeft:slot.left,slotRight:slot.right};
+                    }));
+                    assert.equal(positions.map(p=>p.text).join(''),'000042');
+                    assert(positions.every(p=>p.left>=p.slotLeft && p.right<=p.slotRight),`all enlarged digits stay inside their slots: ${JSON.stringify(positions)}`);
+                    assert.equal(await code.evaluate(node=>node.selectionStart),6,'End preserves the native caret range');
+                    await code.scrollIntoViewIfNeeded();
+                    const third=await page.locator('[data-verification-digit]').nth(2).locator('..').boundingBox();
+                    await page.mouse.click(third.x+2,third.y+third.height/2);
+                    assert.equal(await code.evaluate(node=>node.selectionStart),2,'pointer editing agrees with the visible positions');
+                    await code.press('End');
+                    const form=await page.locator('main > div').boundingBox();
+                    assert(form.x>=0 && form.x+form.width<=width+1,'enlarged verification stays within its panel');
+                    await page.screenshot({path:path.join(dir,`PR359-verification-zoom-${width}-${preference}.png`),fullPage:true});
+                }
+                assert.equal(creates,1); return geometry;
+            });
+        }
+        for (const preference of ['light','dark','system']) for (const width of [320,900,1440]) {
+            await run(`PR359 Guidance and notifications ${width}px ${preference}`,width,preference,'Learner',async ({page,api,open,requests})=>{
+                const stamp='2026-12-08T08:00:00Z';
+                await page.route('**/api/me/up-next/*',route=>{
+                    const group=new URL(route.request().url()).pathname.split('/').at(-1);
+                    const row={id:api.ids.assignment,courseId:api.ids.course,courseTitle:api.course.title,resourceId:group==='replies'?api.ids.lesson:api.ids.assignment,
+                        quizId:null,kind:group==='deadlines'?'DEADLINE':group==='results'?'ASSIGNMENT_RESULT':'REPLY',title:group==='deadlines'?api.course.title:`Exact ${group} resource`,
+                        occurredAt:stamp,scorePercentage:group==='results'?88.5:null,body:group==='replies'?'Your instructor explains the next step.':null};
+                    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({content:[row],page:0,size:3,totalPages:1,totalElements:1})});
+                });
+                await open(`/courses/${api.ids.course}/learn`);
+                for(const category of ['Deadlines','Results','Replies']) {
+                    const region=page.getByRole('region',{name:category,exact:true}); await region.locator('[data-guidance-title]').waitFor();
+                    assert.equal(await region.locator('[data-guidance-header] time').getAttribute('datetime'),stamp);
+                    assert.equal(await region.locator('[data-guidance-body] time').count(),0);
+                    const styles=await region.locator('[data-guidance-header]').evaluate(header=>({icon:getComputedStyle(header.querySelector('svg')).color,label:getComputedStyle(header.querySelector('span')).color}));
+                    assert.equal(styles.icon,styles.label,'the event glyph shares the label foreground');
+                }
+                const deadline=page.getByRole('region',{name:'Deadlines',exact:true});
+                assert.equal(await deadline.locator('[data-guidance-body]').getByText(api.course.title,{exact:true}).count(),1,'only duplicate context is omitted');
+                assert((await deadline.locator('[data-guidance-header] time').textContent()).startsWith('Due '));
+                assert.equal(await page.getByRole('region',{name:'Results',exact:true}).getByText('Score: 88.5%',{exact:true}).count(),1);
+                await noOverflow(page); await page.screenshot({path:path.join(dir,`PR359-guidance-${width}-${preference}.png`),fullPage:true});
+                api.base.state.notifications=[false,true].map((read,index)=>({id:`00000000-0000-4000-8088-${String(index+1).padStart(12,'0')}`,type:'RESULT',
+                    destination:{kind:'ASSIGNMENT',courseId:api.ids.course,resourceId:api.ids.assignment},message:`Readable ${read?'read':'unread'} notification`,read,createdAt:stamp}));
+                await open('/notifications');
+                const unread=page.locator('[data-notification-read="false"]'),read=page.locator('[data-notification-read="true"]');
+                await read.waitFor(); const appearance=await page.locator('[data-notification-read]').evaluateAll(rows=>rows.map(row=>({background:getComputedStyle(row).backgroundColor,heading:getComputedStyle(row.querySelector('h3')).fontWeight,message:getComputedStyle(row.querySelector('[data-notification-message]')).fontWeight,icon:getComputedStyle(row.querySelector('[data-notification-icon]')).backgroundColor})));
+                assert.notEqual(appearance[0].background,appearance[1].background);assert(Number(appearance[0].heading)>Number(appearance[1].heading));
+                assert.equal(appearance[0].message,appearance[1].message);assert.equal(appearance[0].icon,appearance[1].icon);
+                assert.equal(await unread.getByText('Unread',{exact:true}).count(),1); assert.equal(await read.getByText('Read',{exact:true}).count(),1);
+                assert.equal(await page.locator('[data-notification-read][aria-selected]').count(),0);
+                assert(!requests.some(url=>url.includes('/read')),'reading and navigation do not acknowledge notifications');
+                await noOverflow(page);await page.screenshot({path:path.join(dir,`PR359-notifications-${width}-${preference}.png`),fullPage:true});
+                api.base.state.fail.set('/me/notifications',500);await open('/notifications');await page.getByRole('alert').waitFor();
+                const error=await page.getByRole('alert').evaluate(alert=>({icon:getComputedStyle(alert.querySelector('svg')).color,text:getComputedStyle(alert.querySelector('h2')).color}));
+                assert.equal(error.icon,error.text,'ErrorView glyph shares its heading foreground');
+                return appearance;
+            });
+        }
+        for(const preference of ['light','dark','system']) for(const width of [320,1440]) {
+            await run(`PR359 Teaching attention ${width}px ${preference}`,width,preference,'Instructor',async ({page,api,open})=>{
+                await page.route('**/api/me/teaching/*',route=>{
+                    const readiness=new URL(route.request().url()).pathname.endsWith('/readiness');
+                    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({content:[{courseId:api.ids.course,courseTitle:api.course.title,...(readiness?{problems:['One published lesson has no skill mapping.', 'Some skills need more questions.']}:{count:3})}],page:0,size:5,totalElements:1,totalPages:1})});
+                });
+                await open('/teach');
+                for(const name of ['Ungraded submissions','Unanswered questions','Adaptive readiness']) {
+                    const region=page.getByRole('region',{name,exact:true});await region.locator('[data-guidance-title]').waitFor();
+                    assert.equal(await region.locator('[data-guidance-title]').textContent(),api.course.title);
+                    assert.equal(await region.locator('time').count(),0,'attention DTOs provide no event timestamp');
+                    const foreground=await region.locator('[data-guidance-header]').evaluate(header=>({icon:getComputedStyle(header.querySelector('svg')).color,text:getComputedStyle(header.querySelector('span')).color}));
+                    assert.equal(foreground.icon,foreground.text);
+                }
+                const problems = page.getByRole('region', { name: 'Adaptive readiness', exact: true }).locator('[data-guidance-body] p:not([data-guidance-title])');
+                const hierarchy = await problems.evaluateAll(nodes => ({ sizes: nodes.map(node => getComputedStyle(node).fontSize), gap: nodes[1].getBoundingClientRect().top - nodes[0].getBoundingClientRect().bottom }));
+                assert.deepEqual(hierarchy.sizes, ['15px', '15px']); near(hierarchy.gap, 8, 'readiness problems use the common supporting-text gap');
+                await noOverflow(page);await page.screenshot({path:path.join(dir,`PR359-attention-${width}-${preference}.png`),fullPage:true});
+            });
+        }
         for (const preference of ['light', 'dark', 'system']) for (const width of [320, 900, 1440]) {
             await run(`PR360 auth navigation ${width}px ${preference}`, width, preference, null, async ({ page, open }) => {
                 for (const route of ['/login', '/register', '/forgot-password', '/reset-password']) {
@@ -575,6 +793,9 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     await page.waitForFunction(() => { const node = document.querySelector('[data-contextual-scroll]'); return node && node.scrollHeight > node.clientHeight + 50 && node.tabIndex === 0; });
                     const initial = await aside.evaluate(node => ({ scroll: node.scrollTop, height: node.clientHeight, full: node.scrollHeight, document: scrollY, background: getComputedStyle(node.closest('aside')).backgroundColor, top: node.getBoundingClientRect().top, header: document.querySelector('[data-sticky-header]').getBoundingClientRect().bottom }));
                     assert(initial.top >= initial.header, 'the scroll region clears the actual sticky header');
+                    near(initial.top,initial.header,'the scrolling viewport reaches the header boundary');
+                    const inset=await aside.evaluate(node=>({bottom:node.getBoundingClientRect().bottom,viewport:innerHeight,padding:getComputedStyle(node).paddingTop,outer:getComputedStyle(node.closest('aside')).paddingTop}));
+                    near(inset.bottom,inset.viewport-8,'the viewport uses the available height');assert.equal(inset.padding,'40px');assert.equal(inset.outer,'0px','vertical padding scrolls inside the viewport');
                     await aside.hover(); await page.mouse.wheel(0, 350);
                     await page.waitForFunction(() => document.querySelector('[data-contextual-scroll]').scrollTop > 20);
                     assert.equal(await page.evaluate(() => scrollY), initial.document, 'wheel over overflow stays in the aside');

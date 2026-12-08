@@ -108,7 +108,7 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                     meta={<><Typography variant="body2" sx={{ color: 'text.secondary' }}>{courseTitle} · {chapterTitle} · Lesson {lesson.position}</Typography>
                         <LessonProgressPill progress={lesson.progress} />{lesson.markers?.map((marker) => <MarkerTag key={marker} marker={marker} />)}</>}
                     actions={!wide && <Button variant="outlined" onClick={() => setOutlineOpen(true)} startIcon={<PresentationIcon name="list" />}>Course outline</Button>} />
-                {remedialReason && <Alert severity="info" icon={<PresentationIcon name="route" />} sx={{ mb: 3, bgcolor: roles.tone.lilac.tint, '& .MuiAlert-icon': { color: roles.tone.lilac.strong } }}>
+                {remedialReason && <Alert severity="info" icon={<PresentationIcon name="route" />} sx={{ mb: 3, bgcolor: roles.tone.lilac.tint }}>
                     <strong>Recommended review.</strong> <Box sx={{whiteSpace:'pre-wrap'}}>{remedialReason}</Box>
                     {remedialCompleted && <Box>You've completed this lesson. Reviewing it again is still recommended.</Box>}
                 </Alert>}

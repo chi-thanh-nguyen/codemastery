@@ -1332,6 +1332,28 @@ offset when nested scrolling is temporarily disabled. No storage, navigation pro
 server-data cache or competing restoration system is added. The document, Lesson
 action bar and Course Outline retain their owners.
 
+### PR #359 consistency — CT16-UI-CONSISTENCY-2026-12-09-r1
+
+**DELEGATED_APPROVED** under the Leader’s explicit F01–F15 PR #359 instruction,
+including necessary task-scoped design, technical and structural refinements.
+[DESIGN D24-1–D24-6](../../DESIGN.md#design-decisions-of-r24-9-december-2026)
+owns the presentation rules. This narrowly refines CT16-AUTH-FEEDBACK r1’s
+registration feedback/resend/recovery presentation and CT16-CONTEXTUAL-SCROLL
+r1’s external viewport gutters. Native scrolling, history/session restoration,
+Guidance paging/cache/height ownership and independent resource ordering remain.
+
+One Auth-owned native OTP input supplies value, selection, caret, paste and
+supported AutoFill to six decorative positions; no extra credential store,
+dependency, endpoint or automatic submission is introduced. Public feedback stays
+operation/envelope-gated; only code-owned refusals clear on code editing.
+The Theme menu remains non-modal and body-portalled, using end alignment, fixed
+top/left coordinates and existing collision/flip handling. Focus/dismissal,
+theme persistence, header behavior and assessment state retain their owners.
+Shared foreground and Guidance/notification hierarchy changes preserve semantic
+backgrounds, Never-Alone cues, DTO fidelity, destinations and explicit read writes.
+No domain, API, security policy or route activation changes; independent acceptance,
+protected integration and deployment remain separate.
+
 ### S25 refinement and public illustration — 7 December 2026
 
 The Leader’s PR #343 delegation and follow-ups authorize DESIGN D21-4. All six

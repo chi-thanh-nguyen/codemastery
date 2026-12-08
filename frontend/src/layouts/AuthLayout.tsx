@@ -26,11 +26,12 @@ export function AuthLayout({ title = 'CodeMastery', subtitle = 'Mastery-based pr
             window.removeEventListener('pagehide', blurInput);
         };
     }, []);
-    return <Box ref={surface} sx={{ minHeight: '100dvh', display: 'grid', bgcolor: roles.bg.frame, gridTemplateColumns: { xs: '1fr', md: '5fr 7fr' } }}>
-        <Box sx={{ color: 'common.white', px: { xs: 3, sm: 5, lg: 8 }, py: { xs: 3, md: 6 }, display: 'flex', flexDirection: 'column', gap: 4, minHeight: { xs: 120, md: 'auto' } }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+    return <Box ref={surface} sx={{ minHeight: '100dvh', display: 'grid', bgcolor: roles.bg.frame, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 5fr) minmax(0, 7fr)' } }}>
+        <Box sx={{ minWidth: 0, containerType: 'inline-size', color: 'common.white', px: { xs: 3, sm: 5, lg: 8 }, py: { xs: 3, md: 6 }, display: 'flex', flexDirection: 'column', gap: 4, minHeight: { xs: 120, md: 'auto' },
+            '@container (max-width: 16rem)': { '& [data-wordmark]': { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' } } }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
                 <Box {...(routed ? { component: Link, to: '/' } : { component: 'a', href: import.meta.env.BASE_URL })} aria-label="CodeMastery home" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.25, color: 'inherit', textDecoration: 'none', alignSelf: 'flex-start',
-                    borderRadius: `${radius.sm}px`, '&:focus-visible': { outline: `2px solid ${roles.focus.onChrome}`, outlineOffset: 4 } }}>
+                    minWidth: 0, borderRadius: `${radius.sm}px`, '&:focus-visible': { outline: `2px solid ${roles.focus.onChrome}`, outlineOffset: 4 } }}>
                     <BrandWordmark size={40} textSize="1.5rem" />
                 </Box>
                 {/* The 44 px button overhangs the 40 px lockup row by 2 px each side, so the panel layout does not move. */}
@@ -47,8 +48,10 @@ export function AuthLayout({ title = 'CodeMastery', subtitle = 'Mastery-based pr
             </Box>
         </Box>
         <Box component="main" id="main-content" tabIndex={-1} sx={{ bgcolor: roles.bg.surface, borderRadius: { xs: `${radius.lg}px ${radius.lg}px 0 0`, md: `${radius.xl}px 0 0 ${radius.xl}px` },
-            display: 'flex', alignItems: 'center', justifyContent: 'center', px: { xs: 3, sm: 5 }, py: { xs: 5, md: 8 } }}>
-            <Box sx={{ width: '100%', maxWidth: 440 }}>
+            minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', px: { xs: 3, sm: 5 }, py: { xs: 5, md: 8 } }}>
+            <Box sx={{ minWidth: 0, width: '100%', maxWidth: 440,
+                // The shared Auth action vocabulary keeps its labels complete at enlarged text sizes.
+                '& .MuiButton-root': { maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' } }}>
                 <Typography variant="h1">{title}</Typography>
                 {subtitle && <Typography sx={{ mt: 1.5, mb: 4, color: 'text.secondary' }}>{subtitle}</Typography>}
                 {notice && <Box sx={{ mb: 3 }}>{notice}</Box>}
