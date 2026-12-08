@@ -113,6 +113,13 @@ management/docs endpoints remain denied. API proxying preserves `/api`, query,
 status and ProblemDetail rather than sending API errors through SPA fallback.
 Public HTTP 80 and direct 5432/8080/9000/9001 are not authorized.
 
+Backend APT maintenance (8 December 2026): `libexpat1=2.6.1-2ubuntu0.9`
+replaces the retired `.8` pin, following [USN-9720-1](https://ubuntu.com/security/notices/USN-9720-1)
+and the signed Noble indexes on amd64 and arm64. The runtime base digest and all
+other exact pins remain unchanged. Build and security evidence belongs to
+[PR #361](https://github.com/chi-thanh-nguyen/codemastery/pull/361); remaining scanner
+findings still require separate release admission.
+
 One-time bootstrap, key/escrow creation, trust-producer pinning and timer enablement
 are separately authorized setup operations. Follow the exact checked-in
 `infrastructure/vm/cd/bootstrap.sh` check/apply usage and [recovery setup](recovery.md#recovery-custody-and-qualification).
