@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
@@ -770,10 +771,13 @@ class AuthServiceTest {
         void smtpAdapterRefusesBothPurposesWhenInactive() {
             SmtpPasswordResetEmailAdapter inactive = new SmtpPasswordResetEmailAdapter(
                     PasswordResetActivation.inactive("Missing, placeholder or invalid consumed configuration: SMTP_HOST"));
-            assertThrows(IllegalStateException.class, () -> inactive.send(new ResetEmailMessage(
-                    "learner@example.test", "https://codemastery.test/reset-password#token=abc", now)));
-            assertThrows(IllegalStateException.class, () -> inactive.send(new AuthEmailService.RegistrationEmail(
-                    "learner@example.test", "001234")));
+            try (var resources = mockConstruction(org.springframework.core.io.ClassPathResource.class)) {
+                assertThrows(IllegalStateException.class, () -> inactive.send(new ResetEmailMessage(
+                        "learner@example.test", "https://codemastery.test/reset-password#token=abc", now)));
+                assertThrows(IllegalStateException.class, () -> inactive.send(new AuthEmailService.RegistrationEmail(
+                        "learner@example.test", "001234")));
+                assertTrue(resources.constructed().isEmpty(), "inactive delivery never touches the brand asset");
+            }
         }
 
         @Test
@@ -789,13 +793,32 @@ class AuthServiceTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"first@example.test,second@example.test", "learner@example.test\r\nBcc: other@example.test"})
+        @ValueSource(strings = {"first@example.test,second@example.test", "learner@example.test\r\nBcc: other@example.test",
+                "team:first@example.test,second@example.test;", "team:learner@example.test;", "undisclosed:;"})
         void smtpAdapterRetainsTheSingleRecipientBoundary(String recipient) {
             JavaMailSender mail = mock(JavaMailSender.class);
             when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
             SmtpPasswordResetEmailAdapter adapter = new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test");
             assertThrows(org.springframework.mail.MailPreparationException.class, () -> adapter.send(
                     new AuthEmailService.RegistrationEmail(recipient, "001234")));
+            verify(mail, never()).send(any(MimeMessage.class));
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {true, false})
+        void smtpCompositionFailureDoesNotSubmitOrReplayEitherPurpose(boolean registration) throws Exception {
+            JavaMailSender mail = mock(JavaMailSender.class);
+            when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
+            var adapter = new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test");
+            try (var resources = mockConstruction(org.springframework.core.io.ClassPathResource.class,
+                    (resource, context) -> when(resource.getInputStream()).thenThrow(new IOException("Synthetic asset failure")))) {
+                assertThrows(org.springframework.mail.MailPreparationException.class, () -> {
+                    if (registration) adapter.send(new AuthEmailService.RegistrationEmail("learner@example.test", "001234"));
+                    else adapter.send(new ResetEmailMessage("learner@example.test",
+                            "https://codemastery.test/reset-password#token=abc", now));
+                });
+                assertEquals(1, resources.constructed().size(), "composition never retries the asset read");
+            }
             verify(mail, never()).send(any(MimeMessage.class));
         }
     }

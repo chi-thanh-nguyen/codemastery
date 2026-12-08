@@ -12,6 +12,7 @@ import jakarta.mail.Session;
 import jakarta.mail.Transport;
 import jakarta.mail.Message;
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.ContentType;
 import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
@@ -143,7 +144,11 @@ public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery, Regist
         MimeMessage message = mail.createMimeMessage();
         try {
             message.setFrom(new InternetAddress(sender, "CodeMastery", StandardCharsets.UTF_8.name()));
-            message.setRecipient(Message.RecipientType.TO, new InternetAddress(recipient, true));
+            InternetAddress address = new InternetAddress(recipient, true);
+            // One InternetAddress can be a group that SMTP expands into several recipients.
+            if (address.isGroup()) throw new AddressException("Auth email requires one mailbox");
+            address.validate();
+            message.setRecipient(Message.RecipientType.TO, address);
             message.setSubject(subject, StandardCharsets.UTF_8.name());
             MimeBodyPart plain = new MimeBodyPart();
             plain.setText(content.plainText(), StandardCharsets.UTF_8.name());

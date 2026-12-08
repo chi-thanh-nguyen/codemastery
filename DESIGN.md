@@ -2487,6 +2487,9 @@ It does not change the S2 web flows or their implementation gates.
   Keep 24 px vertical well padding (28 px desktop), 8 px horizontal padding,
   and positive left padding equal to tracking to centre the visible digit run
   without negative margins. No inserted spaces, split digits or fixed well height.
+  At enlarged text sizes, keep the code within a fixed-layout well and allow
+  horizontal scrolling in its labelled, keyboard-focusable region, with a visible
+  focus outline; never widen the message canvas or shrink the user's chosen text.
   Then show the exact ten-minute code expiry and earlier thirty-minute registration
   cutoff, same-browser instruction and private-code guidance.
   The unsolicited-request note explicitly says no account has been created.

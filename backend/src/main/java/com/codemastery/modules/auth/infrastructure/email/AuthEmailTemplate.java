@@ -21,9 +21,9 @@ record AuthEmailTemplate(String plainText, String html) {
                 + "\n\n" + REGISTRATION_EXPIRY + "\n" + REGISTRATION_GUIDANCE + "\n\n" + REGISTRATION_UNSOLICITED;
         String body = "<p class=\"secondary\" style=\"margin:0 0 32px;color:#50545C;\">" + REGISTRATION_INTRO + "</p>"
                 + """
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="table-layout:fixed;">
                   <tr><td class="well" align="center" bgcolor="#E3EEFF" style="padding:24px 8px;border-radius:16px;background-color:#E3EEFF;">
-                    <p style="margin:0;"><span class="otp" style="display:block;padding-left:2px;text-align:center;color:#15171C;font-family:'SFMono-Regular',Consolas,'Liberation Mono','Courier New',monospace;font-size:44px;font-weight:600;line-height:56px;letter-spacing:2px;white-space:nowrap;">"""
+                    <p style="margin:0;"><span class="otp" tabindex="0" role="region" aria-label="Verification code" style="display:block;overflow-x:auto;padding-left:2px;text-align:center;color:#15171C;font-family:'SFMono-Regular',Consolas,'Liberation Mono','Courier New',monospace;font-size:44px;font-weight:600;line-height:56px;letter-spacing:2px;white-space:nowrap;">"""
                 + HtmlUtils.htmlEscape(code, "UTF-8") + "</span></p>" + """
                   </td></tr>
                 </table>
@@ -75,6 +75,7 @@ record AuthEmailTemplate(String plainText, String html) {
                   <style>
                     :root { color-scheme:light dark; supported-color-schemes:light dark; }
                     a:focus-visible { outline:2px solid #0866F2; outline-offset:4px; }
+                    .otp:focus-visible { outline:2px solid #0866F2; outline-offset:4px; }
                     ::selection { background:#E3EEFF; color:#15171C; }
                     @media screen and (min-width:481px) {
                       .well { padding:28px 8px !important; }
@@ -100,6 +101,7 @@ record AuthEmailTemplate(String plainText, String html) {
                       .button { background-color:#ECEDEF !important; color:#15171C !important; border-color:#ECEDEF !important; }
                       .security { border-color:#363A43 !important; color:#B4B8C0 !important; }
                       a:focus-visible { outline-color:#7DB7FF; }
+                      .otp:focus-visible { outline-color:#7DB7FF; }
                       ::selection { background:#2A4A7F; color:#ECEDEF; }
                     }
                   </style>

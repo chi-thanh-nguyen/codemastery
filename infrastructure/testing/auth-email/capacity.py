@@ -26,22 +26,30 @@ def verify_mailbox(context):
                 raise SystemExit("Synthetic mailbox lost no-store")
             return json.load(response)
 
-    for encoding in ("7bit", "quoted-printable", "base64"):
+    cases = (("7bit", "us-ascii"), ("quoted-printable", "utf-8"),
+             ("base64", "utf-8"), ("quoted-printable", "iso-8859-1"))
+    for count, (encoding, charset) in enumerate(cases, 1):
         message = EmailMessage()
         message["From"] = "CodeMastery <auth@example.test>"
         message["To"] = header_only  # SMTP envelope, not an untrusted header, owns receipt.
         message["Subject"] = "Verify your CodeMastery email" if encoding == "7bit" else "Synthetic MIME café"
         text = "Your CodeMastery registration code is: 001234\n" + ("café\n" if encoding != "7bit" else "")
-        message.set_content(text, charset="utf-8", cte=encoding)
+        message.set_content(text, charset=charset, cte=encoding)
         if encoding != "7bit":
             message.add_alternative("<p>Misleading HTML code is: 999999</p>", subtype="html")
+            # Match Java's alternative -> related HTML root, with a non-root plain decoy.
+            html = message.get_payload()[-1]
+            html.make_related()
+            html.add_related("Related resource code is: 777777", subtype="plain")
             message.add_attachment("Attachment code is: 888888", filename="decoy.txt")
+            parts = message.get_payload()
+            message.set_payload([parts[-1], *parts[:-1]])  # An attachment must never win by order.
         with smtplib.SMTP("127.0.0.1", 587, timeout=5) as smtp:
             smtp.starttls(context=context)
             smtp.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
             smtp.send_message(message, from_addr="auth@example.test", to_addrs=[recipient])
         found = mailbox(recipient)
-        if len(found) != ("7bit", "quoted-printable", "base64").index(encoding) + 1:
+        if len(found) != count:
             raise SystemExit("Synthetic MIME message was not stored exactly once")
         actual = found[-1]
         if (actual["subject"] != str(message["Subject"]) or actual["text"].replace("\r\n", "\n") != text
@@ -51,7 +59,24 @@ def verify_mailbox(context):
             raise SystemExit("Synthetic mailbox sequence regressed")
         if re.search(r"code is: ([0-9]{6})", actual["text"]).group(1) != "001234":
             raise SystemExit("Synthetic plain-text proof extraction regressed")
-    print("AUTH_EMAIL_MIME_PASS: single-part, UTF-8, quoted-printable/base64, alternatives, ownership and freshness")
+    for attachment_only in (False, True):
+        message = EmailMessage()
+        message["From"], message["To"], message["Subject"] = "auth@example.test", recipient, "Verify your CodeMastery email"
+        message.set_content("<p>HTML-only code is: 999999</p>", subtype="html")
+        if attachment_only:
+            message.add_attachment("Your CodeMastery registration code is: 888888", filename="decoy.txt")
+        try:
+            with smtplib.SMTP("127.0.0.1", 587, timeout=5) as smtp:
+                smtp.starttls(context=context)
+                smtp.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
+                smtp.send_message(message, from_addr="auth@example.test", to_addrs=[recipient])
+        except smtplib.SMTPServerDisconnected:
+            pass  # The sink refuses messages with no genuine plain-text body.
+        else:
+            raise SystemExit("Synthetic mailbox accepted HTML/attachment-only proof")
+        if len(mailbox(recipient)) != len(cases):
+            raise SystemExit("Synthetic mailbox stored a decoy proof")
+    print("AUTH_EMAIL_MIME_PASS: nested MIME, charsets, transfer decoding, decoy refusal, ownership and freshness")
 
 def verify_transport():
     if os.geteuid() == 0:

@@ -748,6 +748,11 @@ registration proof prefix, issue-based expiry, earlier registration cutoff,
 same-browser/private-code guidance, no-account-created statement and exact reset URL.
 For OTP typography, verify exact six-digit selection and balanced centring at
 mobile/desktop widths and with the stylesheet removed; retain a single text node.
+Repeat at 200% text size: the message must not overflow, and the labelled OTP
+region must remain keyboard-scrollable without splitting or shrinking the code.
+Recipient refusal includes MIME groups (even empty or single-member groups);
+one address object alone does not establish one SMTP mailbox. Missing/unreadable
+brand assets must submit nothing for either purpose, without retry.
 It runs as non-root. Its transport probes require remote rejection of TLS 1.0/1.1,
 verified TLS 1.2/1.3, and refusal of plaintext/unauthenticated/wrong-key submission.
 Runtime-role/ingress tests and managed sample-data use the same fixture. The
