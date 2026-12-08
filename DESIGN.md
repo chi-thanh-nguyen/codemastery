@@ -2475,7 +2475,7 @@ It does not change the S2 web flows or their implementation gates.
 - The packaged 654 × 120 PNG renders the unchanged `favicon.svg` and approved
   Poppins 800 wordmark at 3× the canonical 40 px lockup proportions (12 px gap,
   25 px wordmark, −0.035em tracking, 0.04em optical offset). It carries source/font
-  provenance and uses the existing [Poppins licence](frontend/public/Poppins-OFL.txt).
+  provenance and uses the existing [Poppins licence](frontend/public/poppins-OFL.txt).
   CID delivery makes no remote image/font request; brand-blue `alt="CodeMastery"` retains
   identity when images are unavailable. No third-party artwork is introduced.
 - System sans with Arial/Helvetica fallback adapts the product UI face to email;
