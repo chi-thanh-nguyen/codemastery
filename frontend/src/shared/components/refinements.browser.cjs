@@ -9,10 +9,10 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
     try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
     const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
     const near = (a, b, label) => assert(Math.abs(a - b) < 1.5, `${label}: ${a} vs ${b}`);
-    const run = async (name, width, preference, role, body) => {
+    const run = async (name, width, preference, role, body, fixtureOptions = {}) => {
         if (caseTerms && !caseTerms.some(term => name.includes(term))) return;
         const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width <= 390, colorScheme: 'dark', reducedMotion: 'reduce' });
-        const api = createExploratoryApi(role, { recommendedPractice: true }), requests = [], external = [], assets = [];
+        const api = createExploratoryApi(role, { recommendedPractice: true, ...fixtureOptions }), requests = [], external = [], assets = [];
         await context.addInitScript(value => {
             localStorage.setItem('codemastery.theme', value);
             Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async code => { window.__copiedCode = code; } } });
@@ -40,6 +40,122 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
         assert(m.scroll <= m.width + 1, JSON.stringify(m)); assert.deepEqual(m.clipped, [], 'no clipped controls'); return m;
     };
     try {
+        // Icon-only delta: retain before/after control paint in the local measurements,
+        // independent of assertions about the noninteractive foregrounds below.
+        for (const preference of ['light', 'dark', 'system']) for (const width of [390, 1440]) {
+            await run(`PR359 icon controls ${width}px ${preference}`, width, preference, 'Learner', async ({ page, open }) => {
+                const paint = async locator => locator.evaluate(node => {
+                    const properties = ['color', 'backgroundColor', 'borderColor', 'borderWidth', 'borderRadius', 'width', 'height', 'padding', 'gap', 'opacity', 'outline', 'outlineOffset', 'boxShadow', 'transform', 'transition'];
+                    const style = element => Object.fromEntries(properties.map(key => [key, getComputedStyle(element)[key]]));
+                    return { text: node.textContent.trim(), disabled: node.matches(':disabled'), style: style(node),
+                        icons: [...node.querySelectorAll('svg')].map(icon => ({ style: style(icon), paths: icon.innerHTML, stroke: getComputedStyle(icon).stroke, fill: getComputedStyle(icon).fill })) };
+                });
+                const measured = {};
+                await open('/preview?screen=overview');
+                for (const label of ['Primary action', 'Secondary', 'Text link action', 'Delete', 'Disabled', 'Open', 'Edit', 'More actions']) {
+                    const control = page.getByRole('button', { name: label, exact: true });
+                    assert.equal(await control.count(), 1, label);
+                    await page.mouse.move(0, 0); await control.evaluate(node => node.blur());
+                    const states = { rest: await paint(control) };
+                    if (await control.isEnabled()) {
+                        await control.hover(); states.hover = await paint(control);
+                        await page.mouse.move(0, 0); await page.keyboard.press('Tab'); await control.focus(); states.focus = await paint(control);
+                        await control.hover(); await page.mouse.down(); states.pressed = await paint(control);
+                        await page.mouse.move(0, 0); await page.mouse.up();
+                    }
+                    measured[label] = states;
+                }
+                // Controls inside the refined components must retain their own foregrounds.
+                for (const screen of ['course', 'assignment']) {
+                    await open('/preview?screen=' + screen);
+                    const names = screen === 'course' ? ['Start diagnostic', 'Skip and start from the beginning'] : ['Choose a file'];
+                    for (const name of names) measured[screen + ':' + name] = await paint(page.getByRole('button', { name, exact: true }));
+                }
+                if (width < 900) {
+                    await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
+                    measured.themeSelection = await paint(page.getByRole('radiogroup', { name: 'Theme', exact: true }).locator('[aria-checked="true"]'));
+                } else {
+                    await page.getByRole('button', { name: /^Theme:/ }).click();
+                    measured.themeSelection = await paint(page.locator('[role="menuitemradio"][aria-checked="true"]'));
+                }
+                await page.keyboard.press('Escape');
+                return measured;
+            });
+            await run(`PR359 icon policy ${width}px ${preference}`, width, preference, 'Learner', async ({ page, api, open }) => {
+                const measured = [];
+                const check = async (locator, textSelector, role, name) => {
+                    assert.equal(await locator.count(), 1, name);
+                    for (const forced of engine === 'chromium' ? [false, true] : [false]) {
+                        await page.emulateMedia({ forcedColors: forced ? 'active' : 'none' });
+                        const foreground = forced ? 'CanvasText' : `var(--mui-palette-roles-${role})`;
+                        // Observe scheme/inherited-style completion, rather than sampling a transition
+                        // between the route's first heading and its final theme paint.
+                        await page.waitForFunction(({ node, textSelector, foreground }) => {
+                            const probe = document.createElement('span'); probe.style.color = foreground; document.body.append(probe);
+                            const expected = getComputedStyle(probe).color; probe.remove();
+                            return getComputedStyle(node.querySelector(':scope > svg')).color === expected
+                                && getComputedStyle(node.querySelector(textSelector)).color === expected;
+                        }, { node: await locator.elementHandle(), textSelector, foreground });
+                        const value = await locator.evaluate((node, { textSelector, foreground, name, forced }) => {
+                            const icon = node.querySelector(':scope > svg'), text = node.querySelector(textSelector);
+                            if (!icon || !text) throw new Error(name + ': expected icon and associated text');
+                            const probe = document.createElement('span'); probe.style.color = foreground; document.body.append(probe);
+                            const expected = getComputedStyle(probe).color; probe.remove();
+                            const luminance = color => {
+                                const c = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+                                return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+                            };
+                            let ground = node;
+                            while (ground && getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
+                            const fg = luminance(getComputedStyle(icon).color), bg = luminance(getComputedStyle(ground).backgroundColor);
+                            return { name, forced, icon: getComputedStyle(icon).color, text: getComputedStyle(text).color, expected,
+                                contrast: (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05), stroke: getComputedStyle(icon).stroke };
+                        }, { textSelector, foreground, name, forced });
+                        assert.equal(value.icon, value.text, name + ': associated foreground ' + JSON.stringify(value));
+                        assert.equal(value.icon, value.expected, name + ': owned role');
+                        assert.equal(value.stroke, value.icon, name + ': currentColor stroke');
+                        assert(value.contrast >= 4.5, JSON.stringify(value)); measured.push(value);
+                    }
+                    await page.emulateMedia({ forcedColors: 'none' });
+                };
+                const capture = async family => {
+                    if (width === 1440 && preference !== 'system') await page.screenshot({ path: path.join(dir, `icon-${family}-${preference}.png`), fullPage: true });
+                };
+                await open(`/courses/${api.ids.course}/learn`);
+                await page.getByRole('heading', { name: 'Take a short placement diagnostic' }).waitFor();
+                await check(page.locator('section[aria-labelledby="placement-title"]'), 'h2', 'text-primary', 'Production placement');
+                await capture('placement');
+                await open('/preview?screen=course');
+                await check(page.locator('section[aria-labelledby="placement-title"]'), 'h2', 'text-primary', 'Preview placement');
+                await open('/preview?screen=lesson&item=l7');
+                const note = page.locator('main article p').filter({ hasText: 'This is called an off-by-one mistake.' }).locator('..');
+                await check(note, ':scope > p', 'text-primary', 'Lesson note');
+                await capture('lesson-note');
+                await open('/preview?screen=assignment');
+                await check(page.locator('main [role="note"]').first(), 'p', 'text-strongSecondary', 'Contract note');
+                await page.locator('input[type="file"]').setInputFiles({ name: 'icon-policy.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nsynthetic') });
+                const accepted = page.getByRole('status').filter({ hasText: 'icon-policy.pdf' });
+                await accepted.getByText('Sample: not uploaded.').waitFor();
+                await check(accepted.locator(':scope > div'), 'p', 'text-primary', 'Accepted upload');
+                await capture('accepted');
+                await open(`/courses/${api.ids.course}/assignments/${api.ids.assignment}`);
+                await page.locator('input[type="file"]').setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.from('synthetic') });
+                const rejected = page.getByRole('status').filter({ hasText: 'Choose a non-empty PDF or ZIP file.' });
+                await rejected.waitFor();
+                await check(rejected.locator(':scope > div'), 'p', 'text-primary', 'Rejected upload');
+                if (preference === 'system') {
+                    for (const colorScheme of ['light', 'dark']) {
+                        await page.emulateMedia({ colorScheme });
+                        await page.waitForFunction(scheme => document.documentElement.dataset.colorScheme === scheme, colorScheme);
+                        await check(rejected.locator(':scope > div'), 'p', 'text-primary', 'System follows ' + colorScheme);
+                    }
+                }
+                assert(!api.requests.some(request => request.method === 'POST' && request.path.includes('submissions')), 'invalid selection never uploads');
+                await noOverflow(page);
+                await page.screenshot({ path: path.join(dir, `icon-policy-${width}-${preference}.png`), fullPage: true });
+                return measured;
+            }, { placement: true, recommendedPractice: false });
+        }
         // Supplementary F16–F26 cases. A "|" separated filter selects related deltas without the full historical run.
         for (const preference of ['light', 'dark', 'system']) await run('PR359 delta quoted links ' + preference, 900, preference, 'Learner', async ({ page, api, open }) => {
             api.lesson.contentMarkdown = '[Ordinary link](/courses)\n\n> [Quoted link](/courses)\n>\n> > [Nested quote link](/courses)';

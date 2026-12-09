@@ -21,6 +21,11 @@ import { NotificationItem, notificationPresentation } from '../../features/inter
 import { tokenizeCode } from './codeHighlight.worker';
 import { renderCode } from './codeHighlight';
 import { LessonContent, LiveLessonContent } from '../../features/learning/components/LessonContent';
+import { PlacementPrompt } from '../../features/mastery/components/PlacementPrompt';
+import { PasswordChecklist } from '../../features/auth/components/RegisterForm';
+import { QuizTimer } from '../../features/assessment/components/QuizTimer';
+import { ContractNote } from '../../app/preview/previewKit';
+import { FileUploadField } from './FileUploadField';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 /** Exercise the real grammar/AST path; real worker scheduling and responsiveness are browser-checked. */
@@ -44,6 +49,43 @@ const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[
 const click = async (node: HTMLElement) => act(async () => node.click());
 const row = (id: string, group = 'Recommendations', tone: GuidanceEntryData['tone'] = 'lilac'): GuidanceEntryData => ({
     id, group, tone, icon: 'route', type: `Type ${id}`, meta: `Course ${id}`, body: <p>Reason {id}</p>, action: { label: `Open ${id}`, href: `/courses/${id}` },
+});
+
+describe('PR359 purpose-based icon foregrounds', () => {
+    it('pairs placement and upload feedback glyphs with primary content without recolouring their controls', async () => {
+        await render(<><PlacementPrompt onStart={() => {}} onSkip={() => {}} />
+            <FileUploadField label="Accepted file" state={{ kind: 'accepted', fileName: 'accepted.pdf', detail: 'Uploaded just now.' }} onSelect={() => {}} />
+            <FileUploadField label="Rejected file" state={{ kind: 'rejected', message: 'Choose a PDF file.' }} onSelect={() => {}} /></>);
+        const placement = host.querySelector('section[aria-labelledby="placement-title"]')!;
+        const feedback = [...host.querySelectorAll('[role="status"] > div')];
+        expect(feedback).toHaveLength(2);
+        for (const block of [placement, ...feedback]) expect(getComputedStyle(block.querySelector('svg')!).color).toBe(getComputedStyle(block.querySelector('h2, p')!).color);
+        expect(placement.querySelector('h2')!.textContent).toBe('Take a short placement diagnostic');
+        expect(host.querySelector('[id$="-error"]')!.textContent).toBe('Choose a PDF file.');
+        const choose = [...host.querySelectorAll('button')].filter(node => node.textContent === 'Choose a file');
+        expect(choose).toHaveLength(2);
+        expect(choose.every(node => !node.disabled)).toBe(true);
+    });
+    it('uses content and supporting-note roles for preview information rather than an action accent', async () => {
+        await render(<><LessonContent blocks={[{ kind: 'note', text: 'Trace the loop boundaries.' }]} />
+            <ContractNote>Sample interaction; nothing is uploaded.</ContractNote></>);
+        expect(getComputedStyle(host.querySelector('svg')!).color).toBe(getComputedStyle(host.querySelector('p')!).color);
+        expect(getComputedStyle(host.querySelector('[role="note"] svg')!).color).toBe(roles.text.strongSecondary);
+    });
+    it.each([300, 50, 20])('preserves the direct countdown state accent at %s seconds', async seconds => {
+        await render(<QuizTimer remainingSeconds={seconds} totalSeconds={300} />);
+        const expected = seconds === 20 ? roles.tone.rose.strong : seconds === 50 ? roles.tone.butter.strong : roles.text.primary;
+        expect(getComputedStyle(host.querySelector('svg')!).color).toBe(expected);
+        expect(host.querySelector('[role="timer"]')!.getAttribute('aria-label')).toContain('Time left');
+    });
+    it('preserves explicit password state glyphs, inherited validation foregrounds and accessible outcomes', async () => {
+        await render(<PasswordChecklist password="a" id="icon-password-rules" />);
+        const checks = [...host.querySelectorAll('li')];
+        expect(checks).toHaveLength(2);
+        expect(checks[0].textContent).toContain('not met yet'); expect(checks[1].textContent).toContain(', met');
+        expect(getComputedStyle(checks[1]).color).toBe(roles.tone.mint.strong);
+        expect(checks.every(node => getComputedStyle(node.querySelector('svg')!).color === getComputedStyle(node).color)).toBe(true);
+    });
 });
 
 describe('PR359 browser selection boundaries', () => {
