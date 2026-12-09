@@ -741,6 +741,15 @@ times, unchanged resource titles, neutral unread hierarchy and popup geometry
 during actual scroll events. The existing `--case 'PR343 aside'` scenarios cover
 bounded scrolling and history restoration. Inspect captures as well as geometry;
 WebKit is not direct Safari, OS AutoFill, assistive-technology or device acceptance.
+The CT19 L-N3/L-N4 notification journeys require the persisted event-derived row,
+its accessible Unread heading, visible unread dot and explicit Mark as read action;
+they do not require a separate visible Unread pill.
+
+`npm run test:browser -- --theme --case 'Theme menu:' --engine chromium,webkit`
+selects the shared Theme menu state checks: transparent 600-weight selection with
+a trailing check, neutral hover/focus, keyboard outline and trigger-focus restoration.
+Omit `--case` to exercise the complete shared Theme matrix, including persistence,
+live System changes, compact controls, popup placement and forced colours.
 
 `infrastructure/testing/auth-email/` supplies a lifecycle-owned SMTP sink that
 requires STARTTLS and AUTH, with per-run synthetic credentials and certificates.

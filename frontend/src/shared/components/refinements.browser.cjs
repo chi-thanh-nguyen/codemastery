@@ -185,7 +185,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     await button.focus(); await page.keyboard.press('Enter');
                     await page.waitForFunction(id => [...document.querySelectorAll('main .react-flow__edge')].every(edge =>
                         (getComputedStyle(edge.querySelector('.react-flow__edge-path')).strokeDasharray === 'none') === edge.dataset.id.split('->').includes(id)), ids[index]);
-                    await page.waitForFunction(() => [...document.querySelectorAll('main .cm-prerequisite-stroke')].every(path => Math.abs((parseFloat(getComputedStyle(path).strokeDashoffset) || 0) - (parseFloat(path.style.strokeDashoffset) || 0)) < .001));
+                    await page.waitForFunction(() => [...document.querySelectorAll('main .cm-prerequisite-stroke')].every(path => Math.abs((Number.parseFloat(getComputedStyle(path).strokeDashoffset) || 0) - (Number.parseFloat(path.style.strokeDashoffset) || 0)) < .001));
                     const after = await sample();
                     assert.deepEqual(after.overlaps, [], 'no inactive paint is superimposed on a highlighted run');
                     assert.deepEqual(after.arrowConflicts, [], 'arrowheads on highlighted runs retain the highlighted ink, including different targets');
@@ -391,17 +391,19 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             return paint;
         });
         for (const preference of ['light', 'dark', 'system']) await run('PR359 supplementary Course Marks ' + preference, 1440, preference, null, async ({ page, api, open }) => {
-            const titles = ['Python Fundamentals','TypeScript Basics','C Pointers and Memory Management','C++ Fundamentals','C# Fundamentals','Algorithms'];
+            const titles = ['Python Fundamentals','TypeScript Basics','C Pointers and Memory Management','C++ Fundamentals','C# Fundamentals','Algorithms',
+                'Go Web Development','Python and Go Web Development','Go HTTP APIs','Python on the go','Python and go deeper into loops','C++17 Fundamentals'];
             await page.route(url => url.pathname === '/api/courses', route => api.handle({
                 request: () => route.request(), fulfill: response => {
                     const value = JSON.parse(response.body), template = value.content[0];
-                    value.content = titles.map((title, index) => ({ ...template, title, id: '00000000-0000-4000-8000-' + String(index + 1).padStart(12, '0') }));
+                    value.content = titles.map((title, index) => ({ ...template, title, ...(index >= 6 ? { description: 'Python examples.' } : {}), id: '00000000-0000-4000-8000-' + String(index + 1).padStart(12, '0') }));
                     value.totalElements = titles.length; value.totalPages = 1;
                     return route.fulfill({ ...response, body: JSON.stringify(value) });
                 },
             }));
             await open('/courses'); await page.locator('[data-course-mark="cpp"]').waitFor();
-            assert.deepEqual(await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => node.dataset.courseMark)), ['python','typescript','c','cpp','generic','generic']);
+            assert.deepEqual(await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => node.dataset.courseMark)), ['python','typescript','c','cpp','generic','generic',
+                'generic','generic','generic','python','python','generic']);
             await page.waitForFunction(() => [...document.querySelectorAll('[data-course-mark] img')].every(img => img.complete && img.naturalWidth > 0));
             const optical = await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => {
                 const r = node.getBoundingClientRect(), img = node.querySelector('img'), art = img?.getBoundingClientRect();
@@ -763,6 +765,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await page.clock.fastForward(60000);const resend=page.getByRole('button',{name:'Resend code',exact:true});await resend.focus();await resend.press('Enter');
                 const acknowledgement = page.getByRole('status').filter({ hasText: "Request received. Delivery isn't confirmed." });
                 await acknowledgement.waitFor(); assert.equal(await acknowledgement.count(), 1);
+                assert.match(await acknowledgement.innerText(), /A new code may already have replaced this one\. Incorrect codes count toward the attempt limit\./);
                 assert.equal(await acknowledgement.evaluate(node => Boolean(node.closest('.MuiAlert-root') || node.querySelector('.MuiAlert-root'))), false, 'resend acknowledgement is plain polite text');
                 assert.equal(await code.inputValue(),'000042','generic acknowledgement preserves the current code');
                 assert(await page.getByRole('button',{name:/^Resend code in/}).evaluate(node=>node===document.activeElement),'keyboard resend retains focus during its delay');

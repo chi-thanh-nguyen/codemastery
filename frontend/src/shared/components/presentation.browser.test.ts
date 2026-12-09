@@ -43,6 +43,44 @@ function child(code = 'setInterval(() => {}, 1000)') {
 }
 
 describe('browser harness readiness', () => {
+    it.each(['Theme menu:', '__NO_MATCH__'])('keeps focused Theme selection and runtime-error gates for %s', caseFilter => {
+        const temp = mkdtempSync(join(tmpdir(), 'codemastery-theme-gates-'));
+        cleanups.push(() => rmSync(temp, { recursive: true, force: true }));
+        const modulePath = join(temp, 'playwright.cjs'), evidence = join(temp, 'evidence'), probe = join(temp, 'probe.cjs');
+        writeFileSync(modulePath, `const { EventEmitter } = require('node:events');
+module.exports = { chromium: { launch: async () => ({ version: () => 'theme-stub', close: async () => {},
+    newContext: async () => ({ route: async () => {}, newPage: async () => new EventEmitter(), close: async () => {} }) }) } };`);
+        // Replace only the costly scenario body. The actual entry point, case selection, page listeners,
+        // focused return path and aggregate exit/report gates all run with controlled browser events.
+        writeFileSync(probe, `const fs = require('node:fs'), Module = require('node:module'), path = require('node:path');
+const file = ${JSON.stringify(harnessPath)}, compiled = new Module(file, module);
+compiled.filename = file; compiled.paths = Module._nodeModulePaths(path.dirname(file));
+compiled._compile(fs.readFileSync(file, 'utf8') + \`
+themeChecks = async ({ newPage, check }) => {
+    await check('Theme menu: controlled state', async () => {
+        const { context, page } = await newPage();
+        page.emit('pageerror', new Error('Synthetic Theme runtime error'));
+        page.emit('console', { type: () => 'error', location: () => ({ url: '' }), text: () => 'Synthetic Theme console error' });
+        await context.close();
+    });
+};
+main().catch(error => { console.error(error); process.exitCode = 1; });
+\`, file);`);
+        const result = spawnSync(process.execPath, [probe, '--theme', '--case', caseFilter, '--engine', 'chromium',
+            '--url', 'http://127.0.0.1/', '--playwright', modulePath, '--out', evidence], { encoding: 'utf8', timeout: 10_000 });
+        expect(result.status, result.stderr).toBe(1);
+        const report = JSON.parse(readFileSync(join(evidence, 'browser-report.json'), 'utf8')).engines[0];
+        if (caseFilter === '__NO_MATCH__') {
+            expect(report.passed).toEqual([]);
+            expect(report.failed).toContainEqual({ name: 'case selection', error: `No scenarios matched --case ${JSON.stringify(caseFilter)}.` });
+        } else {
+            expect(report.passed).toEqual(['Theme menu: controlled state']);
+            expect(report.failed).toEqual(expect.arrayContaining([
+                { name: 'no unexpected console errors', error: expect.stringContaining('Synthetic Theme console error') },
+                { name: 'uncaught page errors', error: expect.stringContaining('Synthetic Theme runtime error') },
+            ]));
+        }
+    });
     it('bounds a missing pagination acknowledgement and clears the timer on every outcome', async () => {
         vi.useFakeTimers();
         try {

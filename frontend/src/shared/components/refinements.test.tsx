@@ -145,13 +145,16 @@ describe('PR359 supplementary consistency', () => {
         ['Python, Go: concurrency', null], ['C++/Go', null], ['Go/C++', null],
         ['Python to Go', null], ['Go versus Python', null], ['C, Go and Python', null],
         ['Python and Go fundamentals', null], ['Go for Python developers', null],
+        ['Go Web Development', null], ['Python and Go Web Development', null],
+        ['Go HTTP APIs', null], ['TypeScript and Go HTTP APIs', null],
+        ['Python and go deeper into loops', 'python'],
         ['Python APIs with Go', null], ['Python examples in Go', null],
         ['Go Basics with Python examples', null], ['Python and Golang', null],
         ['PYTHON / GOLANG', null], ['TypeScript and golang', null],
     ] as const)('uses Go language evidence in %s (%s)', (title, expected) => {
         expect(courseLanguage({ title })).toBe(expected);
     });
-    it.each(['Go', 'go', 'Go: concurrency', 'Go – concurrency', 'Go - concurrency', 'Go Fundamentals', 'go programming', 'Programming in Go', 'Learn Go', 'Go for beginners', 'Building APIs with Go', 'Golang', 'GOLANG'])
+    it.each(['Go', 'go', 'Go: concurrency', 'Go – concurrency', 'Go - concurrency', 'Go Fundamentals', 'go programming', 'Programming in Go', 'Learn Go', 'Go for beginners', 'Building APIs with Go', 'Go Web Development', 'Go HTTP APIs', 'Golang', 'GOLANG'])
         ('keeps the unsupported Go language title %s authoritative over its description', title => {
             expect(courseLanguage({ title, description: 'Python examples.' })).toBeNull();
         });
@@ -168,6 +171,18 @@ describe('PR359 supplementary consistency', () => {
     it('renders supported prose titles and genuine Go ambiguity through the same Course Mark owner', async () => {
         await render(<><CourseMark title="Python on the go" /><CourseMark title="Python and Go" /><CourseMark title="Go" description="Python examples." /></>);
         expect([...host.querySelectorAll('[data-course-mark]')].map(node => node.getAttribute('data-course-mark'))).toEqual(['python', 'generic', 'generic']);
+    });
+    it('scans complete repeated metadata without guessing from an earlier supported name', () => {
+        const prose = 'Python and go deeper into loops. '.repeat(4000);
+        expect(courseLanguage({ title: prose })).toBe('python');
+        expect(courseLanguage({ title: prose + 'Go Web Development', description: 'Python examples.' })).toBeNull();
+        expect(courseLanguage({ title: 'Programming', description: prose + 'Go HTTP APIs' })).toBeNull();
+        const cTopics = 'Chapter C, ' + 'memory management '.repeat(4000);
+        expect(courseLanguage({ title: cTopics, description: 'Python examples.' })).toBeNull();
+        expect(courseLanguage({ title: cTopics + 'in C.' })).toBe('c');
+    });
+    it.each(['C++17 Fundamentals', 'C+++'])('does not replace conservative title evidence with description artwork for %s', title => {
+        expect(courseLanguage({ title, description: 'Python examples.' })).toBeNull();
     });
     it.each([
         ['C', 'c'], ['C Programming', 'c'], ['Programming in C.', 'c'], ['Learn C', 'c'],

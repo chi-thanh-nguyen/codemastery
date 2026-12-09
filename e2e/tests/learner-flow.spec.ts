@@ -1023,7 +1023,11 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         const results = page.getByRole('region', { name: 'Notifications' });
         await expect(results.getByRole('listitem')).toHaveCount(1);
         await expect(results.getByRole('listitem').getByText(message, { exact: true })).toBeVisible();
-        await expect(results.getByRole('listitem').getByText('Unread', { exact: true })).toHaveCount(1);
+        const row = results.getByRole('listitem');
+        await expect(row.getByRole('heading', { level: 3 })).toHaveAccessibleName(/, Unread$/);
+        await expect(row.locator('[data-notification-read="false"]')).toHaveCount(1);
+        await expect(row.locator('[data-notification-unread]')).toBeVisible();
+        await expect(row.getByRole('button', { name: 'Mark as read', exact: true })).toBeVisible();
     }
 
     const visitOf = (courseId: string) => (response: Response) =>

@@ -93,7 +93,8 @@ function strokeParts(path: string): StrokePart[] {
 // WebKit's measured handles can differ by a few ten-thousandths of a canvas
 // pixel. Compare coincidence at subpixel precision without moving any route.
 const pointKey = (point: Point) => `${point.x.toFixed(3)},${point.y.toFixed(3)}`;
-const curveKey = (part: StrokePart) => [pointKey(part.from), pointKey(part.to)].sort().join(':') + ':' + pointKey(part.control!);
+// Unordered endpoint identity keeps its original, locale-independent code-unit ordering.
+const curveKey = (part: StrokePart) => [pointKey(part.from), pointKey(part.to)].sort((a, b) => a < b ? -1 : a > b ? 1 : 0).join(':') + ':' + pointKey(part.control!);
 
 /**
  * A highlighted relationship owns coincident paint. Remove only those portions of

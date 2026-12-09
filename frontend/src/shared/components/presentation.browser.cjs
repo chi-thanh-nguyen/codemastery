@@ -23,6 +23,7 @@
 //   npm run test:browser -- --engine all          # chromium, webkit and firefox in turn
 //   npm run test:browser -- --url http://127.0.0.1:4173/ --out /tmp/evidence --engine webkit
 //   npm run test:browser -- --playwright /path/to/@playwright/test
+//   npm run test:browser -- --theme --case 'Theme menu:' --engine chromium,webkit
 // Playwright comes from --playwright, else ../e2e/node_modules/@playwright/test (npm ci in e2e/),
 // else a resolvable "playwright". No browser is downloaded; install the pinned ones from e2e/.
 'use strict';
@@ -475,8 +476,8 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
 
     // r13 (D13-1 – D13-5): icon colours, menu item states, header order and the Theme tooltip lifecycle.
     {
-        const SELECTED = { light: 'rgb(227, 238, 255)', dark: 'rgb(27, 46, 77)' }, ITEM_HOVER = { light: 'rgb(238, 238, 240)', dark: 'rgb(54, 58, 67)' };
-        await check('Theme menu: the selected item stays distinct from a hovered item, selected + hover and keyboard focus are distinguishable, in both schemes (D13-4)', async () => {
+        const TRANSPARENT = 'rgba(0, 0, 0, 0)', ITEM_HOVER = { light: 'rgb(238, 238, 240)', dark: 'rgb(54, 58, 67)' };
+        await check('Theme menu: transparent selection, neutral hover and keyboard focus stay distinguishable in both schemes (D25-3/D27-1)', async () => {
             for (const [preference, os, rendered] of [['system', 'light', 'light'], ['system', 'dark', 'dark'], ['light', 'dark', 'light'], ['dark', 'light', 'dark']]) {
                 const { context, page } = await newPage({ colorScheme: os });
                 await context.addInitScript((value) => { try { localStorage.setItem('codemastery.theme', value); } catch { /* blocked */ } }, preference);
@@ -486,31 +487,41 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
                 const items = page.getByRole('menuitemradio'); await items.first().waitFor();
                 const selected = ['system', 'light', 'dark'].indexOf(preference);
                 const state = (index) => items.nth(index).evaluate((node) => { const s = getComputedStyle(node); return { bg: s.backgroundColor, ring: s.boxShadow.includes('inset'), outline: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2, weight: s.fontWeight, checked: node.getAttribute('aria-checked') }; });
-                await page.mouse.move(1, 1); await page.waitForTimeout(250);
+                const settled = async (index, bg, outline = false) => page.waitForFunction(({ node, bg, outline }) => {
+                    const css = getComputedStyle(node);
+                    return css.backgroundColor === bg && (!outline || css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2);
+                }, { node: await items.nth(index).elementHandle(), bg, outline });
+                await page.mouse.move(1, 1); await settled(selected, TRANSPARENT);
                 const rest = await state(selected);
-                assert.deepEqual([rest.bg, rest.ring, rest.weight, rest.checked], [SELECTED[rendered], false, '600', 'true'], `${where} selected at rest`);
+                assert.deepEqual([rest.bg, rest.ring, rest.weight, rest.checked], [TRANSPARENT, false, '600', 'true'], `${where} selected at rest`);
                 for (let index = 0; index < 3; index++) {
-                    await items.nth(index).hover(); await page.waitForTimeout(250);
+                    await items.nth(index).hover(); await settled(index, ITEM_HOVER[rendered]);
+                    if (index !== selected) await settled(selected, TRANSPARENT);
                     const hovered = await state(index), still = await state(selected);
                     if (index === selected) {
-                        assert.equal(hovered.bg, SELECTED[rendered], `${where} selected + hover keeps the selected fill`);
-                        assert.equal(hovered.ring, true, `${where} selected + hover adds a ring`);
+                        assert.equal(hovered.bg, ITEM_HOVER[rendered], `${where} selected + hover uses the neutral fill`);
+                        assert.equal(hovered.ring, false, `${where} selected + hover has no inset ring`);
+                        assert.deepEqual([hovered.weight, hovered.checked], ['600', 'true'], `${where} hover preserves selection`);
                     } else {
                         assert.equal(hovered.bg, ITEM_HOVER[rendered], `${where} hover of item ${index}`);
                         assert.notEqual(hovered.bg, still.bg, `${where} hovered item ${index} looks like the selected one`);
-                        assert.equal(still.bg, SELECTED[rendered], `${where} selected item while ${index} is hovered`);
+                        assert.equal(still.bg, TRANSPARENT, `${where} selected item while ${index} is hovered`);
                         assert.equal(hovered.checked, 'false');
                     }
                 }
-                await page.mouse.move(1, 1); await page.waitForTimeout(150);
+                await page.mouse.move(1, 1);
                 // Keyboard focus: a 2 px ring on the focused item, whether it is selected or not.
-                await page.keyboard.press('ArrowDown'); await page.waitForTimeout(150);
-                const focusedIndex = (selected + 1) % 3, focused = await state(focusedIndex);
+                await page.keyboard.press('ArrowDown');
+                const focusedIndex = (selected + 1) % 3;
+                await settled(focusedIndex, ITEM_HOVER[rendered], true);
+                const focused = await state(focusedIndex);
                 assert.equal(focused.outline, true, `${where} keyboard focus ring`);
                 assert.equal(focused.bg, ITEM_HOVER[rendered], `${where} keyboard focus fill`);
-                await page.keyboard.press('ArrowUp'); await page.waitForTimeout(150);
+                await page.keyboard.press('ArrowUp'); await settled(selected, ITEM_HOVER[rendered], true);
                 assert.equal((await state(selected)).outline, true, `${where} keyboard focus ring on the selected item`);
+                assert.equal((await state(selected)).bg, ITEM_HOVER[rendered], `${where} selected keyboard focus fill`);
                 await page.keyboard.press('Escape');
+                assert.equal(await themeButton(page).first().evaluate(node => node === document.activeElement), true, `${where} Escape restores trigger focus`);
                 await context.close();
             }
         });
@@ -586,7 +597,7 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
                 }
             }
         });
-        await check('StatusPill glyphs take their label colour; Needs-attention glyphs keep their semantic accents (D13-1)', async () => {
+        await check('StatusPill glyphs take their label colour; Needs-attention headers share primary content foreground (D13-1/D26-1)', async () => {
             for (const stored of ['light', 'dark']) {
                 const { context, page } = await newPage();
                 await context.addInitScript((value) => { try { localStorage.setItem('codemastery.theme', value); } catch { /* blocked */ } }, stored);
@@ -599,10 +610,14 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
                     if (screen === 'teaching') {
                         const published = pills.find(([text]) => text === 'Published');
                         assert(published, 'Published pill');
-                        const attention = await page.evaluate(() => [...document.querySelectorAll('aside[aria-label="Needs attention"] li')].filter((node) => node.querySelector('svg'))
-                            .map((node) => [getComputedStyle(node.querySelector('svg')).color, getComputedStyle(node).color]));
+                        const attention = await page.locator('aside[aria-label="Needs attention"] [data-guidance-header]').evaluateAll(nodes => {
+                            const probe = document.createElement('span'); probe.style.color = 'var(--mui-palette-roles-text-primary)'; document.body.append(probe);
+                            const expected = getComputedStyle(probe).color; probe.remove();
+                            return nodes.map(node => [getComputedStyle(node.querySelector(':scope > svg')).color,
+                                getComputedStyle(node.querySelector(':scope > span')).color, expected]);
+                        });
                         assert.equal(attention.length, 3);
-                        for (const [glyph, text] of attention) assert.notEqual(glyph, text, `${stored}: an attention glyph lost its accent`);
+                        for (const [glyph, text, expected] of attention) assert.deepEqual([glyph, text], [expected, expected], `${stored}: attention header foreground ownership`);
                     }
                 }
                 await context.close();
@@ -899,6 +914,7 @@ async function runEngine(playwright, engine, baseUrl) {
     result.version = browser.version();
     const url = (p) => new URL(p, baseUrl).href;
     const check = async (name, fn) => {
+        if (args.includes('--theme') && flag('case') && !name.includes(flag('case'))) return;
         try { await fn(); result.passed.push(name); console.log(`PASS [${engine}] ${name}`); }
         catch (error) { result.failed.push({ name, error: String(error.message || error).slice(0, 1500) }); console.log(`FAIL [${engine}] ${name}\n  ${String(error.message || error).split('\n')[0]}`); }
     };
@@ -923,6 +939,13 @@ async function runEngine(playwright, engine, baseUrl) {
     const ready = async (page) => { await page.locator('main h1, h1').first().waitFor({ timeout: 15000 }); await page.evaluate(() => document.fonts.ready); };
 
     try {
+        if (args.includes('--theme')) {
+            await themeChecks({ engine, check, notExercised, newPage, ready, overflow, url, dir });
+            // The focused path retains runner-wide error gates even when --case filters their names.
+            result.pageErrors = errors;
+            if (unexpectedConsole.length) result.failed.push({ name: 'no unexpected console errors', error: JSON.stringify(unexpectedConsole) });
+            return result;
+        }
         // ── Assets, font and licence ────────────────────────────────────────
         {
             const { context, page } = await newPage();

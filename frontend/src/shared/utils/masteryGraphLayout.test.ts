@@ -88,4 +88,8 @@ describe('coincident prerequisite paint', () => {
     it('removes a fully coincident stroke regardless of direction', () => {
         expect(inactiveEdgeStrokes('M0 0L20 0Q25 0 25 5', ['M25 5Q25 0 20 0L0 0'])).toEqual([]);
     });
+    it('canonicalizes reversed curve endpoints across numeric and lexical ordering', () => {
+        expect(inactiveEdgeStrokes('M2 -5Q2 0 10 0', ['M10 0Q2 0 2 -5'])).toEqual([]);
+        expect(inactiveEdgeStrokes('M-10 0Q-2 0 -2 5', ['M-2 5Q-2 0 -10 0'])).toEqual([]);
+    });
 });

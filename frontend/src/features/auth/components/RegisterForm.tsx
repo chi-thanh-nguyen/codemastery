@@ -67,7 +67,7 @@ export function RegisterForm({ onSuccess, onVerificationChange }: RegisterFormPr
             if (!resend && keepCodeFocus.current && active instanceof HTMLInputElement && form.current?.contains(active)) active.blur();
             setChallenge(response.challenge);
             if (!resend) setCode('');
-            else setNotice("Request received. Delivery isn't confirmed. Keep your code until a newer email arrives.");
+            else setNotice("Request received. Delivery isn't confirmed. A new code may already have replaced this one. Incorrect codes count toward the attempt limit.");
             setRetryAt(performance.now() + response.retryAfterSeconds * 1000); setNow(performance.now());
             if (!resend && keepCodeFocus.current) codeInput.current?.focus();
         } catch (error) {

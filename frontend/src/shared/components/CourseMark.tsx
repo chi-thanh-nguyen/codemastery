@@ -62,36 +62,33 @@ const PROGRAMMING_TOPIC = '(?:pointers?|memory(?:\\s+management)?|arrays?|string
 const LANGUAGE_NAMES: { pattern: RegExp; id: CourseLanguage | null }[] = [
     { pattern: /\bpython\b/i, id: 'python' },
     { pattern: /\btypescript\b/i, id: 'typescript' },
-    { pattern: /\bjavascript\b/i, id: null }, { pattern: /\bjava\b/i, id: null }, { pattern: /(?:^|[^\w+#-])c\+\+(?![\w+])/i, id: 'cpp' },
-    { pattern: /(?:^|[^\w+#-])c#(?![\w#])|\bc\s*sharp\b/i, id: null },
-    { pattern: /(?:^|[^\w+#-])c(?:89|90|95|99|11|17|18|23)?(?![\w+#-])/i, id: 'c' },
+    { pattern: /\bjavascript\b/i, id: null }, { pattern: /\bjava\b/i, id: null }, { pattern: /(?<![\w+#-])c\+\+(?![\w+])/i, id: 'cpp' },
+    // Unrecognized C++ suffixes still constitute title evidence; never substitute a description's logo.
+    { pattern: /(?<![\w+#-])c\+\+(?:\d[\w.]*|\+)(?![\w+])/i, id: null },
+    { pattern: /(?<![\w+#-])c#(?![\w#])|\bc\s*sharp\b/i, id: null },
+    { pattern: /(?<![\w+#-])c(?:89|90|95|99|11|17|18|23)?(?![\w+#-])/i, id: 'c' },
     { pattern: /\bobjective[ -]c(?:\+\+)?\b/i, id: null },
     { pattern: /\b(?:kotlin|swift|ruby|php|rust|golang|scala|haskell|dart|perl|lua|matlab|fortran|cobol)\b/i, id: null },
 ];
 
+// Fixed contextual scans avoid comparing every Go occurrence with every language occurrence in
+// unbounded metadata. Compound contexts are explicit: "deeper into" remains ordinary English.
+const GO_NAME = '(?<![\\w-])go(?![\\w-])';
+const GO_COURSE_TERM = `(?:web\\s+development|(?:http|rest)\\s+apis?|programming|language|fundamentals|basics|essentials|tutorials?|development|course|${PROGRAMMING_TOPIC})`;
+const GO_COURSE_SUFFIX = `\\s+(?:${GO_COURSE_TERM}\\b|for\\s+(?:[\\w+#]+\\s+)?(?:beginners|developers|programmers)\\b)`;
+const LANGUAGE_REFERENCE = `(?:${LANGUAGE_NAMES.map(({ pattern }) => pattern.source).join('|')})`;
+const LANGUAGE_CONNECTOR = `\\s*(?:(?:${GO_COURSE_TERM}|and|or)\\s+)*(?:[,/+&]|and|or|versus|vs\\.?|to)\\s*`;
+const GO_CONTEXTS = [
+    `^\\s*${GO_NAME}(?:\\s*$|\\s*[:—–]|\\s+-\\s+)`,
+    `${GO_NAME}${GO_COURSE_SUFFIX}`,
+    `\\b(?:in|with)\\s+${GO_NAME}|\\b(?:programming|coding|introduction|intro|learn|learning|modern|advanced)\\s+(?:(?:in|with|to)\\s+)?${GO_NAME}`,
+    `${GO_NAME}${LANGUAGE_CONNECTOR}${LANGUAGE_REFERENCE}`,
+    `${LANGUAGE_REFERENCE}${LANGUAGE_CONNECTOR}${GO_NAME}(?:\\s*(?:$|[:,;.!?)])|${GO_COURSE_SUFFIX})`,
+].map(source => new RegExp(source, 'i'));
+
 /** Go is also an English verb: require a language label, course context or an adjacent named-language list. */
 function namesGo(text: string): boolean {
-    if (!/\bgo\b/i.test(text)) return false;
-    if (/^\s*go(?:\s*$|\s*[:—–]|\s+-\s+)/i.test(text)) return true;
-    const courseTerm = `(?:programming|language|fundamentals|basics|essentials|tutorials?|development|course|${PROGRAMMING_TOPIC})`;
-    const courseSuffix = new RegExp(`^\\s+${courseTerm}\\b|^\\s+for\\s+(?:[\\w+#]+\\s+)?(?:beginners|developers|programmers)\\b`, 'i');
-    const coursePrefix = /\b(?:in|with)\s+$|\b(?:programming|coding|introduction|intro|learn|learning|modern|advanced)\s+(?:(?:in|with|to)\s+)?$/i;
-    const connector = new RegExp(`^\\s*(?:(?:${courseTerm}|and|or)\\s+)*(?:[,/+&]|and|or|versus|vs\\.?|to)\\s*$`, 'i');
-    const references = LANGUAGE_NAMES.flatMap(({ pattern }) => [...text.matchAll(new RegExp(pattern.source, 'gi'))].map(match => {
-        // C-family patterns consume a preceding delimiter; it belongs to the list, not the name.
-        const name = match[0].replace(/^[^\w]+/, '');
-        return { start: match.index + match[0].length - name.length, end: match.index + match[0].length };
-    }));
-    return [...text.matchAll(/\bgo\b/gi)].some(match => {
-        const start = match.index, end = start + match[0].length;
-        if (text[start - 1] === '-' || text[end] === '-') return false;
-        const before = text.slice(0, start), after = text.slice(end);
-        if (coursePrefix.test(before) || courseSuffix.test(after)) return true;
-        return references.some(reference => reference.start >= end
-            ? connector.test(text.slice(end, reference.start))
-            : reference.end <= start && connector.test(text.slice(reference.end, start))
-                && (/^\s*(?:$|[:,;.!?)])/u.test(after) || courseSuffix.test(after)));
-    });
+    return GO_CONTEXTS.some(pattern => pattern.test(text));
 }
 
 function languageIn(text: string | null | undefined): CourseLanguage | null | 'none' {
@@ -110,8 +107,11 @@ function namesC(text: string): boolean {
         || /\bc(?:89|90|95|99|11|17|18|23)\b/i.test(text)
         || /\b(?:ansi|iso)\s+c\b/i.test(text)) return true;
     if (/\bc\s+(?:programming|language|fundamentals|basics|for\b)|\b(?:programming|coding|introduction|intro|learn|learning|modern|advanced)\s+(?:(?:in|with|to)\s+)?c(?![\w+#-])/i.test(text)) return true;
-    return new RegExp(`^\\s*c\\s+${PROGRAMMING_TOPIC}\\b`, 'i').test(text)
-        || new RegExp(`\\b${PROGRAMMING_TOPIC}\\b[\\s\\S]*\\b(?:in|with)\\s+c(?![\\w+#-])`, 'i').test(text);
+    if (new RegExp(`^\\s*c\\s+${PROGRAMMING_TOPIC}\\b`, 'i').test(text)) return true;
+    // Any later "in/with C" must follow the first topic too. Scan that suffix once instead
+    // of retrying the entire remainder for every topic in a long course description.
+    const topic = new RegExp(`\\b${PROGRAMMING_TOPIC}\\b`, 'i').exec(text);
+    return topic !== null && /\b(?:in|with)\s+c(?![\w+#-])/i.test(text.slice(topic.index + topic[0].length));
 }
 
 /** The course's language when its own title (else description) names exactly one language with a logo. */
