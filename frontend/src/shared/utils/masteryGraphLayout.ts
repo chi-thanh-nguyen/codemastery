@@ -1,7 +1,7 @@
 /**
  * Deterministic presentation layout for a course skill graph: layers by the
  * longest prerequisite chain, ties ordered by skill name (DESIGN.md › S14).
- * This positions nodes only; it implements no adaptive or validation logic and
+ * This positions nodes and routes edges; it implements no adaptive or validation logic and
  * tolerates (does not detect or report) malformed input.
  */
 export interface LayoutSkill { id: string; name: string; prerequisiteIds: string[] }
@@ -57,6 +57,59 @@ export function graphExtent(positions: Map<string, LayoutPosition>): { width: nu
     const layers = Math.max(...values.map((position) => position.layer)) + 1;
     const rows = Math.max(...values.map((position) => position.order)) + 1;
     return { width: layers * NODE_WIDTH + (layers - 1) * COLUMN_GAP, height: rows * NODE_HEIGHT + (rows - 1) * ROW_GAP };
+}
+
+export interface PrerequisiteRoute {
+    id: string; source: string; target: string;
+    sourceOffset: number; targetOffset: number;
+    path: string;
+}
+
+/**
+ * Each relationship owns its ports and path; selection never participates in routing.
+ * Adjacent layers use curves inside their column gap. A skip-layer edge leaves through
+ * that gap, crosses below all nodes in its own lane and enters through the target gap.
+ * This avoids shared smoothstep trunks and prevents transitive edges crossing nodes.
+ */
+export function masteryGraphRoutes(skills: readonly LayoutSkill[], positions: Map<string, LayoutPosition>) {
+    const order = orderedSkillIds(positions), rank = new Map(order.map((id, index) => [id, index]));
+    const routes = skills.flatMap(skill => skill.prerequisiteIds.filter(source => positions.has(source) && positions.has(skill.id))
+        .map(source => ({ id: `${source}->${skill.id}`, source, target: skill.id })))
+        .sort((a, b) => rank.get(a.source)! - rank.get(b.source)! || rank.get(a.target)! - rank.get(b.target)!);
+    const incoming = new Map<string, typeof routes>(), outgoing = new Map<string, typeof routes>();
+    for (const route of routes) {
+        if (!outgoing.has(route.source)) outgoing.set(route.source, []);
+        if (!incoming.has(route.target)) incoming.set(route.target, []);
+        outgoing.get(route.source)!.push(route); incoming.get(route.target)!.push(route);
+    }
+    const byPosition = (a: string, b: string) => positions.get(a)!.y - positions.get(b)!.y || rank.get(a)! - rank.get(b)!;
+    for (const group of outgoing.values()) group.sort((a, b) => byPosition(a.target, b.target));
+    for (const group of incoming.values()) group.sort((a, b) => byPosition(a.source, b.source));
+    // The central third stays on the straight side of the existing rounded node.
+    const port = (index: number, count: number) => count === 1 ? NODE_HEIGHT / 2 : NODE_HEIGHT / 3 * (1 + index / (count - 1));
+    const sourcePorts = new Map<string, { index: number; count: number }>(), targetPorts = new Map<string, { index: number; count: number }>();
+    for (const group of outgoing.values()) group.forEach((route, index) => sourcePorts.set(route.id, { index, count: group.length }));
+    for (const group of incoming.values()) group.forEach((route, index) => targetPorts.set(route.id, { index, count: group.length }));
+    const extent = graphExtent(positions);
+    let lanes = 0;
+    const routed: PrerequisiteRoute[] = routes.map(route => {
+        const source = positions.get(route.source)!, target = positions.get(route.target)!;
+        const sourcePort = sourcePorts.get(route.id)!, targetPort = targetPorts.get(route.id)!;
+        const sourceOffset = port(sourcePort.index, sourcePort.count), targetOffset = port(targetPort.index, targetPort.count);
+        const sx = source.x + NODE_WIDTH, sy = source.y + sourceOffset, tx = target.x, ty = target.y + targetOffset;
+        let path: string;
+        if (target.layer === source.layer + 1) {
+            const middle = (sx + tx) / 2;
+            path = `M ${sx} ${sy} C ${middle} ${sy} ${middle} ${ty} ${tx} ${ty}`;
+        } else {
+            const exit = sx + COLUMN_GAP * (sourcePort.index + 1) / (sourcePort.count + 1);
+            const entry = tx - COLUMN_GAP * (targetPort.index + 1) / (targetPort.count + 1);
+            const lane = extent.height + ROW_GAP / 2 * ++lanes;
+            path = `M ${sx} ${sy} C ${exit} ${sy} ${exit} ${lane} ${exit} ${lane} L ${entry} ${lane} C ${entry} ${lane} ${entry} ${ty} ${tx} ${ty}`;
+        }
+        return { ...route, sourceOffset, targetOffset, path };
+    });
+    return { routes: routed, extent: { ...extent, height: extent.height + ROW_GAP / 2 * lanes } };
 }
 
 /**

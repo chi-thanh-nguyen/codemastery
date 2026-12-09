@@ -40,6 +40,149 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
         assert(m.scroll <= m.width + 1, JSON.stringify(m)); assert.deepEqual(m.clipped, [], 'no clipped controls'); return m;
     };
     try {
+        for (const preference of ['light', 'dark', 'system']) {
+            await run('PR359 menu alignment ' + preference, 1440, preference, 'Learner', async ({ page, open, requests }) => {
+                await open('/home');
+                const metrics = locator => locator.evaluate(node => {
+                    const label = node.querySelector(':scope > span:not(.MuiListItemIcon-root) > span') ?? node;
+                    const text = getComputedStyle(label), icon = getComputedStyle(node.querySelector('.MuiListItemIcon-root svg') ?? node.querySelector('svg'));
+                    const rgb = value => value.match(/[\d.]+/g).map(Number), foreground = rgb(icon.color);
+                    let surface = node;
+                    while (surface && getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)') surface = surface.parentElement;
+                    const background = rgb(getComputedStyle(surface).backgroundColor), alpha = foreground[3] ?? 1;
+                    const luminance = channels => channels.slice(0, 3).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+                    const fg = luminance(foreground.slice(0, 3).map((v, i) => v * alpha + background[i] * (1 - alpha))), bg = luminance(background);
+                    return { family: text.fontFamily, size: text.fontSize, weight: text.fontWeight, lineHeight: text.lineHeight, icon: icon.color, iconSize: icon.fontSize,
+                        contrast: (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05) };
+                });
+                const account = page.getByRole('button', { name: /^Account menu,/ });
+                await account.click();
+                const profile = await metrics(page.getByRole('menuitem', { name: 'Profile', exact: true }));
+                await page.keyboard.press('Escape');
+                const before = requests.length, trigger = page.getByRole('button', { name: /^Theme:/ });
+                await trigger.click();
+                const menu = page.getByRole('menu', { name: 'Theme', exact: true }), items = menu.getByRole('menuitemradio');
+                const measured = [];
+                for (const item of await items.all()) {
+                    const value = await metrics(item), selected = await item.getAttribute('aria-checked') === 'true';
+                    for (const key of ['family', 'size', 'lineHeight', 'icon', 'iconSize']) assert.equal(value[key], profile[key], key + ': Theme matches Profile');
+                    assert.equal(value.weight, selected ? '600' : profile.weight);
+                    assert(value.contrast >= 3, JSON.stringify(value));
+                    assert.equal(await item.locator(':scope > svg').count(), selected ? 1 : 0, 'only selection owns a trailing check');
+                    measured.push(value);
+                }
+                assert.equal(await menu.locator('hr').count(), 1);
+                await page.keyboard.press('End'); await page.keyboard.press('Home');
+                assert.equal(await page.evaluate(() => document.activeElement.textContent), 'System');
+                await page.keyboard.press('ArrowDown');
+                assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Light', 'keyboard navigation skips the separator');
+                await page.keyboard.press('Enter');
+                assert.equal(await menu.isVisible(), true); assert.equal(await menu.getByRole('menuitemradio', { name: 'Light', exact: true }).getAttribute('aria-checked'), 'true');
+                assert.equal(await menu.locator('[aria-checked="true"] > svg').count(), 1);
+                assert.equal(requests.length, before, 'preference changes make no requests');
+                await page.screenshot({ path: path.join(dir, `menu-alignment-${preference}.png`) });
+                await page.keyboard.press('Escape'); assert(await trigger.evaluate(node => node === document.activeElement));
+                const forced = [];
+                if (engine === 'chromium') {
+                    await page.emulateMedia({ forcedColors: 'active' });
+                    assert(await page.evaluate(() => matchMedia('(forced-colors: active)').matches));
+                    await account.click(); const reference = await metrics(page.getByRole('menuitem', { name: 'Profile', exact: true }));
+                    await page.keyboard.press('Escape'); await trigger.click();
+                    const systemForeground = await page.evaluate(() => {
+                        const probe = document.createElement('span'); probe.style.color = 'CanvasText'; document.body.append(probe);
+                        const color = getComputedStyle(probe).color; probe.remove(); return color;
+                    });
+                    for (const item of await items.all()) {
+                        const value = await metrics(item); assert.equal(value.icon, systemForeground); assert(value.contrast >= 3);
+                        forced.push({ ...value, profileLink: reference.icon, systemForeground });
+                    }
+                    await page.keyboard.press('Escape'); await page.emulateMedia({ forcedColors: 'none' });
+                }
+                return { profile, theme: measured, forced };
+            });
+            for (const width of [900, 1440]) await run(`PR359 prerequisite routing ${width}px ${preference}`, width, preference, 'Learner', async ({ page, api, open }) => {
+                const ids = ['a', 'b', 'c', 'd', 'e'].map((_, i) => `00000000-0000-4000-8027-${String(i + 1).padStart(12, '0')}`);
+                const names = ['Variables', 'Branch alpha', 'Branch beta', 'Decisions', 'End'];
+                const prerequisites = [[], [0], [0], [0, 1, 2], [1, 3]];
+                await page.route('**/mastery-map', route => api.handle({ request: () => route.request(), fulfill: response => {
+                    const value = JSON.parse(response.body);
+                    value.skills = ids.map((id, i) => ({ id, name: names[i], description: null, state: 'learning', prerequisiteSkillIds: prerequisites[i].map(index => ids[index]),
+                        relatedLessonIds: [api.ids.lesson], latestScore: 50, latestAssessedAt: '2026-12-09T00:00:00Z' }));
+                    return route.fulfill({ ...response, body: JSON.stringify(value) });
+                } }));
+                await page.route('**/adaptive-guidance', route => api.handle({ request: () => route.request(), fulfill: response => {
+                    const value = JSON.parse(response.body); value.currentRecommendation = null;
+                    return route.fulfill({ ...response, body: JSON.stringify(value) });
+                } }));
+                await open(`/courses/${api.ids.course}/mastery`);
+                const graph = page.locator('main [data-ready="true"]');
+                await graph.locator('.react-flow__edge-path').first().waitFor({ state: 'attached' });
+                await page.waitForFunction(() => {
+                    const paths = [...document.querySelectorAll('main [data-ready="true"] .react-flow__edge-path')];
+                    return paths.length === 7 && paths.every(path => path.getTotalLength() > 0);
+                });
+                const initial = await graph.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => ({ id: node.dataset.id, transform: node.style.transform })));
+                const sample = () => graph.evaluate(root => {
+                    const nodes = [...root.querySelectorAll('.react-flow__node')].map(node => {
+                        const [x, y] = node.style.transform.match(/[-\d.]+/g).map(Number);
+                        return { id: node.dataset.id, x, y, width: node.offsetWidth, height: node.offsetHeight };
+                    });
+                    const edges = [...root.querySelectorAll('.react-flow__edge')].map(edge => {
+                        const path = edge.querySelector('.react-flow__edge-path'), length = path.getTotalLength(), points = [];
+                        for (let s = 0; s <= length; s += 1) { const point = path.getPointAtLength(s); points.push({ x: point.x, y: point.y }); }
+                        return { id: edge.dataset.id, path: path.getAttribute('d'), dash: getComputedStyle(path).strokeDasharray,
+                            stroke: getComputedStyle(path).stroke, marker: path.getAttribute('marker-end'), points };
+                    });
+                    const collisions = [];
+                    for (const edge of edges) for (const node of nodes) {
+                        if (edge.id.split('->').includes(node.id)) continue;
+                        if (edge.points.some(p => p.x > node.x + 1 && p.x < node.x + node.width - 1 && p.y > node.y + 1 && p.y < node.y + node.height - 1)) collisions.push([edge.id, node.id]);
+                    }
+                    const overlaps = [];
+                    for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length; j++) {
+                        let shared = 0;
+                        for (const p of edges[i].points) if (edges[j].points.some(q => Math.hypot(p.x - q.x, p.y - q.y) < .3)) shared++;
+                        if (shared > 8) overlaps.push({ first: edges[i].id, second: edges[j].id, shared });
+                    }
+                    return { edges: edges.map(({ points, ...edge }) => edge), collisions, overlaps };
+                });
+                const before = await sample();
+                const selected = graph.getByRole('button', { name: /^Branch alpha,/ });
+                await selected.focus(); await page.keyboard.press('Enter');
+                await page.waitForFunction(id => {
+                    const edges = [...document.querySelectorAll('.react-flow__edge')];
+                    return edges.length === 7 && edges.every(edge => (getComputedStyle(edge.querySelector('.react-flow__edge-path')).strokeDasharray === 'none') === edge.dataset.id.split('->').includes(id));
+                }, ids[1]);
+                const after = await sample();
+                assert.equal(after.edges.length, 7, 'every returned relationship is rendered');
+                assert.deepEqual(after.overlaps, [], 'independent paths share no positive-length run');
+                assert.deepEqual(after.collisions, [], 'skip-layer edges avoid unrelated nodes');
+                assert.deepEqual(after.edges.map(e => [e.id, e.path]), before.edges.map(e => [e.id, e.path]), 'selection changes state, never routing');
+                assert(after.edges.every(edge => edge.marker?.startsWith('url(')), 'all relationships retain arrowheads');
+                assert.deepEqual(await graph.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => ({ id: node.dataset.id, transform: node.style.transform }))), initial);
+                const hitArea = graph.locator(`[data-id="${ids[0]}->${ids[1]}"] .react-flow__edge-interaction`);
+                assert.equal(await hitArea.count(), 1, 'the custom edge retains React Flow default interaction geometry');
+                const point = await hitArea.evaluate(path => {
+                    const middle = path.getTotalLength() / 2, a = path.getPointAtLength(middle), b = path.getPointAtLength(middle + 1);
+                    const length = Math.hypot(b.x - a.x, b.y - a.y);
+                    const point = new DOMPoint(a.x - (b.y - a.y) / length * 4, a.y + (b.x - a.x) / length * 4).matrixTransform(path.getScreenCTM());
+                    return { x: point.x, y: point.y };
+                });
+                await page.mouse.click(point.x, point.y);
+                assert.equal(await selected.getAttribute('aria-pressed'), 'false', 'read-only edge/pane activation retains the existing selection-clear behavior');
+                await selected.focus(); await page.keyboard.press('Enter');
+                assert.equal(await selected.getAttribute('aria-pressed'), 'true');
+                await page.getByRole('button', { name: 'Fit map to screen', exact: true }).click();
+                await page.waitForFunction(() => {
+                    const root = document.querySelector('main [data-ready="true"]'), canvas = root.getBoundingClientRect();
+                    return [...root.querySelectorAll('.react-flow__edge-path')].every(path => { const r = path.getBoundingClientRect(); return r.top >= canvas.top && r.bottom <= canvas.bottom && r.left >= canvas.left && r.right <= canvas.right; });
+                });
+                await page.screenshot({ path: path.join(dir, `prerequisite-routing-${width}-${preference}.png`), fullPage: true });
+                await selected.focus(); await page.keyboard.press('Escape');
+                assert.equal(await graph.getByRole('button', { pressed: true }).count(), 0);
+                await noOverflow(page); return after;
+            });
+        }
         // Icon-only delta: retain before/after control paint in the local measurements,
         // independent of assertions about the noninteractive foregrounds below.
         for (const preference of ['light', 'dark', 'system']) for (const width of [390, 1440]) {
@@ -294,9 +437,11 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             await trigger.focus();
             await page.waitForFunction(() => getComputedStyle(document.querySelector('[role="menuitemradio"][aria-checked="true"]')).backgroundColor === 'rgba(0, 0, 0, 0)');
             const rest = await selected.evaluate(node => ({ background: getComputedStyle(node).backgroundColor, weight: getComputedStyle(node).fontWeight,
-                color: getComputedStyle(node).color, icons: [...node.querySelectorAll('svg')].map(icon => getComputedStyle(icon).color) }));
+                color: getComputedStyle(node).color, leading: getComputedStyle(node.querySelector('.MuiListItemIcon-root svg')).color,
+                expectedLeading: getComputedStyle(node.querySelector('.MuiListItemIcon-root')).color, trailing: getComputedStyle(node.querySelector(':scope > svg')).color }));
             assert.equal(rest.background, 'rgba(0, 0, 0, 0)'); assert.equal(rest.weight, '600');
-            assert(rest.icons.every(color => color === rest.color));
+            assert.equal(rest.leading, rest.expectedLeading, 'leading icon follows the shared Account/Profile slot');
+            assert.equal(rest.trailing, rest.color, 'selected check retains label foreground');
             await selected.hover();
             await page.waitForFunction(() => getComputedStyle(document.querySelector('[role="menuitemradio"][aria-checked="true"]')).backgroundColor !== 'rgba(0, 0, 0, 0)');
             const menu = await page.getByRole('menu', { name: 'Theme', exact: true }).boundingBox();

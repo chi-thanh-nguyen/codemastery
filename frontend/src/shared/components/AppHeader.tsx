@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
-import { Box, ButtonBase, ClickAwayListener, Divider, IconButton, Menu, MenuItem, MenuList, Paper, Popper, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Box, ButtonBase, ClickAwayListener, Divider, IconButton, ListItemIcon, Menu, MenuItem, MenuList, Paper, Popper, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
 import { BrandWordmark } from './BrandLogo';
@@ -224,9 +224,9 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                                     sx={{ minHeight: 44, color: roles.text.primary,
                                         '&&.Mui-selected': { bgcolor: 'transparent', fontWeight: 600 },
                                         '&&:hover, &&.Mui-focusVisible, &&.Mui-selected:hover, &&.Mui-selected.Mui-focusVisible': { bgcolor: roles.bg.raisedHover, boxShadow: 'none' } }}>
-                                    <PresentationIcon name={option.icon} sx={{ fontSize: 20, flexShrink: 0 }} />
+                                    <ListItemIcon sx={{ minWidth: 0 }}><PresentationIcon name={option.icon} sx={{ fontSize: 20, flexShrink: 0 }} /></ListItemIcon>
                                     <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
-                                        <Box component="span" sx={{ display: 'block', fontSize: '0.9375rem', fontWeight: 'inherit' }}>{option.label}</Box>
+                                        <Box component="span" sx={{ display: 'block', fontSize: 'inherit', fontWeight: 'inherit' }}>{option.label}</Box>
                                     </Box>
                                     {active && <PresentationIcon name="check" sx={{ fontSize: 20, flexShrink: 0 }} />}
                                 </MenuItem></Fragment>;

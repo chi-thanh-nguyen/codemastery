@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { graphExtent, initialGraphViewport, masteryGraphLayout, NODE_HEIGHT, NODE_WIDTH, orderedSkillIds } from './masteryGraphLayout';
+import { graphExtent, initialGraphViewport, masteryGraphLayout, masteryGraphRoutes, NODE_HEIGHT, NODE_WIDTH, orderedSkillIds } from './masteryGraphLayout';
 
 const skill = (id: string, prerequisiteIds: string[] = [], name = id) => ({ id, name, prerequisiteIds });
 
@@ -39,5 +39,36 @@ describe('mastery graph presentation layout', () => {
         const far = initialGraphViewport({ width: 2000, height: 272 }, { width: 600, height: 420 }, { focus: { x: 828, y: 100 } });
         expect(far.zoom).toBe(0.75); expect(far.x).toBe(Math.round(600 - 32 - (828 + 220) * 0.75));
         expect(initialGraphViewport({ width: 2000, height: 272 }, { width: 600, height: 420 }, { focus: { x: 0, y: 0 } }).x).toBe(32);
+    });
+});
+
+describe('mastery prerequisite routing', () => {
+    const graph = [skill('a'), skill('b', ['a']), skill('c', ['a']), skill('d', ['a', 'b', 'c']), skill('e', ['b', 'd'])];
+    it('keeps every authoritative relationship and leaves node coordinates untouched', () => {
+        const positions = masteryGraphLayout(graph), before = [...positions].map(([id, p]) => [id, { ...p }]);
+        const { routes } = masteryGraphRoutes(graph, positions);
+        expect(routes.map(route => route.id).sort()).toEqual(['a->b', 'a->c', 'a->d', 'b->d', 'b->e', 'c->d', 'd->e']);
+        expect([...positions]).toEqual(before);
+        expect(routes.every(route => route.path.startsWith(`M ${positions.get(route.source)!.x + NODE_WIDTH} ${positions.get(route.source)!.y + route.sourceOffset}`))).toBe(true);
+    });
+    it('gives fan-out and fan-in edges distinct ports and stable geometry across input reordering', () => {
+        const routing = masteryGraphRoutes(graph, masteryGraphLayout(graph));
+        for (const node of graph) {
+            const sources = routing.routes.filter(route => route.source === node.id).map(route => route.sourceOffset);
+            const targets = routing.routes.filter(route => route.target === node.id).map(route => route.targetOffset);
+            expect(new Set(sources).size).toBe(sources.length); expect(new Set(targets).size).toBe(targets.length);
+            expect([...sources, ...targets].every(offset => offset >= NODE_HEIGHT / 3 && offset <= NODE_HEIGHT * 2 / 3)).toBe(true);
+        }
+        const reversed = graph.slice().reverse().map(node => ({ ...node, prerequisiteIds: node.prerequisiteIds.slice().reverse() }));
+        expect(masteryGraphRoutes(reversed, masteryGraphLayout(reversed))).toEqual(routing);
+    });
+    it('routes transitive and skip-layer edges below nodes in separate lanes and includes them in Fit bounds', () => {
+        const positions = masteryGraphLayout(graph), { routes, extent } = masteryGraphRoutes(graph, positions);
+        const skipped = routes.filter(route => positions.get(route.target)!.layer > positions.get(route.source)!.layer + 1);
+        expect(skipped.map(route => route.id)).toEqual(['a->d', 'b->e']);
+        const lanes = skipped.map(route => Number(/ L [-\d.]+ ([-\d.]+)/.exec(route.path)![1]));
+        expect(new Set(lanes).size).toBe(lanes.length);
+        expect(lanes.every(y => y > graphExtent(positions).height && y <= extent.height)).toBe(true);
+        expect(masteryGraphRoutes([], new Map())).toEqual({ routes: [], extent: { width: 0, height: 0 } });
     });
 });
