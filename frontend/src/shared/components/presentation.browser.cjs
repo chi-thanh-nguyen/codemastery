@@ -1613,7 +1613,7 @@ async function runEngine(playwright, engine, baseUrl) {
                 }));
                 await page.goto(url('/preview?screen=overview')); await ready(page);
                 const sample = await marks();
-                assert.deepEqual([...new Set(sample.map((m) => m.kind))].sort(), ['c', 'cpp', 'generic', 'python', 'typescript']);
+                assert.deepEqual(new Set(sample.map((m) => m.kind)), new Set(['c', 'cpp', 'generic', 'python', 'typescript']));
                 const neutral = (m) => m.bg === 'rgb(246, 246, 247)' && m.image === 'none';
                 const generic = (m) => m.kind === 'generic' && neutral(m) && m.color === 'rgb(6, 82, 196)' && m.text === '';
                 for (const m of sample) {
