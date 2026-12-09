@@ -100,7 +100,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 }
                 return { profile, theme: measured, forced };
             });
-            for (const width of [900, 1440]) await run(`PR359 prerequisite routing ${width}px ${preference}`, width, preference, 'Learner', async ({ page, api, open }) => {
+            for (const width of [900, 1440]) await run(`PR359 original map paint ${width}px ${preference}`, width, preference, 'Learner', async ({ page, api, open }) => {
                 const ids = ['a', 'b', 'c', 'd', 'e'].map((_, i) => `00000000-0000-4000-8027-${String(i + 1).padStart(12, '0')}`);
                 const names = ['Variables', 'Branch alpha', 'Branch beta', 'Decisions', 'End'];
                 const prerequisites = [[], [0], [0], [0, 1, 2], [1, 3]];
@@ -116,52 +116,83 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 } }));
                 await open(`/courses/${api.ids.course}/mastery`);
                 const graph = page.locator('main [data-ready="true"]');
-                await graph.locator('.react-flow__edge-path').first().waitFor({ state: 'attached' });
-                await page.waitForFunction(() => {
-                    const paths = [...document.querySelectorAll('main [data-ready="true"] .react-flow__edge-path')];
-                    return paths.length === 7 && paths.every(path => path.getTotalLength() > 0);
-                });
-                const initial = await graph.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => ({ id: node.dataset.id, transform: node.style.transform })));
+                await page.waitForFunction(() => document.querySelectorAll('main .react-flow__edge-path').length === 7);
+                const initialNodes = await graph.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => ({ id: node.dataset.id, transform: node.style.transform })));
+                assert.deepEqual(initialNodes.map(node => node.transform.match(/[-\d.]+/g).map(Number)), [[0, 0], [276, 0], [276, 100], [552, 0], [828, 0]]);
+                const viewport = await graph.locator('.react-flow__viewport').getAttribute('style');
                 const sample = () => graph.evaluate(root => {
-                    const nodes = [...root.querySelectorAll('.react-flow__node')].map(node => {
-                        const [x, y] = node.style.transform.match(/[-\d.]+/g).map(Number);
-                        return { id: node.dataset.id, x, y, width: node.offsetWidth, height: node.offsetHeight };
-                    });
                     const edges = [...root.querySelectorAll('.react-flow__edge')].map(edge => {
-                        const path = edge.querySelector('.react-flow__edge-path'), length = path.getTotalLength(), points = [];
-                        for (let s = 0; s <= length; s += 1) { const point = path.getPointAtLength(s); points.push({ x: point.x, y: point.y }); }
-                        return { id: edge.dataset.id, path: path.getAttribute('d'), dash: getComputedStyle(path).strokeDasharray,
-                            stroke: getComputedStyle(path).stroke, marker: path.getAttribute('marker-end'), points };
+                        const base = edge.querySelector('.react-flow__edge-path'), [source, target] = edge.dataset.id.split('->');
+                        const inverse = base.getScreenCTM().inverse();
+                        const port = (id, side) => {
+                            const node = root.querySelector(`.react-flow__node[data-id="${id}"]`), handles = node.querySelectorAll(`.react-flow__handle.${side}`);
+                            if (handles.length !== 1) throw new Error('Original central handles must remain');
+                            const rect = handles[0].getBoundingClientRect(), box = node.getBoundingClientRect();
+                            if (Math.abs((rect.top + rect.bottom) / 2 - (box.top + box.bottom) / 2) > .01) throw new Error('Handle moved away from node centre');
+                            const point = new DOMPoint(side === 'source' ? rect.right : rect.left, (rect.top + rect.bottom) / 2).matrixTransform(inverse);
+                            return { x: point.x, y: point.y };
+                        };
+                        const painted = [...edge.querySelectorAll('.cm-prerequisite-stroke')];
+                        if (!painted.length && getComputedStyle(base).stroke !== 'none') painted.push(base); // previous-commit negative control
+                        const fragments = painted.map(path => {
+                            const length = path.getTotalLength(), points = [], offset = Number.parseFloat(getComputedStyle(path).strokeDashoffset) || 0;
+                            for (let s = 0; s <= length; s += 1) { const p = path.getPointAtLength(s); points.push({ x: p.x, y: p.y }); }
+                            const start = path.getPointAtLength(0), reference = base.getPointAtLength(offset);
+                            return { path: path.getAttribute('d'), offset, phaseError: Math.hypot(start.x - reference.x, start.y - reference.y), points };
+                        });
+                        return { id: edge.dataset.id, active: getComputedStyle(base).strokeDasharray === 'none', path: base.getAttribute('d'), marker: base.getAttribute('marker-end'),
+                            source: port(source, 'source'), target: port(target, 'target'), fragments };
                     });
-                    const collisions = [];
-                    for (const edge of edges) for (const node of nodes) {
-                        if (edge.id.split('->').includes(node.id)) continue;
-                        if (edge.points.some(p => p.x > node.x + 1 && p.x < node.x + node.width - 1 && p.y > node.y + 1 && p.y < node.y + node.height - 1)) collisions.push([edge.id, node.id]);
-                    }
                     const overlaps = [];
-                    for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length; j++) {
+                    for (const active of edges.filter(edge => edge.active)) for (const inactive of edges.filter(edge => !edge.active)) {
                         let shared = 0;
-                        for (const p of edges[i].points) if (edges[j].points.some(q => Math.hypot(p.x - q.x, p.y - q.y) < .3)) shared++;
-                        if (shared > 8) overlaps.push({ first: edges[i].id, second: edges[j].id, shared });
+                        const highlighted = active.fragments.flatMap(part => part.points);
+                        for (const p of inactive.fragments.flatMap(part => part.points)) if (highlighted.some(q => Math.hypot(p.x - q.x, p.y - q.y) < .3)) shared++;
+                        if (shared > 8) overlaps.push({ active: active.id, inactive: inactive.id, shared });
                     }
-                    return { edges: edges.map(({ points, ...edge }) => edge), collisions, overlaps };
+                    return { edges: edges.map(edge => ({ ...edge, fragments: edge.fragments.map(({ points, ...part }) => part) })), overlaps };
                 });
-                const before = await sample();
+                const { getSmoothStepPath, getViewportForBounds } = require('@xyflow/react');
+                const tokens = path => path.match(/[MLQ]|-?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(token => Number.isNaN(Number(token)) ? token : Math.round(Number(token) * 1e6) / 1e6);
+                const before = await sample(), measurements = [];
+                for (const edge of before.edges) {
+                    // Use exact path endpoints for the generator oracle; DOM inverse
+                    // matrices carry engine-specific roundoff at subpixel precision.
+                    const coordinates = edge.path.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(Number);
+                    const [sourceX, sourceY] = coordinates, [targetX, targetY] = coordinates.slice(-2);
+                    assert(Math.hypot(sourceX - edge.source.x, sourceY - edge.source.y) < .001);
+                    assert(Math.hypot(targetX - edge.target.x, targetY - edge.target.y) < .001);
+                    const original = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition: 'right', targetPosition: 'left' })[0];
+                    assert.deepEqual(tokens(edge.path), tokens(original), 'retain the exact original smoothstep geometry');
+                }
+                for (const index of [1, 0, 3]) {
+                    const button = graph.getByRole('button', { name: new RegExp('^' + names[index] + ',') });
+                    await button.focus(); await page.keyboard.press('Enter');
+                    await page.waitForFunction(id => [...document.querySelectorAll('main .react-flow__edge')].every(edge =>
+                        (getComputedStyle(edge.querySelector('.react-flow__edge-path')).strokeDasharray === 'none') === edge.dataset.id.split('->').includes(id)), ids[index]);
+                    await page.waitForFunction(() => [...document.querySelectorAll('main .cm-prerequisite-stroke')].every(path => !path.style.strokeDashoffset || Math.abs(parseFloat(getComputedStyle(path).strokeDashoffset) - parseFloat(path.style.strokeDashoffset)) < .001));
+                    const after = await sample();
+                    assert.deepEqual(after.overlaps, [], 'no inactive paint is superimposed on a highlighted run');
+                    assert.deepEqual(after.edges.map(edge => [edge.id, edge.path]), before.edges.map(edge => [edge.id, edge.path]), 'selection changes paint only');
+                    assert(after.edges.every(edge => edge.marker?.includes('arrowclosed')), 'retain all closed arrowheads');
+                    const highlightedMarkers = new Map(after.edges.filter(edge => edge.active).map(edge => [edge.id.split('->')[1], edge.marker]));
+                    for (const edge of after.edges) {
+                        const owner = highlightedMarkers.get(edge.id.split('->')[1]);
+                        if (owner) assert.equal(edge.marker, owner, 'a coincident arrowhead retains the highlighted foreground');
+                    }
+                    assert(after.edges.flatMap(edge => edge.fragments).every(part => part.phaseError < .05), 'retain original dash phase through rounded bends: ' + JSON.stringify(after.edges.flatMap(edge => edge.fragments.filter(part => part.phaseError >= .05).map(part => ({ id: edge.id, ...part })))));
+                    assert.equal(await graph.locator('.react-flow__viewport').getAttribute('style'), viewport, 'selection preserves the original viewport');
+                    measurements.push(after);
+                    await page.keyboard.press('Escape');
+                }
+                const cleared = await sample();
+                assert(cleared.edges.every(edge => edge.fragments.length === 1 && edge.fragments[0].path === edge.path), 'clearing selection restores every complete original stroke');
+                assert.deepEqual(cleared.edges.map(edge => [edge.id, edge.marker]), before.edges.map(edge => [edge.id, edge.marker]), 'clearing selection restores original arrowheads');
+                assert.deepEqual(await graph.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => ({ id: node.dataset.id, transform: node.style.transform }))), initialNodes);
                 const selected = graph.getByRole('button', { name: /^Branch alpha,/ });
                 await selected.focus(); await page.keyboard.press('Enter');
-                await page.waitForFunction(id => {
-                    const edges = [...document.querySelectorAll('.react-flow__edge')];
-                    return edges.length === 7 && edges.every(edge => (getComputedStyle(edge.querySelector('.react-flow__edge-path')).strokeDasharray === 'none') === edge.dataset.id.split('->').includes(id));
-                }, ids[1]);
-                const after = await sample();
-                assert.equal(after.edges.length, 7, 'every returned relationship is rendered');
-                assert.deepEqual(after.overlaps, [], 'independent paths share no positive-length run');
-                assert.deepEqual(after.collisions, [], 'skip-layer edges avoid unrelated nodes');
-                assert.deepEqual(after.edges.map(e => [e.id, e.path]), before.edges.map(e => [e.id, e.path]), 'selection changes state, never routing');
-                assert(after.edges.every(edge => edge.marker?.startsWith('url(')), 'all relationships retain arrowheads');
-                assert.deepEqual(await graph.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => ({ id: node.dataset.id, transform: node.style.transform }))), initial);
                 const hitArea = graph.locator(`[data-id="${ids[0]}->${ids[1]}"] .react-flow__edge-interaction`);
-                assert.equal(await hitArea.count(), 1, 'the custom edge retains React Flow default interaction geometry');
+                assert.equal(await hitArea.count(), 1, 'retain the original default edge interaction geometry');
                 const point = await hitArea.evaluate(path => {
                     const middle = path.getTotalLength() / 2, a = path.getPointAtLength(middle), b = path.getPointAtLength(middle + 1);
                     const length = Math.hypot(b.x - a.x, b.y - a.y);
@@ -169,18 +200,18 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     return { x: point.x, y: point.y };
                 });
                 await page.mouse.click(point.x, point.y);
-                assert.equal(await selected.getAttribute('aria-pressed'), 'false', 'read-only edge/pane activation retains the existing selection-clear behavior');
+                assert.equal(await selected.getAttribute('aria-pressed'), 'false', 'read-only edge/pane activation retains selection clearing');
                 await selected.focus(); await page.keyboard.press('Enter');
-                assert.equal(await selected.getAttribute('aria-pressed'), 'true');
+                const canvas = await graph.locator('.react-flow').evaluate(node => ({ width: node.clientWidth, height: node.clientHeight }));
+                const fitted = getViewportForBounds({ x: 0, y: 0, width: 1048, height: 172 }, canvas.width, canvas.height, .4, 1.6, .12);
                 await page.getByRole('button', { name: 'Fit map to screen', exact: true }).click();
-                await page.waitForFunction(() => {
-                    const root = document.querySelector('main [data-ready="true"]'), canvas = root.getBoundingClientRect();
-                    return [...root.querySelectorAll('.react-flow__edge-path')].every(path => { const r = path.getBoundingClientRect(); return r.top >= canvas.top && r.bottom <= canvas.bottom && r.left >= canvas.left && r.right <= canvas.right; });
-                });
-                await page.screenshot({ path: path.join(dir, `prerequisite-routing-${width}-${preference}.png`), fullPage: true });
-                await selected.focus(); await page.keyboard.press('Escape');
-                assert.equal(await graph.getByRole('button', { pressed: true }).count(), 0);
-                await noOverflow(page); return after;
+                await page.waitForFunction(expected => {
+                    const transform = new DOMMatrix(getComputedStyle(document.querySelector('main .react-flow__viewport')).transform);
+                    return Math.abs(transform.m41 - expected.x) < .01 && Math.abs(transform.m42 - expected.y) < .01 && Math.abs(transform.m11 - expected.zoom) < .00001;
+                }, fitted);
+                await noOverflow(page);
+                await page.screenshot({ path: path.join(dir, `original-map-paint-${width}-${preference}.png`), fullPage: true });
+                return { edges: 7, originalGeometry: true, measurements };
             });
         }
         // Icon-only delta: retain before/after control paint in the local measurements,
