@@ -128,6 +128,16 @@ export function inactiveEdgeStrokes(path: string, highlightedPaths: readonly str
     return removed ? result : [{ path, offset: 0 }];
 }
 
+/** An arrow follows the paint owner of its terminal run, even across different targets. */
+export function edgeEndHasInactiveStroke(path: string, strokes: readonly { path: string; offset: number }[]): boolean {
+    const end = strokeParts(path).at(-1)?.to;
+    if (!end) return false;
+    return strokes.some(stroke => {
+        const last = strokeParts(stroke.path).at(-1);
+        return last !== undefined && last.length > .001 && distance(last.to, end) < .001;
+    });
+}
+
 /**
  * Initial viewport: fit the whole graph when it stays readable (zoom between
  * `minZoom` and 1); otherwise start at the beginning of the path at `minZoom`

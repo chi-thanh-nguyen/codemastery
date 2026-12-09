@@ -1,4 +1,4 @@
-import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ReactFlow, ReactFlowProvider, Handle, Position, MarkerType, BaseEdge, getSmoothStepPath, useReactFlow } from '@xyflow/react';
 import type { Edge, EdgeProps, Node, NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -6,7 +6,7 @@ import { Box, ButtonBase, Typography } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import { masteryMeta } from './StatusPill';
 import type { MasteryState } from './StatusPill';
-import { graphExtent, inactiveEdgeStrokes, initialGraphViewport, masteryGraphLayout, orderedSkillIds, NODE_HEIGHT, NODE_WIDTH } from '../utils/masteryGraphLayout';
+import { edgeEndHasInactiveStroke, graphExtent, inactiveEdgeStrokes, initialGraphViewport, masteryGraphLayout, orderedSkillIds, NODE_HEIGHT, NODE_WIDTH } from '../utils/masteryGraphLayout';
 import type { LayoutPosition } from '../utils/masteryGraphLayout';
 import { pathLine, radius, shadow, tones, roles } from '../../app/theme/theme';
 
@@ -65,7 +65,7 @@ const SkillNode = memo(function SkillNode({ data }: NodeProps<Node<SkillNodeData
     </>;
 });
 const nodeTypes = { skill: SkillNode };
-type EdgePaint = { active: boolean; positions: Map<string, LayoutPosition>; highlighted: { source: string; target: string }[] };
+type EdgePaint = { active: boolean; positions: Map<string, LayoutPosition>; highlighted: { source: string; target: string }[]; highlightedMarker: string };
 function SmoothStepPaint({ id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, style, markerEnd }: EdgeProps<Edge<EdgePaint>>) {
     const [path] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
     // All nodes retain the original fixed dimensions and identical central handles.
@@ -77,9 +77,10 @@ function SmoothStepPaint({ id, source, target, sourceX, sourceY, targetX, target
             targetX: b.x + targetX - to.x, targetY: b.y + targetY - to.y, sourcePosition, targetPosition })[0];
     });
     const strokes = inactiveEdgeStrokes(path, highlighted);
+    const sharedArrow = !data!.active && !edgeEndHasInactiveStroke(path, strokes);
     return <g data-edge-active={data!.active}>
         {/* The original route still owns its arrow and default interaction path. */}
-        <BaseEdge id={id} path={path} style={{ ...style, stroke: 'none' }} markerEnd={markerEnd} />
+        <BaseEdge id={id} path={path} style={{ ...style, stroke: 'none' }} markerEnd={sharedArrow ? `url('#${data!.highlightedMarker}')` : markerEnd} />
         {strokes.map((stroke, index) => <path key={index} className="cm-prerequisite-stroke" d={stroke.path} fill="none"
             style={{ ...style, strokeDashoffset: stroke.offset || undefined }} />)}
     </g>;
@@ -88,6 +89,7 @@ const edgeTypes = { smoothstep: SmoothStepPaint };
 
 const Canvas = forwardRef<MasteryGraphHandle, MasteryGraphProps>(function Canvas({ skills, selectedId, onSelect, updatedIds = [], label, height, zoom = 0.85, hideStates = false }, ref) {
     const flow = useReactFlow();
+    const highlightedMarker = `${useId()}-arrowclosed-highlighted`;
     useImperativeHandle(ref, () => ({ zoomIn: () => void flow.zoomIn({ duration: 200 }), zoomOut: () => void flow.zoomOut({ duration: 200 }), fit: () => void flow.fitView({ padding: 0.12, duration: 200 }) }), [flow]);
     const select = useCallback((id: string) => onSelect(id === selectedId ? null : id), [onSelect, selectedId]);
     const { nodes, edges, rows, extent: layoutExtent, positions: layoutPositions } = useMemo(() => {
@@ -109,13 +111,12 @@ const Canvas = forwardRef<MasteryGraphHandle, MasteryGraphProps>(function Canvas
         const edges: Edge<EdgePaint>[] = skills.flatMap((skill) => skill.prerequisiteIds.filter((p) => byId.has(p)).map((prerequisite) => {
             const active = selectedId !== null && (prerequisite === selectedId || skill.id === selectedId);
             return { id: `${prerequisite}->${skill.id}`, source: prerequisite, target: skill.id, type: 'smoothstep', focusable: false, selectable: false,
-                data: { active, positions, highlighted },
+                data: { active, positions, highlighted, highlightedMarker },
                 style: { stroke: active ? roles.accent.progress : roles.line.strong, strokeWidth: 2, strokeDasharray: active ? undefined : pathLine.dasharray },
-                // Coincident arrowheads are one junction: any highlighted incoming relationship owns its paint.
-                markerEnd: { type: MarkerType.ArrowClosed, color: active || highlighted.some(edge => edge.target === skill.id) ? roles.accent.link : roles.line.strong, width: 16, height: 16 } };
+                markerEnd: { type: MarkerType.ArrowClosed, color: active ? roles.accent.link : roles.line.strong, width: 16, height: 16 } };
         }));
         return { nodes, edges, rows, extent: graphExtent(positions), positions };
-    }, [skills, selectedId, updatedIds, hideStates, select]);
+    }, [skills, selectedId, updatedIds, hideStates, select, highlightedMarker]);
     const extent = layoutExtent;
     const autoHeight = Math.min(560, Math.max(280, Math.round(rows * (NODE_HEIGHT + 28) * zoom + 96)));
     // Fit once the canvas has a measured width; later resizes and the rail controls never fight the user's pan and zoom.
@@ -143,7 +144,18 @@ const Canvas = forwardRef<MasteryGraphHandle, MasteryGraphProps>(function Canvas
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} defaultViewport={{ x: 32, y: 32, zoom }} minZoom={0.4} maxZoom={1.6}
             nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false}
             zoomOnScroll={false} panOnScroll={false} preventScrolling={false} zoomOnDoubleClick={false}
-            onPaneClick={() => onSelect(null)} proOptions={{ hideAttribution: true }} />
+            onPaneClick={() => onSelect(null)} proOptions={{ hideAttribution: true }}>
+            {/* Same closed-arrow geometry/defaults as the installed React Flow marker.
+                A shared blue definition lets terminal paint ownership change independently
+                of the relationship's inactive state, without changing its path or tip. */}
+            <svg aria-hidden="true" focusable="false" width={0} height={0} style={{ position: 'absolute' }}>
+                <defs><marker id={highlightedMarker} className="react-flow__arrowhead" markerWidth="16" markerHeight="16" viewBox="-10 -10 20 20"
+                    markerUnits="strokeWidth" orient="auto-start-reverse" refX="0" refY="0">
+                    <polyline className="arrowclosed" points="-5,-4 0,0 -5,4 -5,-4" strokeLinecap="round" strokeLinejoin="round"
+                        style={{ strokeWidth: 1, stroke: roles.accent.link, fill: roles.accent.link }} />
+                </marker></defs>
+            </svg>
+        </ReactFlow>
     </Box>;
 });
 

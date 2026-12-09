@@ -103,7 +103,9 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             for (const width of [900, 1440]) await run(`PR359 original map paint ${width}px ${preference}`, width, preference, 'Learner', async ({ page, api, open }) => {
                 const ids = ['a', 'b', 'c', 'd', 'e'].map((_, i) => `00000000-0000-4000-8027-${String(i + 1).padStart(12, '0')}`);
                 const names = ['Variables', 'Branch alpha', 'Branch beta', 'Decisions', 'End'];
-                const prerequisites = [[], [0], [0], [0, 1, 2], [1, 3]];
+                // The long first-to-last edge reproduces intermediate grey arrowheads
+                // sitting on the selected node's blue through-path (reported screenshot).
+                const prerequisites = [[], [0], [0], [0, 1, 2], [0, 1, 3]];
                 await page.route('**/mastery-map', route => api.handle({ request: () => route.request(), fulfill: response => {
                     const value = JSON.parse(response.body);
                     value.skills = ids.map((id, i) => ({ id, name: names[i], description: null, state: 'learning', prerequisiteSkillIds: prerequisites[i].map(index => ids[index]),
@@ -116,7 +118,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 } }));
                 await open(`/courses/${api.ids.course}/mastery`);
                 const graph = page.locator('main [data-ready="true"]');
-                await page.waitForFunction(() => document.querySelectorAll('main .react-flow__edge-path').length === 7);
+                await page.waitForFunction(() => document.querySelectorAll('main .react-flow__edge-path').length === 8);
                 const initialNodes = await graph.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => ({ id: node.dataset.id, transform: node.style.transform })));
                 assert.deepEqual(initialNodes.map(node => node.transform.match(/[-\d.]+/g).map(Number)), [[0, 0], [276, 0], [276, 100], [552, 0], [828, 0]]);
                 const viewport = await graph.locator('.react-flow__viewport').getAttribute('style');
@@ -140,8 +142,15 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                             const start = path.getPointAtLength(0), reference = base.getPointAtLength(offset);
                             return { path: path.getAttribute('d'), offset, phaseError: Math.hypot(start.x - reference.x, start.y - reference.y), points };
                         });
-                        return { id: edge.dataset.id, active: getComputedStyle(base).strokeDasharray === 'none', path: base.getAttribute('d'), marker: base.getAttribute('marker-end'),
-                            source: port(source, 'source'), target: port(target, 'target'), fragments };
+                        const marker = base.getAttribute('marker-end'), markerId = marker.slice(marker.indexOf('#') + 1).replace(/['"]?\)$/, '');
+                        const definition = document.getElementById(markerId), symbol = definition.querySelector('polyline');
+                        const length = base.getTotalLength(), terminal = [1, 2, 3, 4].map(offset => {
+                            const point = base.getPointAtLength(Math.max(0, length - offset)); return { x: point.x, y: point.y };
+                        });
+                        return { id: edge.dataset.id, active: getComputedStyle(base).strokeDasharray === 'none', path: base.getAttribute('d'), marker,
+                            arrow: { ink: getComputedStyle(symbol).fill, points: symbol.getAttribute('points'),
+                                geometry: ['markerWidth', 'markerHeight', 'viewBox', 'markerUnits', 'orient', 'refX', 'refY'].map(name => definition.getAttribute(name)) },
+                            source: port(source, 'source'), target: port(target, 'target'), fragments, terminal };
                     });
                     const overlaps = [];
                     for (const active of edges.filter(edge => edge.active)) for (const inactive of edges.filter(edge => !edge.active)) {
@@ -150,7 +159,13 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                         for (const p of inactive.fragments.flatMap(part => part.points)) if (highlighted.some(q => Math.hypot(p.x - q.x, p.y - q.y) < .3)) shared++;
                         if (shared > 8) overlaps.push({ active: active.id, inactive: inactive.id, shared });
                     }
-                    return { edges: edges.map(edge => ({ ...edge, fragments: edge.fragments.map(({ points, ...part }) => part) })), overlaps };
+                    const arrowConflicts = [];
+                    for (const inactive of edges.filter(edge => !edge.active)) for (const active of edges.filter(edge => edge.active)) {
+                        const highlighted = active.fragments.flatMap(part => part.points);
+                        if (inactive.terminal.every(p => highlighted.some(q => Math.hypot(p.x - q.x, p.y - q.y) < .6)) && inactive.arrow.ink !== active.arrow.ink)
+                            arrowConflicts.push({ inactive: inactive.id, active: active.id, actual: inactive.arrow.ink, expected: active.arrow.ink });
+                    }
+                    return { edges: edges.map(edge => ({ ...edge, fragments: edge.fragments.map(({ points, ...part }) => part) })), overlaps, arrowConflicts };
                 });
                 const { getSmoothStepPath, getViewportForBounds } = require('@xyflow/react');
                 const tokens = path => path.match(/[MLQ]|-?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(token => Number.isNaN(Number(token)) ? token : Math.round(Number(token) * 1e6) / 1e6);
@@ -165,24 +180,27 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     const original = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition: 'right', targetPosition: 'left' })[0];
                     assert.deepEqual(tokens(edge.path), tokens(original), 'retain the exact original smoothstep geometry');
                 }
-                for (const index of [1, 0, 3]) {
+                for (const index of [1, 0, 3, 4]) {
                     const button = graph.getByRole('button', { name: new RegExp('^' + names[index] + ',') });
                     await button.focus(); await page.keyboard.press('Enter');
                     await page.waitForFunction(id => [...document.querySelectorAll('main .react-flow__edge')].every(edge =>
                         (getComputedStyle(edge.querySelector('.react-flow__edge-path')).strokeDasharray === 'none') === edge.dataset.id.split('->').includes(id)), ids[index]);
-                    await page.waitForFunction(() => [...document.querySelectorAll('main .cm-prerequisite-stroke')].every(path => !path.style.strokeDashoffset || Math.abs(parseFloat(getComputedStyle(path).strokeDashoffset) - parseFloat(path.style.strokeDashoffset)) < .001));
+                    await page.waitForFunction(() => [...document.querySelectorAll('main .cm-prerequisite-stroke')].every(path => Math.abs((parseFloat(getComputedStyle(path).strokeDashoffset) || 0) - (parseFloat(path.style.strokeDashoffset) || 0)) < .001));
                     const after = await sample();
                     assert.deepEqual(after.overlaps, [], 'no inactive paint is superimposed on a highlighted run');
+                    assert.deepEqual(after.arrowConflicts, [], 'arrowheads on highlighted runs retain the highlighted ink, including different targets');
                     assert.deepEqual(after.edges.map(edge => [edge.id, edge.path]), before.edges.map(edge => [edge.id, edge.path]), 'selection changes paint only');
                     assert(after.edges.every(edge => edge.marker?.includes('arrowclosed')), 'retain all closed arrowheads');
-                    const highlightedMarkers = new Map(after.edges.filter(edge => edge.active).map(edge => [edge.id.split('->')[1], edge.marker]));
+                    assert.deepEqual(after.edges.map(edge => [edge.id, edge.arrow.points, edge.arrow.geometry]), before.edges.map(edge => [edge.id, edge.arrow.points, edge.arrow.geometry]), 'retain original arrowhead shape and dimensions');
+                    const highlightedMarkers = new Map(after.edges.filter(edge => edge.active).map(edge => [edge.id.split('->')[1], edge.arrow.ink]));
                     for (const edge of after.edges) {
                         const owner = highlightedMarkers.get(edge.id.split('->')[1]);
-                        if (owner) assert.equal(edge.marker, owner, 'a coincident arrowhead retains the highlighted foreground');
+                        if (owner) assert.equal(edge.arrow.ink, owner, 'a coincident arrowhead retains the highlighted foreground');
                     }
                     assert(after.edges.flatMap(edge => edge.fragments).every(part => part.phaseError < .05), 'retain original dash phase through rounded bends: ' + JSON.stringify(after.edges.flatMap(edge => edge.fragments.filter(part => part.phaseError >= .05).map(part => ({ id: edge.id, ...part })))));
                     assert.equal(await graph.locator('.react-flow__viewport').getAttribute('style'), viewport, 'selection preserves the original viewport');
                     measurements.push(after);
+                    if (index === 4) await graph.screenshot({ path: path.join(dir, `through-arrowheads-${width}-${preference}.png`) });
                     await page.keyboard.press('Escape');
                 }
                 const cleared = await sample();
@@ -211,7 +229,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 }, fitted);
                 await noOverflow(page);
                 await page.screenshot({ path: path.join(dir, `original-map-paint-${width}-${preference}.png`), fullPage: true });
-                return { edges: 7, originalGeometry: true, measurements };
+                return { edges: 8, originalGeometry: true, measurements };
             });
         }
         // Icon-only delta: retain before/after control paint in the local measurements,

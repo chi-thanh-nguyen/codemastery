@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { graphExtent, inactiveEdgeStrokes, initialGraphViewport, masteryGraphLayout, NODE_HEIGHT, NODE_WIDTH, orderedSkillIds } from './masteryGraphLayout';
+import { edgeEndHasInactiveStroke, graphExtent, inactiveEdgeStrokes, initialGraphViewport, masteryGraphLayout, NODE_HEIGHT, NODE_WIDTH, orderedSkillIds } from './masteryGraphLayout';
 
 const skill = (id: string, prerequisiteIds: string[] = [], name = id) => ({ id, name, prerequisiteIds });
 
@@ -43,6 +43,16 @@ describe('mastery graph presentation layout', () => {
 });
 
 describe('coincident prerequisite paint', () => {
+    it('assigns a covered arrow to a highlighted through-path with a different target', () => {
+        const path = 'M223 36L273 36';
+        expect(edgeEndHasInactiveStroke(path, inactiveEdgeStrokes(path, ['M223 36L825 36']))).toBe(false);
+        expect(edgeEndHasInactiveStroke(path, inactiveEdgeStrokes(path, ['M248 36L825 36']))).toBe(false);
+    });
+    it('keeps unique terminal arrows inactive and restores them when selection clears', () => {
+        const path = 'M223 36L273 36';
+        for (const highlighted of [[], ['M223 36L248 36'], ['M263 26L263 46']])
+            expect(edgeEndHasInactiveStroke(path, inactiveEdgeStrokes(path, highlighted))).toBe(true);
+    });
     it('preserves the complete original route when nothing is highlighted or overlaps', () => {
         const path = 'M0 0L20 0Q25 0 25 5L25 20';
         expect(inactiveEdgeStrokes(path, [])).toEqual([{ path, offset: 0 }]);
