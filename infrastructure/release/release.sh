@@ -148,11 +148,30 @@ verify_archive() {
 # The current tooling owns this policy even when SOURCE predates upload binding.
 ingress_contract() {
   local source="$1" tooling="$2" revision="$3" origin="$4"
+  local homepage_count
+  # Feature expectations belong to SOURCE's test contract, never to observed image output.
+  # Sources before Site Names have no declaration and must still omit the entity.
+  homepage_count="$(python3 - "$source/infrastructure/vm/tests/test-ingress-stub-backend.sh" <<'PY'
+import pathlib, re, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+identifier = r"\bHOMEPAGE_WEBSITE_METADATA\b"
+# Only a source with no feature identifier is historical. Ignore the current
+# suite read-only parameter reference; every other mention must be the single
+# canonical declaration. Never execute source shell code to select the contract.
+mentions = [line for line in text.splitlines()
+            if re.search(identifier, re.sub(r"\$HOMEPAGE_WEBSITE_METADATA\b", "", line))]
+feature_present = re.search(identifier, text) is not None
+if feature_present and mentions != ["readonly HOMEPAGE_WEBSITE_METADATA=1"]:
+    sys.exit("Invalid source homepage WebSite contract")
+print(1 if feature_present else 0)
+PY
+  )" || fail "Cannot read the source homepage WebSite contract."
   local ingress_fixture="codemastery-qualification/ingress-local:${revision:0:12}"
   quiet_build ingress-fixture --platform linux/amd64 --target runtime -t "$ingress_fixture" "$source/frontend"
   FRONTEND_RELEASE_IMAGE="$(candidate_ref frontend "$revision")" \
     FRONTEND_LOCAL_IMAGE="$ingress_fixture" INGRESS_TEST_HOST="${origin#https://}" \
     EXPECTED_UPLOAD_SIZE_BYTES="${MAX_UPLOAD_SIZE:?explicit upload bytes required}" \
+    EXPECTED_HOMEPAGE_WEBSITE_METADATA="$homepage_count" \
     bash "$tooling/infrastructure/vm/tests/test-ingress-stub-backend.sh"
 }
 
