@@ -3385,6 +3385,15 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                 const narrowed = await snapshot();
                 assert(narrowed.scrolling && !narrowed.wrapped, 'actual narrowed single-row scrolling layout');
                 result.measurements.push({ name, phase: 'retained after resize', ...narrowed });
+                if (geometry === 'resize') {
+                    assert(narrowed.box.left - 4 >= narrowed.port.left - 1 && narrowed.box.right + 4 <= narrowed.port.right + 1,
+                        'reflow immediately exposes retained keyboard focus with its paint clearance');
+                    // D32-1 reveals retained keyboard focus during reflow. Deliberately
+                    // scroll it out again to exercise the separate key-recovery path;
+                    // requiring resize itself to leave focus hidden is now obsolete.
+                    await group.evaluate(track => { track.scrollLeft = 0; });
+                    assert(await retained.evaluate(node => node === document.activeElement), 'native track scrolling retains exact keyboard focus');
+                }
                 if (geometry === 'deliberate-scroll') {
                     await group.hover(); await page.mouse.wheel(120, 0);
                     await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"]').scrollLeft > 0);
@@ -3489,7 +3498,7 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                 if (initial) await initial;
                 const group = page.getByRole('group', { name: rail ? 'Map view' : caller === 'FE21 filters' ? 'Publication' : 'Report status', exact: true });
                 await group.waitFor(); await page.evaluate(() => document.fonts.ready);
-                const buttons = group.getByRole(routeCaller ? 'link' : 'button'), labels = await buttons.allTextContents();
+                const buttons = group.getByRole('button'), labels = await buttons.allTextContents();
                 const initialSelected = await group.locator('button[aria-pressed="true"]').textContent();
                 await buttons.first().focus(); await page.keyboard.press('End'); await page.keyboard.press('Home');
                 const selected = () => group.locator('button[aria-pressed="true"]').textContent();

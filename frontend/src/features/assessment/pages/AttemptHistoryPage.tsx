@@ -44,7 +44,7 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
     const [totals, setTotals] = useState({ totalPages: 0, totalElements: 0 });
 
     useEffect(() => {
-        let alive = true;
+        let alive = true, correcting = false;
         const controller = new AbortController();
         const gen = auth.generation;
         setLoading(true);
@@ -56,7 +56,10 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
             isCurrent: () => alive && auth.isCurrent(gen),
         })
             .then((res) => {
-                if (alive && auth.isCurrent(gen)) { if (res.totalElements === 0 && page !== 0) { setPage(0); return; } if (res.totalPages > 0 && page >= res.totalPages) { setPage(res.totalPages - 1); return; } setAttempts(res.content); setTotals(res); }
+                if (alive && auth.isCurrent(gen)) {
+                    if (page > 0 && page >= res.totalPages) { correcting = true; setPage(Math.max(0, res.totalPages - 1)); return; }
+                    setAttempts(res.content); setTotals(res);
+                }
             })
             .catch((err: unknown) => {
                 if (!alive || !auth.isCurrent(gen) || (err instanceof ApiError && err.kind === 'cancelled')) return;
@@ -68,7 +71,7 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
                 }
             })
             .finally(() => {
-                if (alive && auth.isCurrent(gen)) setLoading(false);
+                if (alive && auth.isCurrent(gen) && !correcting) setLoading(false);
             });
 
         return () => {

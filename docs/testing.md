@@ -375,6 +375,20 @@ activation and unchanged history/presentation restoration, across Light/Dark/Sys
 320–1440 px and enlarged text. Instructor cases retain
 unsaved-edit confirmation; contextual returns remain a separate operation.
 
+Authoring pagination regressions in `assessmentAuthoring.test.tsx` restore each
+Questions, Quizzes and Assignments entry against fresh page envelopes. Cover valid
+pages, a removed final-page record, several removed pages, zero remaining records,
+course/session changes and aborted late responses. An out-of-range success reads
+the last valid page once, keeps loading until that read settles and never flashes
+a false empty state; a failed correction requires explicit retry.
+Attempt history's held-read regressions in `quiz.test.tsx` likewise require loading
+through a page correction, including zero remaining records; the superseded
+read's completion must not announce an empty history.
+
+`npm run test:browser -- --fe22-targeted --case 'segmented shared caller' --engine chromium,webkit`
+exercises FE21 filters, FE22 filters and horizontal ViewRail as local button
+controls, including exclusive keyboard selection, exact read counts and targets.
+
 `--layout` runs only the DESIGN.md width-policy geometry checks (Lesson reader and
 stacked aside, stacked row height, Form columns, landing section edges) on preview
 screens and controlled production routes. Production Lesson checks cover long-code

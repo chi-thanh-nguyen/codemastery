@@ -77,7 +77,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
                 const panel = page.locator(`section[aria-labelledby="skill-${ids[1]}-title"]`);
                 await panel.getByRole('heading', { name: names[1], exact: true }).waitFor();
-                await panel.screenshot({ path: path.join(dir, `selected-skill-${width}-${preference}.png`) });
+                await panel.screenshot({ path: path.join(dir, `selected-skill-${width}-${preference}-${scale * 100}pct.png`) });
                 const beforeRequests = requests.length, measurements = [];
                 for (const view of ['Graph view', 'List view']) {
                     await page.getByRole('button', { name: view, exact: true }).click();
@@ -118,7 +118,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     assert.deepEqual([hierarchy.sectionGap, hierarchy.lessonGap], ['16px', '8px'], 'compact section and content spacing is preserved');
                     measurements.push({ view, hierarchy });
                     assert.match(await panel.innerText(), /Trace each iteration/); assert.match(await panel.innerText(), /0%/);
-                    assert.match(await panel.innerText(), /Dec 3, 2026/); assert.match(await panel.innerText(), /Quiz evidence shows a gap to review/);
+                    assert((await panel.innerText()).includes(await page.evaluate(value => new Date(value).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }), '2026-12-03T08:00:00Z')), 'assessment date follows the browser timezone'); assert.match(await panel.innerText(), /Quiz evidence shows a gap to review/);
                     const connections = panel.locator('details'), summary = connections.locator('summary');
                     assert(await summary.evaluate(node => node.getBoundingClientRect().height >= 44), 'disclosure retains a 44 px target');
                     assert.equal(await connections.getAttribute('open'), null, 'secondary relationship lists are collapsed initially');
@@ -155,7 +155,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                         if (i) assert(layout.top - layout.previousBottom >= 15, 'consecutive lessons remain clearly separated');
                         measurements.push(layout);
                     }
-                    await panel.screenshot({ path: path.join(dir, `selected-skill-${view.split(' ')[0]}-${width}-${preference}.png`) });
+                    await panel.screenshot({ path: path.join(dir, `selected-skill-${view.split(' ')[0]}-${width}-${preference}-${scale * 100}pct.png`) });
                 }
                 if (engine === 'chromium' && width === 390 && preference === 'system') {
                     await page.emulateMedia({ forcedColors: 'active' });
@@ -266,10 +266,12 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                         const painted = [...edge.querySelectorAll('.cm-prerequisite-stroke')];
                         if (!painted.length && getComputedStyle(base).stroke !== 'none') painted.push(base); // previous-commit negative control
                         const fragments = painted.map(path => {
+                            const css = getComputedStyle(path);
+                            const visible = css.visibility !== 'hidden' && css.display !== 'none' && css.stroke !== 'none' && Number.parseFloat(css.strokeWidth) > 0 && Number(css.opacity) > 0 && Number(css.strokeOpacity) > 0;
                             const length = path.getTotalLength(), points = [], offset = Number.parseFloat(getComputedStyle(path).strokeDashoffset) || 0;
                             for (let s = 0; s <= length; s += 1) { const p = path.getPointAtLength(s); points.push({ x: p.x, y: p.y }); }
                             const start = path.getPointAtLength(0), reference = base.getPointAtLength(offset);
-                            return { path: path.getAttribute('d'), offset, phaseError: Math.hypot(start.x - reference.x, start.y - reference.y), points };
+                            return { path: path.getAttribute('d'), visible, offset, phaseError: Math.hypot(start.x - reference.x, start.y - reference.y), points };
                         });
                         const marker = base.getAttribute('marker-end'), markerId = marker.slice(marker.indexOf('#') + 1).replace(/['"]?\)$/, '');
                         const definition = document.getElementById(markerId), symbol = definition.querySelector('polyline');
@@ -279,7 +281,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                         return { id: edge.dataset.id, active: getComputedStyle(base).strokeDasharray === 'none', path: base.getAttribute('d'), marker,
                             arrow: { ink: getComputedStyle(symbol).fill, points: symbol.getAttribute('points'),
                                 geometry: ['markerWidth', 'markerHeight', 'viewBox', 'markerUnits', 'orient', 'refX', 'refY'].map(name => definition.getAttribute(name)) },
-                            source: port(source, 'source'), target: port(target, 'target'), fragments, terminal };
+                            source: port(source, 'source'), target: port(target, 'target'), fragments, terminal,
+                            uniqueProbe: { x: base.getPointAtLength(2).x, y: base.getPointAtLength(2).y } };
                     });
                     const overlaps = [];
                     for (const active of edges.filter(edge => edge.active)) for (const inactive of edges.filter(edge => !edge.active)) {
@@ -294,7 +297,11 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                         if (inactive.terminal.every(p => highlighted.some(q => Math.hypot(p.x - q.x, p.y - q.y) < .6)) && inactive.arrow.ink !== active.arrow.ink)
                             arrowConflicts.push({ inactive: inactive.id, active: active.id, actual: inactive.arrow.ink, expected: active.arrow.ink });
                     }
-                    return { edges: edges.map(edge => ({ ...edge, fragments: edge.fragments.map(({ points, ...part }) => part) })), overlaps, arrowConflicts };
+                    const reference = document.createElement('span'); reference.style.color = 'var(--mui-palette-roles-accent-link)'; root.append(reference);
+                    const highlight = getComputedStyle(reference).color; reference.remove();
+                    const preserved = edges.filter(edge => !edge.active).map(edge => ({ id: edge.id,
+                        probePainted: edge.fragments.some(part => part.visible && part.points.some(point => Math.hypot(point.x - edge.uniqueProbe.x, point.y - edge.uniqueProbe.y) < .6)) }));
+                    return { edges: edges.map(edge => ({ ...edge, fragments: edge.fragments.map(({ points, ...part }) => part) })), overlaps, arrowConflicts, highlight, preserved };
                 });
                 const { getSmoothStepPath, getViewportForBounds } = require('@xyflow/react');
                 const tokens = path => path.match(/[MLQ]|-?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(token => Number.isNaN(Number(token)) ? token : Math.round(Number(token) * 1e6) / 1e6);
@@ -318,6 +325,9 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     const after = await sample();
                     assert.deepEqual(after.overlaps, [], 'no inactive paint is superimposed on a highlighted run');
                     assert.deepEqual(after.arrowConflicts, [], 'arrowheads on highlighted runs retain the highlighted ink, including different targets');
+                    const active = after.edges.filter(edge => edge.active);
+                    assert(active.length > 0 && active.every(edge => edge.arrow.ink === after.highlight), 'highlighted arrowheads use the independently resolved accent.link role');
+                    if (index === 1) assert.equal(after.preserved.find(edge => edge.id === `${ids[2]}->${ids[3]}`)?.probePainted, true, 'Branch beta retains its noncoincident inactive stroke while Branch alpha is selected');
                     assert.deepEqual(after.edges.map(edge => [edge.id, edge.path]), before.edges.map(edge => [edge.id, edge.path]), 'selection changes paint only');
                     assert(after.edges.every(edge => edge.marker?.includes('arrowclosed')), 'retain all closed arrowheads');
                     assert.deepEqual(after.edges.map(edge => [edge.id, edge.arrow.points, edge.arrow.geometry]), before.edges.map(edge => [edge.id, edge.arrow.points, edge.arrow.geometry]), 'retain original arrowhead shape and dimensions');
@@ -782,14 +792,15 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             await page.waitForFunction(() => {
                 const probe = document.createElement('span'); probe.style.cssText = 'background:Highlight;color:HighlightText;forced-color-adjust:none'; document.body.append(probe);
                 const expected = getComputedStyle(probe), background = expected.backgroundColor, color = expected.color; probe.remove();
-                return [...document.querySelectorAll('[data-verification-digit]')].every(node => getComputedStyle(node).backgroundColor === background && getComputedStyle(node).color === color);
+                const digits = [...document.querySelectorAll('[data-verification-digit]')];
+                return digits.length === 6 && digits.map(node => node.textContent).join('') === '001234' && digits.every(node => getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0 && node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0 && getComputedStyle(node).backgroundColor === background && getComputedStyle(node).color === color);
             });
             const selection = await page.locator('[data-verification-digit]').evaluateAll(nodes => {
                 const probe = document.createElement('span'); probe.style.cssText = 'background:Highlight;color:HighlightText;forced-color-adjust:none'; document.body.append(probe);
                 const expected = { background: getComputedStyle(probe).backgroundColor, color: getComputedStyle(probe).color }; probe.remove();
-                return { active: matchMedia('(forced-colors: active)').matches, expected, digits: nodes.map(node => ({ background: getComputedStyle(node).backgroundColor, color: getComputedStyle(node).color })) };
+                return { active: matchMedia('(forced-colors: active)').matches, expected, digits: nodes.map(node => ({ text: node.textContent, visible: getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0 && node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0, background: getComputedStyle(node).backgroundColor, color: getComputedStyle(node).color })) };
             });
-            assert(selection.active); assert(selection.digits.every(digit => digit.background === selection.expected.background && digit.color === selection.expected.color), JSON.stringify(selection));
+            assert(selection.active); assert.equal(selection.digits.length, 6); assert.equal(selection.digits.map(digit => digit.text).join(''), '001234'); assert(selection.digits.every(digit => digit.visible && digit.background === selection.expected.background && digit.color === selection.expected.color), JSON.stringify(selection));
             await code.press('ArrowRight'); assert.equal(await code.evaluate(node => node.selectionStart), 6);
             assert.equal(await page.locator('[data-verification-caret]').count(), 1);
             await page.screenshot({ path: path.join(dir, 'PR359-audit-OTP-forced-colours.png'), fullPage: true });
@@ -1799,7 +1810,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 const content = (index ? [5] : [0, 1, 2, 3, 4]).map(n => ({ courseId: ids[n], courseTitle: `Readiness ${n}`, problems: index ? ['A published lesson needs a skill mapping.'] : [] }));
                 return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content, page: index, size: 5, totalPages: 2, totalElements: 6 }) });
             });
-            const notices = ids.map((id, index) => ({ id, type: index % 2 ? 'REPLY' : 'GRADING', destination: { kind: index % 2 ? 'DISCUSSION' : 'GRADING', courseId: api.ids.course, resourceId: index % 2 ? api.ids.lesson : api.ids.assignment }, message: `Task ${index + 1}`, read: false, createdAt: `2026-12-06T08:00:0${5 - index}Z` }));
+            const notices = ids.map((id, index) => ({ id, type: index % 2 ? 'REPLY' : 'GRADING', destination: { kind: index % 2 ? 'DISCUSSION' : 'GRADING', courseId: api.ids.course, resourceId: index % 2 ? api.ids.lesson : api.ids.assignment }, message: `Task ${index + 1}`, read: false, createdAt: `2026-12-06T08:0${5 - index}:00Z` }));
             await page.route('**/api/me/notifications/activity*', route => {
                 const index = +(new URL(route.request().url()).searchParams.get('page') || 0);
                 return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: notices.slice(index * 5, index * 5 + 5), page: index, size: 5, totalPages: 2, totalElements: 6 }) });

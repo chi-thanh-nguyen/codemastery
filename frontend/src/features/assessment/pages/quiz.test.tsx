@@ -390,3 +390,32 @@ it('PR359 restores the attempted history page after result and Back, re-reading 
     await act(async () => navigate(-1));
     expect(vi.mocked(api.listAttemptHistory).mock.calls.slice(-2).map(args => args[2])).toEqual([1, 0]);
 });
+
+it.each([0, 1, 21])('PR359 keeps restored history loading until the corrected page settles with %s remaining attempts', async total => {
+    const submitted = { ...row, status: 'submitted', submittedAt: result.submittedAt, scorePercentage: 0 };
+    vi.mocked(api.listAttemptHistory).mockImplementation(async (_, __, index) => page([submitted], index, 81) as never);
+    await act(async () => root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter initialEntries={[`/courses/${c}/quizzes/${q}/history`]}><NavigationHistoryProvider scope={`Learner:${generation}`} sessionSignal={lifetime.signal} describe={() => null}><Probe /><Routes><Route path="/courses/:courseId/quizzes/:quizId/history" element={<LiveAttemptHistoryPage courseId={c} quizId={q} />} /><Route path="/courses/:courseId/attempts/:attemptId" element={<ResultRoute />} /></Routes></NavigationHistoryProvider></MemoryRouter></AuthContext.Provider></ThemeProvider>));
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Go to page 5"]')!.click());
+    await click('View result');
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    const corrected = Math.max(0, Math.ceil(total / 20) - 1);
+    vi.mocked(api.listAttemptHistory).mockImplementation(async (_, __, index) => {
+        if (index === corrected) await held;
+        return page(index === corrected && total ? [submitted] : [], index, total) as never;
+    });
+    const observations: string[] = [];
+    const observer = new MutationObserver(records => observations.push(text(), ...records.flatMap(record => [...record.addedNodes].map(node => node.textContent ?? ''))));
+    observer.observe(host, { childList: true, subtree: true });
+    try {
+        await act(async () => navigate(-1));
+        expect(vi.mocked(api.listAttemptHistory).mock.calls.map(args => args[2])).toEqual([0, 4, 4, corrected]);
+        expect(text()).toContain('Loading attempt history');
+        expect(observations.some(value => value.includes('No attempts yet'))).toBe(false);
+        await act(async () => release());
+        expect(text()).not.toContain('Loading attempt history');
+        expect(text()).toContain(total ? 'View result' : 'No attempts yet');
+        expect(api.listAttemptHistory).toHaveBeenCalledTimes(4);
+        expect(api.startQuizAttempt).not.toHaveBeenCalled();
+    } finally { observer.disconnect(); await act(async () => release()); }
+});

@@ -2012,9 +2012,11 @@ The existing scoped Course chooser is a labelled, paginated context picker with
 an announced destination change; retain that distinct purpose rather than
 mechanically converting it into sibling navigation.
 
-Use native links for explicit read-only destinations, including result/history/resume,
-grading and recovery destinations, with the owning router/leave guard on ordinary
-activation. Starting an attempt, saving, publishing, retrying or closing a dialog
+Use native links for explicit read-only destinations, including result/history,
+Attempt history's Resume links, grading and recovery destinations, with the owning
+router/leave guard on ordinary activation. Quiz introduction's Resume attempt
+remains its existing workflow button and opens the held attempt without starting
+another. Starting an attempt, saving, publishing, retrying or closing a dialog
 remains a button operation. A contextual back link and a sibling link may share a
 destination while serving different history operations; retain both when needed.
 Breadcrumbs express canonical ancestry when useful, not visit history; do not add
@@ -4199,7 +4201,7 @@ Verified by unit tests, the browser harness (Chromium and WebKit) and E2E.
 
 | Revision | Date | Change |
 | --- | --- | --- |
-| DESIGN-2026-12-09-r32 | 2026-12-09 | Leader-authorized PR #359 navigation audit: D32-1 distinguishes native sibling-route navigation, local controls, contextual returns and workflow actions across production and preview. Existing routes, admission, leave guards and history semantics retained. OpenAI Codex with Impeccable; independent/protected acceptance remains separate. |
+| DESIGN-2026-12-09-r32 | 2026-12-09 | Leader-authorized PR #359 navigation audit: D32-1 distinguishes native sibling-route navigation, local controls, contextual returns and workflow actions across production and preview. Existing routes, admission, leave guards and history semantics retained. The focused review clarifies the existing Quiz introduction Resume workflow button versus Attempt history's destination links. OpenAI Codex with Impeccable; independent/protected acceptance remains separate. |
 | DESIGN-2026-12-09-r31 | 2026-12-09 | Leader-authorized PR #359 heading refinement: D31-1 applies the existing compact Label role and primary foreground to Latest score and Related lessons. D30-1 layout, semantics, groups and controls retained. OpenAI Codex with Impeccable; independent/protected acceptance remains separate. |
 | DESIGN-2026-12-09-r30 | 2026-12-09 | Leader-authorized PR #359 Selected skill continuation: D30-1 compacts evidence, consolidates accessible relationship navigation and groups each Lesson with its tags. Existing state colours, destinations, selection and D28-1 graph geometry retained. OpenAI Codex with Impeccable; independent/protected acceptance remains separate. |
 | DESIGN-2026-12-09-r29 | 2026-12-09 | Leader-authorized PR #359 focused-review remediation: D29-1 clarifies retained-code uncertainty and attempt-limit guidance. D26-1/D27-1/D28-1 and backend semantics retained. OpenAI Codex; independent acceptance and protected integration remain separate. |
