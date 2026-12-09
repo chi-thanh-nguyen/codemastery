@@ -7,7 +7,10 @@ import type { SearchPage } from './src/routes/routePaths';
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const metadata = (page: SearchPage, origin: string) => searchTags(page, origin).map(spec => {
   const attrs = Object.entries(spec.attrs ?? {}).map(([key, value]) => ` ${key}="${escape(value)}"`).join('');
-  return `<${spec.tag} data-search-metadata${attrs}>${spec.tag === 'title' ? `${escape(spec.text ?? '')}</title>` : ''}`;
+  // JSON-LD is raw script text: HTML entities would corrupt JSON. Escape '<' to prevent script breakout.
+  const body = spec.tag === 'script' ? `${(spec.text ?? '').replace(/</g, '\\u003c')}</script>`
+    : spec.tag === 'title' ? `${escape(spec.text ?? '')}</title>` : '';
+  return `<${spec.tag} data-search-metadata${attrs}>${body}`;
 }).join('\n    ');
 const replaceMetadata = (html: string, page: SearchPage, origin: string) => {
   const block = /<!-- search metadata -->[\s\S]*?<!-- \/search metadata -->/;

@@ -57,7 +57,7 @@ export const PUBLIC_SEARCH_PAGES = [
 ] as const;
 
 export interface SearchPage { title: string; description?: string; path?: string; indexable?: boolean }
-export interface SearchTag { tag: 'title' | 'meta' | 'link'; attrs?: Record<string, string>; text?: string }
+export interface SearchTag { tag: 'title' | 'meta' | 'link' | 'script'; attrs?: Record<string, string>; text?: string }
 /** Shared by release HTML and SPA updates. Only explicitly public data enters search metadata. */
 export function searchTags(page: SearchPage, origin: string): SearchTag[] {
     const indexable = !!origin && page.indexable === true;
@@ -74,6 +74,11 @@ export function searchTags(page: SearchPage, origin: string): SearchTag[] {
             { tag: 'meta', attrs: { property: 'og:title', content: page.title } },
             { tag: 'meta', attrs: { property: 'og:url', content: url } });
         if (page.description) tags.push({ tag: 'meta', attrs: { property: 'og:description', content: page.description } });
+        if (page.path === ROUTE_PATHS.HOME) tags.push({
+            tag: 'script', attrs: { type: 'application/ld+json' }, text: JSON.stringify({
+                '@context': 'https://schema.org', '@type': 'WebSite', name: 'CodeMastery', url: new URL('/', origin).href,
+            }),
+        });
     }
     return tags;
 }
