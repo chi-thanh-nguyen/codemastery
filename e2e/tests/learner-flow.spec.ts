@@ -918,6 +918,7 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await page.getByRole('option', { name: 'Intro to Variables (hidden)' }).click();
         await page.getByRole('button', { name: 'Create assignment' }).click();
         await expect(page).toHaveURL(/\/assignments\/[0-9a-f-]{36}$/i);
+        const createdAssignmentPath = new URL(page.url()).pathname;
         await expect(page.getByRole('status').filter({ hasText: 'Assignment created. It stays hidden until you publish it.' })).toBeVisible();
         await expectNoPageOverflow(page);
 
@@ -931,7 +932,10 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
 
         await page.getByRole('link', { name: 'Back to assignments' }).click();
         await expect(page).toHaveURL(/\/assessments\?view=assignments$/);
-        await expect(page.getByRole('link', { name: 'Lab 1: Variables', exact: true })).toBeVisible();
+        await expect(page.getByText('Lab 1: Variables', { exact: true })).toBeVisible();
+        const openAssignment = page.getByRole('link', { name: 'Open assignment: Lab 1: Variables', exact: true });
+        await expect(openAssignment).toBeVisible();
+        await expect(openAssignment).toHaveAttribute('href', createdAssignmentPath);
         await expect(page.getByText('Intro to Variables (hidden)')).toBeVisible();
         await expectNoPageOverflow(page);
     });

@@ -132,7 +132,8 @@ test('FE10 production lifecycle, full-set saves, results, expiry and themes', as
             await page.unroute(answersMatcher);await page.getByRole('button',{name:'Save my answers',exact:true}).click();
             await page.getByText('All answers saved',{exact:true}).first().waitFor();
             const count=starts.length;
-            await page.goBack();await page.getByRole('link',{name:'Resume attempt',exact:true}).waitFor();
+            // Quiz intro keeps its Resume workflow button; Attempt history rows use destination links.
+            await page.goBack();await page.getByRole('button',{name:'Resume attempt',exact:true}).waitFor();
             await page.goForward();await page.getByRole('radio',{name:'A',exact:true}).waitFor();
             await page.reload();await page.getByRole('radio',{name:'A',exact:true}).waitFor();
             if(starts.length!==count)fail('Back/Forward/reload created a new attempt');

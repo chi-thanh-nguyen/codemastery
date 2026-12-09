@@ -72,7 +72,9 @@ describe('course detail integration', () => {
     it('shows the uniform missing/hidden 404 and retries the current read', async () => {
         vi.mocked(getPublishedCourseById).mockRejectedValueOnce(new ApiError('http', 'The requested resource is unavailable.', 404));
         const back = await mount(); expect(host.textContent).toContain("This course doesn't exist or isn't published."); expect(host.querySelector('h1')?.textContent).toBe('Course not available');
-        await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent === 'Back to catalogue')!.click()); expect(back).toHaveBeenCalledOnce();
+        const backLink = [...host.querySelectorAll<HTMLAnchorElement>('a')].find((link) => link.textContent === 'Back to catalogue')!;
+        expect(backLink.getAttribute('href')).toBe('/courses');
+        await act(async () => backLink.click()); expect(back).toHaveBeenCalledOnce();
         await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent === 'Try again')!.click()); expect(host.querySelector('h1')?.textContent).toBe('Programming');
     });
 });
