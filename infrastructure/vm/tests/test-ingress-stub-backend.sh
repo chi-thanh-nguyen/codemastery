@@ -5,6 +5,12 @@
 # CI runs it from the repository root, where its relative paths resolve:
 #   bash infrastructure/vm/tests/test-ingress-stub-backend.sh
 set -euo pipefail
+# Source-owned feature expectation, read by current release tooling for historical sources.
+readonly HOMEPAGE_WEBSITE_METADATA=1
+homepage_website_count="${EXPECTED_HOMEPAGE_WEBSITE_METADATA:-$HOMEPAGE_WEBSITE_METADATA}"
+[[ "$homepage_website_count" == 0 || "$homepage_website_count" == 1 ]] || {
+  echo 'INGRESS REFUSED: invalid homepage WebSite contract.' >&2; exit 2;
+}
 # The frontend release image's HTTPS ingress against a stub backend.
 fe_image="$FRONTEND_RELEASE_IMAGE"; local_image="$FRONTEND_LOCAL_IMAGE"
 host="${INGRESS_TEST_HOST:-ingress.codemastery.test}"
@@ -233,7 +239,7 @@ for path in / '/?tracking=synthetic' /courses '/COURSES///?tracking=synthetic'; 
   contains "public initial indexing $path" "$BODY" 'content="index, follow"'
   contains "public initial canonical $path" "$BODY" 'rel="canonical"'
   lacks "no contradictory public noindex $path" "$BODY" 'noindex'
-  if [[ "$path" == / || "$path" == /\?* ]]; then website_metadata "$BODY" 1; else website_metadata "$BODY" 0; fi
+  if [[ "$path" == / || "$path" == /\?* ]]; then website_metadata "$BODY" "$homepage_website_count"; else website_metadata "$BODY" 0; fi
 done
 request /courses/3f1d2c4b-0000-4000-8000-000000000001
 contains "course shell allows rendering" "$BODY" 'content="index, follow"'
@@ -391,13 +397,15 @@ out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -s -o /dev
 expect "local image missing asset" "$out" 404
 out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -fsS "http://$prefix-local:8080/robots.txt")"
 contains "local image disallows crawling" "$out" 'Disallow: /'
-out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -fsS "http://$prefix-local:8080/courses")"
-contains "local initial document noindex" "$out" 'content="noindex, follow"'
-lacks "local has no public canonical" "$out" 'rel="canonical"'
-website_metadata "$out" 0
-out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -fsS "http://$prefix-local:8080/")"
-contains "local homepage noindex" "$out" 'content="noindex, follow"'
-website_metadata "$out" 0
+# The separate client above verifies network reachability. Inspect both local documents
+# through its network namespace's loopback, using the release image's curl client.
+# No TLS is configured for the local target, and no host service is reachable here.
+for path in /courses /; do
+  out="$(docker run --rm --network "container:$prefix-local" --entrypoint curl "$fe_image" -fsS "http://127.0.0.1:8080$path")"
+  contains "local initial document noindex $path" "$out" 'content="noindex, follow"'
+  lacks "local has no public canonical $path" "$out" 'rel="canonical"'
+  website_metadata "$out" 0
+done
 expect "local image has no baked healthcheck (Compose supplies the HTTP probe)" \
   "$(docker image inspect --format '{{json .Config.Healthcheck}}' "$local_image")" null
 echo "INGRESS_STUB_TESTS_PASS"

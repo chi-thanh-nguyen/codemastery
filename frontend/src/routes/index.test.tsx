@@ -5,8 +5,9 @@ import type { Root } from 'react-dom/client';
 import type { ReactNode } from 'react';
 import { BrowserRouter, matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { currentSection, isDestinationLive, notificationsAvailable, returnPlace, roleNavigation, roleStartPath, ROUTE_PATHS, searchTags, WORKSPACE_ROUTES } from './routePaths';
+import * as searchMetadata from './routePaths';
 import { NavigationHistoryProvider, useEntryScroll, useEntryState, useReturnTo } from '../shared/hooks/useNavigationHistory';
-import { PageHeader } from '../shared/components/PageHeader';
+import { PageHeader, PageSearchMetadata } from '../shared/components/PageHeader';
 import { AssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
 import { MarkdownRenderer } from '../shared/components/MarkdownRenderer';
 import type { Crumb } from '../shared/components/PageHeader';
@@ -2132,6 +2133,31 @@ describe('public search metadata lifecycle', () => {
         const origin = document.createElement('meta'); origin.name = 'application-public-origin'; origin.content = 'https://codemastery.app'; document.head.append(origin);
     });
     afterEach(() => { document.head.querySelector('meta[name="application-public-origin"]')?.remove(); });
+    it('preserves JSON and prevents script breakout through the actual Vite HTML transform', async () => {
+        const { default: config } = await import('../../vite.config');
+        const entity = { ...website, name: '</ScRiPt><script id="breakout">window.injected=true</script><!-- & \u2028\u2029' };
+        vi.spyOn(searchMetadata, 'searchTags').mockReturnValue([
+            { tag: 'script', attrs: { type: 'application/ld+json' }, text: JSON.stringify(entity) },
+        ]);
+        const plugin = config.plugins?.flat().find(value => value && typeof value === 'object' && 'name' in value && value.name === 'codemastery-search');
+        if (!plugin || typeof plugin !== 'object' || !('transformIndexHtml' in plugin)) throw new Error('Missing search transform');
+        const transform = plugin.transformIndexHtml as (html: string) => string;
+        const html = transform('<html><head><!-- search metadata --><!-- /search metadata --></head><body></body></html>');
+        const parsed = new DOMParser().parseFromString(html, 'text/html');
+        const scripts = parsed.querySelectorAll('script');
+        expect(scripts).toHaveLength(1);
+        expect(scripts[0].type).toBe('application/ld+json');
+        expect(scripts[0].textContent).not.toContain('<');
+        expect(JSON.parse(scripts[0].textContent!)).toEqual(entity);
+        expect(parsed.querySelector('#breakout')).toBeNull();
+    });
+    it('retains one entity during StrictMode effect replay and clears it on unmount', async () => {
+        await act(async () => root.render(<StrictMode><PageSearchMetadata title="CodeMastery" path="/" indexable /></StrictMode>));
+        expect(websites()).toEqual([website]);
+        await act(async () => root.render(null));
+        expect(websites()).toEqual([]);
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+    });
     it('derives the homepage identity from the release origin without page-specific data or aliases', () => {
         const tags = searchTags({ title: '<script>untrusted page title</script>', description: 'Page description', path: '/', indexable: true }, 'https://ingress.codemastery.test');
         const scripts = tags.filter(tag => tag.tag === 'script');

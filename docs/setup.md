@@ -362,6 +362,12 @@ owner may request a recrawl after verification, then monitor dated observations.
 are selected automatically; valid markup and recrawl do not guarantee the displayed
 name. Rich Results Test does not support this feature.
 
+Release qualification reads the homepage entity expectation from the selected
+source revision's ingress test contract, not from the image response. Sources
+predating this feature must omit it; sources declaring it must provide exactly one
+valid entity. Current tooling still enforces the same ingress security and upload
+binding checks for both, so this does not waive historical-source admission gates.
+
 Published course details are eligible for indexing using only the existing decoded
 public response. Their initial shell permits JavaScript rendering and has no
 course-specific canonical or description until that response arrives. Loading clears
