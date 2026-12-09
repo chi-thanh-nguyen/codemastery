@@ -25,8 +25,8 @@ export function toSubmissionRow(row: SubmissionSummary, title: string): Submissi
         ...(row.graded ? { graded: { grade: row.gradePercentage!, feedback: row.feedback!, gradedAtLabel: formatDeadlineDisplay(row.gradedAt!).absolute } } : {}) };
 }
 /** Presentation-only entry for the isolated preview. All production reads live below. */
-export function SubmissionListPage({ rows, onOpen }: { rows: SubmissionRow[]; onOpen: (id: string) => void }) {
-    return <Page><PageHeader title="Grading" subtitle="File submissions from learners in your courses." /><SubmissionTable rows={rows} onOpen={onOpen} emptyTitle="No submissions yet" /></Page>;
+export function SubmissionListPage({ rows, onOpen, submissionHref }: { rows: SubmissionRow[]; onOpen: (id: string) => void; submissionHref?: (id: string) => string }) {
+    return <Page><PageHeader title="Grading" subtitle="File submissions from learners in your courses." /><SubmissionTable rows={rows} onOpen={onOpen} submissionHref={submissionHref} emptyTitle="No submissions yet" /></Page>;
 }
 export function ProductionSubmissionListPage() {
     const auth = useAuth(), [params, setParams] = useSearchParams();

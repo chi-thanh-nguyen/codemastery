@@ -152,7 +152,7 @@ export function LiveCourseLearningPage({ courseId, readers, renderPlacement, act
         primaryLabel={resume.resumeLessonId ? 'Resume' : progress.completedLessons > 0 ? 'Continue course' : 'Start course'}
         complete={progress.isComplete && !progress.nextLessonId}
         lessonHref={id=>`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(id)}`}
-        sectionNav={<RouteNavigation label="Course sections" value="path" options={sections}
+        sectionNav={<RouteNavigation label="Course sections" options={sections}
             onChange={next => { const destination = sections.find(option => option.value === next); if (destination) navigate(destination.href); }} />}
         mapHref={mapLive ? mapHref : undefined}
         back={{ label: 'My courses', href: '/my-courses', contextual: true }}

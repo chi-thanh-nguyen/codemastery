@@ -6,7 +6,7 @@ import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../shared/components/PageHeader';
-import { RouteNavigation, ViewRail } from '../../../shared/components/ViewRail';
+import { ViewRail } from '../../../shared/components/ViewRail';
 import { DataTable } from '../../../shared/components/DataTable';
 import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
 import { MasteryLegend, masteryMeta, masteryOrder, StatusPill } from '../../../shared/components/StatusPill';
@@ -20,7 +20,7 @@ import { PlacementPrompt } from '../components/PlacementPrompt';
 import { recommendationEntry } from '../components/NextRecommendedCard';
 import { useMasteryMap } from '../hooks/useMasteryMap';
 import type { MasteryMapReaders, RecommendationView, SkillView } from '../types/masteryTypes';
-import { isDestinationLive, learnerCourseSections } from '../../../routes/routePaths';
+import { isDestinationLive } from '../../../routes/routePaths';
 import { pathLine, radius, roles } from '../../../app/theme/theme';
 
 export type MasteryView = 'graph' | 'list';
@@ -36,7 +36,6 @@ export interface MasteryMapPageProps {
     updatedIds?: string[];
     onOpenLesson?: (lessonId: string) => void;
     lessonHref?: (lessonId: string) => string;
-    sectionNav?: ReactNode;
     back?: Crumb;
     notice?: ReactNode;
     embedded?: boolean;
@@ -46,7 +45,7 @@ export interface MasteryMapPageProps {
 const sameId = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
 
 /** S14 Mastery Map: four states, prerequisite edges, list equivalent, legend and skill detail (US-07 / DESIGN.md r12). */
-export function MasteryMapPage({ courseTitle, skills, view, onViewChange, selectedId, onSelect, recommendation, updatedIds, onOpenLesson, lessonHref, sectionNav, back, notice, embedded, title }: MasteryMapPageProps) {
+export function MasteryMapPage({ courseTitle, skills, view, onViewChange, selectedId, onSelect, recommendation, updatedIds, onOpenLesson, lessonHref, back, notice, embedded, title }: MasteryMapPageProps) {
     const graph = useRef<MasteryGraphHandle>(null);
     const byId = useMemo(() => new Map(skills.map((skill) => [skill.id, skill])), [skills]);
     const ordered = useMemo(() => orderedSkillIds(masteryGraphLayout(skills)).map((id) => byId.get(id)!), [skills, byId]);
@@ -121,7 +120,6 @@ export function MasteryMapPage({ courseTitle, skills, view, onViewChange, select
     if (embedded) return <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', xl: 'minmax(0, 1fr) 340px' } }}><Box sx={{ minWidth: 0 }}>{body}</Box>{skills.length > 0 && aside}</Box>;
     return <Page aside={skills.length > 0 ? aside : undefined} asideLabel="Skill details">
         <PageHeader title={title ?? 'Mastery Map'} subtitle={`${courseTitle} · Your skills, their prerequisites and what to study next.`} back={back} />
-        {sectionNav && <Box sx={{ mb: 4 }}>{sectionNav}</Box>}
         {notice}
         {body}
     </Page>;
@@ -150,7 +148,6 @@ export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; re
     const preselected = requested ? data.skills.find((skill) => sameId(requested, skill.id))?.id ?? null : null;
     const selectedId = selection?.query === searchParams.toString() ? selection.id : preselected;
     const diagnosticPath = `${coursePath}/diagnostic`;
-    const sections = learnerCourseSections(courseId);
     const notice = <>
         {!data.adaptiveEnabled && <Alert severity="info" sx={{ mb: 3 }}>Adaptive guidance is off for this course. Follow the lessons in order.</Alert>}
         {data.placementOffered && isDestinationLive(diagnosticPath, 'Learner')
@@ -168,8 +165,6 @@ export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; re
         notice={notice}
         lessonHref={(lessonId) => `${coursePath}/lessons/${encodeURIComponent(lessonId)}`}
         onOpenLesson={(lessonId) => navigate(`${coursePath}/lessons/${encodeURIComponent(lessonId)}`)}
-        sectionNav={<RouteNavigation label="Course sections" value="mastery" options={sections}
-            onChange={next => { const destination = sections.find(option => option.value === next); if (destination) navigate(destination.href); }} />}
         back={{ label: data.courseTitle, href: `${coursePath}/learn`, contextual: true }}
     />;
 }

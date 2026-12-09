@@ -77,8 +77,112 @@ async function waitUntil(done: () => boolean, what: string, timeoutMs = 3000) {
     }
 }
 async function settle(ms: number) { await act(async () => { vi.advanceTimersByTime(ms); }); }
+/** Observe the app's decision, then suppress jsdom's unimplemented document navigation. */
+async function activateLink(link: HTMLAnchorElement, init: MouseEventInit = {}) {
+    let appPrevented: boolean | undefined;
+    const observe = (event: MouseEvent) => { appPrevented = event.defaultPrevented; event.preventDefault(); };
+    document.addEventListener('click', observe, { once: true });
+    try {
+        await act(async () => link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init })));
+    } finally { document.removeEventListener('click', observe); }
+    expect(appPrevented).toBeDefined();
+    return appPrevented;
+}
 
 describe('isolated design preview', () => {
+    it('preserves native directory destinations and routes a plain preview activation in the same document', async () => {
+        await mount();
+        const original = location.pathname + location.search;
+        for (const href of ['/courses', '/preview?screen=course']) {
+            const link = host.querySelector<HTMLAnchorElement>(`a[href="${href}"]`)!;
+            expect(link).not.toBeNull();
+            for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+                expect(await activateLink(link, init), `${href} ${JSON.stringify(init)}`).toBe(false);
+                expect(location.pathname + location.search).toBe(original);
+            }
+        }
+        expect(await activateLink(host.querySelector<HTMLAnchorElement>('a[href="/preview?screen=course"]')!)).toBe(true);
+        expect(location.pathname + location.search).toBe('/preview?screen=course');
+        expect(h1()).toBe('Introduction to Programming');
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('keeps preview notification links native for modified clicks and prevents plain-click document reloads', async () => {
+        await mount('?screen=learner-home');
+        const bell = host.querySelector<HTMLAnchorElement>('header a[aria-label^="Notifications"]')!;
+        expect(bell.getAttribute('href')).toBe('/preview?screen=notifications');
+        for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+            expect(await activateLink(bell, init), JSON.stringify(init)).toBe(false);
+            expect(location.search).toBe('?screen=learner-home');
+        }
+        const handled = (event: MouseEvent) => event.preventDefault();
+        document.addEventListener('click', handled, true);
+        try { expect(await activateLink(bell)).toBe(true); }
+        finally { document.removeEventListener('click', handled, true); }
+        expect(location.search).toBe('?screen=learner-home');
+        expect(await activateLink(bell)).toBe(true);
+        expect(location.search).toBe('?screen=notifications');
+        expect(h1()).toBe('Notifications');
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['teaching', 'a[data-tile-link]', '/preview?screen=course-editor&item=c-intro'],
+        ['teaching', 'a[data-guidance-action]', '/preview?screen=grading'],
+        ['grading', 'a[aria-label="Grade Linh Pham\'s submission"]', '/preview?screen=grade&item=s1'],
+        ['learners', 'a[aria-label="Open Linh Pham"]', '/preview?screen=learner&item=u-linh'],
+        ['course-editor&item=c-intro&tab=learners', 'a[aria-label="Open Linh Pham"]', '/preview?screen=learner&item=u-linh'],
+        ['course-editor&item=c-intro', 'a[aria-label="Edit What a Program Is"]', '/preview?screen=lesson-editor&item=l1'],
+        ['learner-home', 'section[aria-labelledby="home-continue"] a[data-tile-link]', '/preview?screen=lesson&item=l7'],
+        ['learner-home', 'ul[aria-label="Your active courses"] a[data-tile-link]', '/preview?screen=course'],
+        ['learner-home', 'a[data-guidance-action]', '/preview?screen=lesson&item=l5'],
+        ['course', 'a.MuiButton-contained', '/preview?screen=lesson&item=l7'],
+        ['course', 'a[data-tile-link]', '/preview?screen=lesson&item=l1'],
+        ['course', 'a[href="/preview?screen=diagnostic"]', '/preview?screen=diagnostic'],
+        ['course', 'a.MuiButton-fullWidth', '/preview?screen=mastery'],
+        ['lesson&item=l8', '.MuiAlert-action a', '/preview?screen=lesson&item=l7'],
+        ['mastery', 'ul[aria-label="Related lessons"] a', '/preview?screen=lesson&item=l7'],
+        ['mastery', 'a[data-guidance-action]', '/preview?screen=lesson&item=l5'],
+    ])('uses a genuine preview destination for %s %s', async (screen, selector, href) => {
+        await mount(`?screen=${screen}`);
+        const link = host.querySelector<HTMLAnchorElement>(selector)!;
+        expect(link).not.toBeNull();
+        expect(link.getAttribute('href')).toBe(href);
+        const original = location.pathname + location.search;
+        for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+            expect(await activateLink(link, init), JSON.stringify(init)).toBe(false);
+            expect(location.pathname + location.search).toBe(original);
+        }
+        expect(await activateLink(link)).toBe(true);
+        expect(location.pathname + location.search).toBe(href);
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('preserves genuine assignment and result Guidance destinations without changing local entry navigation', async () => {
+        await mount('?screen=learner-home');
+        for (const href of ['/preview?screen=assignment&item=as-trace', '/preview?screen=quiz-result']) {
+            const link = [...host.querySelectorAll<HTMLAnchorElement>('a[data-guidance-action]')].find(node => node.getAttribute('href') === href)!;
+            expect(link).not.toBeNull();
+            expect(await activateLink(link, { metaKey: true })).toBe(false);
+            expect(location.search).toBe('?screen=learner-home');
+        }
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('keeps the preview Lesson outline native while retaining its ordinary in-app close and navigation', async () => {
+        await mount('?screen=lesson&item=l8');
+        await press('Course outline');
+        const outline = document.querySelector('nav[aria-label="Course outline"]')!;
+        const links = [...outline.querySelectorAll<HTMLAnchorElement>('a')];
+        expect(links.map(link => link.getAttribute('href'))).toEqual(Array.from({ length: 12 }, (_, index) => `/preview?screen=lesson&item=l${index + 1}`));
+        expect(await activateLink(links[0], { ctrlKey: true })).toBe(false);
+        expect(location.search).toBe('?screen=lesson&item=l8');
+        expect(await activateLink(links[0])).toBe(true);
+        expect(location.search).toBe('?screen=lesson&item=l1');
+        expect(h1()).toBe('What a Program Is');
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
     it('keeps Teaching attention course-led while preserving its sample task context', async () => {
         await mount('?screen=teaching');
         expect([...host.querySelectorAll('[data-guidance-title]')].map(node => node.textContent)).toEqual(Array(3).fill('Introduction to Programming'));

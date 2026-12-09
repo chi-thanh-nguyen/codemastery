@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Box, ButtonBase, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
+import { Box, Button, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
 import { isPlainClick } from './SidebarNav';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
@@ -49,30 +49,21 @@ function useSelectionTrack(value: string, selected: string) {
     return track;
 }
 
-/** Sibling pages use native links; the owner retains its existing router/unsaved-edit guard. */
+/** Outlined page destinations; the owner retains its router and unsaved-edit guard. */
 export function RouteNavigation<T extends string>({ label, value, options, onChange }: {
-    label: string; value: T; options: (SegmentOption<T> & { href: string })[]; onChange: (value: T) => void;
+    label: string; value?: T; options: (SegmentOption<T> & { href: string })[]; onChange: (value: T) => void;
 }) {
-    const track = useSelectionTrack(value, '[aria-current="page"]');
-    return <Box component="nav" ref={track} aria-label={label}
-        onFocusCapture={event => { if (event.target.matches(':focus-visible')) exposeFocusedSegment(event.currentTarget); }}
-        onKeyDownCapture={event => { if (event.key === 'Enter') exposeFocusedSegment(event.currentTarget); }}
-        sx={{ display: 'inline-flex', maxWidth: '100%', minWidth: 0, bgcolor: roles.bg.fill, gap: '4px', px: '4px',
-            borderRadius: '22px', overflowX: 'auto', flexWrap: { xs: 'nowrap', sm: 'wrap' },
-            scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
-        {options.map(option => <ButtonBase key={option.value} component="a" href={option.href}
+    return <Box component="nav" aria-label={label}
+        sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>
+        {options.map(option => <Button key={option.value} component="a" href={option.href} variant="outlined"
             aria-current={option.value === value ? 'page' : undefined}
+            startIcon={option.icon && <PresentationIcon name={option.icon} />}
             onClick={event => { if (!isPlainClick(event)) return; event.preventDefault(); if (option.value !== value) onChange(option.value); }}
-            sx={{ position: 'relative', zIndex: 0, flexShrink: 0, minWidth: 44, minHeight: 44, py: .5, px: 2, gap: .75,
-                fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.2, whiteSpace: 'nowrap', color: roles.text.secondary,
-                '&::before': { content: '\"\"', position: 'absolute', zIndex: -1, inset: '4px 0', transition: interactionTransition, borderRadius: `${radius.pill}px` },
-                '&:hover::before': { bgcolor: roles.bg.hover },
-                '&[aria-current="page"]': { color: roles.text.primary, '&::before': { bgcolor: roles.bg.raised, boxShadow: shadow.control } },
-                '&:focus-visible': { outline: 'none', '&::before': focusRing },
-                '@media (forced-colors: active)': { '&[aria-current="page"]::before': { border: '1px solid CanvasText' }, '&:focus-visible::before': { outlineColor: 'Highlight' } },
-                '& svg': { fontSize: 18 } }}>
-            {option.icon && <PresentationIcon name={option.icon} />}{option.label}
-        </ButtonBase>)}
+            sx={{ maxWidth: '100%', whiteSpace: 'normal',
+                '&[aria-current="page"]': { borderColor: roles.text.primary, textDecoration: 'underline', textUnderlineOffset: '3px' },
+                '@media (forced-colors: active)': { '&[aria-current="page"]': { borderColor: 'CanvasText' } } }}>
+            {option.label}
+        </Button>)}
     </Box>;
 }
 

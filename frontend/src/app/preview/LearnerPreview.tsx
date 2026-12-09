@@ -67,37 +67,38 @@ const progressOf = (state: LearnerState) => {
 export function LearnerPreview({ state, setState, screen, item, go }: Props) {
     const { notify } = usePreview();
     const openLesson = (id: string) => go('lesson', { item: id });
-    const rec = recommendationEntry(state.recommendation, openLesson);
+    const lessonHref = (id: string) => previewHref('lesson', { item: id });
+    const rec = recommendationEntry(state.recommendation, openLesson, lessonHref);
     const guidance: GuidanceEntryData[] = [rec,
-        { id: 'g-deadline', tone: 'butter', icon: 'calendar', type: 'Deadline', meta: 'Due Fri 13 Nov, 23:59', title: 'Trace and fix three short programs', context: fx.COURSE_TITLE, body: null, action: { label: 'Open assignment', onClick: () => go('assignment', { item: 'as-trace' }) } },
-        { id: 'g-result', tone: 'mint', icon: 'check-circle', type: 'Result available', meta: 'Thu 5 Nov', title: 'Loops practice quiz · Attempt 2', context: fx.COURSE_TITLE, body: null, action: { label: 'View result', onClick: () => go('quiz-result') } }];
-    const sectionNav = (value: 'course' | 'mastery' | 'assessments') => <RouteNavigation label="Course sections" value={value} onChange={(next) => go(next)}
-        options={[{ value: 'course', label: 'Path', icon: 'path', href: previewHref('course') }, { value: 'mastery', label: 'Mastery Map', icon: 'map', href: previewHref('mastery') }, { value: 'assessments', label: 'Assessments', icon: 'quiz', href: previewHref('assessments') }]} />;
+        { id: 'g-deadline', tone: 'butter', icon: 'calendar', type: 'Deadline', meta: 'Due Fri 13 Nov, 23:59', title: 'Trace and fix three short programs', context: fx.COURSE_TITLE, body: null, action: { label: 'Open assignment', href: previewHref('assignment', { item: 'as-trace' }), onClick: () => go('assignment', { item: 'as-trace' }) } },
+        { id: 'g-result', tone: 'mint', icon: 'check-circle', type: 'Result available', meta: 'Thu 5 Nov', title: 'Loops practice quiz · Attempt 2', context: fx.COURSE_TITLE, body: null, action: { label: 'View result', href: previewHref('quiz-result'), onClick: () => go('quiz-result') } }];
+    const sectionNav = <RouteNavigation label="Course sections" onChange={(next) => go(next)}
+        options={[{ value: 'mastery', label: 'Mastery Map', icon: 'map', href: previewHref('mastery') }, { value: 'assessments', label: 'Assessments', href: previewHref('assessments') }]} />;
     const back = (label: string, target: string, extra?: Record<string, string>) => ({ label, href: previewHref(target, extra), onClick: () => go(target, extra) });
 
     if (screen === 'learner-home') return <LearnerHomePage learnerName={fx.sampleLearner.name} guidance={guidance} onBrowse={() => notify('In production this opens the live catalogue at /courses.')}
-        continueLesson={{ courseTitle: fx.COURSE_TITLE, chapterTitle: 'Repetition', lessonTitle: 'For Loops', position: 7, onResume: () => openLesson('l7') }}
-        courses={[{ id: 'c-intro', title: fx.COURSE_TITLE, description: fx.COURSE_DESCRIPTIONS['c-intro'], progress: progressOf(state), nextLessonTitle: 'For Loops', onOpen: () => go('course') },
-            { id: 'c-practice', title: 'Programming Practice', description: fx.COURSE_DESCRIPTIONS['c-practice'], progress: { completed: 1, total: 4, percent: 25 }, nextLessonTitle: 'Week 2 exercises', onOpen: () => go('course') }]} />;
+        continueLesson={{ courseTitle: fx.COURSE_TITLE, chapterTitle: 'Repetition', lessonTitle: 'For Loops', position: 7, href: lessonHref('l7'), onResume: () => openLesson('l7') }}
+        courses={[{ id: 'c-intro', title: fx.COURSE_TITLE, description: fx.COURSE_DESCRIPTIONS['c-intro'], progress: progressOf(state), nextLessonTitle: 'For Loops', href: previewHref('course'), onOpen: () => go('course') },
+            { id: 'c-practice', title: 'Programming Practice', description: fx.COURSE_DESCRIPTIONS['c-practice'], progress: { completed: 1, total: 4, percent: 25 }, nextLessonTitle: 'Week 2 exercises', href: previewHref('course'), onOpen: () => go('course') }]} />;
 
     if (screen === 'my-courses') return <MyCoursesScreen state={state} setState={setState} go={go} />;
 
-    if (screen === 'course') return <CoursePath state={state} setState={setState} go={go} guidance={guidance} sectionNav={sectionNav('course')} />;
+    if (screen === 'course') return <CoursePath state={state} setState={setState} go={go} guidance={guidance} sectionNav={sectionNav} />;
 
     if (screen === 'lesson') {
         const all = lessons(state), index = Math.max(0, all.findIndex((lesson) => lesson.id === (item ?? 'l7'))), lesson = all[index];
         const gap = lesson.markers?.includes('prerequisite-gap');
         return <LessonScreen key={lesson.id} state={state} setState={setState} lessonId={lesson.id} go={go}
-            prerequisiteWarning={gap ? { skillName: lesson.id === 'l8' ? 'For loops' : 'Conditionals', reviewLessonTitle: lesson.id === 'l8' ? 'For Loops' : 'If Statements', onReview: () => openLesson(lesson.id === 'l8' ? 'l7' : 'l5') } : undefined}
+            prerequisiteWarning={gap ? { skillName: lesson.id === 'l8' ? 'For loops' : 'Conditionals', reviewLessonTitle: lesson.id === 'l8' ? 'For Loops' : 'If Statements', reviewHref: lessonHref(lesson.id === 'l8' ? 'l7' : 'l5'), onReview: () => openLesson(lesson.id === 'l8' ? 'l7' : 'l5') } : undefined}
             remedialReason={lesson.id === state.recommendation.targetLessonId ? state.recommendation.reason : undefined}
             recommendation={lesson.id === state.recommendation.targetLessonId ? undefined : rec}
             onPrevious={index > 0 ? () => openLesson(all[index - 1].id) : undefined} onNext={index < all.length - 1 ? () => openLesson(all[index + 1].id) : undefined}
             back={back(fx.COURSE_TITLE, 'course')} />;
     }
 
-    if (screen === 'mastery') return <MasteryScreen state={state} go={go} sectionNav={sectionNav('mastery')} />;
+    if (screen === 'mastery') return <MasteryScreen state={state} go={go} />;
 
-    if (screen === 'assessments') return <AssessmentsScreen go={go} sectionNav={sectionNav('assessments')} />;
+    if (screen === 'assessments') return <AssessmentsScreen go={go} />;
 
     if (screen === 'diagnostic') return <QuizIntroView quiz={fx.diagnosticQuiz} title="Placement diagnostic" back={back(fx.COURSE_TITLE, 'course')} onStart={() => go('quiz-attempt', { item: 'diagnostic' })}
         note={<Box sx={{ mt: 2 }}><Button variant="text" onClick={() => { setState((current) => ({ ...current, diagnosticOffered: false })); notify('Diagnostic skipped. You start on the default path.'); go('course'); }}>Skip and start from the beginning</Button></Box>}>
@@ -175,9 +176,9 @@ function CoursePath({ state, setState, go, guidance, sectionNav }: { state: Lear
     const [view, setView] = useState<'path' | 'outline'>('path');
     const { notify } = usePreview();
     return <CourseLearningPage courseTitle={fx.COURSE_TITLE} chapters={state.chapters} progress={progressOf(state)} view={view} onViewChange={setView}
-        onOpenLesson={(id) => go('lesson', { item: id })} onResume={() => go('lesson', { item: 'l7' })} hasResumePoint sectionNav={sectionNav} guidance={guidance}
-        skillCounts={skillCounts(state.skills)} onOpenMap={() => go('mastery')} back={{ label: 'My courses', href: '/preview?screen=my-courses', onClick: () => go('my-courses') }}
-        diagnostic={state.diagnosticOffered ? <PlacementPrompt onStart={() => go('diagnostic')} onSkip={() => { setState((current) => ({ ...current, diagnosticOffered: false })); notify('Diagnostic skipped. You start on the default path.'); }} /> : undefined} />;
+        lessonHref={id => previewHref('lesson', { item: id })} onOpenLesson={(id) => go('lesson', { item: id })} resumeHref={previewHref('lesson', { item: 'l7' })} primaryLabel="Resume course" onResume={() => go('lesson', { item: 'l7' })} hasResumePoint sectionNav={sectionNav} guidance={guidance}
+        skillCounts={skillCounts(state.skills)} mapHref={previewHref('mastery')} onOpenMap={() => go('mastery')} back={{ label: 'My courses', href: '/preview?screen=my-courses', onClick: () => go('my-courses') }}
+        diagnostic={state.diagnosticOffered ? <PlacementPrompt startHref={previewHref('diagnostic')} onStart={() => go('diagnostic')} onSkip={() => { setState((current) => ({ ...current, diagnosticOffered: false })); notify('Diagnostic skipped. You start on the default path.'); }} /> : undefined} />;
 }
 
 function LessonScreen({ state, setState, lessonId, go, ...rest }: { state: LearnerState; setState: Props['setState']; lessonId: string; go: Go } & Pick<ComponentProps<typeof LessonPage>, 'prerequisiteWarning' | 'remedialReason' | 'recommendation' | 'onPrevious' | 'onNext' | 'back'>) {
@@ -190,7 +191,7 @@ function LessonScreen({ state, setState, lessonId, go, ...rest }: { state: Learn
         later(() => { setState((current) => ({ ...current, chapters: current.chapters.map((chapter) => ({ ...chapter, lessons: chapter.lessons.map((lesson) => lesson.id === lessonId ? { ...lesson, progress: 'completed' as const } : lesson) })) })); setCompletion('idle'); notify('Lesson marked as complete (sample).'); });
     };
     return <>
-        <LessonPage courseTitle={fx.COURSE_TITLE} chapterTitle={entry.chapter.title} chapters={state.chapters} onOpenLesson={(id) => go('lesson', { item: id })} onMarkComplete={markComplete} completion={completion}
+        <LessonPage courseTitle={fx.COURSE_TITLE} chapterTitle={entry.chapter.title} chapters={state.chapters} lessonHref={id => previewHref('lesson', { item: id })} onOpenLesson={(id) => go('lesson', { item: id })} onMarkComplete={markComplete} completion={completion}
             onDownload={() => notify('File download is unavailable in this sample (CT09).')}
             lesson={{ id: entry.id, title: entry.title, position: entry.position, progress: entry.progress, markers: entry.markers, blocks, materials: fx.lessonMaterials[lessonId] ?? [], skills: entry.skills ?? [],
                 video: lessonId === 'l7' ? { title: 'Loops walkthrough (external link)', url: 'https://example.com/video/loops' } : undefined }}
@@ -202,19 +203,19 @@ function LessonScreen({ state, setState, lessonId, go, ...rest }: { state: Learn
     </>;
 }
 
-function MasteryScreen({ state, go, sectionNav }: { state: LearnerState; go: Go; sectionNav: ReactNode }) {
+function MasteryScreen({ state, go }: { state: LearnerState; go: Go }) {
     const narrow = useMediaQuery(useTheme().breakpoints.down('md'));
     const [view, setView] = useState<MasteryView>(narrow ? 'list' : 'graph'), [selected, setSelected] = useState<string | null>('for-loops');
     const [updated, setUpdated] = useState<string[]>(() => (new URLSearchParams(window.location.search).get('item') === 'updated' ? ['for-loops', 'while-loops'] : []));
     useEffect(() => { if (!updated.length) return; const timer = window.setTimeout(() => setUpdated([]), 6000); return () => window.clearTimeout(timer); }, [updated]);
     return <MasteryMapPage courseTitle={fx.COURSE_TITLE} skills={state.skills} view={view} onViewChange={setView} selectedId={selected} onSelect={setSelected} recommendation={state.recommendation}
-        updatedIds={updated} onOpenLesson={(id) => go('lesson', { item: id })} sectionNav={sectionNav} back={{ label: fx.COURSE_TITLE, href: previewHref('course'), onClick: () => go('course') }}
+        updatedIds={updated} lessonHref={id => previewHref('lesson', { item: id })} onOpenLesson={(id) => go('lesson', { item: id })} back={{ label: fx.COURSE_TITLE, href: previewHref('course'), onClick: () => go('course') }}
         notice={<ContractNote>Sample skill states. In production the map shows the states the Adaptive module returns for you; thresholds and calculations are never shown or computed here.</ContractNote>} />;
 }
 
-function AssessmentsScreen({ go, sectionNav }: { go: Go; sectionNav: ReactNode }) {
+function AssessmentsScreen({ go }: { go: Go }) {
     const [filter, setFilter] = useState<AssessmentFilter>('all');
-    return <CourseAssessmentsPage courseTitle={fx.COURSE_TITLE} items={fx.assessmentItems} filter={filter} onFilterChange={setFilter} sectionNav={sectionNav} back={{ label: fx.COURSE_TITLE, href: previewHref('course'), onClick: () => go('course') }}
+    return <CourseAssessmentsPage courseTitle={fx.COURSE_TITLE} items={fx.assessmentItems} filter={filter} onFilterChange={setFilter} back={{ label: fx.COURSE_TITLE, href: previewHref('course'), onClick: () => go('course') }}
         itemHref={entry => entry.type === 'assignment' ? previewHref('assignment', { item: entry.id }) : previewHref(entry.id === 'q-diag' ? 'diagnostic' : 'quiz')}
         onOpen={(entry) => entry.type === 'assignment' ? go('assignment', { item: entry.id }) : entry.id === 'q-diag' ? go('diagnostic') : go('quiz')} />;
 }

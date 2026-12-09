@@ -65,11 +65,11 @@ export function InstructorPreview({ state, setState, screen, item, tab, go }: Pr
     const { notify } = usePreview();
     const course = state.courses.find((entry) => entry.id === (item ?? 'c-intro')) ?? state.courses[0];
     const attention: GuidanceEntryData[] = [
-        { id: 'att-grade', tone: 'butter', icon: 'assignment', type: 'Ungraded submissions', title: fx.COURSE_TITLE, body: <><Typography>{state.submissions.filter((row) => !row.graded).length} waiting</Typography><Typography variant="body2">Trace and fix three short programs</Typography></>, action: { label: 'Open grading', onClick: () => go('grading') } },
-        { id: 'att-qa', tone: 'sky', icon: 'message', type: 'Unanswered question', title: fx.COURSE_TITLE, body: <><Typography variant="body2">For Loops</Typography><Typography variant="body2">“Can I change the list while looping over it?”</Typography></>, action: { label: 'Answer', onClick: () => go('course-editor', { item: 'c-intro', tab: 'qa' }) } },
-        { id: 'att-adaptive', tone: 'lilac', icon: 'route', type: 'Adaptive mode not ready', title: fx.COURSE_TITLE, body: <Typography variant="body2">One published lesson has no skill, and some skills need more questions.</Typography>, action: { label: 'Review readiness', onClick: () => go('course-editor', { item: 'c-intro', tab: 'skills' }) } },
+        { id: 'att-grade', tone: 'butter', icon: 'assignment', type: 'Ungraded submissions', title: fx.COURSE_TITLE, body: <><Typography>{state.submissions.filter((row) => !row.graded).length} waiting</Typography><Typography variant="body2">Trace and fix three short programs</Typography></>, action: { label: 'Open grading', href: previewHref('grading'), onClick: () => go('grading') } },
+        { id: 'att-qa', tone: 'sky', icon: 'message', type: 'Unanswered question', title: fx.COURSE_TITLE, body: <><Typography variant="body2">For Loops</Typography><Typography variant="body2">“Can I change the list while looping over it?”</Typography></>, action: { label: 'Answer', href: previewHref('course-editor', { item: 'c-intro', tab: 'qa' }), onClick: () => go('course-editor', { item: 'c-intro', tab: 'qa' }) } },
+        { id: 'att-adaptive', tone: 'lilac', icon: 'route', type: 'Adaptive mode not ready', title: fx.COURSE_TITLE, body: <Typography variant="body2">One published lesson has no skill, and some skills need more questions.</Typography>, action: { label: 'Review readiness', href: previewHref('course-editor', { item: 'c-intro', tab: 'skills' }), onClick: () => go('course-editor', { item: 'c-intro', tab: 'skills' }) } },
     ];
-    if (screen === 'teaching') return <InstructorCoursesPage instructorName={fx.sampleInstructor.name} courses={state.courses} attention={attention} onOpen={(id) => go('course-editor', { item: id })}
+    if (screen === 'teaching') return <InstructorCoursesPage instructorName={fx.sampleInstructor.name} courses={state.courses} attention={attention} courseHref={id => previewHref('course-editor', { item: id })} onOpen={(id) => go('course-editor', { item: id })}
         onCreate={() => { const id = `c-new-${state.courses.length + 1}`; setState((current) => ({ ...current, courses: [...current.courses, { id, title: 'Untitled course', description: 'Add a description in Settings.', publication: 'hidden', lessonCount: 0, learnerCount: 0, prerequisiteDescription: '' }] })); notify('Course created as Hidden (sample).'); go('course-editor', { item: id, tab: 'settings' }); }} />;
 
     if (screen === 'course-editor') {
@@ -77,7 +77,7 @@ export function InstructorPreview({ state, setState, screen, item, tab, go }: Pr
         const chapters = course.id === 'c-intro' ? state.chapters : [];
         return <CourseEditorPage course={course} tab={current} sectionHref={next => previewHref('course-editor', { item: course.id, tab: next })} onTabChange={(next) => go('course-editor', { item: course.id, tab: next })} back={{ label: 'Teaching', href: previewHref('teaching'), onClick: () => go('teaching') }}
             status={<ContractNote>Sample CT21 course and CT23/CT10 assessment authoring. Changes stay in this preview.</ContractNote>}
-            chapters={chapters} onEditLesson={(id) => go('lesson-editor', { item: id })}
+            chapters={chapters} lessonHref={id => previewHref('lesson-editor', { item: id })} onEditLesson={(id) => go('lesson-editor', { item: id })}
             onMoveLesson={(chapterId, lessonId, direction) => { setState((value) => ({ ...value, chapters: value.chapters.map((chapter) => {
                 if (chapter.id !== chapterId) return chapter; const list = [...chapter.lessons], index = list.findIndex((lesson) => lesson.id === lessonId);
                 [list[index], list[index + direction]] = [list[index + direction], list[index]];
@@ -89,7 +89,7 @@ export function InstructorPreview({ state, setState, screen, item, tab, go }: Pr
             onPublicationChange={(publication) => { setState((value) => ({ ...value, courses: value.courses.map((entry) => entry.id === course.id ? { ...entry, publication } : entry) })); notify(publication === 'published' ? 'Course published (sample).' : 'Course hidden (sample).'); }}
             onSaveSettings={(settings) => { setState((value) => ({ ...value, courses: value.courses.map((entry) => entry.id === course.id ? { ...entry, ...settings } : entry) })); notify('Course settings saved (sample).'); }}
             tabContent={{ skills: <SkillsTab state={state} setState={setState} />, assessments: <AssessmentsTab state={state} setState={setState} />,
-                learners: <LearnerTable rows={fx.learnerRows} onOpen={(id) => go('learner', { item: id })} />, qa: <QaTab state={state} setState={setState} /> }} />;
+                learners: <LearnerTable rows={fx.learnerRows} learnerHref={id => previewHref('learner', { item: id })} onOpen={(id) => go('learner', { item: id })} />, qa: <QaTab state={state} setState={setState} /> }} />;
     }
 
     if (screen === 'lesson-editor') {
@@ -110,13 +110,13 @@ export function InstructorPreview({ state, setState, screen, item, tab, go }: Pr
             notice={<ContractNote>Sample grading. Saving updates this preview only.</ContractNote>}
             onSave={(grade, feedback) => { setState((value) => ({ ...value, submissions: value.submissions.map((row) => row.id === submission.id ? { ...row, graded: { grade, feedback, gradedAtLabel: nowLabel } } : row) })); notify('Grade saved.'); }} />;
     }
-    if (screen === 'learners') return <LearnerInsightsPage rows={fx.learnerRows} courses={[fx.COURSE_TITLE]} onOpen={(id) => go('learner', { item: id })} />;
+    if (screen === 'learners') return <LearnerInsightsPage rows={fx.learnerRows} courses={[fx.COURSE_TITLE]} learnerHref={id => previewHref('learner', { item: id })} onOpen={(id) => go('learner', { item: id })} />;
     if (screen === 'learner') return <LearnerDetail id={item ?? 'u-linh'} go={go} />;
     return null;
 }
 
 function GradingList({ state, go }: { state: InstructorState; go: Go }) {
-    return <SubmissionListPage rows={state.submissions} onOpen={(id) => go('grade', { item: id })} />;
+    return <SubmissionListPage rows={state.submissions} submissionHref={id => previewHref('grade', { item: id })} onOpen={(id) => go('grade', { item: id })} />;
 }
 
 function LearnerDetail({ id, go }: { id: string; go: Go }) {

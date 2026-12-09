@@ -71,25 +71,39 @@ async function click(node: Element | null) { expect(node).not.toBeNull(); await 
 
 describe('FE01 presentation contracts', () => {
     it('PR359 route destinations retain exact hrefs, current-page semantics and native modified clicks', async () => {
-        const change = vi.fn(), options = learnerCourseSections('course/id');
-        await render(<RouteNavigation label="Course sections" value="mastery" options={options} onChange={change} />);
+        const change = vi.fn(), options = [{ value: 'content', label: 'Content', href: '/teach/courses/course%2Fid' }, { value: 'settings', label: 'Settings', href: '/teach/courses/course%2Fid/settings' }];
+        await render(<RouteNavigation label="Course sections" value="content" options={options} onChange={change} />);
         const navigation = host.querySelector('nav[aria-label="Course sections"]')!;
         const links = [...navigation.querySelectorAll<HTMLAnchorElement>('a')];
         expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
-            ['Path', '/courses/course%2Fid/learn'], ['Mastery Map', '/courses/course%2Fid/mastery'], ['Assessments', '/courses/course%2Fid/assessments'],
+            ['Content', '/teach/courses/course%2Fid'], ['Settings', '/teach/courses/course%2Fid/settings'],
         ]);
-        expect(navigation.querySelector('[aria-current="page"]')).toBe(links[1]);
+        expect(navigation.querySelector('[aria-current="page"]')).toBe(links[0]);
+        expect(links.every(link => link.classList.contains('MuiButton-outlined'))).toBe(true);
         expect(navigation.querySelector('[aria-pressed], [aria-controls], [role="tab"]')).toBeNull();
         for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
             const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...init });
-            await act(async () => links[2].dispatchEvent(event)); expect(event.defaultPrevented).toBe(false);
+            await act(async () => links[1].dispatchEvent(event)); expect(event.defaultPrevented).toBe(false);
         }
         const cancelled = new MouseEvent('click', { bubbles: true, cancelable: true }); cancelled.preventDefault();
-        await act(async () => links[2].dispatchEvent(cancelled));
-        await click(links[1]); expect(change).not.toHaveBeenCalled();
-        await click(links[2]); expect(change).toHaveBeenCalledExactlyOnceWith('assessments');
+        await act(async () => links[1].dispatchEvent(cancelled));
+        await click(links[0]); expect(change).not.toHaveBeenCalled();
+        await click(links[1]); expect(change).toHaveBeenCalledExactlyOnceWith('settings');
     });
     const items = [{ id: 'a', label: 'Alpha', badge: 0 }, { id: 'b', label: 'Beta', badge: 'New' }, { id: 'c', label: 'Gamma', badge: '' }];
+    it('PR359 Course Path hub has two available outlined destinations and no self destination', async () => {
+        const options = learnerCourseSections('course/id');
+        await render(<RouteNavigation label="Course sections" options={options} onChange={vi.fn()} />);
+        const navigation = host.querySelector('nav[aria-label="Course sections"]')!;
+        const links = [...navigation.querySelectorAll('a')];
+        expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+            ['Mastery Map', '/courses/course%2Fid/mastery'], ['Assessments', '/courses/course%2Fid/assessments'],
+        ]);
+        expect(navigation.querySelector('[aria-current], [aria-pressed], button')).toBeNull();
+        expect(links.every(link => link.classList.contains('MuiButton-outlined'))).toBe(true);
+        expect(links.map(link => link.querySelectorAll('svg').length)).toEqual([1, 0]);
+    });
+
     it('uses canonical artwork with a name or decorative semantics and caller-sized height', async () => {
         await render(<><BrandLogo /><BrandLogo size={44} decorative /></>);
         const [named, decorative] = host.querySelectorAll('img');

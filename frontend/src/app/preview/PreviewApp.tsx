@@ -6,6 +6,7 @@ import { DashboardLayout } from '../../layouts/DashboardLayout';
 import { AccountMenu } from '../../shared/components/AppHeader';
 import { PresentationIcon } from '../../shared/components/PresentationIcon';
 import type { NavItem } from '../../shared/components/SidebarNav';
+import { isPlainClick } from '../../shared/components/SidebarNav';
 import { NotificationBell } from '../../features/interaction/components/NotificationBell';
 import { DesignReference } from './DesignReference';
 import type { DirectoryGroup } from './DesignReference';
@@ -137,7 +138,7 @@ export default function PreviewApp() {
                     : <DashboardLayout navItems={NAV[workspace].map(({ screen: target, live, ...entry }) => ({ ...entry, href: live ?? previewHref(target) }))} selectedNavId={def.nav}
                         onNavSelect={(id) => { const entry = NAV[workspace].find((candidate) => candidate.id === id); if (entry?.live) navigate(entry.live); else go(entry?.screen ?? 'overview'); }}
                         brandHref={previewHref('overview')} onBrandSelect={toIndex}
-                        headerUtilities={workspace === 'learner' ? <NotificationBell unread={unread} href={previewHref('notifications')} onClick={() => go('notifications')} current={def.id === 'notifications'} /> : undefined}
+                        headerUtilities={workspace === 'learner' ? <NotificationBell unread={unread} href={previewHref('notifications')} onClick={event => { if (!isPlainClick(event)) return; event.preventDefault(); go('notifications'); }} current={def.id === 'notifications'} /> : undefined}
                         headerActions={<>
                             <AccountMenu userId={persona.id} displayName={persona.name} role={persona.role} renderItems={(close) => [
                                 <MenuItem key="index" onClick={() => { close(); toIndex(); }}><ListItemIcon sx={{ minWidth: 0 }}><PresentationIcon name="layers" sx={{ fontSize: 20 }} /></ListItemIcon>Preview index</MenuItem>,

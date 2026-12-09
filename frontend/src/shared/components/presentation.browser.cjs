@@ -223,21 +223,23 @@ const sampleText = () => {
 };
 
 // Read painted pixels, not just computed outline properties: an ancestor can clip a valid outline.
-async function focusPaint(page, screenshotPath) {
+async function focusPaint(page, screenshotPath, native = false) {
     await page.evaluate(() => document.fonts.ready);
-    // MUI focus state can settle after the key event. Read the pill that actually paints the ring.
-    await page.waitForFunction(() => {
-        const n = document.activeElement, pill = getComputedStyle(n, '::before');
-        return n.matches(':focus-visible') && getComputedStyle(n).outlineStyle === 'none' && pill.outlineStyle === 'solid' &&
-            Number.parseFloat(pill.outlineWidth) === 2 && Number.parseFloat(pill.outlineOffset) === 2;
-    });
+    // Local segments paint an inset pseudo-element; outlined links use the shared native outline.
+    await page.waitForFunction(native => {
+        const n = document.activeElement, ring = getComputedStyle(n, native ? null : '::before');
+        return n.matches(':focus-visible') && (native || getComputedStyle(n).outlineStyle === 'none') && ring.outlineStyle === 'solid' &&
+            Number.parseFloat(ring.outlineWidth) === 2 && Number.parseFloat(ring.outlineOffset) === 2;
+    }, native);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const readFocus = () => page.evaluate(() => {
-        const n = document.activeElement, r = n.getBoundingClientRect(), ring = getComputedStyle(n, '::before');
+    const readFocus = () => page.evaluate(native => {
+        const n = document.activeElement, r = n.getBoundingClientRect(), ring = getComputedStyle(n, native ? null : '::before');
+        let ground = n.parentElement;
+        while (native && ground?.parentElement && getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
         return { label: n.textContent, pressed: n.getAttribute('aria-pressed'), keyboard: n.matches(':focus-visible'),
             width: r.width, height: r.height, x: r.x, y: r.y, right: r.right, bottom: r.bottom,
-            color: ring.outlineColor, style: ring.outlineStyle, ground: getComputedStyle(n.parentElement).backgroundColor };
-    });
+            color: ring.outlineColor, style: ring.outlineStyle, native, ground: getComputedStyle(ground).backgroundColor };
+    }, native);
     // Screenshot capture can itself settle a pending font/layout update in WebKit. Discard only
     // captures whose geometry/style changed during capture; missing paint never causes a retry.
     let focus, png, settled = false, settlementAttempts = 0;
@@ -258,14 +260,18 @@ async function focusPaint(page, screenshotPath) {
         const scaleX = img.naturalWidth / innerWidth, scaleY = img.naturalHeight / innerHeight;
         const swatch = document.createElement('canvas'); swatch.width = swatch.height = 1;
         const color = swatch.getContext('2d');
-        // System Highlight can be translucent; compare its painted composite on the track.
-        color.fillStyle = focus.ground; color.fillRect(0, 0, 1, 1);
+        // System Highlight can be translucent. Outlined links have a transparent nav:
+        // sample the actual adjacent canvas ground before compositing its native outline.
+        const adjacent = focus.native ? ctx.getImageData(Math.floor((focus.x - 6) * scaleX), Math.floor((focus.y + focus.height / 2) * scaleY), 1, 1).data : null;
+        color.fillStyle = adjacent ? `rgb(${adjacent[0]}, ${adjacent[1]}, ${adjacent[2]})` : focus.ground;
+        color.fillRect(0, 0, 1, 1);
         const ground = [...color.getImageData(0, 0, 1, 1).data].slice(0, 3);
         color.fillStyle = focus.color; color.fillRect(0, 0, 1, 1);
         const rgb = [...color.getImageData(0, 0, 1, 1).data].slice(0, 3);
         if (rgb.every((channel, index) => Math.abs(channel - ground[index]) <= 24)) throw new Error('Focus sampling cannot distinguish the ring from the track.');
         const cx = (focus.x + focus.right) / 2, cy = (focus.y + focus.bottom) / 2;
-        const bands = { top: [cx - 1, focus.y, cx + 1, focus.y + 3], bottom: [cx - 1, focus.bottom - 3, cx + 1, focus.bottom - 1],
+        const bands = { top: focus.native ? [cx - 1, focus.y - 4, cx + 1, focus.y - 1] : [cx - 1, focus.y, cx + 1, focus.y + 3],
+            bottom: focus.native ? [cx - 1, focus.bottom + 1, cx + 1, focus.bottom + 4] : [cx - 1, focus.bottom - 3, cx + 1, focus.bottom - 1],
             left: [focus.x - 4, cy - 1, focus.x - 1, cy + 1], right: [focus.right + 1, cy - 1, focus.right + 3, cy + 1] };
         return Object.fromEntries(Object.entries(bands).map(([edge, [left, top, right, bottom]]) => {
             let found = false;
@@ -3285,20 +3291,25 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                     }
                     await page.waitForFunction(p => document.documentElement.dataset.colorScheme === p, preference);
                     await page.evaluate(() => document.fonts.ready);
-                    assert(await group.evaluate((n, wrapped) => wrapped ? n.clientHeight > 44 : n.scrollWidth > n.clientWidth, wrapped), 'the intended wrapped or scrolling layout is exercised');
+                    if (routeCaller) assert(await group.evaluate(n => {
+                        const links = [...n.querySelectorAll('a')], first = links[0].getBoundingClientRect(), last = links.at(-1).getBoundingClientRect();
+                        return last.top > first.top && n.scrollWidth <= n.clientWidth + 1;
+                    }), 'outlined page destinations wrap within their navigation region');
+                    else assert(await group.evaluate((n, wrapped) => wrapped ? n.clientHeight > 44 : n.scrollWidth > n.clientWidth, wrapped), 'the intended wrapped or scrolling layout is exercised');
                     await buttons.first().focus(); if (!routeCaller) { await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft'); }
                     for (let i = 0; i < labels.length; i++) {
                         if (i) await page.keyboard.press(routeCaller ? 'Tab' : 'ArrowRight');
                         assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[i], 'keyboard focus belongs to the intended segment');
-                        const focus = await focusPaint(page, path.join(dir, `${name}-${i}.png`));
-                        const target = await buttons.nth(i).evaluate(n => {
+                        const focus = await focusPaint(page, path.join(dir, `${name}-${i}.png`), routeCaller);
+                        const target = await buttons.nth(i).evaluate((n, routeCaller) => {
                             const r = n.getBoundingClientRect(), g = n.parentElement.getBoundingClientRect();
                             return { label: n.textContent, box: r.toJSON(), port: g.toJSON(), scroll: n.parentElement.scrollLeft,
-                                contained: r.left - 4 >= g.left - 1 && r.right + 4 <= g.right + 1,
+                                contained: routeCaller ? r.left >= 4 && r.right + 4 <= innerWidth && r.height >= 48 && r.width >= 44
+                                    : r.left - 4 >= g.left - 1 && r.right + 4 <= g.right + 1,
                                 edges: [[r.x + r.width / 2, r.y + 1], [r.x + r.width / 2, r.bottom - 1], [r.x + 1, r.y + r.height / 2], [r.right - 1, r.y + r.height / 2]]
                                     .map(([x, y]) => ({ owned: n.contains(document.elementFromPoint(x, y)), owner: document.elementFromPoint(x, y)?.textContent })) };
-                        });
-                        assert(target.contained && target.edges.every(edge => edge.owned), `the focused target and its 4px paint clearance remain in the scrollport with cardinal-edge hit ownership: ${JSON.stringify(target)}`);
+                        }, routeCaller);
+                        assert(target.contained && target.edges.every(edge => edge.owned), `the focused target and visible focus clearance retain cardinal-edge hit ownership: ${JSON.stringify(target)}`);
                         result.measurements.push({ name, phase: i, focus });
                     }
                     await page.keyboard.press('Enter');
@@ -3308,7 +3319,7 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                         assert.equal(await buttons.last().getAttribute('aria-current'), 'page');
                         assert.equal(await group.locator('[aria-pressed]').count(), 0);
                         await buttons.first().focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
-                        result.measurements.push({ name, phase: 'native Tab recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`)) });
+                        result.measurements.push({ name, phase: 'native Tab recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`), true) });
                     } else {
                         await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels.at(-1));
                         // A caller may focus its newly selected region; re-enter the group by keyboard.
@@ -3690,76 +3701,140 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
             await context.addInitScript(value => { if (/^https?:$/.test(location.protocol)) localStorage.setItem('codemastery.theme', value); }, preference);
             await page.goto(new URL(`${c}/learn`, baseUrl).href); await heading(page, title); await page.evaluate(() => document.fonts.ready);
             if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+            assert.equal(await page.evaluate(() => document.documentElement.dataset.colorScheme), preference === 'light' ? 'light' : 'dark');
             const doc = await mark(page), measurements = [];
-            const destinations = [['Path', `${c}/learn`], ['Mastery Map', `${c}/mastery`], ['Assessments', `${c}/assessments`]];
+            const navigation = page.getByRole('navigation', { name: 'Course sections', exact: true });
+            await navigation.waitFor();
+            const destinations = [['Mastery Map', `${c}/mastery`], ['Assessments', `${c}/assessments`]];
+            assert.deepEqual(await navigation.getByRole('link').allTextContents(), destinations.map(row => row[0]));
+            assert.deepEqual(await navigation.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), destinations.map(row => row[1]));
+            assert.equal(await navigation.locator('[aria-current], [aria-pressed], [role="tab"], button').count(), 0, 'hub has no self destination or toggle semantics');
+            assert.deepEqual(await navigation.getByRole('link').evaluateAll(links => links.map(link => link.querySelectorAll('svg').length)), [1, 0], 'main icon policy: Map only');
             for (const [index, [label, href]] of destinations.entries()) {
-                const navigation = page.getByRole('navigation', { name: 'Course sections', exact: true });
-                await navigation.waitFor();
-                assert.deepEqual(await navigation.getByRole('link').allTextContents(), destinations.map(row => row[0]));
-                assert.deepEqual(await navigation.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), destinations.map(row => row[1]));
-                assert.equal(await navigation.locator('[aria-current="page"]').innerText(), label);
-                assert.equal(await navigation.locator('[aria-pressed], [role="tab"], button').count(), 0);
-                const current = navigation.getByRole('link', { name: label, exact: true });
-                const metrics = await current.evaluate(link => {
+                const destination = navigation.getByRole('link', { name: label, exact: true });
+                const metrics = await destination.evaluate(link => {
                     const box = link.getBoundingClientRect(), track = link.parentElement.getBoundingClientRect(), css = getComputedStyle(link);
-                    return { height: box.height, width: box.width, minHeight: css.minHeight, left: box.left, right: box.right, trackLeft: track.left, trackRight: track.right };
+                    return { height: box.height, width: box.width, minHeight: css.minHeight, left: box.left, right: box.right, trackLeft: track.left, trackRight: track.right,
+                        outlined: link.classList.contains('MuiButton-outlined'), border: css.borderTopStyle, borderWidth: css.borderTopWidth, weight: css.fontWeight,
+                        gap: getComputedStyle(link.parentElement).gap, trackBackground: getComputedStyle(link.parentElement).backgroundColor };
                 });
-                assert(metrics.height >= 44 && metrics.width >= 44 && Number.parseFloat(metrics.minHeight) >= 44, JSON.stringify(metrics));
-                assert(metrics.left >= metrics.trackLeft - 1 && metrics.right <= metrics.trackRight + 1, 'current route is exposed after navigation/reflow');
-                const entries = await length(page); await current.click(); assert.equal(await length(page), entries, 'current-route activation adds no entry');
-                await page.keyboard.press('Tab'); const last = navigation.getByRole('link').last(); await last.focus();
-                assert(await last.evaluate(link => { const r = link.getBoundingClientRect(), p = link.parentElement.getBoundingClientRect(), focus = getComputedStyle(link, '::before'); return link === document.activeElement && r.left >= p.left - 1 && r.right <= p.right + 1 && focus.outlineStyle !== 'none' && Number.parseFloat(focus.outlineWidth) >= 2; }), 'keyboard destination and its focus indicator remain exposed');
-                assert((await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)), 'navigation creates no page overflow');
-                measurements.push({ label, href, ...metrics });
-                await navigation.screenshot({ path: path.join(dir, `pr359-navigation-${width}-${preference}-${scale}-${index}.png`) });
-                if (index < destinations.length - 1) {
-                    const next = navigation.getByRole('link', { name: destinations[index + 1][0], exact: true });
-                    await next.focus(); await page.keyboard.press('Enter');
-                    await page.waitForURL(new URL(destinations[index + 1][1], baseUrl).href);
-                    await heading(page, index === 0 ? 'Mastery Map' : 'Assessments');
-                    assert(await sameDocument(page, doc), 'sibling navigation stays in the application document');
+                assert(metrics.height >= 48 && metrics.width >= 44 && Number.parseFloat(metrics.minHeight) >= 48, JSON.stringify(metrics));
+                assert(metrics.outlined && metrics.border === 'solid' && metrics.borderWidth === '1px' && metrics.weight === '600', 'standard outlined destination');
+                assert.equal(metrics.gap, '12px'); assert.equal(metrics.trackBackground, 'rgba(0, 0, 0, 0)', 'no segmented track');
+                await page.keyboard.press('Tab'); await destination.focus();
+                assert(await destination.evaluate(link => { const r = link.getBoundingClientRect(), css = getComputedStyle(link); return link === document.activeElement && r.left >= 0 && r.right <= innerWidth + 1 && css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2; }), 'keyboard focus remains visible');
+                if (engine === 'chromium' && width === 390 && preference === 'system') {
+                    await page.emulateMedia({ forcedColors: 'active' });
+                    assert(await destination.evaluate(link => { const css = getComputedStyle(link); return css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2 && css.borderStyle === 'solid'; }), 'forced-colours outline and focus');
                 }
+                await navigation.screenshot({ path: path.join(dir, `pr359-navigation-${width}-${preference}-${scale}-${index}.png`) });
+                const entries = await length(page); await page.keyboard.press('Enter'); await page.waitForURL(new URL(href, baseUrl).href);
+                await heading(page, label);
+                assert.equal(await page.getByRole('navigation', { name: 'Course sections', exact: true }).count(), 0, 'spoke has no sibling group');
+                assert(await sameDocument(page, doc), 'destination stays in the application document');
+                assert.equal(await length(page), index === 0 ? entries + 1 : entries, 'a new destination pushes; contextual return reuses forward history');
+                if (label === 'Mastery Map') assert(await page.getByRole('group', { name: 'Map view', exact: true }).count() === 1, 'Graph/List remains local');
+                else assert.equal(await page.getByRole('button', { name: 'Assignments', exact: true }).getAttribute('aria-pressed'), 'true');
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'spoke layout reflows');
+                await page.screenshot({ path: path.join(dir, `pr359-spoke-${width}-${preference}-${scale}-${index}.png`), fullPage: true });
+                await back(page).click(); await heading(page, title); assert(await sameDocument(page, doc));
+                measurements.push({ label, href, ...metrics });
             }
-            if (engine === 'chromium' && width === 390 && preference === 'system') {
-                await page.emulateMedia({ forcedColors: 'active' });
-                const current = page.locator('nav[aria-label="Course sections"] [aria-current="page"]'); await current.focus();
-                assert(await current.evaluate(link => { const css = getComputedStyle(link, '::before'); return css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2 && css.borderStyle === 'solid'; }), 'forced-colours current route and focus remain visible');
+            if (preference === 'system' && width === 390) {
+                await page.emulateMedia({ colorScheme: 'light', forcedColors: 'none' });
+                await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
+                await page.emulateMedia({ colorScheme: 'dark' });
+                await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'dark');
             }
             return measurements;
+        });
+
+    for (const preference of ['light', 'dark', 'system']) for (const width of [390, 1440]) await run(`PR359 preview navigation ${width}px ${preference}`,
+        { viewport: { width, height: 1000 }, colorScheme: preference === 'system' ? 'dark' : 'light', reducedMotion: 'reduce' }, async (page, { context }) => {
+            await context.addInitScript(value => { if (/^https?:$/.test(location.protocol)) localStorage.setItem('codemastery.theme', value); }, preference);
+            await page.goto(new URL('/preview?screen=course', baseUrl).href);
+            await page.locator('[data-preview-screen="course"] main h1').waitFor();
+            assert.equal(await page.evaluate(() => document.documentElement.dataset.colorScheme), preference === 'light' ? 'light' : 'dark');
+            const doc = await mark(page), nav = page.getByRole('navigation', { name: 'Course sections', exact: true });
+            assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Mastery Map', 'Assessments']);
+            assert(await nav.getByRole('link').evaluateAll(links => links.every(link => link.classList.contains('MuiButton-outlined'))));
+            await nav.getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
+            assert.equal(await nav.count(), 0); assert(await sameDocument(page, doc));
+            await back(page).click(); await page.locator('[data-preview-screen="course"]').waitFor();
+            await nav.getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+            assert.equal(await nav.count(), 0); assert(await sameDocument(page, doc));
+            assert.equal(await page.getByRole('group', { name: 'Assessment type', exact: true }).count(), 1);
+            await page.screenshot({ path: path.join(dir, `pr359-preview-assessments-${width}-${preference}.png`), fullPage: true });
+            await page.locator('header a[aria-label^="Notifications"]').click(); await heading(page, 'Notifications');
+            assert(await sameDocument(page, doc), 'preview notification entry never reloads the document');
+            await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
+            await page.locator('[data-preview-screen="course-editor"] main h1').waitFor();
+            const editor = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
+            assert.deepEqual(await editor.getByRole('link').allTextContents(), ['Content', 'Skills', 'Assessments', 'Learners', 'Q&A', 'Settings']);
+            assert(await editor.getByRole('link').evaluateAll(links => links.every(link => link.classList.contains('MuiButton-outlined') && link.getAttribute('href').startsWith('/preview?'))));
+            assert.equal(await editor.locator('[aria-current="page"]').innerText(), 'Content');
+            await page.screenshot({ path: path.join(dir, `pr359-preview-editor-${width}-${preference}.png`), fullPage: true });
+            assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         });
 
     await run('PR359 navigation history and native destinations', { reducedMotion: 'reduce' }, async (page, { context }) => {
         await page.goto(new URL(`${c}/learn`, baseUrl).href); await heading(page, title); const doc = await mark(page);
         await page.getByRole('button', { name: 'Outline', exact: true }).click();
         const entries = await length(page);
-        await page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
+        const hub = page.getByRole('navigation', { name: 'Course sections' });
+        await hub.getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
         await page.getByRole('button', { name: 'List view', exact: true }).click();
         assert.equal(await length(page), entries + 1, 'local Graph/List adds no route entry');
-        await page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
-        const beforeFilter = await length(page); await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
-        assert.equal(await length(page), beforeFilter, 'assessment type remains a local control');
-        await page.goBack(); await heading(page, 'Mastery Map'); assert.equal(await pressed(page, 'List view'), 'true');
-        await page.goBack(); await heading(page, title); assert.equal(await pressed(page, 'Outline'), 'true');
+        await back(page).click(); await heading(page, title); assert.equal(await pressed(page, 'Outline'), 'true');
         await page.goForward(); await heading(page, 'Mastery Map'); assert.equal(await pressed(page, 'List view'), 'true');
-        assert(await sameDocument(page, doc));
-        const link = page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name: 'Assessments', exact: true });
+        await page.goBack(); await heading(page, title);
+        const link = hub.getByRole('link', { name: 'Assessments', exact: true });
         assert(await link.evaluate(link => {
             const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
             let allowed = false;
-            // Observe the app handler, then suppress this synthetic event's browser default.
             document.addEventListener('click', event => { allowed = !event.defaultPrevented; event.preventDefault(); }, { once: true });
             link.dispatchEvent(modified);
             const cancelled = new MouseEvent('click', { bubbles: true, cancelable: true }); cancelled.preventDefault(); link.dispatchEvent(cancelled);
             return allowed;
         }), 'modified and cancelled destination activations are not intercepted');
-        assert.equal(routePath(page), `${c}/mastery`);
+        assert.equal(routePath(page), `${c}/learn`);
         if (engine === 'chromium') {
             const opened = context.waitForEvent('page'); await link.click({ button: 'middle' }); const tab = await opened;
             await heading(tab, 'Assessments'); assert.equal(new URL(tab.url()).pathname, `${c}/assessments`); await tab.close();
-            assert.equal(routePath(page), `${c}/mastery`);
+            assert.equal(routePath(page), `${c}/learn`);
         }
+        await link.click(); await heading(page, 'Assessments');
+        const beforeFilter = await length(page); await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+        assert.equal(await length(page), beforeFilter, 'assessment type remains a local control');
+        await page.goBack(); await heading(page, title); assert.equal(await pressed(page, 'Outline'), 'true');
+        await page.goForward(); await heading(page, 'Assessments'); assert.equal(await pressed(page, 'Quizzes'), 'true');
+        assert(await sameDocument(page, doc));
         return { entries, final: routePath(page) };
     });
+
+    for (const { preference, width, scale } of routeCases) await run(`PR359 navigation Instructor ${width}px ${preference}${scale === 2 ? ' 200%' : ''}`,
+        { role: 'Instructor', viewport: { width, height: 1000 }, colorScheme: preference === 'system' ? 'dark' : 'light', reducedMotion: 'reduce' }, async (page, { context }) => {
+            await context.addInitScript(value => { if (/^https?:$/.test(location.protocol)) localStorage.setItem('codemastery.theme', value); }, preference);
+            const root = `/teach/courses/${primaryId}`;
+            await page.goto(new URL(`${root}/settings`, baseUrl).href); await page.getByRole('textbox', { name: 'Course title' }).waitFor();
+            await page.evaluate(() => document.fonts.ready);
+            if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+            const nav = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
+            const current = nav.locator('[aria-current="page"]'); assert.equal(await current.innerText(), 'Settings');
+            assert.equal(await current.evaluate(link => getComputedStyle(link).textDecorationLine), 'underline', 'current destination has a non-colour cue');
+            const entries = await length(page); await current.click(); assert.equal(await length(page), entries, 'current route adds no entry');
+            await page.keyboard.press('Tab'); await current.focus();
+            const metrics = await nav.getByRole('link').evaluateAll(links => links.map(link => { const r = link.getBoundingClientRect(), css = getComputedStyle(link); return { name: link.textContent, height: r.height, left: r.left, right: r.right, outlined: link.classList.contains('MuiButton-outlined'), border: css.borderStyle }; }));
+            assert(metrics.every(m => m.height >= 48 && m.left >= 0 && m.right <= width + 1 && m.outlined && m.border === 'solid'), JSON.stringify(metrics));
+            assert(await current.evaluate(link => { const css = getComputedStyle(link); return css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2; }), 'focused current destination');
+            if (engine === 'chromium' && preference === 'system' && width === 390) {
+                await page.emulateMedia({ forcedColors: 'active' });
+                assert(await current.evaluate(link => { const css = getComputedStyle(link); return css.outlineStyle !== 'none' && css.borderStyle === 'solid'; }));
+            }
+            assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Instructor reflow');
+            await nav.screenshot({ path: path.join(dir, `pr359-instructor-${width}-${preference}-${scale}.png`) });
+            return metrics;
+        });
 
     await run('PR359 navigation Instructor guarded route links', { role: 'Instructor', viewport: { width: 390, height: 1000 }, reducedMotion: 'reduce' }, async (page) => {
         const root = `/teach/courses/${primaryId}`;
@@ -3825,9 +3900,8 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         // Register before BrowserRouter's listener, so this probes the native position before React is notified.
         await page.addInitScript(() => window.addEventListener('popstate', () => window.__repeatPending?.(), { capture: true }));
         await open(page, `${c}/learn`);
-        await page.locator('main').getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
         await page.getByRole('navigation', { name: 'Course sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
-        assert.equal((await backState(page)).label, 'Mastery Map'); const before = await length(page);
+        assert.equal((await backState(page)).label, 'Course path'); const before = await length(page);
         await page.evaluate(() => {
             const link = document.querySelector('main header a');
             window.__repeatPending = () => {
@@ -3839,11 +3913,11 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         });
         await page.waitForFunction(() => window.__repeatWindow); await settle(page);
         const windowState = await page.evaluate(() => window.__repeatWindow);
-        assert.deepEqual(windowState, { native: `${c}/mastery`, painted: 'Assessments' }, `the repeat executes in the real native/React timing window: ${JSON.stringify(windowState)}`);
-        assert.equal(routePath(page), `${c}/mastery`, 'a pending repeat keeps the original contextual destination');
+        assert.deepEqual(windowState, { native: `${c}/learn`, painted: 'Assessments' }, `the repeat executes in the real native/React timing window: ${JSON.stringify(windowState)}`);
+        assert.equal(routePath(page), `${c}/learn`, 'a pending repeat keeps the original contextual destination');
         assert.equal(await length(page), before, 'the repeat cannot PUSH a canonical fallback');
         await page.goForward(); await heading(page, 'Assessments');
-        await back(page).click(); await heading(page, 'Mastery Map');
+        await back(page).click(); await heading(page, title);
     });
     await run('native fragment entries cannot inherit a previously verified default index', {}, async (page, { api }) => {
         api.lesson.contentMarkdown = `[Section](#section)\n\n[Other section](#other)\n\n[Course details](${c})`;
@@ -3878,21 +3952,21 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
     });
     await run('contextual returns across Mastery Map, Assessments and the workspace restore each view', {}, async page => {
         await open(page, `${c}/learn`); const doc = await mark(page), before = await length(page);
-        await page.getByRole('button', { name: 'Outline', exact: true }).click(); assert.equal(await pressed(page, 'Outline'), 'true');
+        await page.getByRole('button', { name: 'Outline', exact: true }).click();
         await page.locator('main').getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
         assert.equal((await backState(page)).label, title);
-        await page.getByRole('button', { name: 'List view', exact: true }).click(); assert.equal(await pressed(page, 'List view'), 'true');
-        await page.getByRole('navigation', { name: 'Course sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
-        const fromMap = await backState(page);
-        assert.equal(fromMap.label, 'Mastery Map', 'Assessments returns to the Mastery Map it was opened from'); assert.equal(fromMap.href, `${c}/mastery`);
-        await back(page).click(); await heading(page, 'Mastery Map');
-        assert.equal(await pressed(page, 'List view'), 'true', 'the Mastery Map view is restored');
+        await page.getByRole('button', { name: 'List view', exact: true }).click();
+        await back(page).click(); await heading(page, title); assert.equal(await pressed(page, 'Outline'), 'true');
+        await page.goForward(); await heading(page, 'Mastery Map'); assert.equal(await pressed(page, 'List view'), 'true');
         await back(page).click(); await heading(page, title);
-        assert.equal(await pressed(page, 'Outline'), 'true', 'the workspace view is restored');
-        assert(await sameDocument(page, doc), 'no document load'); assert.equal(await length(page), before + 2, 'no entry added by the returns');
-        return { fromMap };
+        await page.getByRole('navigation', { name: 'Course sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+        const fromHub = await backState(page);
+        assert.deepEqual(fromHub, { label: 'Course path', href: `${c}/learn` });
+        await back(page).click(); await heading(page, title); assert.equal(await pressed(page, 'Outline'), 'true');
+        assert(await sameDocument(page, doc)); assert.equal(await length(page), before + 1, 'spoke returns reuse history');
+        return { fromHub };
     });
-    await run('direct entry and reload use the canonical parent; an upward step never loops back', {}, async page => {
+    await run('direct entry and reload use the canonical parent; an upward step never loops back', {}, async (page, { api }) => {
         await open(page, `${c}/assessments`); const doc = await mark(page), before = await length(page);
         assert.deepEqual(await backState(page), { label: 'Course path', href: `${c}/learn` });
         await back(page).click(); await heading(page, title);
@@ -3901,11 +3975,12 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         await back(page).click(); await heading(page, 'My courses'); assert(await sameDocument(page, doc));
         await page.goBack(); await heading(page, title); await page.goBack(); await heading(page, 'Assessments');
         assert(await sameDocument(page, doc), 'browser Back stays in the document');
-        await open(page, `${c}/mastery`);
-        await page.getByRole('navigation', { name: 'Course sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
-        assert.equal((await backState(page)).label, 'Mastery Map');
-        await page.reload(); await heading(page, 'Assessments');
-        assert.deepEqual(await backState(page), { label: 'Course path', href: `${c}/learn` }, 'after a reload the origin is unknown');
+        api.lesson.contentMarkdown = `[Mastery Map](${c}/mastery)`;
+        await open(page, `${c}/lessons/${api.ids.lesson}`);
+        await page.getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
+        assert.equal((await backState(page)).href, `${c}/lessons/${api.ids.lesson}`);
+        await page.reload(); await heading(page, 'Mastery Map');
+        assert.deepEqual(await backState(page), { label: title, href: `${c}/learn` }, 'after a reload the origin is unknown');
     });
     await run('Assessments keeps its tab when a quiz returns to it', {}, async page => {
         await open(page, `${c}/assessments`); const before = await length(page);

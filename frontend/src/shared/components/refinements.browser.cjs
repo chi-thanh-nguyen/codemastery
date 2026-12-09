@@ -400,7 +400,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 for (const screen of ['course', 'assignment']) {
                     await open('/preview?screen=' + screen);
                     const names = screen === 'course' ? ['Start diagnostic', 'Skip and start from the beginning'] : ['Choose a file'];
-                    for (const name of names) measured[screen + ':' + name] = await paint(page.getByRole('button', { name, exact: true }));
+                    for (const name of names) measured[screen + ':' + name] = await paint(page.getByRole(name === 'Start diagnostic' ? 'link' : 'button', { name, exact: true }));
                 }
                 if (width < 900) {
                     await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();

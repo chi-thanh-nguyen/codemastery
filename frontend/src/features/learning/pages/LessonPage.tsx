@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { Alert, Box, Button, Drawer, IconButton, Link as TextLink, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Page, useStickyBarFocusClearance } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
+import { isPlainClick } from '../../../shared/components/SidebarNav';
 import type { Crumb } from '../../../shared/components/PageHeader';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { MasteryTag } from '../../../shared/components/StatusPill';
@@ -21,7 +22,7 @@ import { Link, useNavigate } from 'react-router';
 import { isDestinationLive } from '../../../routes/routePaths';
 import { createLearningGuidance, LearningAdviceFeedback } from './CourseLearningPage';
 import { ApiError } from '../../../shared/types/apiTypes';
-export interface PrerequisiteWarningView { skillName: string; reviewLessonTitle?: string; onReview?: () => void }
+export interface PrerequisiteWarningView { skillName: string; reviewLessonTitle?: string; reviewHref?: string; onReview?: () => void }
 export interface LessonPageProps {
     courseTitle: string;
     liveContent?: ReactNode;
@@ -113,7 +114,8 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                     {remedialCompleted && <Box>You've completed this lesson. Reviewing it again is still recommended.</Box>}
                 </Alert>}
                 {prerequisiteWarning && <Alert severity="warning" sx={{ mb: 3 }} action={prerequisiteWarning.onReview && prerequisiteWarning.reviewLessonTitle
-                    ? <Button variant="text" size="small" color="inherit" onClick={prerequisiteWarning.onReview}>Review {prerequisiteWarning.reviewLessonTitle}</Button> : undefined}>
+                    ? <Button component={prerequisiteWarning.reviewHref ? 'a' : 'button'} href={prerequisiteWarning.reviewHref} variant="text" size="small" color="inherit"
+                        onClick={(event: MouseEvent<HTMLElement>) => { if (prerequisiteWarning.reviewHref && !isPlainClick(event)) return; event.preventDefault(); prerequisiteWarning.onReview?.(); }}>Review {prerequisiteWarning.reviewLessonTitle}</Button> : undefined}>
                     You haven't mastered {prerequisiteWarning.skillName} yet. This lesson builds on it. You can continue anyway.
                 </Alert>}
                 {!warningsDismissed && prerequisiteSkills && prerequisiteSkills.length > 0 && <Alert severity="warning" sx={{mb:3}} onClose={event=>{

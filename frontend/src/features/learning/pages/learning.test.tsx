@@ -645,3 +645,16 @@ it('FE08 content-mismatch recovery consumes intent before retry even without ano
     expect(host.textContent).toContain('Counted as complete');expect(document.activeElement).toBe(document.body);
     expect(api.completeCourseLesson).toHaveBeenCalledOnce();
 });
+
+it('Course Path retains outlined hub destinations with the established icon policy',async()=>{
+    await mount(<LiveCourseLearningPage courseId={c} readers={readers}/>);
+    const nav=host.querySelector('nav[aria-label="Course sections"]')!;
+    const links=[...nav.querySelectorAll('a')];
+    expect(links.map(link=>[link.textContent,link.getAttribute('href')])).toEqual([
+        ['Mastery Map',`/courses/${c}/mastery`],['Assessments',`/courses/${c}/assessments`],
+    ]);
+    expect(links.every(link=>link.classList.contains('MuiButton-outlined'))).toBe(true);
+    expect(links.map(link=>link.querySelectorAll('svg').length)).toEqual([1,0]);
+    expect(nav.querySelector('[aria-current],button')).toBeNull();
+    expect(button('Path')).toBeDefined();expect(button('Outline')).toBeDefined();
+});

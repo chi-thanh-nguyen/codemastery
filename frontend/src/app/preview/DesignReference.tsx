@@ -14,6 +14,7 @@ import { EmptyView, ErrorView, LoadingView } from '../../shared/components/Statu
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
 import { CodeBlock } from '../../shared/components/CodeBlock';
 import { PresentationIcon } from '../../shared/components/PresentationIcon';
+import { isPlainClick } from '../../shared/components/SidebarNav';
 import { radius, roles, themeRoles } from '../theme/theme';
 import { usePreview } from './previewKit';
 
@@ -56,7 +57,7 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
                     <Box sx={{ px: 3, pt: 3, pb: 1.5 }}><Typography id={`dir-${group.title}`} variant="h3" component="h3">{group.title}</Typography><Typography variant="body2" sx={{ color: 'text.secondary', mt: .5 }}>{group.description}</Typography></Box>
                     <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
                         {group.entries.map((entry) => <Box component="li" key={entry.id} sx={{ borderTop: `1px solid ${roles.line.hairline}` }}>
-                            <Box component="a" href={entry.href ?? '#'} onClick={(event) => { if (entry.onOpen) { event.preventDefault(); entry.onOpen(); } }}
+                            <Box component="a" href={entry.href ?? '#'} onClick={(event) => { if (entry.onOpen && (!entry.href || isPlainClick(event))) { event.preventDefault(); entry.onOpen(); } }}
                                 sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 3, py: 1.5, color: 'inherit', textDecoration: 'none', minHeight: 56, '&:hover': { bgcolor: roles.bg.rowHover } }}>
                                 <Typography component="span" className="cm-tabular" sx={{ width: 34, color: 'text.secondary', fontWeight: 600, fontSize: '0.8125rem' }}>{entry.spec}</Typography>
                                 <Box sx={{ flex: 1, minWidth: 0 }}><Typography component="span" sx={{ display: 'block', fontWeight: 600 }}>{entry.title}</Typography>

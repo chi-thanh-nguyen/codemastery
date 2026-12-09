@@ -2735,13 +2735,23 @@ admission and no-mutation-replay rules are unchanged.
 
 The Leader's explicit application-wide navigation audit/remediation instruction
 authorizes the bounded presentation/consumer clarification in DESIGN r32 D32-1.
-Independently addressable sibling pages use real links with `aria-current="page"`;
-state changes within one route/history entry retain local buttons/segmented
-controls. Production and preview consumers preserve their own destinations and
-ordinary-click routing/unsaved-edit confirmation, with native modified clicks.
-Contextual returns still use CT16-NAVIGATION r1 and are distinct from forward
-sibling navigation. No route registration, role policy, API, data router, durable
-state or protected acceptance is changed or inferred.
+The Leader's “Application-wide Navigation Design Reconciliation and UX/UI
+Consistency Audit (PR #359)” instruction of 10 December 2026 authorizes
+[DESIGN r33 D33-1](../../DESIGN.md#design-decisions-of-r33-10-december-2026), which
+supersedes only D32-1's shared pill-track treatment of page destinations and
+mandatory persistent Learner Course sibling navigation. DESIGN's owning
+[control rules](../../DESIGN.md#tabs-and-segmented-filters) specify presentation.
+
+Local view/filter/mode changes within one logical page retain segmented controls
+or the established local View Rail, including when they change a query or request
+data. Independent page destinations retain native hrefs and current-page semantics
+where applicable. Course Path is the Learner Course hub; Mastery Map and
+Assessments retain contextual returns without sibling groups. Instructor Course
+editor section access stays persistent. Production and preview retain their own
+destinations, ordinary in-app routing/unsaved-edit confirmation and native modified
+clicks. CT16-NAVIGATION r1 still owns contextual returns and entry restoration.
+No route registration, role policy, API, data router, durable state or protected
+acceptance is changed or inferred.
 
 ## Related references
 
