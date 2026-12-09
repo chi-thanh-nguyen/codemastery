@@ -5,19 +5,21 @@ import type { Crumb } from '../../../shared/components/PageHeader';
 import { DataTable, PaginationBar } from '../../../shared/components/DataTable';
 import { EmptyView } from '../../../shared/components/StatusViews';
 import type { AttemptView } from '../types/assessmentTypes';
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { Link } from 'react-router';
 import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
 import { StatusPill } from '../../../shared/components/StatusPill';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { listAttemptHistory } from '../api/quizApi';
 import type { B3AttemptSummary } from '../types/assessmentTypes';
 import { ApiError } from '../../../shared/types/apiTypes';
+import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
+import { isPlainClick } from '../../../shared/components/SidebarNav';
 
 /** S12 Attempt history: attempt number, submitted time and score, newest first (US-05). */
-export function AttemptHistoryPage({ quizTitle, attempts, onView, onStart, back }: { quizTitle: string; attempts: AttemptView[]; onView: (attemptId: string) => void; onStart?: () => void; back?: Crumb }) {
+export function AttemptHistoryPage({ quizTitle, attempts, onView, onStart, viewHref, startHref, back }: { quizTitle: string; attempts: AttemptView[]; onView: (attemptId: string) => void; onStart?: () => void; viewHref?: (id: string) => string; startHref?: string; back?: Crumb }) {
     return <Page width="reading">
-        <PageHeader title="Attempt history" subtitle={quizTitle} back={back} actions={onStart && <Button variant="contained" onClick={onStart}>Start new attempt</Button>} />
+        <PageHeader title="Attempt history" subtitle={quizTitle} back={back} actions={onStart && <Button component={startHref ? 'a' : 'button'} href={startHref} variant="contained" onClick={(event: MouseEvent<HTMLElement>) => { if (startHref && !isPlainClick(event)) return; event.preventDefault(); onStart(); }}>Start new attempt</Button>} />
         <DataTable label={`Attempts for ${quizTitle}`} rows={[...attempts].sort((a, b) => b.attemptNumber - a.attemptNumber)} getRowId={(attempt) => attempt.id}
             empty={<EmptyView icon="quiz" title="No attempts yet" message="Your submitted attempts and their scores will appear here." />}
             columns={[
@@ -26,24 +28,23 @@ export function AttemptHistoryPage({ quizTitle, attempts, onView, onStart, back 
                 { key: 'correct', header: 'Correct', align: 'right', render: (attempt) => <span className="cm-tabular">{attempt.correct} of {attempt.total}</span> },
                 { key: 'score', header: 'Score', align: 'right', render: (attempt) => <Typography component="span" className="cm-tabular" sx={{ fontWeight: 600 }}>{attempt.score}%</Typography> },
             ]}
-            actions={(attempt) => <Button variant="text" size="small" onClick={() => onView(attempt.id)}>View result</Button>} />
+            actions={(attempt) => <Button component={viewHref ? 'a' : 'button'} href={viewHref?.(attempt.id)} variant="text" size="small" onClick={(event: MouseEvent<HTMLElement>) => { if (viewHref && !isPlainClick(event)) return; event.preventDefault(); onView(attempt.id); }}>View result</Button>} />
     </Page>;
 }
 
 /** Live S12 Attempt History: re-reads on mount, shows Active/Being submitted/Submitted rows, newest first. */
 export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }: { courseId: string; quizId: string; quizTitle?: string }) {
     const auth = useAuth();
-    const navigate = useNavigate();
     const [attempts, setAttempts] = useState<B3AttemptSummary[]>([]);
     const [loading, setLoading] = useState(true);
     const [errorStatus, setErrorStatus] = useState<number | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [revision, retry] = useState(0);
-    const [page, setPage] = useState(0);
+    const [page, setPage] = useEntryState('attempt-history.page', 0);
     const [totals, setTotals] = useState({ totalPages: 0, totalElements: 0 });
 
     useEffect(() => {
-        let alive = true;
+        let alive = true, correcting = false;
         const controller = new AbortController();
         const gen = auth.generation;
         setLoading(true);
@@ -55,7 +56,10 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
             isCurrent: () => alive && auth.isCurrent(gen),
         })
             .then((res) => {
-                if (alive && auth.isCurrent(gen)) { if (res.totalElements === 0 && page !== 0) { setPage(0); return; } if (res.totalPages > 0 && page >= res.totalPages) { setPage(res.totalPages - 1); return; } setAttempts(res.content); setTotals(res); }
+                if (alive && auth.isCurrent(gen)) {
+                    if (page > 0 && page >= res.totalPages) { correcting = true; setPage(Math.max(0, res.totalPages - 1)); return; }
+                    setAttempts(res.content); setTotals(res);
+                }
             })
             .catch((err: unknown) => {
                 if (!alive || !auth.isCurrent(gen) || (err instanceof ApiError && err.kind === 'cancelled')) return;
@@ -67,7 +71,7 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
                 }
             })
             .finally(() => {
-                if (alive && auth.isCurrent(gen)) setLoading(false);
+                if (alive && auth.isCurrent(gen) && !correcting) setLoading(false);
             });
 
         return () => {
@@ -119,11 +123,11 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
                     },
                 ]}
                 actions={(a) => a.status === 'submitted' ? (
-                    <Button variant="text" size="small" onClick={() => navigate(`/courses/${encodeURIComponent(courseId)}/attempts/${encodeURIComponent(a.attemptId)}?quizId=${encodeURIComponent(quizId)}`)}>
+                    <Button variant="text" size="small" component={Link} to={`/courses/${encodeURIComponent(courseId)}/attempts/${encodeURIComponent(a.attemptId)}?quizId=${encodeURIComponent(quizId)}`}>
                         View result
                     </Button>
                 ) : a.status === 'active' ? (
-                    <Button variant="contained" size="small" onClick={() => navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}/attempt?attemptId=${encodeURIComponent(a.attemptId)}`)}>
+                    <Button variant="contained" size="small" component={Link} to={`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}/attempt?attemptId=${encodeURIComponent(a.attemptId)}`}>
                         Resume attempt
                     </Button>
                 ) : (

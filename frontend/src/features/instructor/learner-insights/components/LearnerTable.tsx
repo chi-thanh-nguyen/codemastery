@@ -8,9 +8,9 @@ import { focusRing } from '../../../../app/theme/theme';
 import { MasteryTag, RecommendationTag, StatusPill, masteryOrder } from '../../../../shared/components/StatusPill';
 import type { LearnerRow } from '../types/learnerInsightsTypes';
 
-export function LearnerTable({ rows, onOpen, sort }: { rows: LearnerRow[]; onOpen: (id: string) => void; sort?: TableSort }) {
+export function LearnerTable({ rows, onOpen, sort, learnerHref }: { rows: LearnerRow[]; onOpen: (id: string) => void; sort?: TableSort; learnerHref?: (id: string) => string }) {
     void sort; // Preview callers retain their presentation API; production has no page-local sorting.
-    return <LiveLearnerTable rows={rows} onOpen={onOpen} />;
+    return <LiveLearnerTable rows={rows} onOpen={onOpen} learnerHref={learnerHref} />;
 }
 
 /** Live S22 Learner Table (DESIGN.md r12): Membership pill, Progress, Mastery counts, Latest recommendation (no Latest score column). */

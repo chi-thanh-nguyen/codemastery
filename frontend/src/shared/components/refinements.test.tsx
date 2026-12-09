@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, isValidElement, useState } from 'react';
+import { createRequire } from 'node:module';
 import type { RootContent } from 'hast';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appTheme, codePalette, presentationTokens, radius, roles, themeRoles } from '../../app/theme/theme';
@@ -14,11 +15,20 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { PasswordField } from '../../features/auth/components/PasswordField';
 import { LandingFooter, LandingRestoringView } from '../../features/catalogue/pages/LandingPage';
 import { LandingPage } from '../../features/catalogue/pages/LandingPage';
+import { COURSE_LOGOS, CourseMark, courseLanguage } from './CourseMark';
 import { PathSpine, type SpineNode } from './PathSpine';
 import { NotificationItem, notificationPresentation } from '../../features/interaction/components/NotificationItem';
 import { tokenizeCode } from './codeHighlight.worker';
 import { renderCode } from './codeHighlight';
 import { LessonContent, LiveLessonContent } from '../../features/learning/components/LessonContent';
+import { PlacementPrompt } from '../../features/mastery/components/PlacementPrompt';
+import { SkillDetailPanel } from '../../features/mastery/components/SkillDetailPanel';
+import type { SkillView } from '../../features/mastery/types/masteryTypes';
+import { PasswordChecklist } from '../../features/auth/components/RegisterForm';
+import { QuizTimer } from '../../features/assessment/components/QuizTimer';
+import { ContractNote } from '../../app/preview/previewKit';
+import { FileUploadField } from './FileUploadField';
+import { masteryMeta } from './StatusPill';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 /** Exercise the real grammar/AST path; real worker scheduling and responsiveness are browser-checked. */
@@ -42,6 +52,273 @@ const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[
 const click = async (node: HTMLElement) => act(async () => node.click());
 const row = (id: string, group = 'Recommendations', tone: GuidanceEntryData['tone'] = 'lilac'): GuidanceEntryData => ({
     id, group, tone, icon: 'route', type: `Type ${id}`, meta: `Course ${id}`, body: <p>Reason {id}</p>, action: { label: `Open ${id}`, href: `/courses/${id}` },
+});
+
+describe('PR359 Selected skill composition', () => {
+    const rootSkill: SkillView = { id: 'root', name: 'Variables', state: 'mastered', prerequisiteIds: [], relatedLessons: [] };
+    const selected: SkillView = { id: 'selected', name: 'Reasoning about loops', description: 'Trace each iteration.', state: 'weak',
+        prerequisiteIds: ['root'], latestScore: 0, latestAssessedAtLabel: 'Dec 3, 2026', relatedLessons: [
+            { id: 'done', title: 'Tracing values', progress: 'Completed' },
+            { id: 'next', title: 'Choosing a loop', progress: 'Not started' },
+            { id: 'skip', title: 'Advanced loop patterns', progress: 'Mastered' },
+        ] };
+    const dependent: SkillView = { id: 'dependent', name: 'Functions', state: 'unknown', prerequisiteIds: ['selected'], relatedLessons: [] };
+    const skillsById = new Map([rootSkill, selected, dependent].map(skill => [skill.id, skill]));
+    const props = { skill: selected, skillsById, onSelectSkill: vi.fn() };
+    it('uses the skill heading once and preserves description, meaning, zero score, time and Updated', async () => {
+        await render(<SkillDetailPanel {...props} updated />);
+        const panel = host.querySelector('section')!;
+        expect(panel.querySelector('h2')?.textContent).toBe(selected.name);
+        expect(panel.getAttribute('aria-labelledby')).toBe(panel.querySelector('h2')?.id);
+        expect(panel.textContent?.startsWith('Selected skill')).toBe(false);
+        expect(panel.textContent).toContain('Trace each iteration.');
+        expect(panel.textContent).toContain(masteryMeta.weak.meaning);
+        expect(panel.textContent).toContain('Latest score0% · Dec 3, 2026');
+        expect(panel.textContent).toContain('Updated');
+    });
+    it('consolidates both relationship directions without removing named skill navigation', async () => {
+        const onSelectSkill = vi.fn();
+        await render(<SkillDetailPanel {...props} onSelectSkill={onSelectSkill} />);
+        const details = host.querySelector('details')!;
+        expect(details.open).toBe(false); expect(details.querySelector('summary')?.textContent).toBe('Skill connections');
+        details.open = true;
+        expect(details.textContent).toContain('Prerequisites'); expect(details.textContent).toContain('Builds toward');
+        for (const [name, id] of [['Variables, Mastered. Select skill', 'root'], ['Functions, Unknown. Select skill', 'dependent']]) {
+            await click(details.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!);
+            expect(onSelectSkill).toHaveBeenLastCalledWith(id);
+        }
+        await render(<SkillDetailPanel {...props} skill={rootSkill} />);
+        expect(host.querySelector('details')).toBe(details); expect(details.open).toBe(true);
+        expect(host.querySelector('details')?.textContent).toContain('None — this skill starts a path.');
+        expect(host.textContent).toContain('No quiz result yet');
+    });
+    it('keeps each lesson title and its own status tags within one native destination', async () => {
+        const onOpenLesson = vi.fn(), Where = () => <output>{useLocation().pathname}</output>;
+        await render(<><SkillDetailPanel {...props} recommendedLessonId="NEXT" lessonHref={id => `/lessons/${id}`} onOpenLesson={onOpenLesson} /><Where /></>);
+        const groups = host.querySelectorAll('ul[aria-label="Related lessons"] > li');
+        expect(groups).toHaveLength(3);
+        for (const [index, expected] of ['Completed', 'RecommendedNot started', 'Mastered · Counted as complete'].entries()) {
+            const link = groups[index].querySelector<HTMLAnchorElement>('a')!;
+            expect(link.getAttribute('href')).toBe(`/lessons/${selected.relatedLessons[index].id}`);
+            expect(link.querySelector('[data-lesson-title]')?.textContent).toBe(selected.relatedLessons[index].title);
+            expect(link.querySelector('[data-lesson-status]')?.textContent).toBe(expected);
+        }
+        const target = groups[1].querySelector<HTMLAnchorElement>('a')!, modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+        await act(async () => target.dispatchEvent(modified)); expect(modified.defaultPrevented).toBe(false);
+        expect(host.querySelector('output')?.textContent).toBe('/');
+        await click(target); expect(host.querySelector('output')?.textContent).toBe('/lessons/next');
+        expect(onOpenLesson).not.toHaveBeenCalled();
+    });
+    it('retains callback-only lesson actions and read-only empty states', async () => {
+        const onOpenLesson = vi.fn();
+        await render(<SkillDetailPanel {...props} onOpenLesson={onOpenLesson} />);
+        const action = host.querySelector<HTMLButtonElement>('ul[aria-label="Related lessons"] button')!;
+        expect(action.textContent).toContain('Tracing valuesCompleted'); await click(action);
+        expect(onOpenLesson).toHaveBeenCalledWith('done');
+        await render(<SkillDetailPanel {...props} skill={dependent} />);
+        expect(host.textContent).toContain('No published lessons are mapped to this skill yet.');
+        await render(<SkillDetailPanel {...props} skill={null} />);
+        expect(host.querySelector('h2')?.textContent).toBe('Selected skill');
+        expect(host.textContent).toContain('Select a skill to see related lessons and your latest score.');
+    });
+});
+
+describe('PR359 purpose-based icon foregrounds', () => {
+    it('pairs placement and upload feedback glyphs with primary content without recolouring their controls', async () => {
+        await render(<><PlacementPrompt onStart={() => {}} onSkip={() => {}} />
+            <FileUploadField label="Accepted file" state={{ kind: 'accepted', fileName: 'accepted.pdf', detail: 'Uploaded just now.' }} onSelect={() => {}} />
+            <FileUploadField label="Rejected file" state={{ kind: 'rejected', message: 'Choose a PDF file.' }} onSelect={() => {}} /></>);
+        const placement = host.querySelector('section[aria-labelledby="placement-title"]')!;
+        const feedback = [...host.querySelectorAll('[role="status"] > div')];
+        expect(feedback).toHaveLength(2);
+        for (const block of [placement, ...feedback]) expect(getComputedStyle(block.querySelector('svg')!).color).toBe(getComputedStyle(block.querySelector('h2, p')!).color);
+        expect(placement.querySelector('h2')!.textContent).toBe('Take a short placement diagnostic');
+        expect(host.querySelector('[id$="-error"]')!.textContent).toBe('Choose a PDF file.');
+        const choose = [...host.querySelectorAll('button')].filter(node => node.textContent === 'Choose a file');
+        expect(choose).toHaveLength(2);
+        expect(choose.every(node => !node.disabled)).toBe(true);
+    });
+    it('uses content and supporting-note roles for preview information rather than an action accent', async () => {
+        await render(<><LessonContent blocks={[{ kind: 'note', text: 'Trace the loop boundaries.' }]} />
+            <ContractNote>Sample interaction; nothing is uploaded.</ContractNote></>);
+        expect(getComputedStyle(host.querySelector('svg')!).color).toBe(getComputedStyle(host.querySelector('p')!).color);
+        expect(getComputedStyle(host.querySelector('[role="note"] svg')!).color).toBe(roles.text.strongSecondary);
+    });
+    it.each([300, 50, 20])('preserves the direct countdown state accent at %s seconds', async seconds => {
+        await render(<QuizTimer remainingSeconds={seconds} totalSeconds={300} />);
+        const expected = seconds === 20 ? roles.tone.rose.strong : seconds === 50 ? roles.tone.butter.strong : roles.text.primary;
+        expect(getComputedStyle(host.querySelector('svg')!).color).toBe(expected);
+        expect(host.querySelector('[role="timer"]')!.getAttribute('aria-label')).toContain('Time left');
+    });
+    it('preserves explicit password state glyphs, inherited validation foregrounds and accessible outcomes', async () => {
+        await render(<PasswordChecklist password="a" id="icon-password-rules" />);
+        const checks = [...host.querySelectorAll('li')];
+        expect(checks).toHaveLength(2);
+        expect(checks[0].textContent).toContain('not met yet'); expect(checks[1].textContent).toContain(', met');
+        expect(getComputedStyle(checks[1]).color).toBe(roles.tone.mint.strong);
+        expect(checks.every(node => getComputedStyle(node.querySelector('svg')!).color === getComputedStyle(node).color)).toBe(true);
+    });
+});
+
+describe('PR359 browser selection boundaries', () => {
+    const browserScenarios = createRequire(import.meta.url)('./refinements.browser.cjs');
+    it('rejects an all-empty supplied filter before launching a browser', async () => {
+        const launch = vi.fn();
+        await expect(browserScenarios({ playwright: { chromium: { launch } }, engine: 'chromium', caseFilter: ' |  |' })).rejects.toThrow('non-empty term');
+        expect(launch).not.toHaveBeenCalled();
+    });
+    it('does not run unrelated cases when a missing name has a trailing separator', async () => {
+        const close = vi.fn(), newContext = vi.fn();
+        const result = await browserScenarios({ playwright: { chromium: { launch: async () => ({ close, newContext }) } },
+            engine: 'chromium', out: '/tmp/pr359-case-filter', caseFilter: 'No such case|' });
+        expect(newContext).not.toHaveBeenCalled(); expect(result.passed).toEqual([]); expect(result.failed).toEqual([]); expect(close).toHaveBeenCalledOnce();
+    });
+    it('still selects a valid alternative after an unmatched filter term', async () => {
+        const close = vi.fn(), newContext = vi.fn().mockRejectedValue(new Error('selected scenario'));
+        await expect(browserScenarios({ playwright: { chromium: { launch: async () => ({ close, newContext }) } },
+            engine: 'chromium', out: '/tmp/pr359-case-filter', caseFilter: 'No such case|PR359 supplementary Theme light' })).rejects.toThrow('selected scenario');
+        expect(newContext).toHaveBeenCalledOnce(); expect(close).toHaveBeenCalledOnce();
+    });
+});
+
+describe('PR359 supplementary consistency', () => {
+    it.each([
+        'C Pointers and Memory Management', 'C Arrays and Strings', 'C Functions', 'C Data Structures',
+        'C: Pointers', 'C - Memory Management', 'Pointers in C', 'Memory Management in C',
+        'Data Structures and Algorithms with C', 'ANSI C', 'ISO C', 'C89', 'C90 Basics',
+        'C95', 'C99 Functions', 'C11 Atomics', 'C17', 'C18', 'C23', 'C / C11',
+    ])('uses the same C artwork for the identifiable course %s', title => {
+        expect(courseLanguage({ title })).toBe('c');
+    });
+    it.each(['C Pointers and Go', 'C Pointers and Memory Management and Go', 'C11 and Python', 'C / C++', 'C# Pointers', 'Objective-C Pointers', 'Chapter C', 'Grade C', 'C Grade', 'CMake', 'ABC'])
+        ('keeps mixed or non-C contexts conservative for %s', title => {
+            expect(courseLanguage({ title })).toBeNull();
+        });
+    it('maps C topic descriptions and rendered course titles through the unchanged registry and container', async () => {
+        expect(courseLanguage({ title: 'Systems foundations', description: 'Pointers and memory management in C.' })).toBe('c');
+        const titles = ['C Programming', 'C Pointers and Memory Management', 'C11 Atomics'];
+        await render(<>{[32, 48].flatMap(size => titles.map(title => <CourseMark key={size + title} title={title} size={size} />))}</>);
+        const marks = [...host.querySelectorAll('[data-course-mark]')];
+        expect(marks).toHaveLength(6);
+        for (const mark of marks) {
+            expect(mark.getAttribute('data-course-mark')).toBe('c');
+            expect(mark.querySelector('img')?.getAttribute('src')).toBe(COURSE_LOGOS.c.src);
+            expect(getComputedStyle(mark).backgroundColor).toBe(roles.bg.courseMark);
+        }
+        expect(COURSE_LOGOS.c.scale).toBe(COURSE_LOGOS.cpp.scale);
+    });
+    it.each([
+        ['Python on the go', 'python'], ['TypeScript on the GO', 'typescript'],
+        ['C Programming on the go', 'c'], ['C++ on the go', 'cpp'],
+        ['Go beyond Python', 'python'], ['Go further with TypeScript', 'typescript'],
+        ['Python: ready, set, go', 'python'], ['Go-to Python recipes', 'python'], ['Go-based Python exercises', 'python'],
+        ['Learn Python and go deeper', 'python'], ['Python and go home', 'python'],
+        ['Python and Go', null], ['python and go', null], ['Go & Python', null],
+        ['Python, Go: concurrency', null], ['C++/Go', null], ['Go/C++', null],
+        ['Python to Go', null], ['Go versus Python', null], ['C, Go and Python', null],
+        ['Python and Go fundamentals', null], ['Go for Python developers', null],
+        ['Go Web Development', null], ['Python and Go Web Development', null],
+        ['Go HTTP APIs', null], ['TypeScript and Go HTTP APIs', null],
+        ['Python and go deeper into loops', 'python'],
+        ['Python APIs with Go', null], ['Python examples in Go', null],
+        ['Go Basics with Python examples', null], ['Python and Golang', null],
+        ['PYTHON / GOLANG', null], ['TypeScript and golang', null],
+    ] as const)('uses Go language evidence in %s (%s)', (title, expected) => {
+        expect(courseLanguage({ title })).toBe(expected);
+    });
+    it.each(['Go', 'go', 'Go: concurrency', 'Go – concurrency', 'Go - concurrency', 'Go Fundamentals', 'go programming', 'Programming in Go', 'Learn Go', 'Go for beginners', 'Building APIs with Go', 'Go Web Development', 'Go HTTP APIs', 'Golang', 'GOLANG'])
+        ('keeps the unsupported Go language title %s authoritative over its description', title => {
+            expect(courseLanguage({ title, description: 'Python examples.' })).toBeNull();
+        });
+    it.each([
+        ['On the go', 'Practice Python anywhere.', 'python'],
+        ['Go further', 'Learn TypeScript.', 'typescript'],
+        ['Programming', 'Study Python on the go.', 'python'],
+        ['Programming', 'Compare Python and Go.', null],
+        ['Programming', 'Python and go deeper into loops.', 'python'],
+        ['Python on the go', 'Comparison with Go programming.', 'python'],
+    ] as const)('keeps Go evidence and title precedence consistent for %s / %s', (title, description, expected) => {
+        expect(courseLanguage({ title, description })).toBe(expected);
+    });
+    it('renders supported prose titles and genuine Go ambiguity through the same Course Mark owner', async () => {
+        await render(<><CourseMark title="Python on the go" /><CourseMark title="Python and Go" /><CourseMark title="Go" description="Python examples." /></>);
+        expect([...host.querySelectorAll('[data-course-mark]')].map(node => node.getAttribute('data-course-mark'))).toEqual(['python', 'generic', 'generic']);
+    });
+    it('scans complete repeated metadata without guessing from an earlier supported name', () => {
+        const prose = 'Python and go deeper into loops. '.repeat(4000);
+        expect(courseLanguage({ title: prose })).toBe('python');
+        expect(courseLanguage({ title: prose + 'Go Web Development', description: 'Python examples.' })).toBeNull();
+        expect(courseLanguage({ title: 'Programming', description: prose + 'Go HTTP APIs' })).toBeNull();
+        const cTopics = 'Chapter C, ' + 'memory management '.repeat(4000);
+        expect(courseLanguage({ title: cTopics, description: 'Python examples.' })).toBeNull();
+        expect(courseLanguage({ title: cTopics + 'in C.' })).toBe('c');
+    });
+    it.each(['C++17 Fundamentals', 'C+++'])('does not replace conservative title evidence with description artwork for %s', title => {
+        expect(courseLanguage({ title, description: 'Python examples.' })).toBeNull();
+    });
+    it.each([
+        ['C', 'c'], ['C Programming', 'c'], ['Programming in C.', 'c'], ['Learn C', 'c'],
+        ['C++ Fundamentals', 'cpp'], ['Learn C++: templates', 'cpp'], ['(C++)', 'cpp'],
+        ['C / C++', null], ['C and Python', null], ['C++ and TypeScript', null],
+        ['C Programming and Go', null], ['C++ and Go', null], ['Python and Go', null],
+        ['C# Fundamentals', null], ['C Sharp programming', null], ['CSharp Basics', null],
+        ['Java versus JavaScript', null], ['Python and JavaScript', null], ['Java Basics', null],
+        ['CSS', null], ['CMake', null], ['ABC', null], ['Chapter C', null], ['Grade C', null],
+        ['Objective-C', null], ['Objective-C++', null], ['C+++', null], ['C++17', null],
+    ] as const)('conservatively resolves %s to %s', (title, expected) => expect(courseLanguage({ title })).toBe(expected));
+    it('keeps title precedence and refuses multi-language descriptions without guessing', () => {
+        expect(courseLanguage({ title: 'C++ Basics', description: 'Comparison with Python.' })).toBe('cpp');
+        expect(courseLanguage({ title: 'Programming', description: 'Learn C programming.' })).toBe('c');
+        expect(courseLanguage({ title: 'Programming', description: 'C and C++ programming.' })).toBeNull();
+        expect(courseLanguage({ title: 'C# Basics', description: 'Python examples.' })).toBeNull();
+    });
+    it('uses one fallback drawing and unchanged neutral containers at both sizes', async () => {
+        await render(<>{[32,48].flatMap(size => ['C Programming','C++ Basics','C# Basics','Pointers','Memory'].map(title => <CourseMark key={String(size) + title} title={title} size={size} />))}</>);
+        const generic = [...host.querySelectorAll('[data-course-mark="generic"]')];
+        expect(new Set(generic.map(mark => mark.querySelector('svg')?.innerHTML)).size).toBe(1);
+        const glyph = generic[0].querySelector('svg')!;
+        expect(glyph.getAttribute('viewBox')).toBe('0 0 24 24');
+        expect([...glyph.querySelectorAll('path')].map(path => path.getAttribute('d'))).toEqual([
+            'm7.5 4.5-6 7.5 6 7.5m9-15 6 7.5-6 7.5', 'm12 8 4 4-4 4-4-4Z',
+        ]);
+        expect(glyph.querySelector('path[fill="currentColor"][stroke="none"]')).not.toBeNull();
+        for (const mark of host.querySelectorAll('[data-course-mark]')) {
+            expect(getComputedStyle(mark).backgroundColor).toBe(roles.bg.courseMark);
+            expect(mark.getAttribute('aria-hidden')).toBe('true');
+        }
+        for (const mark of generic) expect(getComputedStyle(mark).color).toBe(roles.brand.courseMark);
+        expect(Object.keys(COURSE_LOGOS)).toEqual(['python','typescript','c','cpp']);
+    });
+    it.each([false,true])('discloses read state programmatically and draws only the unread glyph (read=%s)', async read => {
+        const mark=vi.fn();
+        await render(<NotificationItem notification={{id:'n',type:'CONTENT',message:'A complete message.',read,createdAtLabel:'10:00',dayGroup:'Today'}} onMarkRead={mark} href="/courses/a" />);
+        expect(host.querySelectorAll('[data-notification-unread]')).toHaveLength(read?0:1);
+        expect(host.querySelector('h3 .cm-visually-hidden')?.textContent).toBe(read?', Read':', Unread');
+        expect(host.querySelector('[data-notification-link]')?.textContent).toBe('Open notification');
+        expect(mark).not.toHaveBeenCalled();
+    });
+    const luminance=(hex:string) => {
+        const c=hex.slice(1).match(/../g)!.map(value => Number.parseInt(value,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+        return .2126*c[0]+.7152*c[1]+.0722*c[2];
+    };
+    const contrast=(a:string,b:string) => (Math.max(luminance(a),luminance(b))+.05)/(Math.min(luminance(a),luminance(b))+.05);
+    it.each(['light','dark'] as const)('retains readable semantic foregrounds across the %s scheme', scheme => {
+        const r=themeRoles[scheme];
+        for (const ground of [r.bg.canvas,r.bg.surface,r.bg.fill,r.bg.raised,r.bg.hover]) {
+            expect(contrast(r.text.primary,ground)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(r.text.secondary,ground)).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const family of Object.values(r.tone)) for (const ground of [family.tint,family.soft]) {
+            expect(contrast(r.text.primary,ground)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(r.text.strongSecondary,ground)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(r.accent.linkOnTint,ground)).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(contrast(r.accent.linkOnTint,r.bg.fill)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(r.accent.linkOnTint,r.bg.selected)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(r.text.onChromeMuted,r.bg.frame)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(r.text.onChrome,r.bg.frame)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(r.text.inverse,r.bg.inverse)).toBeGreaterThanOrEqual(4.5);
+    });
 });
 
 describe('PR344 explicit guidance groups', () => {
@@ -138,6 +415,18 @@ describe('PR344 explicit guidance groups', () => {
         expect(button('Next entry').getAttribute('aria-disabled')).toBe('true');
         await click(button('Previous entry')); expect(host.textContent).toContain('Reason b');
     });
+    it('keeps event time in the header, prioritizes the unchanged resource title and omits only duplicate context', async () => {
+        const time='2026-12-09T08:00:00Z';
+        await render(<GuidanceStack entries={[{...row('a'),title:'Exact resource title',context:'Course context',meta:'Due Dec 9, 8:00 AM',dateTime:time}]} />);
+        const card=host.querySelector('[data-guidance-entry]')!;
+        expect(card.querySelector('[data-guidance-header] time')?.getAttribute('datetime')).toBe(time);
+        expect(card.querySelector('[data-guidance-body] time')).toBeNull();
+        expect(card.querySelector('[data-guidance-title]')?.textContent).toBe('Exact resource title');
+        expect(card.querySelector('[data-guidance-body]')?.textContent).toContain('Course context');
+        await render(<GuidanceStack entries={[{...row('a'),title:'Exact resource title',context:'Exact resource title'}]} />);
+        expect(host.querySelector('[data-guidance-body]')?.textContent?.match(/Exact resource title/g)).toHaveLength(1);
+        expect(host.querySelector('time')).toBeNull();
+    });
     it('never groups by color alone, moves entries across intervening families, or collapses warnings', async () => {
         await render(<GuidanceStack entries={[row('a'), row('b', 'Readiness'), row('c', 'Readiness', 'butter'), row('d'), { ...row('e'), group: undefined }]} />);
         expect(host.querySelectorAll('[data-guidance-surface]')).toHaveLength(5);
@@ -204,10 +493,15 @@ describe('PR344 F-J presentation invariants',()=>{
         }
         expect([...host.querySelectorAll('ol')][1].querySelector('[data-path-line]')).toBeNull();
     });
-    it('uses one functional icon per public process step and no learner progress states',async()=>{
+    it('uses the shared illustrative Path Spine without claiming learner progress',async()=>{
         await render(<LandingPage exampleMap={<p>Example map fixture</p>}/>);
         const steps=host.querySelector('ol[aria-label="How a course works"]')!;
-        expect(steps.querySelectorAll('li')).toHaveLength(3);expect(steps.querySelectorAll('svg')).toHaveLength(3);expect(steps.querySelector('[data-node]')).toBeNull();
+        expect(host.textContent).toContain('An example learning journey.');
+        expect(steps.querySelectorAll('li')).toHaveLength(3);expect(steps.querySelectorAll('svg')).toHaveLength(1);expect([...steps.querySelectorAll('[data-node]')].map(node=>node.getAttribute('data-node'))).toEqual(['done','current','todo']);
+        expect(steps.querySelectorAll('[data-path-line="solid"]')).toHaveLength(2);
+        expect(steps.querySelectorAll('[data-path-line="dashed"]')).toHaveLength(2);
+        expect(steps.querySelector('button, a, input, [aria-current], [role="progressbar"]')).toBeNull();
+        expect(steps.querySelector('svg')?.closest('[aria-hidden="true"]')).not.toBeNull();
         for(const title of ['Design your course','Assess understanding','Follow learner progress'])expect(host.textContent).toContain(title);
         expect([...host.querySelectorAll('a')].find(a=>a.textContent==='Already an instructor? Sign in')?.getAttribute('href')).toBe('/login');
         expect(host.querySelectorAll('footer')).toHaveLength(1);
@@ -215,7 +509,7 @@ describe('PR344 F-J presentation invariants',()=>{
     it.each(['CONTENT','DEADLINE','RESULT','REPLY','RECOMMENDATION','GRADING',undefined] as const)('renders typed inbox semantics without message inference: %s',async type=>{
         const mark=vi.fn(),message='Legacy-looking <script>text</script>\n'+ 'Full message '.repeat(70);
         await render(<NotificationItem notification={{id:'n',type,message,read:false,createdAtLabel:'10:00',dayGroup:'Today'}} onMarkRead={mark}/>);
-        expect(host.querySelector('h3')?.textContent).toBe(notificationPresentation(type).label);expect(host.querySelector('[data-notification-message]')?.textContent).toBe(message);
+        expect(host.querySelector('h3 > span')?.textContent).toBe(notificationPresentation(type).label);expect(host.querySelector('[data-notification-message]')?.textContent).toBe(message);
         expect(getComputedStyle(host.querySelector('[data-notification-message]')!).fontWeight).toBe('400');
         expect(host.querySelector('script,a')).toBeNull();expect(host.textContent).toContain('Unread');expect(mark).not.toHaveBeenCalled();
         await click([...host.querySelectorAll('button')].find(b=>b.textContent==='Mark as read')!);expect(mark).toHaveBeenCalledExactlyOnceWith('n');
@@ -253,6 +547,16 @@ describe('PR344 syntax and source fidelity', () => {
         expect(quote.textContent).toBe('A quoted explanation.');
         expect(style.backgroundColor).toBe(roles.bg.fill); expect(style.borderRadius).toBe(`${radius.sm}px`);
         expect(Number.parseFloat(style.borderLeftWidth) || 0).toBe(0);
+    });
+    it('gives authored quote links the tinted-ground foreground without changing ordinary prose links', async () => {
+        await render(<MarkdownRenderer markdown={'[Ordinary prose](/courses)\n\n> [Quoted link](/courses)\n>\n> > [Nested quote link](/courses)'} />);
+        const quotes = [...host.querySelectorAll('blockquote')];
+        expect(quotes).toHaveLength(2);
+        for (const quote of quotes) {
+            expect(getComputedStyle(quote).getPropertyValue('--cm-link-foreground')).toBe(roles.accent.linkOnTint);
+            expect(quote.querySelector('a')?.getAttribute('href')).toBe('/courses');
+        }
+        expect(getComputedStyle(host.querySelector('[data-markdown] > p')!).getPropertyValue('--cm-link-foreground')).toBe('');
     });
     it.each(['missing', 'startup error', 'message error', 'timeout'])('keeps the source intact on worker %s', async failure => {
         const { HighlightedCode } = await import('./codeHighlight');

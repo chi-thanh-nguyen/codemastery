@@ -151,6 +151,15 @@ export function isDestinationLive(path: string, role?: UserRole, routes: RouteOb
     return accessible(matchRoutes(routes, path), role);
 }
 
+/** Delivered page destinations from the Learner Course Path hub. */
+export function learnerCourseSections(courseId: string) {
+    const course = `/courses/${encodeURIComponent(courseId)}`;
+    return ([
+        { value: 'mastery', label: 'Mastery Map', icon: 'map', href: `${course}/mastery` },
+        { value: 'assessments', label: 'Assessments', href: `${course}/assessments` },
+    ] as const).filter(option => isDestinationLive(option.href, 'Learner'));
+}
+
 export type RoleStartPath = '/home' | '/teach' | '/admin' | '/courses';
 /** Only approved start destinations; there is no caller-supplied redirect target. */
 export function roleStartPath(role?: UserRole, routes: RouteObject[] = WORKSPACE_ROUTES): RoleStartPath {

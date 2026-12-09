@@ -272,3 +272,11 @@ it('IR01 repeated production confirmation events reserve exactly one upload',asy
     });
     await act(async()=>upload.resolve(sub));expect(api.readLearnerAssignment).toHaveBeenCalledTimes(2);
 });
+
+it('Assessments retains its contextual Course Path return and local type buttons without sibling navigation',async()=>{
+    await mount(`/courses/${c}/assessments`);
+    expect(document.querySelector('nav[aria-label="Course sections"]')).toBeNull();
+    expect(document.querySelector(`header a[href="/courses/${c}/learn"]`)).not.toBeNull();
+    expect(button('Quizzes').getAttribute('aria-pressed')).toBe('false');
+    expect(button('Assignments').getAttribute('aria-pressed')).toBe('true');
+});

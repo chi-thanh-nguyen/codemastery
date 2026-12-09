@@ -4,14 +4,14 @@ import { createTestActHarness } from '../../../../shared/utils/testActHarness';
 import type { TestActScope } from '../../../../shared/utils/testActHarness';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { MemoryRouter, useNavigate } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '../../../../app/providers/AuthProvider';
 import type { AuthContextValue } from '../../../../app/providers/AuthProvider';
 import { LiveLessonQaPage } from './LessonQaPage';
 import { CourseEditorContext } from '../hooks/useCourseEditor';
 import type { SharedCourseContextState } from '../hooks/useCourseEditor';
-import { useCourseDialogFocus } from './CourseEditorPage';
+import { CourseEditorFrame, CourseEditorShell, useCourseDialogFocus } from './CourseEditorPage';
 import { AppRouter } from '../../../../routes';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import * as api from '../api/instructorCourseApi';
@@ -43,6 +43,7 @@ function field(label: string, scope: ParentNode = document) { const node = [...s
 async function type(label: string, value: string, scope: ParentNode = document) { const el = field(label, scope); await act(async () => { Object.getOwnPropertyDescriptor(el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value')!.set!.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }); }
 function HistoryProbe() { const navigate = useNavigate(); return <><button onClick={() => navigate(-1)}>Native back probe</button><button onClick={() => navigate(1)}>Native forward probe</button></>; }
 async function mount(path = `/teach/courses/${c}/lessons/${l}`) { await act(async () => root.render(<MemoryRouter initialEntries={[`/teach/courses/${c}`, path]}><HistoryProbe /><AuthContext.Provider value={auth}><AppRouter /></AuthContext.Provider></MemoryRouter>)); await flush(); }
+function PathProbe() { return <output data-path-probe>{useLocation().pathname}</output>; }
 const text = () => document.body.textContent ?? '';
 beforeEach(context => {
     admitTestScope();
@@ -59,6 +60,33 @@ beforeEach(context => {
 afterEach(() => finishTestScope(async () => {
     await reactAct(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();
 }));
+it.each(['skills', 'assessments', 'learners', 'qa', 'settings'].flatMap(section =>
+    [`${section}/`, section.toUpperCase(), `${section.toUpperCase()}/`, `%${section.charCodeAt(0).toString(16)}${section.slice(1)}`].map(alias => ({ section, alias }))
+))('keeps the current Course editor section and Content destination correct for $alias', async ({ section, alias }) => {
+    const sections = [
+        ['skills', 'Skills'], ['assessments', 'Assessments'], ['learners', 'Learners'], ['qa', 'Q&A'], ['settings', 'Settings'],
+    ];
+    const base = `/teach/courses/${c}`, path = `${base}/${alias}`;
+    await act(async () => root.render(<MemoryRouter initialEntries={[path]}><AuthContext.Provider value={auth}>
+        <PathProbe /><Routes><Route path="/teach/courses/:courseId" element={<CourseEditorShell />}>
+            <Route element={<CourseEditorFrame />}><Route index element={<p>Content section fixture</p>} />
+                {sections.map(([value, label]) => <Route key={value} path={value} element={<p>{label} section fixture</p>} />)}
+            </Route>
+        </Route></Routes>
+    </AuthContext.Provider></MemoryRouter>));
+    await flush();
+    const nav = host.querySelector('nav[aria-label="Course editor sections"]')!;
+    expect([...nav.querySelectorAll('a')].map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+        ['Content', base], ...sections.map(([value, label]) => [label, `${base}/${value}`]),
+    ]);
+    const current = nav.querySelector<HTMLAnchorElement>('a[aria-current="page"]')!;
+    expect(current.textContent).toBe(sections.find(([value]) => value === section)![1]);
+    await act(async () => current.click()); await flush();
+    expect(host.querySelector('[data-path-probe]')?.textContent).toBe(path);
+    await click('Content');
+    expect(host.querySelector('[data-path-probe]')?.textContent).toBe(base);
+    expect(host.textContent).toContain('Content section fixture');
+});
 it('quarantines unresolved act work before another test can create a root', async () => {
     const actual = testActScope, controller = new AbortController();
     const ending: TestActScope = { signal: controller.signal, closed: false, pending: new Set(), timers: new Set() };
@@ -491,7 +519,7 @@ describe('FE14-IR-01 sent work outlives the initiating child', () => {
         expect(button('Edit').disabled).toBe(true); expect(button('Add chapter').disabled).toBe(true);
         expect(api.getOwnedCourse).toHaveBeenCalledTimes(1);
         await act(async () => settle(structuredClone(lesson()))); await flush();
-        expect(button('Edit').disabled).toBe(false);
+        expect(button('Edit').getAttribute('href')).toBe(`/teach/courses/${c}/lessons/${l}`);
         await click('Edit'); expect(field('Lesson title').value).toBe('Server committed title');
         vi.mocked(api.updateCourseLesson).mockImplementation(async (_, __, write) => { Object.assign(lesson(), write); return structuredClone(lesson()); });
         await type('Content (Markdown)', 'Later content only'); await click('Save changes');
@@ -541,7 +569,8 @@ it('FE13 S18c deep link uses the shared Course tree, preserves Skills and regist
     expect(document.querySelector('h1')?.textContent).toBe('Course'); expect(text()).toContain('Questions');
     expect(document.querySelector('[role="combobox"]')?.textContent).toContain('Lesson (hidden)');
     expect(api.getOwnedCourse).toHaveBeenCalledTimes(1); expect(graph.getOwnedSkillGraph).toHaveBeenCalledTimes(1);
-    expect(button('Q&A').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Q&A').getAttribute('aria-current')).toBe('page');
+    expect(button('Q&A').getAttribute('href')).toBe(`/teach/courses/${c}/qa`);
     await click('Content'); await click('Q&A'); expect(api.getOwnedCourse).toHaveBeenCalledTimes(1);
     expect(button('Skills')).toBeTruthy(); expect(button('Assessments')).toBeTruthy(); expect(button('Settings')).toBeTruthy();
 });

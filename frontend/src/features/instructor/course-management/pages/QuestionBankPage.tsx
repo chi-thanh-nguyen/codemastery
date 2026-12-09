@@ -1,3 +1,4 @@
+import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
 import { gradingPath } from '../../grading/hooks/useSubmissions';
 import { exactDeadlineUtc, parseAssignmentDeadline } from '../api/assessmentAuthoringApi';
 import { isDestinationLive } from '../../../../routes/routePaths';
@@ -15,10 +16,11 @@ import { formatDate } from '../../../../shared/utils/format';
 import { QuestionEditorSheet, QuestionForm, difficultyLabel, emptyQuestionDraft, questionKindLabel, useSkillLookup } from '../components/QuestionForm';
 import type { SkillSource } from '../components/QuestionForm';
 import type { QuestionDraft, SkillOption } from '../types/courseManagementTypes';
-import type { B3Question, B3QuizOwned, B5OwnedAssignment, QuizKind } from '../api/assessmentAuthoringApi';
+import type { B3Page, B3Question, B3QuizOwned, B5OwnedAssignment, QuizKind } from '../api/assessmentAuthoringApi';
 import type { OwnedCourse } from '../api/instructorCourseApi';
 import { useQuestionBank } from '../hooks/useQuestionBank';
 import { failureStatus, useOwnedAssignments, useOwnedQuizzes } from '../hooks/useAssessmentEditor';
+import type { OwnerRead } from '../hooks/useAssessmentEditor';
 import { useCourseEditorContext } from '../hooks/useCourseEditor';
 
 /*
@@ -162,9 +164,9 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
     const [params, setParams] = useSearchParams();
     const view = assessmentsViewFrom(params.get('view'));
     const location = useLocation(), navigate = useNavigate();
-    // Each view opens on its first page: a view change resets the page during render, before any read.
-    const [paging, setPaging] = useState<{ view: AssessmentsView; page: number }>({ view, page: 0 });
-    if (paging.view !== view) setPaging({ view, page: 0 });
+    // Each view opens on its first page; derive that page before any read, then retain it for this entry.
+    const [paging, setPaging] = useEntryState<{ view: AssessmentsView; page: number }>('authoring-assessments.paging', { view, page: 0 });
+    useEffect(() => { if (paging.view !== view) setPaging({ view, page: 0 }); }, [view, paging.view, setPaging]);
     const page = paging.view === view ? paging.page : 0;
     const setView = (next: AssessmentsView) => setParams((current) => {
         const updated = new URLSearchParams(current);
@@ -219,6 +221,15 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
     </Box>;
 }
 
+/** Reconcile only this owner's completed read; retain loading until the valid page arrives. */
+function useReconcilePage({ data, error, loading }: OwnerRead<B3Page<unknown>>, page: number, onPage: (page: number) => void) {
+    const correcting = !!data && !error && data.page === page && page > 0 && page >= data.totalPages;
+    useEffect(() => {
+        if (correcting && !loading) onPage(Math.max(0, data.totalPages - 1));
+    }, [correcting, loading, data, onPage]);
+    return correcting;
+}
+
 function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice, onRefused }: { courseId: string; page: number; createRequest: number; onPage: (page: number) => void; skills: SkillSource;
     onNotice: (notice: string | null) => void; onRefused: (status: number | undefined) => void }) {
     const refreshSkillsIfStale = useCourseEditorContext()?.refreshSkillsIfStale;
@@ -228,14 +239,7 @@ function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice
     const { data, error } = bank, { ensure } = lookup;
     useEffect(() => { if (data) ensure(data.content.map((question) => question.skillId)); }, [data, ensure]);
     useEffect(() => { if (courseRefused(error)) onRefused(failureStatus(error)); }, [error, onRefused]);
-    // U4: a deletion can leave the current page past the last one (the server answers an empty page with the
-    // remaining total). Move to the last page the server reports, once per such answer; at page 0 an empty answer is
-    // the real empty state. Only a current, successful read of this page counts, so a stale copy, a failed re-read or
-    // a page the user has just left never moves the view, and each step strictly lowers the page.
-    useEffect(() => {
-        if (!data || error || data.page !== page || page === 0) return;
-        if (data.content.length === 0 && data.totalElements > 0 && data.page >= data.totalPages) onPage(Math.max(0, data.totalPages - 1));
-    }, [data, error, page, onPage]);
+    const correcting = useReconcilePage(bank, page, onPage);
     const open = useCallback((question: B3Question | null) => {
         refreshSkillsIfStale?.();
         onNotice(null);
@@ -249,7 +253,7 @@ function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice
         {skills.status === 'error' && <Alert severity="error" action={<Button size="small" variant="text" onClick={skills.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert>}
         {bank.error && !courseRefused(bank.error)
             ? <ErrorView title="Questions couldn't be loaded." message={errorMessage(bank.error)} onRetry={bank.reload} />
-            : <DataTable label="Questions" loading={!data} rows={data?.content ?? []} getRowId={(question) => question.id}
+            : <DataTable label="Questions" loading={!data || correcting} rows={data?.content ?? []} getRowId={(question) => question.id}
                 empty={<EmptyView icon="quiz" title="No questions yet" message="Each question is tagged with a skill and a difficulty."
                     action={noSkillsYet ? <Button component={Link} to={skillsPath(courseId)} variant="outlined">Go to Skills</Button> : undefined} />}
                 columns={[
@@ -260,7 +264,7 @@ function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice
                     { key: 'difficulty', header: 'Difficulty', render: (question) => <StatusPill size="tag" tone="neutral">{difficultyLabel[question.difficulty]}</StatusPill> },
                 ]}
                 actions={(question) => <CircleAction label={`Edit question: ${excerpt(question.prompt)}`} icon="edit" variant="fill" onClick={() => open(question)} />}
-                footer={data && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="questions" nounOne="question" />} />}
+                footer={data && !correcting && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="questions" nounOne="question" />} />}
         {editing && <QuestionEditorSheet key={editing.key} courseId={courseId} question={editing.question} skills={skills} ensureSkills={ensure}
             skillsHref={skillsPath(courseId)}
             onClose={() => setEditing(null)}
@@ -273,18 +277,19 @@ function QuizzesView({ courseId, page, onPage, onRefused }: { courseId: string; 
     const { error } = quizzes;
     useEffect(() => { if (courseRefused(error)) onRefused(failureStatus(error)); }, [error, onRefused]);
     const data = quizzes.data;
+    const correcting = useReconcilePage(quizzes, page, onPage);
     if (quizzes.error && !courseRefused(quizzes.error)) return <ErrorView title="Quizzes couldn't be loaded." message={errorMessage(quizzes.error)} onRetry={quizzes.reload} />;
-    return <DataTable label="Quizzes" loading={!data} rows={data?.content ?? []} getRowId={(quiz) => quiz.id}
+    return <DataTable label="Quizzes" loading={!data || correcting} rows={data?.content ?? []} getRowId={(quiz) => quiz.id}
         empty={<EmptyView icon="list" title="No quizzes yet" message="Build a quiz from questions in the question bank." />}
         columns={[
-            { key: 'title', header: 'Title', primary: true, render: (quiz: B3QuizOwned) => <Typography component={Link} to={quizPath(courseId, quiz.id)} sx={{ fontWeight: 600, color: 'inherit' }}>{quiz.title}</Typography> },
+            { key: 'title', header: 'Title', primary: true, render: (quiz: B3QuizOwned) => <Typography component="span" sx={{ fontWeight: 600, color: 'inherit' }}>{quiz.title}</Typography> },
             { key: 'kind', header: 'Kind', render: (quiz) => <StatusPill size="tag" tone="neutral">{quizKindLabel[quiz.kind]}</StatusPill> },
             { key: 'questions', header: 'Questions', render: (quiz) => <span className="cm-tabular">{quiz.questionCount}</span> },
             { key: 'time', header: 'Time limit', render: (quiz) => <span className="cm-tabular">{formatTimeLimit(quiz.timeLimitSeconds)}</span> },
             { key: 'publication', header: 'Publication', render: (quiz) => <PublicationPill published={quiz.published} /> },
         ]}
         actions={(quiz) => <Button component={Link} to={quizPath(courseId, quiz.id)} variant="outlined" size="small" aria-label={`Open quiz: ${quiz.title}`}>Open</Button>}
-        footer={data && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="quizzes" nounOne="quiz" />} />;
+        footer={data && !correcting && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="quizzes" nounOne="quiz" />} />;
 }
 
 function AssignmentsView({ courseId, page, onPage, courseContext, onRefused }: {
@@ -297,6 +302,7 @@ function AssignmentsView({ courseId, page, onPage, courseContext, onRefused }: {
     const assignments = useOwnedAssignments(courseId, page);
     const lessonLookup = useLessonLookup(courseContext);
     const { data, error } = assignments;
+    const correcting = useReconcilePage(assignments, page, onPage);
     const { ensure } = lessonLookup;
     useEffect(() => { if (data) ensure(data.content.map((item) => item.lessonId)); }, [data, ensure]);
     useEffect(() => { if (courseRefused(error)) onRefused(failureStatus(error)); }, [error, onRefused]);
@@ -305,14 +311,14 @@ function AssignmentsView({ courseId, page, onPage, courseContext, onRefused }: {
         return <ErrorView title="Assignments couldn't be loaded." message={errorMessage(assignments.error)} onRetry={assignments.reload} />;
     }
 
-    return <DataTable label="Assignments" loading={!data} rows={data?.content ?? []} getRowId={(item) => item.id}
+    return <DataTable label="Assignments" loading={!data || correcting} rows={data?.content ?? []} getRowId={(item) => item.id}
         empty={<EmptyView icon="assignment" title="No assignments yet" message="Create an assignment with instructions and a deadline." />}
         columns={[
             {
                 key: 'title',
                 header: 'Title',
                 primary: true,
-                render: (assignment: B5OwnedAssignment) => <Typography component={Link} to={assignmentPath(courseId, assignment.id)} sx={{ fontWeight: 600, color: 'inherit' }}>{assignment.title}</Typography>,
+                render: (assignment: B5OwnedAssignment) => <Typography component="span" sx={{ fontWeight: 600, color: 'inherit' }}>{assignment.title}</Typography>,
             },
             {
                 key: 'deadline',
@@ -347,7 +353,7 @@ function AssignmentsView({ courseId, page, onPage, courseContext, onRefused }: {
             },
         ]}
         actions={(assignment) => <><Button component={Link} to={assignmentPath(courseId, assignment.id)} variant="outlined" size="small" aria-label={`Open assignment: ${assignment.title}`}>Open</Button>{assignment.submissionCount > 0 && isDestinationLive('/teach/grading', 'Instructor') && <Button component={Link} to={gradingPath(courseId, assignment.id)} variant="outlined" size="small" aria-label={`Grade: ${assignment.title}`}>Grade</Button>}</>}
-        footer={data && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="assignments" nounOne="assignment" />} />;
+        footer={data && !correcting && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="assignments" nounOne="assignment" />} />;
 }
 
 /** F14 network and server wording; other refusals keep the safe client message. */

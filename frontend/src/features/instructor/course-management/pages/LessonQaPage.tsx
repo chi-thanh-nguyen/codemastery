@@ -44,7 +44,7 @@ export function LessonQaPage({ lessons, selectedId, onSelect, discussion }: Less
             }}
         >
             <Box
-                component="nav"
+                role="group"
                 aria-label="Lessons with questions"
                 sx={{ bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px`, p: 1 }}
             >
@@ -53,7 +53,7 @@ export function LessonQaPage({ lessons, selectedId, onSelect, discussion }: Less
                         <Box component="li" key={lesson.id}>
                             <ButtonBase
                                 onClick={() => onSelect(lesson.id)}
-                                aria-current={lesson.id === selectedId ? 'page' : undefined}
+                                aria-pressed={lesson.id === selectedId}
                                 sx={{
                                     width: '100%',
                                     justifyContent: 'space-between',

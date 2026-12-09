@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Box, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
+import { Box, Button, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
+import { isPlainClick } from './SidebarNav';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
 import { control, focusRing, interactionTransition, radius, roles, shadow } from '../../app/theme/theme';
@@ -27,8 +28,8 @@ function exposeSegment(track: HTMLElement, button: Element | null) {
     else if (target.right + 4 > viewport.right) track.scrollLeft += Math.ceil(target.right + 4 - viewport.right);
 }
 
-/** Pill segmented control: single-select toggle group with aria-pressed items (DESIGN.md › Tabs and segmented filters). */
-export function SegmentedControl<T extends string>({ label, value, options, onChange, fullWidth, controls }: SegmentedControlProps<T>) {
+/** Reflow reveals selection; keyboard focus takes priority without moving pointer targets. */
+function useSelectionTrack(value: string, selected: string) {
     const track = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
         const element = track.current;
@@ -36,7 +37,7 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
         const reveal = () => {
             const focused = element.ownerDocument.activeElement;
             const keyboardTarget = focused?.parentElement === element && focused.matches(':focus-visible') ? focused : null;
-            exposeSegment(element, keyboardTarget ?? element.querySelector('[aria-pressed="true"]'));
+            exposeSegment(element, keyboardTarget ?? element.querySelector(selected));
         };
         // Direct links and reflow must expose the selected destination. This runs
         // after commit, so pointer-down cannot move a target before its click.
@@ -44,7 +45,31 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal);
         observer?.observe(element);
         return () => observer?.disconnect();
-    }, [value]);
+    }, [value, selected]);
+    return track;
+}
+
+/** Outlined page destinations; the owner retains its router and unsaved-edit guard. */
+export function RouteNavigation<T extends string>({ label, value, options, onChange }: {
+    label: string; value?: T; options: (SegmentOption<T> & { href: string })[]; onChange: (value: T) => void;
+}) {
+    return <Box component="nav" aria-label={label}
+        sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>
+        {options.map(option => <Button key={option.value} component="a" href={option.href} variant="outlined"
+            aria-current={option.value === value ? 'page' : undefined}
+            startIcon={option.icon && <PresentationIcon name={option.icon} />}
+            onClick={event => { if (!isPlainClick(event)) return; event.preventDefault(); if (option.value !== value) onChange(option.value); }}
+            sx={{ maxWidth: '100%', whiteSpace: 'normal',
+                '&[aria-current="page"]': { borderColor: roles.text.primary, textDecoration: 'underline', textUnderlineOffset: '3px' },
+                '@media (forced-colors: active)': { '&[aria-current="page"]': { borderColor: 'CanvasText' } } }}>
+            {option.label}
+        </Button>)}
+    </Box>;
+}
+
+/** Pill segmented control: single-select toggle group with aria-pressed items (DESIGN.md › Tabs and segmented filters). */
+export function SegmentedControl<T extends string>({ label, value, options, onChange, fullWidth, controls }: SegmentedControlProps<T>) {
+    const track = useSelectionTrack(value, '[aria-pressed="true"]');
     return <ToggleButtonGroup ref={track} exclusive value={value} aria-label={label} onChange={(_, next: T | null) => { if (next !== null) onChange(next); }}
         onFocusCapture={(event) => {
             // Pointer focus must not move the target between pointer-down and click.

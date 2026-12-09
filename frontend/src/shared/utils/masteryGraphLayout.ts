@@ -59,6 +59,86 @@ export function graphExtent(positions: Map<string, LayoutPosition>): { width: nu
     return { width: layers * NODE_WIDTH + (layers - 1) * COLUMN_GAP, height: rows * NODE_HEIGHT + (rows - 1) * ROW_GAP };
 }
 
+type Point = { x: number; y: number };
+interface StrokePart { from: Point; to: Point; control?: Point; offset: number; length: number }
+const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
+const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+/** Subdivision bounds the arc-length error to subpixel precision; geometry is never changed. */
+function quadraticLength(a: Point, control: Point, b: Point, depth = 0): number {
+    const chord = distance(a, b), polygon = distance(a, control) + distance(control, b);
+    if (polygon - chord < .001 || depth === 12) return (chord + polygon) / 2;
+    const left = midpoint(a, control), right = midpoint(control, b), center = midpoint(left, right);
+    return quadraticLength(a, left, center, depth + 1) + quadraticLength(center, right, b, depth + 1);
+}
+
+/** Only the M/L/Q commands emitted by the installed React Flow smoothstep generator. */
+function strokeParts(path: string): StrokePart[] {
+    const parts: StrokePart[] = [];
+    let from: Point = { x: 0, y: 0 }, offset = 0;
+    for (const match of path.matchAll(/([MLQ])([^MLQ]*)/g)) {
+        const values = match[2].match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi)!.map(Number);
+        const to = { x: values.at(-2)!, y: values.at(-1)! };
+        if (match[1] !== 'M') {
+            const control = match[1] === 'Q' ? { x: values[0], y: values[1] } : undefined;
+            const length = control ? quadraticLength(from, control, to) : distance(from, to);
+            if (length > 0) parts.push({ from, to, control, length, offset });
+            offset += length;
+        }
+        from = to;
+    }
+    return parts;
+}
+
+// WebKit's measured handles can differ by a few ten-thousandths of a canvas
+// pixel. Compare coincidence at subpixel precision without moving any route.
+const pointKey = (point: Point) => `${point.x.toFixed(3)},${point.y.toFixed(3)}`;
+// Unordered endpoint identity keeps its original, locale-independent code-unit ordering.
+const curveKey = (part: StrokePart) => [pointKey(part.from), pointKey(part.to)].sort((a, b) => a < b ? -1 : a > b ? 1 : 0).join(':') + ':' + pointKey(part.control!);
+
+/**
+ * A highlighted relationship owns coincident paint. Remove only those portions of
+ * an inactive stroke, keeping the original smoothstep route and dash phase. No
+ * stacking, mask, port changes or rerouting is involved. Unselected maps are untouched.
+ */
+export function inactiveEdgeStrokes(path: string, highlightedPaths: readonly string[]): { path: string; offset: number }[] {
+    if (!highlightedPaths.length) return [{ path, offset: 0 }];
+    const highlighted = highlightedPaths.flatMap(strokeParts), curves = new Set(highlighted.filter(part => part.control).map(curveKey));
+    const result: { path: string; offset: number }[] = [];
+    let removed = false;
+    for (const part of strokeParts(path)) {
+        if (part.control) {
+            if (curves.has(curveKey(part))) { removed = true; continue; }
+            result.push({ path: `M${part.from.x} ${part.from.y}Q${part.control.x} ${part.control.y} ${part.to.x} ${part.to.y}`, offset: part.offset });
+            continue;
+        }
+        const dx = part.to.x - part.from.x, dy = part.to.y - part.from.y, squared = part.length ** 2;
+        const project = (point: Point) => ((point.x - part.from.x) * dx + (point.y - part.from.y) * dy) / squared;
+        const collinear = (point: Point) => Math.abs((point.x - part.from.x) * dy - (point.y - part.from.y) * dx) / part.length < .001;
+        const cuts = highlighted.filter(other => !other.control && collinear(other.from) && collinear(other.to)).map(other => {
+            const a = project(other.from), b = project(other.to);
+            return { start: Math.max(0, Math.min(a, b)), end: Math.min(1, Math.max(a, b)) };
+        }).filter(cut => cut.end > cut.start).sort((a, b) => a.start - b.start);
+        const append = (start: number, end: number) => {
+            result.push({ path: `M${part.from.x + dx * start} ${part.from.y + dy * start}L${part.from.x + dx * end} ${part.from.y + dy * end}`, offset: part.offset + part.length * start });
+        };
+        let cursor = 0;
+        for (const cut of cuts) { removed = true; if (cut.start > cursor) append(cursor, cut.start); cursor = Math.max(cursor, cut.end); }
+        if (cursor < 1) append(cursor, 1);
+    }
+    return removed ? result : [{ path, offset: 0 }];
+}
+
+/** An arrow follows the paint owner of its terminal run, even across different targets. */
+export function edgeEndHasInactiveStroke(path: string, strokes: readonly { path: string; offset: number }[]): boolean {
+    const end = strokeParts(path).at(-1)?.to;
+    if (!end) return false;
+    return strokes.some(stroke => {
+        const last = strokeParts(stroke.path).at(-1);
+        return last !== undefined && last.length > .001 && distance(last.to, end) < .001;
+    });
+}
+
 /**
  * Initial viewport: fit the whole graph when it stays readable (zoom between
  * `minZoom` and 1); otherwise start at the beginning of the path at `minZoom`

@@ -368,6 +368,30 @@ first paint, resize and breakpoints, and reduced motion. It supports `--engine` 
 `--case <substring>`; like the other modes it is presentation evidence, not backend,
 screen-reader or physical-device acceptance.
 
+`npm run test:browser -- --navigation --case 'PR359 navigation' --engine chromium,webkit`
+checks native sibling-route links separately from local segmented views, current
+location, exact destinations, 44 px targets, narrow-track focus, native modified
+activation and unchanged history/presentation restoration, across Light/Dark/System,
+320–1440 px and enlarged text. Instructor cases retain
+unsaved-edit confirmation; contextual returns remain a separate operation.
+`fe14Authoring.test.tsx` also checks that direct-entry aliases accepted by the
+router select the correct Course editor section, keep Content reachable and
+retain all six canonical native destinations.
+
+Authoring pagination regressions in `assessmentAuthoring.test.tsx` restore each
+Questions, Quizzes and Assignments entry against fresh page envelopes. Cover valid
+pages, a removed final-page record, several removed pages, zero remaining records,
+course/session changes and aborted late responses. An out-of-range success reads
+the last valid page once, keeps loading until that read settles and never flashes
+a false empty state; a failed correction requires explicit retry.
+Attempt history's held-read regressions in `quiz.test.tsx` likewise require loading
+through a page correction, including zero remaining records; the superseded
+read's completion must not announce an empty history.
+
+`npm run test:browser -- --fe22-targeted --case 'segmented shared caller' --engine chromium,webkit`
+exercises FE21 filters, FE22 filters and horizontal ViewRail as local button
+controls, including exclusive keyboard selection, exact read counts and targets.
+
 `--layout` runs only the DESIGN.md width-policy geometry checks (Lesson reader and
 stacked aside, stacked row height, Form columns, landing section edges) on preview
 screens and controlled production routes. Production Lesson checks cover long-code
@@ -723,6 +747,49 @@ container. It verifies that database identity before its whole-ledger quota rese
 other classes keep their original database. Teardown settles every registration
 worker after prior queued tasks, or quarantines and proves termination before any
 fixture deletion, including when mailbox waiting fails.
+
+PR #359 verification regressions retain those isolation boundaries. Exercise
+unknown, foreign, expired, exhausted and wrong proofs without allocating arbitrary
+counter rows or spending another challenge’s allowance. Compare public request,
+resend, invalid-proof and login responses across synthetic account populations;
+hold recovery work in a test-owned queue before any delivery. Bounded timing
+samples are diagnostics without pass/fail latency thresholds: interleave cases,
+exclude fixture setup, retain generic responses and report environment limits.
+They do not establish production exploitability or constant latency.
+
+From `frontend/`, `npm run test:browser -- --pr344 --case PR359 --engine chromium,webkit`
+selects the focused verification-field, Guidance, inbox and Theme regressions in
+the existing harness. Check native value/selection and explicit submission,
+retained OTP on resend, three themes, narrow widths/enlarged text, header event
+times, unchanged resource titles, neutral unread hierarchy and popup geometry
+during actual scroll events. The existing `--case 'PR343 aside'` scenarios cover
+bounded scrolling and history restoration. Inspect captures as well as geometry;
+WebKit is not direct Safari, OS AutoFill, assistive-technology or device acceptance.
+The CT19 L-N3/L-N4 notification journeys require the persisted event-derived row,
+its accessible Unread heading, visible unread dot and explicit Mark as read action;
+they do not require a separate visible Unread pill.
+
+`npm run test:browser -- --pr344 --case 'PR359 Selected skill' --engine chromium,webkit`
+checks the shared Graph/List panel at 320–1440 px in all three themes: native
+relationship disclosure/navigation, preserved evidence, full Lesson/status groups,
+wrapping, alignment, spacing and keyboard focus without extra API requests.
+The real-backend FE12 journey opens Skill connections before measuring and
+following its controls, retaining computed CSS and rendered 44 px checks. CT35
+A-1/A-3 verify each related Lesson's exact title, native destination and complete
+accessible name, including its own progress and recommendation tags.
+After a cold Mastery Map entry, FE12 follows the canonical contextual return to
+Course Path, its outlined Assessments link and the Quizzes segmented view before
+opening the exact practice Quiz. Both transitions must retain the same document;
+Mastery Map and Assessments must not regain Course-section sibling groups (D33-1).
+
+`npm run test:browser -- --theme --case 'Theme menu:' --engine chromium,webkit`
+selects the shared Theme menu state checks: transparent 600-weight selection with
+a trailing check, neutral hover/focus, keyboard outline and trigger-focus restoration.
+Case selection precedes each scenario's browser setup; excluded scenarios perform
+no context creation, navigation or capture. Runtime and console-error checks still
+apply to every executed page, and an unmatched filter fails the run.
+Omit `--case` to exercise the complete shared Theme matrix, including persistence,
+live System changes, compact controls, popup placement and forced colours.
 
 `infrastructure/testing/auth-email/` supplies a lifecycle-owned SMTP sink that
 requires STARTTLS and AUTH, with per-run synthetic credentials and certificates.

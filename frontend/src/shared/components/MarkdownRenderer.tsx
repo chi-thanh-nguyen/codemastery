@@ -94,5 +94,5 @@ export function MarkdownRenderer({ markdown, proseMeasure = 'standard' }: { mark
             default: return null;
         }
     };
-    return <Box data-markdown={proseMeasure} sx={{ overflowWrap: 'anywhere', minWidth: 0, color: 'text.primary', fontSize: '1.0625rem', lineHeight: 1.7, '& p, & ul, & ol, & blockquote': { maxWidth: measure }, '& p': { lineHeight: 1.7 }, '& blockquote': { ml: 2, mr: 0, p: 2, bgcolor: roles.bg.fill, borderRadius: `${radius.sm}px` } }}>{render(tree)}</Box>;
+    return <Box data-markdown={proseMeasure} sx={{ overflowWrap: 'anywhere', minWidth: 0, color: 'text.primary', fontSize: '1.0625rem', lineHeight: 1.7, '& p, & ul, & ol, & blockquote': { maxWidth: measure }, '& p': { lineHeight: 1.7 }, '& blockquote': { ml: 2, mr: 0, p: 2, bgcolor: roles.bg.fill, borderRadius: `${radius.sm}px`, '--cm-link-foreground': roles.accent.linkOnTint } }}>{render(tree)}</Box>;
 }

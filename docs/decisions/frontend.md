@@ -1332,6 +1332,43 @@ offset when nested scrolling is temporarily disabled. No storage, navigation pro
 server-data cache or competing restoration system is added. The document, Lesson
 action bar and Course Outline retain their owners.
 
+### PR #359 consistency — CT16-UI-CONSISTENCY-2026-12-09-r1
+
+**DELEGATED_APPROVED** under the Leader’s explicit F01–F15 PR #359 instruction,
+including necessary task-scoped design, technical and structural refinements.
+[DESIGN D24-1–D24-6](../../DESIGN.md#design-decisions-of-r24-9-december-2026)
+owns the presentation rules. This narrowly refines CT16-AUTH-FEEDBACK r1’s
+registration feedback/resend/recovery presentation and CT16-CONTEXTUAL-SCROLL
+r1’s external viewport gutters. Native scrolling, history/session restoration,
+Guidance paging/cache/height ownership and independent resource ordering remain.
+
+One Auth-owned native OTP input supplies value, selection, caret, paste and
+supported AutoFill to six decorative positions; no extra credential store,
+dependency, endpoint or automatic submission is introduced. Public feedback stays
+operation/envelope-gated; only code-owned refusals clear on code editing.
+The Theme menu remains non-modal and body-portalled, using end alignment, fixed
+top/left coordinates and existing collision/flip handling. Focus/dismissal,
+theme persistence, header behavior and assessment state retain their owners.
+Shared foreground and Guidance/notification hierarchy changes preserve semantic
+backgrounds, Never-Alone cues, DTO fidelity, destinations and explicit read writes.
+No domain, API, security policy or route activation changes; independent acceptance,
+protected integration and deployment remain separate.
+
+### PR #359 supplementary consistency — CT16-UI-CONSISTENCY-2026-12-09-r2
+
+**DELEGATED_APPROVED** under the Leader's explicit F16–F26 continuation.
+[DESIGN D25-1–D25-7](../../DESIGN.md#design-decisions-of-r25-9-december-2026)
+owns the bounded presentation refinements. CT11 presentation r2 narrows its
+visible acknowledgement rule; other r1 contracts remain. CourseMark adds two
+locally attributed/permitted assets and conservative language resolution;
+it adds no metadata or per-course mapping. The auth-owned AutoFill paint
+preserves native controls and declares its platform limits. Alert baseline and
+dismiss styling remain shared; unrelated IconButtons retain their states.
+No backend, public API, schema, dependency, architecture, route activation,
+credential storage, mutation replay or security-policy change. F01–F15 state,
+cancellation/focus, recovery, contextual-scroll and Theme-positioning ownership,
+independent acceptance, protected integration and release remain unchanged.
+
 ### S25 refinement and public illustration — 7 December 2026
 
 The Leader’s PR #343 delegation and follow-ups authorize DESIGN D21-4. All six
@@ -2693,6 +2730,28 @@ or unmount cancels it and removes observation/listeners. Initial restoration can
 provide that navigation's first session; ordinary updates never create another
 intent. There is no repeating focus timer. Activation, Profile return, backend
 admission and no-mutation-replay rules are unchanged.
+
+## PR #359 navigation semantics — 9 December 2026
+
+The Leader's explicit application-wide navigation audit/remediation instruction
+authorizes the bounded presentation/consumer clarification in DESIGN r32 D32-1.
+The Leader's “Application-wide Navigation Design Reconciliation and UX/UI
+Consistency Audit (PR #359)” instruction of 10 December 2026 authorizes
+[DESIGN r33 D33-1](../../DESIGN.md#design-decisions-of-r33-10-december-2026), which
+supersedes only D32-1's shared pill-track treatment of page destinations and
+mandatory persistent Learner Course sibling navigation. DESIGN's owning
+[control rules](../../DESIGN.md#tabs-and-segmented-filters) specify presentation.
+
+Local view/filter/mode changes within one logical page retain segmented controls
+or the established local View Rail, including when they change a query or request
+data. Independent page destinations retain native hrefs and current-page semantics
+where applicable. Course Path is the Learner Course hub; Mastery Map and
+Assessments retain contextual returns without sibling groups. Instructor Course
+editor section access stays persistent. Production and preview retain their own
+destinations, ordinary in-app routing/unsaved-edit confirmation and native modified
+clicks. CT16-NAVIGATION r1 still owns contextual returns and entry restoration.
+No route registration, role policy, API, data router, durable state or protected
+acceptance is changed or inferred.
 
 ## Related references
 

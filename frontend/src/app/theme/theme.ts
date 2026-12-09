@@ -11,8 +11,8 @@ import codeVietnamese from './jetbrains-mono-vietnamese-wght.woff2';
 import brandLatin from './poppins-latin-800.woff2';
 
 /**
- * "The Lit Path" design tokens — DESIGN.md revision DESIGN-2026-12-06-r19 (Reader/prose width and Dark Modern code,
- * retaining identity avatars, layered guidance and bounded interaction feedback). Values are normative in the DESIGN.md frontmatter; this file is their single
+ * "The Lit Path" design tokens — DESIGN.md revision DESIGN-2026-12-09-r25 (semantic foreground hierarchy,
+ * shared feedback and restrained preference controls). Values are normative in the DESIGN.md frontmatter; this file is their single
  * frontend source. Visual reference studied (not copied): "E-learning Platform —
  * Learning Plan Dashboard" by Bogdan Nikitin for Nixtio (Dribbble shot 23956256).
  * No logo, artwork, avatar, copy or screen composition from it is reused.
@@ -89,7 +89,7 @@ export const roles = {
     data: {
         mastered: roleVar('data.mastered'), learning: roleVar('data.learning'), weak: roleVar('data.weak'), unknown: roleVar('data.unknown'),
     },
-    chrome: { raised: roleVar('chrome.raised'), hover: roleVar('chrome.hover'), muted: roleVar('chrome.muted') },
+    chrome: { raised: roleVar('chrome.raised'), hover: roleVar('chrome.hover') },
     brand: { courseMark: roleVar('brand.courseMark'), badge: roleVar('brand.badge') },
     identity: {
         blue: roleVar('identity.blue'), aqua: roleVar('identity.aqua'), green: roleVar('identity.green'),
@@ -198,7 +198,7 @@ export function applyThemeScheme(scheme: ThemeScheme) {
     nextFrame(() => nextFrame(() => root.classList.remove('cm-theme-transition')));
 }
 
-/** Semantic families. Text on a tint is always primary; `strong` is for glyphs and small text. */
+/** Family accents serve standalone encodings/validation; ordinary tinted content uses primary/strongSecondary. */
 export type Tone = 'neutral' | 'sky' | 'mint' | 'butter' | 'lilac' | 'rose';
 export const tones: Record<Tone, { tint: string; soft: string; strong: string; text: string }> = {
     neutral: roles.tone.neutral,
@@ -317,7 +317,7 @@ interface SemanticPalette {
     };
     tone: Record<Tone, Record<'tint' | 'soft' | 'strong' | 'text', string>>;
     data: Record<'mastered' | 'learning' | 'weak' | 'unknown', string>;
-    chrome: Record<'raised' | 'hover' | 'muted', string>;
+    chrome: Record<'raised' | 'hover', string>;
     brand: Record<'courseMark' | 'badge', string>;
     identity: Record<keyof typeof identityPalette, string>;
     selection: Record<'background' | 'text', string>;
@@ -451,7 +451,7 @@ const paletteFor = (scheme: ThemeScheme) => {
         } : {
             mastered: color.dataMastered, learning: color.dataLearning, weak: color.dataWeak, unknown: color.dataUnknown,
         },
-        chrome: { raised: color.chromeRaised, hover: color.chromeHover, muted: color.chromeMuted },
+        chrome: { raised: color.chromeRaised, hover: color.chromeHover },
         identity: identityPalette,
         // Brand glyphs and the notification count keep their existing meanings.
         brand: { courseMark: dark ? darkColor.brand300 : color.brand700, badge: color.brand600 },
@@ -621,7 +621,7 @@ export const appTheme = createTheme({
                         // Secondary: neutral outlined surface (white, line-200 border, ink-900 label).
                         { props: { variant: 'outlined' }, style: { ...control.secondary, paddingInline: 20 } },
                         // Tertiary: no fill, no border; Logo Blue label like a link, underline on hover.
-                        { props: { variant: 'text' }, style: { color: roles.accent.link, paddingInline: 12, '&:hover': { backgroundColor: 'transparent', color: roles.accent.linkHover, textDecoration: 'underline', textUnderlineOffset: 3 } } },
+                        { props: { variant: 'text' }, style: { color: `var(--cm-link-foreground, ${roles.accent.link})`, paddingInline: 12, '&:hover': { backgroundColor: 'transparent', color: roles.accent.linkHover, textDecoration: 'underline', textUnderlineOffset: 3 } } },
                         { props: { variant: 'text', color: 'inherit' }, style: { color: 'inherit' } },
                         { props: { variant: 'text', color: 'error' }, style: { color: roles.tone.rose.strong } },
                         { props: { variant: 'text' }, style: { '&.Mui-disabled': { backgroundColor: 'transparent' } } },
@@ -714,8 +714,8 @@ export const appTheme = createTheme({
         MuiTableRow: { styleOverrides: { root: {
             transition: interactionTransition, '&:last-child td': { borderBottom: 0 },
             '&.MuiTableRow-hover:hover': { backgroundColor: roles.bg.surface },
-            '@media (hover: hover) and (pointer: fine)': { '&.MuiTableRow-hover:hover': { backgroundColor: roles.bg.rowHover } },
-            '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: roles.bg.selected },
+            '@media (hover: hover) and (pointer: fine)': { '&.MuiTableRow-hover:hover': { backgroundColor: roles.bg.rowHover, '--cm-link-foreground': roles.accent.linkOnTint } },
+            '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: roles.bg.selected, '--cm-link-foreground': roles.accent.linkOnTint },
         } } },
         MuiTableSortLabel: { styleOverrides: { root: { transition: interactionTransition, '&.Mui-active': { color: roles.text.primary }, '&:focus-visible': focusRing }, icon: { opacity: 0.6 } } },
         MuiLinearProgress: { styleOverrides: { root: { height: 8, borderRadius: radius.pill, backgroundColor: roles.line.hairline }, bar: { borderRadius: radius.pill, backgroundColor: roles.accent.progress } } },
@@ -729,21 +729,33 @@ export const appTheme = createTheme({
             '@media (prefers-reduced-motion: reduce)': { animation: 'none', backgroundImage: 'none' },
         } } },
         MuiAlert: {
-            defaultProps: { variant: 'standard' },
+            defaultProps: { variant: 'standard', slotProps: { closeButton: { className: 'cm-alert-dismiss' } } },
             styleOverrides: {
-                root: { borderRadius: radius.md, padding: '12px 16px', fontSize: '0.9375rem', lineHeight: 1.5, color: roles.text.primary, alignItems: 'flex-start',
+                root: { borderRadius: radius.md, padding: '12px 16px', fontSize: '0.9375rem', lineHeight: 1.5, color: roles.text.primary, alignItems: 'baseline', flexWrap: 'wrap', rowGap: 8,
+                    '--cm-link-foreground': roles.accent.linkOnTint,
+                    '& .MuiAlert-icon': { color: 'inherit' },
+                    // Keep icon + message together; the built-in 44px dismissal stays on that row.
+                    // Reserve 20px icon + 12px gap + 44px target + 16px action padding - 4px overhang.
+                    '&:has(.cm-alert-dismiss) .MuiAlert-message': { flexBasis: 'min(14rem, calc(100% - 88px))' },
+                    // D25-7: only the built-in close slot is a transparent tertiary dismiss action.
+                    '& .MuiAlert-action .cm-alert-dismiss': { backgroundColor: 'transparent', color: 'inherit',
+                        '&:hover': { backgroundColor: 'transparent', color: roles.text.strongSecondary },
+                        '&:active': { backgroundColor: 'transparent', color: roles.text.primary },
+                        '&.Mui-disabled': { backgroundColor: 'transparent', color: roles.text.disabled } },
                     // Programmatic summary focus announces static feedback. Its actions keep their own rings.
                     '&[tabindex="-1"]:focus': { outline: 'none' },
                     variants: [
-                        { props: { severity: 'success' }, style: { backgroundColor: tones.mint.tint, '& .MuiAlert-icon': { color: tones.mint.strong } } },
-                        { props: { severity: 'warning' }, style: { backgroundColor: tones.butter.tint, '& .MuiAlert-icon': { color: tones.butter.strong } } },
-                        { props: { severity: 'error' }, style: { backgroundColor: tones.rose.tint, '& .MuiAlert-icon': { color: tones.rose.strong } } },
-                        // Information glyphs use the sky text step (brand-700 in light, brand-300 in dark), as before.
-                        { props: { severity: 'info' }, style: { backgroundColor: tones.sky.tint, '& .MuiAlert-icon': { color: tones.sky.text } } },
+                        { props: { severity: 'success' }, style: { backgroundColor: tones.mint.tint } },
+                        { props: { severity: 'warning' }, style: { backgroundColor: tones.butter.tint } },
+                        { props: { severity: 'error' }, style: { backgroundColor: tones.rose.tint } },
+                        { props: { severity: 'info' }, style: { backgroundColor: tones.sky.tint } },
                     ] },
-                icon: { padding: '2px 0', marginRight: 12, opacity: 1 },
-                message: { padding: '2px 0', overflowWrap: 'anywhere' },
-                action: { paddingTop: 0, marginRight: -4, alignItems: 'center' },
+                icon: { display: 'block', padding: '2px 0', marginRight: 12, opacity: 1, color: 'inherit',
+                    '& svg': { fontSize: 20, verticalAlign: 'middle' } },
+                message: { padding: '2px 0', overflowWrap: 'anywhere', minWidth: 0, flex: '1 1 min(14rem, calc(100% - 32px))' },
+                action: { display: 'block', paddingTop: 0, marginRight: -4, minWidth: 0, maxWidth: '100%',
+                    '& .MuiIconButton-root': { verticalAlign: 'middle' },
+                    '& .MuiButton-root': { maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' } },
             },
         },
         MuiAlertTitle: { styleOverrides: { root: { fontSize: '0.9375rem', fontWeight: 600, marginBottom: 2, marginTop: 0 } } },
@@ -776,7 +788,7 @@ export const appTheme = createTheme({
         MuiPaginationItem: { styleOverrides: { root: { transition: interactionTransition, minWidth: 44, height: 44, borderRadius: radius.pill, fontSize: '0.9375rem', fontWeight: 600, color: roles.text.primary,
             '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: control.primary, color: roles.control.primary.text } } } },
         MuiBreadcrumbs: { styleOverrides: { root: { fontSize: '0.8125rem', fontWeight: 500, color: roles.text.secondary }, separator: { marginInline: 6 } } },
-        MuiLink: { defaultProps: { underline: 'hover' }, styleOverrides: { root: { transition: interactionTransition, color: roles.accent.link, textUnderlineOffset: 3, '&:hover': { color: roles.accent.linkHover } } } },
+        MuiLink: { defaultProps: { underline: 'hover' }, styleOverrides: { root: { transition: interactionTransition, color: `var(--cm-link-foreground, ${roles.accent.link})`, textUnderlineOffset: 3, '&:hover': { color: roles.accent.linkHover } } } },
         MuiCheckbox: { styleOverrides: { root: { color: roles.line.strong, '&.Mui-checked': { color: roles.accent.link } } } },
         MuiRadio: { styleOverrides: { root: { color: roles.line.strong, '&.Mui-checked': { color: roles.accent.link } } } },
         MuiSwitch: { styleOverrides: { switchBase: { '&.Mui-checked': { color: roles.control.onChrome.background, '& + .MuiSwitch-track': { backgroundColor: roles.accent.link, opacity: 1 } } },

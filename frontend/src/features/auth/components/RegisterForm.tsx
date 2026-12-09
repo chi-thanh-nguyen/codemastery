@@ -6,6 +6,7 @@ import { authenticationFailure, canonicalDisplayName, canonicalEmail, checkPassw
 import { ApiError } from '../../../shared/types/apiTypes';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { PasswordField } from './PasswordField';
+import { VerificationCodeField } from './VerificationCodeField';
 import { clearCorrectedField, pendingSubmitProps, PendingStatus, useBlurRevalidation, useSubmissionFocus } from '../pages/ForgotPasswordPage';
 import { roles } from '../../../app/theme/theme';
 import { requestRegistrationEmail } from '../api/authApi';
@@ -24,8 +25,8 @@ export function PasswordChecklist({ password, id }: { password: string; id: stri
     </Box>;
 }
 
-export interface RegisterFormProps { onSuccess: () => void }
-export function RegisterForm({ onSuccess }: RegisterFormProps) {
+export interface RegisterFormProps { onSuccess: () => void; onVerificationChange?: (email: string | null) => void }
+export function RegisterForm({ onSuccess, onVerificationChange }: RegisterFormProps) {
     const auth = useAuth();
     const [displayName, setName] = useState(''), [email, setEmail] = useState(''), [password, setPassword] = useState('');
     const [confirmPassword, setConfirm] = useState(''), [loading, setLoading] = useState(false), [visible, setVisible] = useState(false);
@@ -34,6 +35,7 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
     const [requestingCode, setRequestingCode] = useState(false), [notice, setNotice] = useState<string | null>(null);
     const [retryAt, setRetryAt] = useState(0), [now, setNow] = useState(performance.now());
     const codeInput = useRef<HTMLInputElement>(null), keepCodeFocus = useRef(false);
+    useEffect(() => { onVerificationChange?.(challenge ? canonicalEmail(email) : null); }, [challenge, email, onVerificationChange]);
     useEffect(() => {
         if (!challenge) return;
         if (keepCodeFocus.current) codeInput.current?.focus();
@@ -62,12 +64,14 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
             if (!current()) return;
             keepCodeFocus.current = submissionFocus.finish();
             const active = document.activeElement;
-            if (keepCodeFocus.current && active instanceof HTMLInputElement && form.current?.contains(active)) active.blur();
-            setChallenge(response.challenge); setCode('');
+            if (!resend && keepCodeFocus.current && active instanceof HTMLInputElement && form.current?.contains(active)) active.blur();
+            setChallenge(response.challenge);
+            if (!resend) setCode('');
+            else setNotice("Request received. Delivery isn't confirmed. A new code may already have replaced this one. Incorrect codes count toward the attempt limit.");
             setRetryAt(performance.now() + response.retryAfterSeconds * 1000); setNow(performance.now());
-            if (keepCodeFocus.current) codeInput.current?.focus();
+            if (!resend && keepCodeFocus.current) codeInput.current?.focus();
         } catch (error) {
-            if (current()) { focusError.current = submissionFocus.finish(); setFailure(authenticationFailure(error, 'register')); }
+            if (current()) { focusError.current = submissionFocus.finish(); setFailure(authenticationFailure(error, resend ? 'registration-email-resends' : 'registration-email-requests')); }
         } finally { if (work.current === controller) { submissionFocus.finish(); if (alive.current) { work.current = null; setLoading(false); setRequestingCode(false); } } }
     };
     useEffect(() => { alive.current = true; return () => { alive.current = false; work.current?.abort(); }; }, []);
@@ -86,7 +90,16 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
         const input = field ? form.current?.elements.namedItem(field) : null;
         if (input instanceof HTMLElement) input.focus(); else summary.current?.focus();
     }, [failure]);
-    return <><Box component="form" ref={form} aria-label="Create account" aria-busy={loading} noValidate sx={{ display: 'grid', gap: 2.5 }} onSubmit={async (event) => {
+    const startAgain = () => {
+        setNotice(loading && !requestingCode ? 'Account creation may have finished. Try signing in before creating another account.' : null);
+        work.current?.abort(); work.current = null; submissionFocus.finish(); setChallenge(null); setCode('');
+        setPassword(''); setConfirm(''); setFailure(null); setLoading(false); setRequestingCode(false);
+    };
+    const feedback = <Box id="register-feedback">
+        {failure ? <Alert ref={summary} tabIndex={-1} severity="error">{failure.message}</Alert>
+            : notice ? <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{notice}</Typography> : null}
+    </Box>;
+    return <><Box component="form" ref={form} aria-label={challenge ? 'Verify your email' : 'Create account'} aria-busy={loading} noValidate sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }} onSubmit={async (event) => {
         event.preventDefault(); if (loading || work.current) return;
         setFailure(null);
         try {
@@ -121,23 +134,22 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
             setFailure(next);
         } finally { if (work.current === controller) { submissionFocus.finish(); if (alive.current) { work.current = null; setLoading(false); } } }
     }}>
-        {failure && <Alert ref={summary} tabIndex={-1} severity="error">{failure.message}</Alert>}
-        {notice && <Alert severity="info" role="status">{notice}</Alert>}
+        {!challenge && (failure || notice) && feedback}
         {challenge ? <>
-            <Alert severity="info" role="status">If registration is available, a verification code will be sent. Check your inbox.</Alert>
-            <Typography variant="body2">Enter the code in this browser. Codes expire after 10 minutes; the registration window ends after 30 minutes.</Typography>
-            <TextField id="register-code" name="code" label="Verification code" inputRef={codeInput}
-                autoComplete="one-time-code" required fullWidth value={code} onChange={event => setCode(event.target.value)}
-                slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]{6}', maxLength: 6 } }}
-                error={!!failure?.fields.code} helperText={failure?.fields.code ?? 'Six digits from your latest email.'} />
-            <Button type="button" disabled={loading || now < retryAt} onClick={() => void sendCode(true)}>
-                {now < retryAt ? `Resend code in ${Math.ceil((retryAt - now) / 1000)}s` : 'Resend code'}
-            </Button>
-            <Button type="button" onClick={() => {
-                setNotice(loading && !requestingCode ? 'Account creation may have finished. Try signing in before creating another account.' : null);
-                work.current?.abort(); work.current = null; submissionFocus.finish(); setChallenge(null); setCode('');
-                setPassword(''); setConfirm(''); setFailure(null); setLoading(false); setRequestingCode(false);
-            }}>Change details</Button>
+            <Box>
+                <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{canonicalEmail(email)}</Typography>
+                <Typography variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>If registration is available, a code will be sent. Use the latest code in this browser.</Typography>
+            </Box>
+            <VerificationCodeField value={code} inputRef={codeInput} error={!!failure?.fields.code} readOnly={loading && !requestingCode}
+                onChange={next => {
+                    if (next === code) return;
+                    setCode(next);
+                    setFailure(current => {
+                        if (!current?.fields.code) return current;
+                        const fields = { ...current.fields }; delete fields.code;
+                        return Object.keys(fields).length ? { ...current, fields } : null;
+                    });
+                }} />
         </> : <>
         <TextField id="register-displayName" name="displayName" label="Display name" autoComplete="name" required fullWidth slotProps={{ htmlInput: { readOnly: loading } }}
             value={displayName} onChange={(event) => setName(event.target.value)} onBlur={() => revalidate('displayName')} error={!!failure?.fields.displayName} helperText={failure?.fields.displayName ?? 'Shown to instructors and in your profile.'} />
@@ -154,9 +166,23 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
             value={confirmPassword} onChange={(event) => setConfirm(event.target.value)} onBlur={() => revalidate('confirmPassword')} error={!!failure?.fields.confirmPassword} helperText={failure?.fields.confirmPassword} />
         </>}
         <Button type="submit" variant="contained" fullWidth {...pendingSubmitProps(loading)} sx={{ mt: .5 }}>{challenge ? 'Verify and create account' : 'Send verification code'}</Button>
+        {challenge && <>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between', alignItems: 'center' }}>
+                <Button type="button" variant="text" {...pendingSubmitProps(loading || now < retryAt)}
+                    onClick={() => { if (!loading && now >= retryAt) void sendCode(true); }}>
+                    {now < retryAt ? `Resend code in ${Math.ceil((retryAt - now) / 1000)}s` : 'Resend code'}
+                </Button>
+                <Button type="button" onClick={startAgain}>Start again</Button>
+            </Box>
+            {(failure || notice) && feedback}
+            <Box sx={{ borderTop: `1px solid ${roles.line.hairline}`, pt: 2, display: 'grid', gap: 1 }}>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>No code? Check your email address and spam folder, or start again. Request limits still apply.</Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>Already registered? <TextLink component={Link} to="/login" sx={{ fontWeight: 600 }}>Sign in</TextLink> or <TextLink component={Link} to="/forgot-password" sx={{ fontWeight: 600 }}>reset your password</TextLink>.</Typography>
+            </Box>
+        </>}
         {loading && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <CircularProgress size={18} aria-labelledby="register-status" /><Typography id="register-status" variant="body2">{requestingCode ? 'Requesting your code…' : 'Verifying your code…'}</Typography>
         </Box>}
-        <Typography sx={{ color: 'text.secondary' }}>Already have an account? <TextLink component={Link} to="/login" sx={{ fontWeight: 600 }}>Sign in</TextLink></Typography>
+        {!challenge && <Typography sx={{ color: 'text.secondary' }}>Already have an account? <TextLink component={Link} to="/login" sx={{ fontWeight: 600 }}>Sign in</TextLink></Typography>}
     </Box><PendingStatus message={loading ? requestingCode ? 'Requesting your code…' : 'Verifying your code…' : undefined} /></>;
 }

@@ -10,7 +10,6 @@ import { listLearnerQuizzes } from '../api/quizApi';
 import type { B3QuizSummaryPage } from '../types/assessmentTypes';
 import { assignmentDeadline } from './AssignmentDetailPage';
 import { isDestinationLive } from '../../../routes/routePaths';
-import type { ReactNode } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
@@ -32,24 +31,23 @@ export interface CourseAssessmentsPageProps {
     filter: AssessmentFilter;
     onFilterChange: (filter: AssessmentFilter) => void;
     onOpen: (item: AssessmentItemView) => void;
-    sectionNav?: ReactNode;
+    itemHref?: (item: AssessmentItemView) => string;
     back?: Crumb;
 }
 
 const deadlineTone = { open: 'neutral', soon: 'butter', closed: 'rose' } as const;
 
 /** S10 Course assessments: published quizzes and assignments for enrolled learners (US-12). */
-export function CourseAssessmentsPage({ courseTitle, items, filter, onFilterChange, onOpen, sectionNav, back }: CourseAssessmentsPageProps) {
+export function CourseAssessmentsPage({ courseTitle, items, filter, onFilterChange, onOpen, itemHref, back }: CourseAssessmentsPageProps) {
     const rows = items.filter((item) => filter === 'all' || item.type === filter);
     return <Page>
         <PageHeader title="Assessments" subtitle={`${courseTitle} · Published quizzes and assignments.`} back={back} />
-        {sectionNav && <Box sx={{ mb: 4 }}>{sectionNav}</Box>}
         <Box sx={{ mb: 2 }}><SegmentedControl label="Assessment type" value={filter} onChange={onFilterChange}
             options={[{ value: 'all', label: 'All', count: items.length }, { value: 'quiz', label: 'Quizzes', count: items.filter((i) => i.type === 'quiz').length }, { value: 'assignment', label: 'Assignments', count: items.filter((i) => i.type === 'assignment').length }]} /></Box>
         <DataTable label="Assessments" rows={rows} getRowId={(item) => item.id}
             empty={<EmptyView icon="quiz" title="No assessments here yet" message="Published quizzes and assignments for this course will appear here." />}
             columns={[
-                { key: 'name', header: 'Name', primary: true, render: (item) => <Box component="a" href="#" onClick={(event) => { event.preventDefault(); onOpen(item); }} sx={{ color: 'text.primary', fontWeight: 600, '&:hover': { textDecoration: 'underline' } }}>{item.title}</Box> },
+                { key: 'name', header: 'Name', primary: true, render: (item) => <Typography sx={{ fontWeight: 600 }}>{item.title}</Typography> },
                 { key: 'type', header: 'Type', render: (item) => item.type === 'quiz' ? quizKindLabel[item.kind] : 'Assignment' },
                 { key: 'limit', header: 'Time limit or deadline', render: (item) => item.type === 'quiz' ? <span className="cm-tabular">{formatClock(item.timeLimitSeconds)}</span>
                     : <StatusPill size="tag" tone={deadlineTone[item.deadlineState]} icon="calendar">{item.deadlineState === 'closed' ? 'Closed' : item.deadlineLabel}</StatusPill> },
@@ -57,7 +55,7 @@ export function CourseAssessmentsPage({ courseTitle, items, filter, onFilterChan
                 { key: 'score', header: 'Last score or grade', align: 'right', render: (item) => { const value = item.type === 'quiz' ? item.lastScore : item.grade;
                     return <Typography component="span" className="cm-tabular" sx={{ fontWeight: 600 }}>{value === undefined || value === null ? '—' : item.type === 'quiz' ? `${value}%` : `${value} / 100`}</Typography>; } },
             ]}
-            actions={(item) => <CircleAction label={item.type === 'quiz' ? `Open ${item.title}` : `Open assignment ${item.title}`} icon="arrow-right" variant="ink" onClick={() => onOpen(item)} />} />
+            actions={(item) => <CircleAction label={item.type === 'quiz' ? `Open ${item.title}` : `Open assignment ${item.title}`} icon="arrow-right" variant="ink" href={itemHref?.(item)} onClick={() => onOpen(item)} />} />
     </Page>;
 }
 

@@ -1501,7 +1501,7 @@ affect admission and no write occurs.
 **DELEGATED_APPROVED** under the Leader's explicit PR #344 F–J continuation of
 6 December 2026. [DESIGN D18-5](../../DESIGN.md#design-decisions-of-r18-6-december-2026)
 selects category icons/labels from existing authoritative `type`, normal-weight
-plain messages, explicit read-state text and separate contextual destination/read
+plain messages, explicit read-state text (refined by r2 below) and separate contextual destination/read
 actions. It supersedes only the earlier neutral-bell, bold-unread and whole-message
 link presentation. Destinations still come exclusively from the decoded descriptor,
 CT16 route registry and current role; no body parsing, extra target requests, API,
@@ -1511,3 +1511,14 @@ and explicit Mark as read / Mark all as read remain. Navigation never acknowledg
 read. Legacy/unreachable rows stay readable without invented destinations. Preview
 uses its own explicit fixture kind for categories and creates no production links.
 Independent review, protected integration and release remain separate.
+
+**CT11-PRESENTATION-2026-12-09-r2 — DELEGATED_APPROVED.** The Leader's
+explicit PR #359 F16–F26 delegation narrowly refines r1 acknowledgement
+presentation through [DESIGN D25-4](../../DESIGN.md#design-decisions-of-r25-9-december-2026):
+unread has a visible solid dot and category emphasis; read has neither the dot
+nor a redundant caption. Explicit Read/Unread text remains programmatically
+available. Presence/absence survives forced colours; hidden text is not the
+visible cue. This bounded acknowledgement-state exception changes no
+authorization, error, mastery or other domain-state disclosure. All r1
+metadata, message, destination, recipient, read/write, grouping/filter/paging,
+session and protected-acceptance constraints remain.

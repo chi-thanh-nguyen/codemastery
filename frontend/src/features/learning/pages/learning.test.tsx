@@ -349,6 +349,9 @@ it('FE09 prerequisite links preserve API order, target exact skills and dismiss 
     vi.mocked(readers.readProjection).mockResolvedValue(advice({lessons:[{lessonId:a,unmasteredPrerequisiteSkillIds:[b,c]},{lessonId:b,unmasteredPrerequisiteSkillIds:[]}]}));await mount();
     const alert=[...host.querySelectorAll('[role="alert"]')].find(el=>el.textContent?.startsWith("You haven't mastered"))!;
     expect([...alert.querySelectorAll('a')].map(a=>[a.textContent,a.getAttribute('href')])).toEqual([['Basics',`/courses/${c}/mastery?skill=${b}`],['Loops',`/courses/${c}/mastery?skill=${c}`]]);
+    const statement='Mastery states reflect the latest submitted quiz evidence for each skill.';
+    expect(host.querySelector('[aria-labelledby="lesson-skills"]')?.textContent).toContain(statement);
+    expect(host.textContent?.split(statement)).toHaveLength(2); // One visible contextual disclosure, without repetition in Guidance.
     const close=alert.querySelector<HTMLButtonElement>('button[title="Close"]')!;close.focus();
     await act(async()=>close.click());expect(alert.isConnected).toBe(false);expect(document.activeElement).toBe(host.querySelector('h1'));expect(button('Mark as complete').disabled).toBe(false);
     await mount(<LiveLessonPage key="new-visit" courseId={c} lessonId={a} readers={readers}/>);
@@ -641,4 +644,17 @@ it('FE08 content-mismatch recovery consumes intent before retry even without ano
     vi.mocked(api.getCourseProgress).mockResolvedValue(done);await click('Try again');
     expect(host.textContent).toContain('Counted as complete');expect(document.activeElement).toBe(document.body);
     expect(api.completeCourseLesson).toHaveBeenCalledOnce();
+});
+
+it('Course Path retains outlined hub destinations with the established icon policy',async()=>{
+    await mount(<LiveCourseLearningPage courseId={c} readers={readers}/>);
+    const nav=host.querySelector('nav[aria-label="Course sections"]')!;
+    const links=[...nav.querySelectorAll('a')];
+    expect(links.map(link=>[link.textContent,link.getAttribute('href')])).toEqual([
+        ['Mastery Map',`/courses/${c}/mastery`],['Assessments',`/courses/${c}/assessments`],
+    ]);
+    expect(links.every(link=>link.classList.contains('MuiButton-outlined'))).toBe(true);
+    expect(links.map(link=>link.querySelectorAll('svg').length)).toEqual([1,0]);
+    expect(nav.querySelector('[aria-current],button')).toBeNull();
+    expect(button('Path')).toBeDefined();expect(button('Outline')).toBeDefined();
 });

@@ -136,7 +136,7 @@ export function StatTile({ value, label, tone = 'white' }: StatTileProps) {
     return <Box component="li" data-card="stat" data-tone={tone} sx={{ ...cardHoverSx(false, motionPolicy), flex: '1 1 0', minWidth: 112, bgcolor: bg, borderRadius: `${radius.lg}px`, p: { xs: 2, sm: 2.5 }, textAlign: 'center',
         border: tone === 'dashed' ? `1.5px dashed ${roles.line.strong}` : 0, boxSizing: 'border-box', listStyle: 'none' }}>
         <Typography component="span" variant="stat" sx={{ display: 'block' }}>{value}</Typography>
-        <Typography component="span" sx={{ display: 'block', mt: 1, color: 'text.secondary', fontWeight: 500 }}>{label}</Typography>
+        <Typography component="span" sx={{ display: 'block', mt: 1, color: tone === 'dashed' ? roles.text.secondary : roles.text.strongSecondary, fontWeight: 500 }}>{label}</Typography>
     </Box>;
 }
 export function StatGroup({ children, label }: { children: ReactNode; label: string }) {

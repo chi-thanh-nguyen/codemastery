@@ -24,6 +24,7 @@ import { QuestionEditorSheet } from '../components/QuestionForm';
 import type { SkillSource } from '../components/QuestionForm';
 import { ShellNavigationContext, useShellNavigationRegistry } from '../../../../layouts/DashboardLayout';
 import { AppRouter } from '../../../../routes';
+import { NavigationHistoryProvider } from '../../../../shared/hooks/useNavigationHistory';
 import { getCourseAdaptiveSettings, replaceCourseAdaptiveSettings, addCoursePrerequisite, createCourseSkill, getOwnedSkillGraph, mapCourseLessonSkill, removeCoursePrerequisite, unmapCourseLessonSkill, updateCourseSkill } from '../../skill-graph-editor/api/skillGraphApi';
 import type { OwnedSkillGraph } from '../../skill-graph-editor/api/skillGraphApi';
 import { listLessonDiscussion } from '../../../interaction/api/discussionApi';
@@ -491,6 +492,7 @@ describe('Assessments page (S19, D12-2)', () => {
         expect(rows[1]).toContain('—');
         expect(rows[1]).toContain('Published');
         expect(find('Open assignment: Loops Lab').getAttribute('href')).toBe(`/teach/courses/${courseId}/assignments/${assignmentId}`);
+        expect(document.querySelectorAll(`tbody a[href="/teach/courses/${courseId}/assignments/${assignmentId}"]`)).toHaveLength(1);
     });
     it('switches views by replacing the URL and reads each view from its first page', async () => {
         vi.mocked(listQuestions).mockResolvedValue(questionPage([q(1)], { totalElements: 21, totalPages: 2 }));
@@ -502,6 +504,7 @@ describe('Assessments page (S19, D12-2)', () => {
         expect(rows[0]).toContain('Loops check'); expect(rows[0]).toContain('Practice'); expect(rows[0]).toContain('1 min 35 s'); expect(rows[0]).toContain('Hidden');
         expect(rows[1]).toContain('Final test'); expect(rows[1]).toContain('10 min'); expect(rows[1]).toContain('Published');
         expect(find('Open quiz: Loops check').getAttribute('href')).toBe(`/teach/courses/${courseId}/quizzes/${quizId}`);
+        expect(document.querySelectorAll(`tbody a[href="/teach/courses/${courseId}/quizzes/${quizId}"]`)).toHaveLength(1);
         expect(find('New quiz').getAttribute('href')).toBe(`/teach/courses/${courseId}/quizzes/new`);
         await click('Questions'); expect(location).toBe(`/teach/courses/${courseId}/assessments`); expect(vi.mocked(listQuestions).mock.lastCall?.[1]).toBe(0);
     });
@@ -1234,6 +1237,110 @@ describe('PR338 authoring validation recovery', () => {
         expect(input.getAttribute('aria-invalid')).toBe('true');
         expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Enter a skill name.');
         expect(createCourseSkill).not.toHaveBeenCalled();
+    });
+});
+
+describe('D32 restored authoring pagination', () => {
+    const views = ['questions', 'quizzes', 'assignments'] as const;
+    let total: number;
+    function responses() {
+        const bounds = (page: number) => ({ page, totalElements: total, totalPages: Math.ceil(total / 20) });
+        const ids = (page: number) => Array.from({ length: Math.max(0, Math.min(20, total - page * 20)) }, (_, i) => page * 20 + i + 1);
+        vi.mocked(listQuestions).mockImplementation(async (_course, page = 0) => questionPage(ids(page).map(n => q(n)), bounds(page)));
+        vi.mocked(listOwnedQuizzes).mockImplementation(async (owner, page = 0) => quizPage(ids(page).map(n => quiz({ id: q(n).id, courseId: owner, title: `Quiz ${n}` })), bounds(page)));
+        vi.mocked(listOwnedAssignments).mockImplementation(async (owner, page = 0) => assignmentPage(ids(page).map(n => assignment({ id: q(n).id, courseId: owner, title: `Assignment ${n}` })), bounds(page)));
+    }
+    const reads = (view: typeof views[number]) => view === 'questions' ? vi.mocked(listQuestions).mock.calls : view === 'quizzes' ? vi.mocked(listOwnedQuizzes).mock.calls : vi.mocked(listOwnedAssignments).mock.calls;
+    const renderHistory = () => root.render(<MemoryRouter initialEntries={[`/teach/courses/${courseId}/assessments?view=${historyView}`]}>
+        <AuthContext.Provider value={auth}><NavigationHistoryProvider scope={String(auth.generation)} describe={() => null}>
+            <Where /><Routes><Route path="/teach/courses/:courseId/assessments" element={<HistoryAssessments />} /><Route path="/away" element={<p>Away</p>} /></Routes>
+        </NavigationHistoryProvider></AuthContext.Provider></MemoryRouter>);
+    let historyView: typeof views[number];
+    function HistoryAssessments() { const id = useParams().courseId!; return <AssessmentsPage key={id} courseId={id} skills={skills} />; }
+    async function open(view: typeof views[number], count: number, page: number) {
+        historyView = view; total = count; responses();
+        await act(async () => renderHistory());
+        await click(`Go to page ${page + 1}`);
+        expect(reads(view).map(call => call[1])).toEqual([0, page]);
+        await act(async () => navigateProbe('/away'));
+    }
+    it.each(views)('preserves a valid restored %s page and rereads on Back and Forward', async view => {
+        await open(view, 61, 2);
+        await act(async () => navigateProbe(-1));
+        expect(reads(view).map(call => call[1])).toEqual([0, 2, 2]);
+        expect(text()).toContain('Showing 41–60 of 61');
+        await act(async () => navigateProbe(1));
+        expect(text()).toBe('Away');
+        await act(async () => navigateProbe(-1));
+        expect(reads(view).map(call => call[1])).toEqual([0, 2, 2, 2]);
+    });
+    for (const [scenario, initial, restored, remaining, corrected] of [
+        ['deleted final record', 21, 1, 20, 0], ['multiple pages removed', 81, 4, 21, 1], ['all records removed', 41, 2, 0, 0],
+    ] as const) it.each(views)(`reconciles %s after ${scenario} without a false empty state or read loop`, async view => {
+        await open(view, initial, restored);
+        total = remaining;
+        const observations: string[] = [];
+        const observer = new MutationObserver(records => {
+            observations.push(text(), ...records.flatMap(record => [...record.addedNodes].map(node => node.textContent ?? '')));
+        }); observer.observe(host, { childList: true, subtree: true });
+        try {
+            await act(async () => navigateProbe(-1));
+            expect(reads(view).map(call => call[1])).toEqual([0, restored, restored, corrected]);
+            if (remaining) {
+                expect(text()).toContain(`of ${remaining} ${view}`);
+                expect(observations.some(value => value.includes(`No ${view} yet`))).toBe(false);
+            } else expect(text()).toContain(`No ${view} yet`);
+            for (const value of observations) for (const match of value.matchAll(/Showing (\d+)–(\d+) of (\d+)/g)) {
+                expect(Number(match[1])).toBeLessThanOrEqual(Number(match[2]));
+                expect(Number(match[2])).toBeLessThanOrEqual(Number(match[3]));
+            }
+            await settle(); expect(reads(view)).toHaveLength(4);
+            await act(async () => navigateProbe('/away')); await act(async () => navigateProbe(-1));
+            expect(reads(view).at(-1)?.[1]).toBe(corrected);
+            expect(reads(view)).toHaveLength(5);
+        } finally { observer.disconnect(); }
+    });
+    for (const boundary of ['course', 'session'] as const) it.each(views)(`discards an aborted %s restoration before a different ${boundary}`, async view => {
+        await open(view, 61, 2);
+        let release!: () => void;
+        const held = new Promise<void>(done => { release = done; });
+        if (view === 'questions') vi.mocked(listQuestions).mockImplementationOnce(async () => { await held; return questionPage([], { page: 2, totalElements: 20, totalPages: 1 }); });
+        if (view === 'quizzes') vi.mocked(listOwnedQuizzes).mockImplementationOnce(async () => { await held; return quizPage([], { page: 2, totalElements: 20, totalPages: 1 }); });
+        if (view === 'assignments') vi.mocked(listOwnedAssignments).mockImplementationOnce(async () => { await held; return assignmentPage([], { page: 2, totalElements: 20, totalPages: 1 }); });
+        await act(async () => navigateProbe(-1));
+        const old = reads(view).at(-1)![3]!;
+        const other = boundary === 'course' ? q(999).id : courseId;
+        if (boundary === 'course') await act(async () => navigateProbe(`/teach/courses/${other}/assessments?view=${view}`));
+        else {
+            const nextGeneration = auth.generation + 1;
+            auth = { ...auth, generation: nextGeneration, isCurrent: generation => generation === nextGeneration };
+            await act(async () => renderHistory());
+        }
+        expect(old.signal?.aborted).toBe(true); expect(old.isCurrent?.()).toBe(false);
+        expect(reads(view).at(-1)?.slice(0, 2)).toEqual([other, 0]);
+        const count = reads(view).length;
+        await act(async () => release());
+        expect(reads(view)).toHaveLength(count); expect(text()).toContain('Showing 1–20 of 61');
+    });
+    it.each(views)('keeps %s loading during correction and requires deliberate retry after a failed corrected read', async view => {
+        await open(view, 21, 1); total = 20;
+        let release!: () => void;
+        const held = new Promise<void>(done => { release = done; });
+        if (view === 'questions') vi.mocked(listQuestions).mockImplementationOnce(async () => questionPage([], { page: 1, totalElements: 20, totalPages: 1 }))
+            .mockImplementationOnce(async () => { await held; throw http(503); });
+        if (view === 'quizzes') vi.mocked(listOwnedQuizzes).mockImplementationOnce(async () => quizPage([], { page: 1, totalElements: 20, totalPages: 1 }))
+            .mockImplementationOnce(async () => { await held; throw http(503); });
+        if (view === 'assignments') vi.mocked(listOwnedAssignments).mockImplementationOnce(async () => assignmentPage([], { page: 1, totalElements: 20, totalPages: 1 }))
+            .mockImplementationOnce(async () => { await held; throw http(503); });
+        await act(async () => navigateProbe(-1));
+        expect(text()).toContain(`Loading ${view}`); expect(text()).not.toContain(`No ${view} yet`);
+        expect(reads(view).map(call => call[1])).toEqual([0, 1, 1, 0]);
+        await act(async () => release());
+        expect(text()).toContain("couldn't be loaded."); expect(text()).not.toContain(`No ${view} yet`);
+        await settle(); expect(reads(view)).toHaveLength(4);
+        await click('Try again');
+        expect(reads(view).map(call => call[1])).toEqual([0, 1, 1, 0, 0]);
+        expect(text()).toContain(`Showing 1–20 of 20 ${view}`);
     });
 });
 

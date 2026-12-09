@@ -25,8 +25,8 @@ export function toSubmissionRow(row: SubmissionSummary, title: string): Submissi
         ...(row.graded ? { graded: { grade: row.gradePercentage!, feedback: row.feedback!, gradedAtLabel: formatDeadlineDisplay(row.gradedAt!).absolute } } : {}) };
 }
 /** Presentation-only entry for the isolated preview. All production reads live below. */
-export function SubmissionListPage({ rows, onOpen }: { rows: SubmissionRow[]; onOpen: (id: string) => void }) {
-    return <Page><PageHeader title="Grading" subtitle="File submissions from learners in your courses." /><SubmissionTable rows={rows} onOpen={onOpen} emptyTitle="No submissions yet" /></Page>;
+export function SubmissionListPage({ rows, onOpen, submissionHref }: { rows: SubmissionRow[]; onOpen: (id: string) => void; submissionHref?: (id: string) => string }) {
+    return <Page><PageHeader title="Grading" subtitle="File submissions from learners in your courses." /><SubmissionTable rows={rows} onOpen={onOpen} submissionHref={submissionHref} emptyTitle="No submissions yet" /></Page>;
 }
 export function ProductionSubmissionListPage() {
     const auth = useAuth(), [params, setParams] = useSearchParams();
@@ -127,6 +127,7 @@ function AssignmentSubmissions({ courseId, assignmentId, title }: { courseId: st
         <Typography variant="h2" sx={{ mb: 2 }}>{title}</Typography>
         {!!read.error && <ErrorView title="Submissions couldn't be loaded." message={errorMessage(read.error)} onRetry={read.reload} />}
         {(read.data || read.loading || !read.error) && <SubmissionTable rows={(read.data?.content ?? []).map(r => toSubmissionRow(r, title))} loading={read.loading} emptyTitle="No submissions yet"
+            submissionHref={id => !read.loading && !read.error && lifetime && auth.isCurrent(generation) ? gradingPath(courseId, assignmentId, id) : undefined}
             onOpen={id => { const row = read.data?.content.find(r => r.id === id); if (row && !read.loading && !read.error && lifetime && auth.isCurrent(generation)) navigate(gradingPath(courseId, assignmentId, id), { state: reviewedState({ generation, courseId, assignmentId, row, title }, lifetime) }); }} />}
         {read.data && <PaginationBar page={page} totalPages={read.data.totalPages} totalItems={read.data.totalElements} pageSize={read.data.size} itemsOnPage={read.data.content.length} onChange={setPage} noun="submissions" nounOne="submission" />}
     </Box>;
