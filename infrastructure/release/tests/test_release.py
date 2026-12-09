@@ -2371,18 +2371,30 @@ class IngressQualificationTests(unittest.TestCase):
             for root in (source, tooling):
                 os.makedirs(os.path.join(root, "infrastructure/vm/tests"))
             put(os.path.join(tooling, relative), '#!/bin/bash\nprintf "%s" "$EXPECTED_HOMEPAGE_WEBSITE_METADATA"\nexit "$GATE_STATUS"\n')
-            for declaration, expected in (("", "0"), ("readonly HOMEPAGE_WEBSITE_METADATA=1\n", "1")):
+            for declaration, expected in (("", "0"), ("readonly HOMEPAGE_WEBSITE_METADATA=1\n", "1"),
+                                          ("readonly HOMEPAGE_WEBSITE_METADATA=1\n"
+                                           'homepage_website_count="${EXPECTED_HOMEPAGE_WEBSITE_METADATA:-$HOMEPAGE_WEBSITE_METADATA}"\n', "1")):
                 put(os.path.join(source, relative), "#!/bin/bash\n" + declaration)
                 for status in (0, 63):
                     with self.subTest(declaration=declaration, status=status):
-                        env = dict(os.environ, MAX_UPLOAD_SIZE="20971520", GATE_STATUS=str(status))
+                        env = dict(os.environ, MAX_UPLOAD_SIZE="20971520", GATE_STATUS=str(status),
+                                   EXPECTED_HOMEPAGE_WEBSITE_METADATA="1" if expected == "0" else "0")
                         result = subprocess.run(["bash", "-c", 'source "$1"; quiet_build() { :; }; ingress_contract "$2" "$3" "$4" "$5"',
                                                  "_", release_sh, source, tooling, REV, "https://codemastery.app"],
                                                 env=env, capture_output=True, text=True)
                         self.assertEqual(status, result.returncode, result.stderr)
                         self.assertEqual(expected, result.stdout)
             for declaration in ("readonly HOMEPAGE_WEBSITE_METADATA=0\n", "readonly HOMEPAGE_WEBSITE_METADATA=unknown\n",
-                                "readonly HOMEPAGE_WEBSITE_METADATA=1\n" * 2, None):
+                                "readonly HOMEPAGE_WEBSITE_METADATA=1\n" * 2,
+                                " readonly HOMEPAGE_WEBSITE_METADATA=1\n",
+                                "readonly\tHOMEPAGE_WEBSITE_METADATA=1\n",
+                                "HOMEPAGE_WEBSITE_METADATA=1\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA =1\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA=1\nHOMEPAGE_WEBSITE_METADATA=0\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA=1; HOMEPAGE_WEBSITE_METADATA=0\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA=1\nunset HOMEPAGE_WEBSITE_METADATA\n",
+                                "homepage_website_count=\"$HOMEPAGE_WEBSITE_METADATA\"\n", None):
                 if declaration is None:
                     os.unlink(os.path.join(source, relative))
                 else:

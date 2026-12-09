@@ -154,10 +154,16 @@ ingress_contract() {
   homepage_count="$(python3 - "$source/infrastructure/vm/tests/test-ingress-stub-backend.sh" <<'PY'
 import pathlib, re, sys
 text = pathlib.Path(sys.argv[1]).read_text()
-values = re.findall(r"^readonly HOMEPAGE_WEBSITE_METADATA=(.*)$", text, re.M)
-if values and values != ["1"]:
+identifier = r"\bHOMEPAGE_WEBSITE_METADATA\b"
+# Only a source with no feature identifier is historical. Ignore the current
+# suite read-only parameter reference; every other mention must be the single
+# canonical declaration. Never execute source shell code to select the contract.
+mentions = [line for line in text.splitlines()
+            if re.search(identifier, re.sub(r"\$HOMEPAGE_WEBSITE_METADATA\b", "", line))]
+feature_present = re.search(identifier, text) is not None
+if feature_present and mentions != ["readonly HOMEPAGE_WEBSITE_METADATA=1"]:
     sys.exit("Invalid source homepage WebSite contract")
-print(1 if values else 0)
+print(1 if feature_present else 0)
 PY
   )" || fail "Cannot read the source homepage WebSite contract."
   local ingress_fixture="codemastery-qualification/ingress-local:${revision:0:12}"
