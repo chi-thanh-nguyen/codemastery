@@ -3736,12 +3736,12 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         const link = page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name: 'Assessments', exact: true });
         assert(await link.evaluate(link => {
             const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
-            let intercepted;
+            let allowed = false;
             // Observe the app handler, then suppress this synthetic event's browser default.
-            document.addEventListener('click', event => { intercepted = event.defaultPrevented; event.preventDefault(); }, { once: true });
+            document.addEventListener('click', event => { allowed = !event.defaultPrevented; event.preventDefault(); }, { once: true });
             link.dispatchEvent(modified);
             const cancelled = new MouseEvent('click', { bubbles: true, cancelable: true }); cancelled.preventDefault(); link.dispatchEvent(cancelled);
-            return intercepted === false;
+            return allowed;
         }), 'modified and cancelled destination activations are not intercepted');
         assert.equal(routePath(page), `${c}/mastery`);
         if (engine === 'chromium') {
