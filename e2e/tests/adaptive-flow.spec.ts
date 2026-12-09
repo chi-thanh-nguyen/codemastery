@@ -147,7 +147,8 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     };
     const teacher = await login(target.instructor!), learner = newAccount('FE12');
     await registerThroughApi(request, learner); const own = await login(learner);
-    const createdCourse = await request.post(url('/instructor/courses'), { headers: teacher, data: { title: `FE12 ${randomUUID()}`, description: 'Disposable adaptive journey.', prerequisiteDescription: null } });
+    const courseTitle = `FE12 ${randomUUID()}`;
+    const createdCourse = await request.post(url('/instructor/courses'), { headers: teacher, data: { title: courseTitle, description: 'Disposable adaptive journey.', prerequisiteDescription: null } });
     expect(createdCourse.status()).toBe(201); const courseId = (await createdCourse.json()).id; catalogue.track(courseId, teacher);
     const course = `/courses/${courseId}`, ownerCourse = `/instructor/courses/${courseId}`, mapPath = `${course}/mastery`;
     const chapterResponse = await request.post(url(`${ownerCourse}/chapters`), { headers: teacher, data: { title: 'Canonical chapter' } });
@@ -421,11 +422,34 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     expect(mutations.filter(m=>m.endsWith(`/quizzes/${chosen.quizId}/attempts`))).toHaveLength(attemptsBeforePractice);
     await page.goto(new URL(mapPath,target.base).href);
 
-    await page.getByRole('navigation', { name: 'Course sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Course sections', exact: true })).toHaveCount(0);
+    const documentToken = randomUUID();
+    await page.evaluate(token => Reflect.set(window, '__fe12NavigationDocument', token), documentToken);
+    // This is a cold entry, so no in-memory origin survives: use the canonical
+    // Course Path return, labelled with this Course's title (D16 / D33-1).
+    const mapReturn = page.locator('main header').getByRole('link', { name: courseTitle, exact: true });
+    await expect(mapReturn).toHaveAttribute('href', `${course}/learn`);
+    await mapReturn.click();
+    await expect(page).toHaveURL(new URL(`${course}/learn`, target.base).href);
+    await expect(page.getByRole('heading', { name: courseTitle, exact: true })).toBeVisible();
+    const courseSections = page.getByRole('navigation', { name: 'Course sections', exact: true });
+    await expect(courseSections.getByRole('link')).toHaveCount(2);
+    await expect(courseSections.getByRole('link', { name: 'Mastery Map', exact: true })).toHaveAttribute('href', mapPath);
+    const assessments = courseSections.getByRole('link', { name: 'Assessments', exact: true });
+    await expect(assessments).toHaveAttribute('href', `${course}/assessments`);
+    await assessments.click();
+    await expect(page).toHaveURL(new URL(`${course}/assessments`, target.base).href);
+    await expect(page.getByRole('heading', { name: 'Assessments', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Course sections', exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => Reflect.get(window, '__fe12NavigationDocument'))).toBe(documentToken);
     await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Quizzes', exact: true })).toHaveAttribute('aria-pressed', 'true');
     // Table row from 600 px, card list item below it (as in the FE10 journey).
     const practiceRow = page.getByRole('row').filter({ hasText: practice.title }).or(page.getByRole('listitem').filter({ hasText: practice.title }));
-    await practiceRow.getByRole('link', { name: 'Open', exact: true }).click();
+    const targetPractice = practiceRow.getByRole('link', { name: 'Open', exact: true });
+    await expect(targetPractice).toHaveAttribute('href', `${course}/quizzes/${practice.id}`);
+    await targetPractice.click();
     await page.getByRole('button', { name: 'Start quiz', exact: true }).click();
     await page.waitForURL('**/attempt?attemptId=*'); await answerAndSubmit('A');
     console.log('FE12: practice submitted');

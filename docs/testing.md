@@ -374,6 +374,9 @@ location, exact destinations, 44 px targets, narrow-track focus, native modified
 activation and unchanged history/presentation restoration, across Light/Dark/System,
 320–1440 px and enlarged text. Instructor cases retain
 unsaved-edit confirmation; contextual returns remain a separate operation.
+`fe14Authoring.test.tsx` also checks that direct-entry aliases accepted by the
+router select the correct Course editor section, keep Content reachable and
+retain all six canonical native destinations.
 
 Authoring pagination regressions in `assessmentAuthoring.test.tsx` restore each
 Questions, Quizzes and Assignments entry against fresh page envelopes. Cover valid
@@ -774,6 +777,10 @@ The real-backend FE12 journey opens Skill connections before measuring and
 following its controls, retaining computed CSS and rendered 44 px checks. CT35
 A-1/A-3 verify each related Lesson's exact title, native destination and complete
 accessible name, including its own progress and recommendation tags.
+After a cold Mastery Map entry, FE12 follows the canonical contextual return to
+Course Path, its outlined Assessments link and the Quizzes segmented view before
+opening the exact practice Quiz. Both transitions must retain the same document;
+Mastery Map and Assessments must not regain Course-section sibling groups (D33-1).
 
 `npm run test:browser -- --theme --case 'Theme menu:' --engine chromium,webkit`
 selects the shared Theme menu state checks: transparent 600-weight selection with

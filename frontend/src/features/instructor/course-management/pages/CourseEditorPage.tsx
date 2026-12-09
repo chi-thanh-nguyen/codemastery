@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Skeleton, TextField, Typography } from '@mui/material';
-import { generatePath, Link, Outlet, useLocation, useNavigate, useParams } from 'react-router';
-import { ROUTE_PATHS } from '../../../../routes/routePaths';
+import { generatePath, Link, matchRoutes, Outlet, useLocation, useNavigate, useParams } from 'react-router';
+import { ROUTE_PATHS, WORKSPACE_ROUTES } from '../../../../routes/routePaths';
 import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
@@ -120,11 +120,12 @@ export function CourseRefreshAlert({ course }: { course: { data: OwnedCourse | n
 }
 
 function activeTabFrom(pathname: string): DeliveredCourseTab {
-    if (/\/learners\/?$/i.test(pathname)) return 'learners';
-    if (/\/qa\/?$/i.test(pathname)) return 'qa';
-    if (pathname.endsWith('/skills')) return 'skills';
-    if (pathname.endsWith('/assessments')) return 'assessments';
-    if (pathname.endsWith('/settings')) return 'settings';
+    const routeId = matchRoutes(WORKSPACE_ROUTES, pathname)?.at(-1)?.route.id;
+    if (routeId === 'course-learners') return 'learners';
+    if (routeId === 'course-qa') return 'qa';
+    if (routeId === 'course-skills') return 'skills';
+    if (routeId === 'course-assessments') return 'assessments';
+    if (routeId === 'course-settings') return 'settings';
     return 'content';
 }
 
