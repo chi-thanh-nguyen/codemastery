@@ -347,9 +347,8 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
     }
 
     // First paint: the stored preference and the OS setting resolve before the application bundle runs.
-    {
+    await check('first paint: the stored preference (System by default, invalid → System) and the OS setting set data-color-scheme and color-scheme before the bundle, on the frame colour, and the scheme never flips', async () => {
         const failures = [], rows = [['light', 'dark', 'light'], ['dark', 'light', 'dark'], ['system', 'dark', 'dark'], ['system', 'light', 'light'], [null, 'dark', 'dark'], ['sepia', 'dark', 'dark'], [null, 'no-preference', 'light']];
-        let exercised = 0;
         for (const [stored, os, expected] of rows) {
             const { context, page } = await newPage({ colorScheme: os });
             await context.addInitScript(() => {
@@ -369,7 +368,6 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
                 else failures.push(`${row}: emulation failure, not an application result: ${engine} reported prefers-color-scheme: dark under "no-preference"`);
                 await context.close(); continue;
             }
-            exercised++;
             await page.evaluate((value) => { if (value === null) localStorage.removeItem('codemastery.theme'); else localStorage.setItem('codemastery.theme', value); }, stored);
             let release; const gate = new Promise((done) => { release = done; });
             await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => { await gate; await route.continue(); });
@@ -391,15 +389,16 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             if (stored === 'sepia' && await page.evaluate(() => localStorage.getItem('codemastery.theme')) !== 'sepia') failures.push('invalid value was rewritten without a choice');
             await context.close();
         }
-        // The name states how many rows ran, so a row recorded as not exercised is never read as covered by this pass.
-        await check(`first paint (${exercised} of ${rows.length} rows exercised): the stored preference (System by default, invalid → System) and the OS setting set data-color-scheme and color-scheme before the bundle, on the frame colour, and the scheme never flips`, async () => assert.deepEqual(failures, []));
-    }
+
+        assert.deepEqual(failures, []);
+    });
 
     // Live operating-system changes, Light/Dark ignoring them, announcements and keyboard use.
     {
-        const { context, page } = await newPage({ colorScheme: 'light' });
-        await page.goto(url('/courses')); await ready(page);
         await check('System follows a live operating-system change without reload; Light and Dark ignore it', async () => {
+            const { context, page } = await newPage({ colorScheme: 'light' });
+            await page.goto(url('/courses')); await ready(page);
+
             assert.equal(await scheme(page), 'light');
             assert.equal(await themeButton(page).getAttribute('aria-label'), 'Theme: System (currently Light)');
             const marker = await page.evaluate(() => { window.__fe34Document = Math.random(); return window.__fe34Document; });
@@ -411,8 +410,14 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             assert.equal(await scheme(page), 'light');
             assert.equal(await page.evaluate(() => localStorage.getItem('codemastery.theme')), 'light');
             assert.equal(await page.evaluate(() => window.__fe34Document), marker, 'the document was reloaded');
+
+            await context.close();
         });
         await check('the Theme button and menu work by keyboard: Enter opens on the chosen item, arrows move, Enter selects and stays open, Escape returns focus; one polite status message', async () => {
+            const { context, page } = await newPage({ colorScheme: 'light' });
+            await context.addInitScript(value => localStorage.setItem('codemastery.theme', value), 'light');
+            await page.goto(url('/courses')); await ready(page);
+
             const button = themeButton(page).first();
             await button.focus(); await page.keyboard.press('Enter');
             const menu = page.getByRole('menu', { name: 'Theme' }); await menu.waitFor();
@@ -428,8 +433,14 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             assert.equal(await button.evaluate((node) => node === document.activeElement), true);
             const ring = await button.evaluate((node) => { const s = getComputedStyle(node); return [s.outlineStyle, parseFloat(s.outlineWidth)]; });
             assert(ring[0] !== 'none' && ring[1] >= 2, `focus ring ${ring}`);
+
+            await context.close();
         });
         await check('Tab and Shift+Tab from the open Theme menu close it and continue the tab sequence from the Theme button, not from the document start', async () => {
+            const { context, page } = await newPage({ colorScheme: 'light' });
+            await context.addInitScript(value => localStorage.setItem('codemastery.theme', value), 'dark');
+            await page.goto(url('/courses')); await ready(page);
+
             const button = themeButton(page).first();
             // The neighbours of the Theme button in the real tab sequence (it is the first top-bar utility).
             const neighbours = await button.evaluate((node) => {
@@ -446,8 +457,14 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
                 assert.equal(await button.getAttribute('aria-expanded'), 'false');
                 assert.equal(await focusedName(), expected, `${keys} from the menu`);
             }
+
+            await context.close();
         });
         await check('the "Theme" tooltip never covers the open Theme menu (hover or keyboard focus first), and the menu is not inside a tooltip role', async () => {
+            const { context, page } = await newPage({ colorScheme: 'light' });
+            await context.addInitScript(value => localStorage.setItem('codemastery.theme', value), 'dark');
+            await page.goto(url('/courses')); await ready(page);
+
             const button = themeButton(page).first();
             const visibleTips = () => page.evaluate(() => [...document.querySelectorAll('.MuiTooltip-popper')]
                 .filter((node) => node.textContent === 'Theme' && node.getClientRects().length && Number(getComputedStyle(node.firstElementChild ?? node).opacity) > 0).length);
@@ -459,8 +476,18 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
                 assert.equal(await menu.evaluate((node) => !!node.closest('[role="tooltip"]')), false);
                 await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
             }
+
+            await context.close();
         });
         await check('a choice in one tab applies in another open tab through the storage event', async () => {
+            const { context, page } = await newPage({ colorScheme: 'light' });
+            // New tabs first open an opaque about:blank document; preserve storage errors on real origins.
+            await context.addInitScript(value => {
+                if (location.protocol === 'http:' || location.protocol === 'https:') localStorage.setItem('codemastery.theme', value);
+            }, 'dark');
+            await page.goto(url('/courses')); await ready(page);
+            await page.emulateMedia({ colorScheme: 'dark' });
+
             const other = await context.newPage(); await other.goto(url('/login')); await ready(other);
             assert.equal(await scheme(other), 'dark');
             await choose(page, 'Light'); await waitScheme(other, 'light');
@@ -470,8 +497,9 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             await other.waitForFunction(() => document.querySelector('button[aria-label^="Theme:"]')?.getAttribute('aria-label') === 'Theme: System (currently Light)', null, { timeout: 5000 });
             assert.equal(await scheme(other), 'light');
             await other.close();
+
+            await context.close();
         });
-        await context.close();
     }
 
     // r13 (D13-1 – D13-5): icon colours, menu item states, header order and the Theme tooltip lifecycle.
@@ -493,6 +521,26 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
                 }, { node: await items.nth(index).elementHandle(), bg, outline });
                 await page.mouse.move(1, 1); await settled(selected, TRANSPARENT);
                 const rest = await state(selected);
+                const marks = await items.evaluateAll(nodes => nodes.map(node => {
+                    const glyphs = [...node.querySelectorAll(':scope > svg')], glyph = glyphs[0];
+                    if (!glyph) return { count: 0 };
+                    const path = glyph.querySelector('path'), rect = glyph.getBoundingClientRect(), ink = path?.getBoundingClientRect(),
+                        label = node.querySelector(':scope > span').getBoundingClientRect(), css = getComputedStyle(glyph), paint = path && getComputedStyle(path);
+                    return { count: glyphs.length, path: path?.getAttribute('d'),
+                        visible: rect.width > 0 && rect.height > 0 && css.visibility === 'visible' && Number(css.opacity) > 0
+                            && ink?.width > 0 && ink?.height > 0 && paint.visibility === 'visible' && Number(paint.opacity) > 0
+                            && paint.stroke !== 'none' && Number(paint.strokeOpacity) > 0 && Number.parseFloat(paint.strokeWidth) > 0,
+                        trailing: rect.left >= label.right - 1, color: css.color, labelColor: getComputedStyle(node).color };
+                }));
+                for (let index = 0; index < 3; index++) {
+                    const mark = marks[index];
+                    assert.equal(mark.count, index === selected ? 1 : 0, `${where} item ${index}: only the selected item has a trailing check`);
+                    if (index === selected) {
+                        assert.equal(mark.path, 'm5 12.5 4.5 4.5L19 7.5', `${where} the trailing glyph is the check`);
+                        assert(mark.visible && mark.trailing, `${where} selected check is visible after the label`);
+                        assert.equal(mark.color, mark.labelColor, `${where} selected check inherits the label foreground`);
+                    }
+                }
                 assert.deepEqual([rest.bg, rest.ring, rest.weight, rest.checked], [TRANSPARENT, false, '600', 'true'], `${where} selected at rest`);
                 for (let index = 0; index < 3; index++) {
                     await items.nth(index).hover(); await settled(index, ITEM_HOVER[rendered]);
@@ -706,7 +754,7 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
     }
 
     // One control per rendered shell at the r12 widths, both schemes, with screenshots.
-    {
+    await check('exactly one 44 px Theme control per rendered shell (top bar ≥ 900 px, 44 px drawer track below, landing, auth, quiz and diagnostic Focus bar) at 320–1440 px in both schemes, without page overflow', async () => {
         const failures = [];
         const shells = [['workspace', '/courses', true], ['landing', '/', false], ['auth', '/login', false], ['focus-bar', '/preview?screen=quiz-attempt', false], ['preview-learner', '/preview?screen=learner-home', true], ['diagnostic', '/preview?screen=quiz-attempt&item=diagnostic', false]];
         for (const stored of ['light', 'dark']) {
@@ -741,115 +789,117 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             }
             await context.close();
         }
-        await check('exactly one 44 px Theme control per rendered shell (top bar ≥ 900 px, 44 px drawer track below, landing, auth, quiz and diagnostic Focus bar) at 320–1440 px in both schemes, without page overflow', async () => assert.deepEqual(failures, []));
-    }
+
+        assert.deepEqual(failures, []);
+    });
 
     // Focus bar below 600 px: exit, Theme, timer and Submit stay; title and counter move to the navigator strip.
-    {
+    await check('below 600 px the Focus bar keeps exit, Theme, timer and Submit, and the title and counter move into the navigator strip (D10-1)', async () => {
         const { context, page } = await newPage({ viewport: { width: 390, height: 844 } });
         await page.goto(url('/preview?screen=quiz-attempt')); await ready(page);
-        await check('below 600 px the Focus bar keeps exit, Theme, timer and Submit, and the title and counter move into the navigator strip (D10-1)', async () => {
-            const bar = page.locator('header').first();
-            assert(await bar.getByRole('button', { name: 'Leave quiz' }).isVisible());
-            assert(await bar.getByRole('button', { name: /^Theme: / }).isVisible());
-            assert(await bar.getByRole('button', { name: 'Submit quiz' }).isVisible());
-            const strip = await bar.evaluate((node) => { const visible = (el) => el && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== 'none';
-                const texts = [...node.querySelectorAll('p')].filter(visible).map((p) => p.textContent); return texts; });
-            assert(strip.some((text) => /^Question \d+ of \d+$/.test(text)), JSON.stringify(strip));
-            const timerBefore = await bar.evaluate((node) => node.textContent.match(/\d+:\d{2}/)?.[0]);
-            const answeredBefore = await page.locator('main input:checked').count();
-            await choose(page, 'Dark');
-            assert.equal(await scheme(page), 'dark');
-            assert.equal(await page.getByRole('dialog').count(), 0); // no leave or submit confirmation
-            assert(timerBefore, 'timer visible');
-            assert.equal(await page.locator('main input:checked').count(), answeredBefore);
-            assert.equal(await bar.getByRole('button', { name: /^Theme: / }).evaluate((node) => node === document.activeElement), true);
-        });
+
+        const bar = page.locator('header').first();
+        assert(await bar.getByRole('button', { name: 'Leave quiz' }).isVisible());
+        assert(await bar.getByRole('button', { name: /^Theme: / }).isVisible());
+        assert(await bar.getByRole('button', { name: 'Submit quiz' }).isVisible());
+        const strip = await bar.evaluate((node) => { const visible = (el) => el && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== 'none';
+            const texts = [...node.querySelectorAll('p')].filter(visible).map((p) => p.textContent); return texts; });
+        assert(strip.some((text) => /^Question \d+ of \d+$/.test(text)), JSON.stringify(strip));
+        const timerBefore = await bar.evaluate((node) => node.textContent.match(/\d+:\d{2}/)?.[0]);
+        const answeredBefore = await page.locator('main input:checked').count();
+        await choose(page, 'Dark');
+        assert.equal(await scheme(page), 'dark');
+        assert.equal(await page.getByRole('dialog').count(), 0); // no leave or submit confirmation
+        assert(timerBefore, 'timer visible');
+        assert.equal(await page.locator('main input:checked').count(), answeredBefore);
+        assert.equal(await bar.getByRole('button', { name: /^Theme: / }).evaluate((node) => node === document.activeElement), true);
+
         await context.close();
-    }
+    });
 
     // Preview isolation: the preview-local choice is memory-only and does not reach other tabs.
-    {
+    await check('/preview loads the stored scheme; its choice is memory-only, reaches no other tab, survives Reset sample data and is gone on reload', async () => {
         const { context, page } = await newPage();
         await page.goto(url('/courses')); await ready(page);
         await page.evaluate(() => localStorage.setItem('codemastery.theme', 'light'));
         await page.goto(url('/preview?screen=learner-home')); await ready(page);
-        await check('/preview loads the stored scheme; its choice is memory-only, reaches no other tab, survives Reset sample data and is gone on reload', async () => {
-            const other = await context.newPage(); await other.goto(url('/courses')); await ready(other);
-            assert.equal(await scheme(page), 'light');
-            await choose(page, 'Dark'); assert.equal(await scheme(page), 'dark');
-            assert.equal(await page.evaluate(() => localStorage.getItem('codemastery.theme')), 'light');
-            await other.waitForTimeout(200); assert.equal(await scheme(other), 'light');
-            await page.getByRole('button', { name: /^Account menu/ }).click();
-            await page.getByRole('menuitem', { name: 'Reset sample data' }).click();
-            assert.equal(await scheme(page), 'dark');
-            await page.reload(); await ready(page);
-            assert.equal(await scheme(page), 'light');
-            assert.equal(await page.evaluate(() => sessionStorage.length), 0);
-            await other.close();
-        });
+
+        const other = await context.newPage(); await other.goto(url('/courses')); await ready(other);
+        assert.equal(await scheme(page), 'light');
+        await choose(page, 'Dark'); assert.equal(await scheme(page), 'dark');
+        assert.equal(await page.evaluate(() => localStorage.getItem('codemastery.theme')), 'light');
+        await other.waitForTimeout(200); assert.equal(await scheme(other), 'light');
+        await page.getByRole('button', { name: /^Account menu/ }).click();
+        await page.getByRole('menuitem', { name: 'Reset sample data' }).click();
+        assert.equal(await scheme(page), 'dark');
+        await page.reload(); await ready(page);
+        assert.equal(await scheme(page), 'light');
+        assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+        await other.close();
+
         await context.close();
-    }
+    });
 
     // FE34 + FE03: the landing restore state keeps one Theme control (controlled refresh timing).
-    for (const width of [390, 768, 1280]) {
+    for (const width of [390, 768, 1280]) await check(`the landing page shows one Theme control while the session restore runs and one after it (${width} px)`, async () => {
         const { context, page, api } = await newPage({ viewport: { width, height: 844 } });
         await context.addInitScript(() => { try { localStorage.setItem('codemastery.theme', 'dark'); } catch { /* blocked */ } });
         api.state.hold = /^\/auth\/refresh$/;
-        await check(`the landing page shows one Theme control while the session restore runs and one after it (${width} px)`, async () => {
-            await page.goto(url('/'));
-            await page.getByText('Restoring your session…').waitFor();
-            assert.equal(await themeButton(page).count(), 1);
-            assert.equal(await page.getByRole('link', { name: 'Sign in' }).count(), 0);
-            assert.equal(await scheme(page), 'dark');
-            const restoringHeader = await page.locator('header').first().boundingBox();
-            await page.screenshot({ path: path.join(dir, `fe34-landing-restoring-${width}.png`) });
-            await choose(page, 'Light'); assert.equal(await scheme(page), 'light');
-            api.state.hold = null; api.state.release?.();
-            await page.getByRole('heading', { level: 1, name: 'Learn programming at the pace of what you actually know.' }).waitFor();
-            assert.equal(await themeButton(page).count(), 1);
-            const landingHeader = await page.locator('header').first().boundingBox();
-            assert.equal(Math.round(restoringHeader.height), Math.round(landingHeader.height), 'the header keeps its height');
-            assert.deepEqual(api.state.requests.filter((entry) => entry.includes('/api/auth/')), ['POST /api/auth/refresh']);
-            const { scroll, client } = await overflow(page); assert(scroll <= client, `overflow ${scroll} > ${client}`);
-        });
+
+        await page.goto(url('/'));
+        await page.getByText('Restoring your session…').waitFor();
+        assert.equal(await themeButton(page).count(), 1);
+        assert.equal(await page.getByRole('link', { name: 'Sign in' }).count(), 0);
+        assert.equal(await scheme(page), 'dark');
+        const restoringHeader = await page.locator('header').first().boundingBox();
+        await page.screenshot({ path: path.join(dir, `fe34-landing-restoring-${width}.png`) });
+        await choose(page, 'Light'); assert.equal(await scheme(page), 'light');
+        api.state.hold = null; api.state.release?.();
+        await page.getByRole('heading', { level: 1, name: 'Learn programming at the pace of what you actually know.' }).waitFor();
+        assert.equal(await themeButton(page).count(), 1);
+        const landingHeader = await page.locator('header').first().boundingBox();
+        assert.equal(Math.round(restoringHeader.height), Math.round(landingHeader.height), 'the header keeps its height');
+        assert.deepEqual(api.state.requests.filter((entry) => entry.includes('/api/auth/')), ['POST /api/auth/refresh']);
+        const { scroll, client } = await overflow(page); assert(scroll <= client, `overflow ${scroll} > ${client}`);
+
         await context.close();
-    }
+    });
 
     // A13 (DESIGN S26, ADR014 §7): two real tabs; the preview tab sends nothing when the other signs in or out.
-    {
+    await check('A13: with /preview open, a sign-in and a sign-out in another real tab send no request from the preview and install no session there', async () => {
         const { context, page: preview } = await newPage();
         const previewRequests = [];
         preview.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/')) previewRequests.push(`${request.method()} ${new URL(request.url()).pathname}`); });
         await preview.goto(url('/preview?screen=learner-home')); await ready(preview);
-        await check('A13: with /preview open, a sign-in and a sign-out in another real tab send no request from the preview and install no session there', async () => {
-            const live = await context.newPage(); await live.goto(url('/login')); await ready(live);
-            await live.locator('#login-email').fill('learner@example.test'); await live.locator('#login-password').fill('correct-password-123');
-            await live.getByRole('button', { name: 'Sign in', exact: true }).click();
-            await live.waitForURL(/\/home$/);
-            await preview.waitForTimeout(500);
-            await live.getByRole('button', { name: /^Account menu/ }).click();
-            await live.getByRole('menuitem', { name: 'Sign out' }).click();
-            await live.waitForURL(/\/login$/);
-            await live.goto(url('/login')); await ready(live);
-            await live.locator('#login-email').fill('learner@example.test'); await live.locator('#login-password').fill('correct-password-123');
-            await live.getByRole('button', { name: 'Sign in', exact: true }).click();
-            await live.waitForURL(/\/home$/);
-            await preview.waitForTimeout(500);
-            assert.deepEqual(previewRequests, []);
-            assert.equal(new URL(preview.url()).pathname, '/preview');
-            assert.equal(await preview.getByText('Restoring your session…').count(), 0);
-            await live.close();
-        });
+
+        const live = await context.newPage(); await live.goto(url('/login')); await ready(live);
+        await live.locator('#login-email').fill('learner@example.test'); await live.locator('#login-password').fill('correct-password-123');
+        await live.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await live.waitForURL(/\/home$/);
+        await preview.waitForTimeout(500);
+        await live.getByRole('button', { name: /^Account menu/ }).click();
+        await live.getByRole('menuitem', { name: 'Sign out' }).click();
+        await live.waitForURL(/\/login$/);
+        await live.goto(url('/login')); await ready(live);
+        await live.locator('#login-email').fill('learner@example.test'); await live.locator('#login-password').fill('correct-password-123');
+        await live.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await live.waitForURL(/\/home$/);
+        await preview.waitForTimeout(500);
+        assert.deepEqual(previewRequests, []);
+        assert.equal(new URL(preview.url()).pathname, '/preview');
+        assert.equal(await preview.getByText('Restoring your session…').count(), 0);
+        await live.close();
+
         await context.close();
-    }
+    });
 
     // Special modes.
     {
-        const { context, page } = await newPage();
-        await context.addInitScript(() => { try { localStorage.setItem('codemastery.theme', 'dark'); } catch { /* blocked */ } });
-        await page.goto(url('/preview?screen=learner-home')); await ready(page);
         await check('dark surfaces: frame ink, lifted canvas, brighter tiles, mist text; printing always uses the light scheme', async () => {
+            const { context, page } = await newPage();
+            await context.addInitScript(() => { try { localStorage.setItem('codemastery.theme', 'dark'); } catch { /* blocked */ } });
+            await page.goto(url('/preview?screen=learner-home')); await ready(page);
+
             const surfaces = await page.evaluate(() => ({ body: getComputedStyle(document.body).backgroundColor, main: getComputedStyle(document.querySelector('main')).backgroundColor,
                 text: getComputedStyle(document.querySelector('main h1')).color, header: getComputedStyle(document.querySelector('header')).backgroundColor }));
             assert.deepEqual(surfaces, { body: FRAME, main: CANVAS.dark, text: 'rgb(236, 237, 239)', header: FRAME });
@@ -861,6 +911,8 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             await page.emulateMedia({ media: 'screen' });
             assert.equal(await mainBg(page), CANVAS.dark);
             assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
+
+            await context.close();
         });
         await check('prefers-contrast: more strengthens hairlines and tertiary text in both schemes', async () => {
             // A context created with the preference: Playwright's Firefox updates matchMedia after a runtime
@@ -876,6 +928,10 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             await contrastContext.close();
         });
         if (engine === 'chromium') await check('forced colours: tinted states get a real border and keyboard focus keeps a visible outline (Chromium emulation)', async () => {
+            const { context, page } = await newPage();
+            await context.addInitScript(() => { try { localStorage.setItem('codemastery.theme', 'dark'); } catch { /* blocked */ } });
+            await page.goto(url('/preview?screen=learner-home')); await ready(page);
+
             // S6 has no status pills or KPI tiles. Exercise a screen that actually owns tinted states.
             await page.goto(url('/preview?screen=mastery')); await ready(page);
             await page.emulateMedia({ forcedColors: 'active' });
@@ -898,8 +954,9 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             await page.keyboard.press('Escape'); await accountMenu.waitFor({ state: 'hidden' });
             await page.screenshot({ path: path.join(dir, 'fe34-forced-colors.png') });
             await page.emulateMedia({ forcedColors: 'none' });
+
+            await context.close();
         });
-        await context.close();
     }
 }
 
@@ -913,18 +970,19 @@ async function runEngine(playwright, engine, baseUrl) {
     catch (error) { result.launchError = String(error.message || error).split('\n').slice(0, 6).join(' | '); return result; }
     result.version = browser.version();
     const url = (p) => new URL(p, baseUrl).href;
+    // Theme callbacks own complete scenarios, so selection precedes context creation and navigation.
     const check = async (name, fn) => {
         if (args.includes('--theme') && flag('case') && !name.includes(flag('case'))) return;
         try { await fn(); result.passed.push(name); console.log(`PASS [${engine}] ${name}`); }
         catch (error) { result.failed.push({ name, error: String(error.message || error).slice(0, 1500) }); console.log(`FAIL [${engine}] ${name}\n  ${String(error.message || error).split('\n')[0]}`); }
+        finally { if (args.includes('--theme')) await Promise.all([...activeContexts].map(context => context.close())); }
     };
     const notExercised = (scenario, reason) => { result.notExercised.push({ scenario, reason }); console.log(`NOT EXERCISED [${engine}] ${scenario}: ${reason}`); };
-    const errors = [], unexpectedConsole = [];
-    async function newPage(options = {}) {
-        const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US', timezoneId: 'UTC', ...options });
-        const api = createApi();
-        await context.route((u) => new URL(u).pathname.startsWith('/api/'), api.handle);
-        const page = await context.newPage();
+    const errors = [], unexpectedConsole = [], activeContexts = new Set();
+    const observedPages = new WeakSet();
+    function observePage(page) {
+        if (observedPages.has(page)) return;
+        observedPages.add(page);
         page.on('pageerror', (error) => errors.push(`${engine}: ${error.message}`));
         page.on('console', (message) => {
             if (message.type() !== 'error') return;
@@ -933,6 +991,17 @@ async function runEngine(playwright, engine, baseUrl) {
             unexpectedConsole.push(`${engine}: ${message.text().slice(0, 300)}`);
         });
         page.on('dialog', (dialog) => dialog.accept());
+    }
+    async function newPage(options = {}) {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US', timezoneId: 'UTC', ...options });
+        activeContexts.add(context);
+        const close = context.close.bind(context);
+        context.close = async () => { await close(); activeContexts.delete(context); };
+        // Include secondary tabs in the same unconditional runtime/console gates.
+        context.on?.('page', observePage);
+        const api = createApi();
+        await context.route((u) => new URL(u).pathname.startsWith('/api/'), api.handle);
+        const page = await context.newPage(); observePage(page);
         return { context, page, api };
     }
     const overflow = (page) => page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));

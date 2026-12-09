@@ -749,10 +749,17 @@ they do not require a separate visible Unread pill.
 checks the shared Graph/List panel at 320–1440 px in all three themes: native
 relationship disclosure/navigation, preserved evidence, full Lesson/status groups,
 wrapping, alignment, spacing and keyboard focus without extra API requests.
+The real-backend FE12 journey opens Skill connections before measuring and
+following its controls, retaining computed CSS and rendered 44 px checks. CT35
+A-1/A-3 verify each related Lesson's exact title, native destination and complete
+accessible name, including its own progress and recommendation tags.
 
 `npm run test:browser -- --theme --case 'Theme menu:' --engine chromium,webkit`
 selects the shared Theme menu state checks: transparent 600-weight selection with
 a trailing check, neutral hover/focus, keyboard outline and trigger-focus restoration.
+Case selection precedes each scenario's browser setup; excluded scenarios perform
+no context creation, navigation or capture. Runtime and console-error checks still
+apply to every executed page, and an unmatched filter fails the run.
 Omit `--case` to exercise the complete shared Theme matrix, including persistence,
 live System changes, compact controls, popup placement and forced colours.
 

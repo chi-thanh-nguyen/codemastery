@@ -15,7 +15,8 @@ test.use({ actionTimeout: 15_000, navigationTimeout: 20_000 });
 /** Keep the 44px CSS contract and tolerate only sub-centipixel engine rounding.
  * Poll the live locator because responsive replacement can detach an earlier node. */
 async function expectLearningTarget(link:Locator, checkWidth=false) {
-    await expect.poll(()=>link.evaluate(el=>parseFloat(getComputedStyle(el).minHeight)),{message:'Learning target CSS minimum is at least 44px'}).toBeGreaterThanOrEqual(44);
+    await expect(link).toBeVisible();
+    await expect.poll(()=>link.evaluate(el=>Number.parseFloat(getComputedStyle(el).minHeight)),{message:'Learning target CSS minimum is at least 44px'}).toBeGreaterThanOrEqual(44);
     await expect.poll(async()=>{const box=await link.boundingBox();return !!box && Math.round(box.height*100)/100>=44 && (!checkWidth || Math.round(box.width*100)/100>=44);},{message:'Learning target is visible and at least 44px'}).toBe(true);
 }
 
@@ -306,8 +307,24 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const loopsControl = skillList.getByRole('button', { name: 'Loops', exact: true });
     await expectLearningTarget(loopsControl, true); await loopsControl.click();
     const skillDetails = page.getByRole('region', { name: 'Loops', exact: true });
-    await expectLearningTarget(skillDetails.getByRole('button', { name: /^Values, .*Select skill$/ }), true);
-    await expectLearningTarget(skillDetails.getByRole('link').first(), true);
+    const connections = skillDetails.locator('details'), summary = connections.locator('summary');
+    await expect(connections).not.toHaveAttribute('open');
+    await expectLearningTarget(summary, true);
+    await summary.focus(); await page.keyboard.press('Space');
+    await expect(connections).toHaveAttribute('open', '');
+    const valuesControl = connections.getByRole('button', { name: 'Values, Weak. Select skill', exact: true });
+    await expect(valuesControl).toHaveCSS('min-width', '44px');
+    await expectLearningTarget(valuesControl, true);
+    const relatedLesson = skillDetails.getByRole('link', { name: 'If Statements Not started', exact: true });
+    await expect(relatedLesson).toHaveAttribute('href', `/courses/${courseId}/lessons/${lessonIds[1]}`);
+    await expectLearningTarget(relatedLesson, true);
+    await valuesControl.click();
+    const valuesDetails = page.getByRole('region', { name: 'Values', exact: true });
+    await expect(valuesDetails.locator('details')).toHaveAttribute('open', '');
+    const buildsToward = valuesDetails.getByRole('button', { name: 'Loops, Weak. Select skill', exact: true });
+    await expect(buildsToward).toHaveCSS('min-width', '44px');
+    await expectLearningTarget(buildsToward, true); await buildsToward.click();
+    await expect(skillDetails.getByRole('heading', { name: 'Loops', exact: true })).toBeVisible();
     await loopsControl.click(); // Restore the unselected state for the graph-interaction journey below.
     await graphView.click();
     const weakGuidance = await (await request.get(url(`${course}/adaptive-guidance`), { headers: own })).json();
@@ -335,7 +352,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     await listView.click();
     await expect(listView).toHaveAttribute('aria-pressed', 'true'); await expect(skillList).toBeVisible();
     await expect(page.locator('aside')).toContainText('FE12 Loops');
-    await page.getByRole('link', { name: 'If Statements', exact: true }).click();
+    await page.getByRole('region', { name: 'Loops', exact: true }).getByRole('link', { name: 'If Statements Not started', exact: true }).click();
     await page.getByRole('link', { name: 'Values', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`mastery\\?skill=${skillIds[0]}`));
     await expect(page.locator('aside')).toContainText('FE12 Values');
@@ -1078,7 +1095,7 @@ function expectAdaptiveProfile(fx: AdaptiveCourseFixture, state: Awaited<ReturnT
         .toEqual(fx.lessons.map((lesson, index) => ({ lessonId: lesson.id, completed: skipped.includes(index), masterySkipped: skipped.includes(index) })));
 }
 
-async function expectAdaptiveMap(page: Page, fx: AdaptiveCourseFixture, states: MasteryStateCode[], skipped: number[]) {
+async function expectAdaptiveMap(page: Page, fx: AdaptiveCourseFixture, states: MasteryStateCode[], skipped: number[], recommendedIndex: number | null) {
     await page.goto(`/courses/${fx.courseId}/mastery`);
     await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
     await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.', { exact: true }).first()).toBeVisible();
@@ -1094,9 +1111,14 @@ async function expectAdaptiveMap(page: Page, fx: AdaptiveCourseFixture, states: 
         await expect(cell.getByText(states[index][0].toUpperCase() + states[index].slice(1), { exact: true })).toBeVisible();
         await select.click();
         const detail = page.getByRole('region', { name: skill.name, exact: true });
-        await expect(detail.getByRole('link', { name: fx.lessons[index].title, exact: true }))
-            .toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${fx.lessons[index].id}`);
-        await expect(detail.getByText(skipped.includes(index) ? 'Mastered · Counted as complete' : 'Not started', { exact: true })).toBeVisible();
+        const lesson = fx.lessons[index], status = skipped.includes(index) ? 'Mastered · Counted as complete' : 'Not started';
+        const recommended = index === recommendedIndex;
+        const link = detail.getByRole('link', { name: `${lesson.title} ${recommended ? 'Recommended ' : ''}${status}`, exact: true });
+        await expect(link).toHaveCount(1);
+        await expect(link).toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${lesson.id}`);
+        await expect(link.getByText(lesson.title, { exact: true })).toBeVisible();
+        await expect(link.getByText(status, { exact: true })).toBeVisible();
+        await expect(link.getByText('Recommended', { exact: true })).toHaveCount(recommended ? 1 : 0);
     }
     await expectNoPageOverflow(page);
 }
@@ -1219,7 +1241,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         const strong = await adaptiveState(request, fx, a.headers);
         expectAdaptiveProfile(fx, strong, a.learnerId, STRONG, [0, 1, 2, 3], 4);
         const strongHistory = await expectAdaptiveHistory(request, fx, a.learnerId, [0, 1, 2, 3], 'continue', 4);
-        await expectAdaptiveMap(page, fx, STRONG, [0, 1, 2, 3]);
+        await expectAdaptiveMap(page, fx, STRONG, [0, 1, 2, 3], 4);
         await expectAdaptiveGuidance(page, fx, strong, 'continue', 4);
         await signOut(page, a.account);
         const b = await enrollAdaptiveLearner(page, request, fx, 'GapB');
@@ -1227,7 +1249,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         const gap = await adaptiveState(request, fx, b.headers);
         expectAdaptiveProfile(fx, gap, b.learnerId, GAP, [0], 1);
         const gapHistory = await expectAdaptiveHistory(request, fx, b.learnerId, [0], 'remedial', 1);
-        await expectAdaptiveMap(page, fx, GAP, [0]);
+        await expectAdaptiveMap(page, fx, GAP, [0], 1);
         await expectAdaptiveGuidance(page, fx, gap, 'remedial', 1);
         expect(strong.map.learnerId).not.toBe(gap.map.learnerId);
         // The second learner's submission cannot overwrite the first learner's state.
@@ -1321,7 +1343,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         await page.reload();
         await expect(page.getByRole('heading', { name: 'Take a short placement diagnostic', exact: true })).toBeVisible();
         await settleCoursePractice();
-        await expectAdaptiveMap(page, fx, Array<MasteryStateCode>(5).fill('unknown'), []);
+        await expectAdaptiveMap(page, fx, Array<MasteryStateCode>(5).fill('unknown'), [], null);
         const after = await adaptiveState(request, fx, c.headers);
         expect(after).toEqual(before);
         const persisted = await adaptivePersistenceCounts(fx.courseId, c.learnerId);
