@@ -525,14 +525,15 @@ describe('isolated design preview', () => {
         expect(search.value).toBe(''); expect(fetcher).not.toHaveBeenCalled();
     });
 
-    it('associates the pressed course-editor section with the region it replaces', async () => {
+    it('uses native preview destinations and marks the current course-editor route', async () => {
         await mount('?screen=course-editor&item=c-intro');
         const region = host.querySelector<HTMLElement>('[role="region"][aria-label$=" section"]')!;
         expect(region.id).toBeTruthy();
         for (const label of ['Skills', 'Settings', 'Content']) {
-            const button = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Course editor sections"] button')].find((node) => node.textContent === label)!;
+            const button = [...host.querySelectorAll<HTMLAnchorElement>('[aria-label="Course editor sections"] a')].find((node) => node.textContent === label)!;
             await act(async () => button.click());
-            expect(button.getAttribute('aria-pressed')).toBe('true'); expect(button.getAttribute('aria-controls')).toBe(region.id);
+            expect(button.getAttribute('aria-current')).toBe('page'); expect(button.hasAttribute('aria-pressed')).toBe(false);
+            expect(button.getAttribute('href')).toBe(`/preview?screen=course-editor&item=c-intro&tab=${label.toLowerCase()}`);
             expect(document.getElementById(region.id)?.getAttribute('aria-label')).toBe(`${label} section`);
         }
         expect(fetcher).not.toHaveBeenCalled();

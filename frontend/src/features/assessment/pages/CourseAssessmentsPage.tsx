@@ -1,6 +1,6 @@
 import { CURRENT_DOC_INSTANCE, rememberQuizSummaries } from '../hooks/useQuizSummary';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { ApiError } from '../../../shared/types/apiTypes';
 import type { PageResponse } from '../../../shared/types/apiTypes';
@@ -9,14 +9,14 @@ import type { B5LearnerAssignmentSummary } from '../api/assignmentApi';
 import { listLearnerQuizzes } from '../api/quizApi';
 import type { B3QuizSummaryPage } from '../types/assessmentTypes';
 import { assignmentDeadline } from './AssignmentDetailPage';
-import { isDestinationLive } from '../../../routes/routePaths';
+import { isDestinationLive, learnerCourseSections } from '../../../routes/routePaths';
 import type { ReactNode } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../shared/components/PageHeader';
-import { SegmentedControl } from '../../../shared/components/ViewRail';
+import { RouteNavigation, SegmentedControl } from '../../../shared/components/ViewRail';
 import { DataTable, PaginationBar } from '../../../shared/components/DataTable';
 import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
 import { StatusPill } from '../../../shared/components/StatusPill';
@@ -32,6 +32,7 @@ export interface CourseAssessmentsPageProps {
     filter: AssessmentFilter;
     onFilterChange: (filter: AssessmentFilter) => void;
     onOpen: (item: AssessmentItemView) => void;
+    itemHref?: (item: AssessmentItemView) => string;
     sectionNav?: ReactNode;
     back?: Crumb;
 }
@@ -39,7 +40,7 @@ export interface CourseAssessmentsPageProps {
 const deadlineTone = { open: 'neutral', soon: 'butter', closed: 'rose' } as const;
 
 /** S10 Course assessments: published quizzes and assignments for enrolled learners (US-12). */
-export function CourseAssessmentsPage({ courseTitle, items, filter, onFilterChange, onOpen, sectionNav, back }: CourseAssessmentsPageProps) {
+export function CourseAssessmentsPage({ courseTitle, items, filter, onFilterChange, onOpen, itemHref, sectionNav, back }: CourseAssessmentsPageProps) {
     const rows = items.filter((item) => filter === 'all' || item.type === filter);
     return <Page>
         <PageHeader title="Assessments" subtitle={`${courseTitle} · Published quizzes and assignments.`} back={back} />
@@ -49,7 +50,7 @@ export function CourseAssessmentsPage({ courseTitle, items, filter, onFilterChan
         <DataTable label="Assessments" rows={rows} getRowId={(item) => item.id}
             empty={<EmptyView icon="quiz" title="No assessments here yet" message="Published quizzes and assignments for this course will appear here." />}
             columns={[
-                { key: 'name', header: 'Name', primary: true, render: (item) => <Box component="a" href="#" onClick={(event) => { event.preventDefault(); onOpen(item); }} sx={{ color: 'text.primary', fontWeight: 600, '&:hover': { textDecoration: 'underline' } }}>{item.title}</Box> },
+                { key: 'name', header: 'Name', primary: true, render: (item) => <Typography sx={{ fontWeight: 600 }}>{item.title}</Typography> },
                 { key: 'type', header: 'Type', render: (item) => item.type === 'quiz' ? quizKindLabel[item.kind] : 'Assignment' },
                 { key: 'limit', header: 'Time limit or deadline', render: (item) => item.type === 'quiz' ? <span className="cm-tabular">{formatClock(item.timeLimitSeconds)}</span>
                     : <StatusPill size="tag" tone={deadlineTone[item.deadlineState]} icon="calendar">{item.deadlineState === 'closed' ? 'Closed' : item.deadlineLabel}</StatusPill> },
@@ -57,7 +58,7 @@ export function CourseAssessmentsPage({ courseTitle, items, filter, onFilterChan
                 { key: 'score', header: 'Last score or grade', align: 'right', render: (item) => { const value = item.type === 'quiz' ? item.lastScore : item.grade;
                     return <Typography component="span" className="cm-tabular" sx={{ fontWeight: 600 }}>{value === undefined || value === null ? '—' : item.type === 'quiz' ? `${value}%` : `${value} / 100`}</Typography>; } },
             ]}
-            actions={(item) => <CircleAction label={item.type === 'quiz' ? `Open ${item.title}` : `Open assignment ${item.title}`} icon="arrow-right" variant="ink" onClick={() => onOpen(item)} />} />
+            actions={(item) => <CircleAction label={item.type === 'quiz' ? `Open ${item.title}` : `Open assignment ${item.title}`} icon="arrow-right" variant="ink" href={itemHref?.(item)} onClick={() => onOpen(item)} />} />
     </Page>;
 }
 
@@ -67,6 +68,7 @@ export function LiveCourseAssessmentsPage({ courseId: providedCourseId, courseTi
     return <AssessmentsSession key={`${auth.generation}|${courseId}`} courseId={courseId} courseTitle={courseTitle} />;
 }
 function AssessmentsSession({ courseId, courseTitle }: { courseId?: string; courseTitle?: string }) {
+    const navigate = useNavigate();
     const auth = useAuth(), generation = auth.generation;
     // The tab and each tab's page belong to this history entry, so Back restores them (the read still runs again).
     const [tab, setTab] = useEntryState<'quizzes' | 'assignments'>('assessments.tab', 'assignments');
@@ -94,9 +96,12 @@ function AssessmentsSession({ courseId, courseTitle }: { courseId?: string; cour
     }, [key, courseId, generation, setPages]);
     const data = read.key === key ? read.data : null, error = read.key === key ? read.error : null;
     const coursePath = `/courses/${encodeURIComponent(courseId ?? '')}`;
+    const sections = assignmentIdValid(courseId) ? learnerCourseSections(courseId) : [];
     const footer = data ? <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length}
         onChange={page => setPages(p => ({ ...p, [tab]: page }))} noun={tab} nounOne={tab === 'assignments' ? 'assignment' : 'quiz'} /> : undefined;
     return <Page><PageHeader title="Assessments" subtitle={courseTitle} back={{ label: 'Course path', href: `${coursePath}/learn`, contextual: true }} />
+        {sections.length > 0 && error?.status !== 403 && error?.status !== 404 && <Box sx={{ mb: 4 }}><RouteNavigation label="Course sections" value="assessments" options={sections}
+            onChange={next => { const destination = sections.find(option => option.value === next); if (destination) navigate(destination.href); }} /></Box>}
         <Box sx={{ mb: 3 }}><SegmentedControl label="Assessment type" value={tab} onChange={setTab} options={[{ value: 'quizzes', label: 'Quizzes' }, { value: 'assignments', label: 'Assignments' }]} /></Box>
         {!assignmentIdValid(courseId) ? <SystemStateView icon="search" title="Invalid course link" message="Open assessments from the course details." />
             : error?.status === 403 ? <SystemStateView icon="lock" title="Rejoin the course to see assessments" message="Your membership is required." actions={<Button component={Link} to={coursePath}>View course details</Button>} />

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Accordion, AccordionDetails, AccordionSummary, Box, Button, Typography } from '@mui/material';
-import { PageHeader, PageSearchMetadata } from '../../../shared/components/PageHeader';
+import { PageHeader, PageSearchMetadata, useCrumbLink } from '../../../shared/components/PageHeader';
 import { LoadingView, ErrorView } from '../../../shared/components/StatusViews';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { PathSpine } from '../../../shared/components/PathSpine';
@@ -29,6 +29,7 @@ const back = { label: 'Catalogue', href: '/courses', contextual: true };
 
 /** S4 Course detail: published description, Instructor, prerequisites and syllabus headings (FE07). */
 export function CourseDetailPage({ courseId, onBack, membershipActions }: CourseDetailPageProps) {
+    const catalogueLink = useCrumbLink({ label: 'Catalogue', href: '/courses', onClick: onBack })!;
     const [course, setCourse] = useState<CourseDetail | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<ApiError | string | null>(null);
@@ -51,7 +52,7 @@ export function CourseDetailPage({ courseId, onBack, membershipActions }: Course
         return <Page><PageSearchMetadata title={missing ? 'Course not available | CodeMastery' : 'Course details | CodeMastery'} /><PageHeader title={missing ? 'Course not available' : 'Course details'} back={back} />
             <ErrorView title={missing ? 'Course not available' : "Couldn't load this course"}
                 message={missing ? "This course doesn't exist or isn't published." : error instanceof ApiError ? error.message : error ?? 'Failed to load course details.'}
-                onRetry={() => retry((value) => value + 1)} action={<Button variant="outlined" size="small" onClick={onBack}>Back to catalogue</Button>} />
+                onRetry={() => retry((value) => value + 1)} action={<Button component="a" href={catalogueLink.href} variant="outlined" size="small" onClick={catalogueLink.onClick}>Back to catalogue</Button>} />
         </Page>;
     }
     const lessonCount = course.syllabus.reduce((total, chapter) => total + chapter.lessons.length, 0);

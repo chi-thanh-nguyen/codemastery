@@ -27,7 +27,7 @@ import type { DiscussionPostView } from '../../features/interaction/types/intera
 import { MasteryMapPage } from '../../features/mastery/pages/MasteryMapPage';
 import type { MasteryView } from '../../features/mastery/pages/MasteryMapPage';
 import * as fx from './fixtures';
-import { ContractNote, later, nowLabel, usePreview } from './previewKit';
+import { ContractNote, later, nowLabel, previewHref, usePreview } from './previewKit';
 
 /** Sample configuration value, shown as configuration, never hard-coded in product code. */
 const SAMPLE_MIN_QUESTIONS_PER_SKILL = 3;
@@ -75,7 +75,7 @@ export function InstructorPreview({ state, setState, screen, item, tab, go }: Pr
     if (screen === 'course-editor') {
         const current = (tab as CourseEditorTab) ?? 'content';
         const chapters = course.id === 'c-intro' ? state.chapters : [];
-        return <CourseEditorPage course={course} tab={current} onTabChange={(next) => go('course-editor', { item: course.id, tab: next })} back={{ label: 'Teaching', href: '#', onClick: () => go('teaching') }}
+        return <CourseEditorPage course={course} tab={current} sectionHref={next => previewHref('course-editor', { item: course.id, tab: next })} onTabChange={(next) => go('course-editor', { item: course.id, tab: next })} back={{ label: 'Teaching', href: previewHref('teaching'), onClick: () => go('teaching') }}
             status={<ContractNote>Sample CT21 course and CT23/CT10 assessment authoring. Changes stay in this preview.</ContractNote>}
             chapters={chapters} onEditLesson={(id) => go('lesson-editor', { item: id })}
             onMoveLesson={(chapterId, lessonId, direction) => { setState((value) => ({ ...value, chapters: value.chapters.map((chapter) => {
@@ -96,7 +96,7 @@ export function InstructorPreview({ state, setState, screen, item, tab, go }: Pr
         const id = item ?? 'l7';
         const row = state.chapters.flatMap((chapter) => chapter.lessons).find((lesson) => lesson.id === id);
         const initial = state.drafts[id] ?? { ...fx.lessonDraft(id), title: row?.title ?? 'New lesson', publication: row?.publication ?? 'hidden', skillIds: row?.skillIds ?? [] };
-        return <LessonEditorPage key={id} courseTitle={fx.COURSE_TITLE} initial={initial} skills={fx.skillOptions} back={{ label: 'Course content', href: '#', onClick: () => go('course-editor', { item: 'c-intro' }) }}
+        return <LessonEditorPage key={id} courseTitle={fx.COURSE_TITLE} initial={initial} skills={fx.skillOptions} back={{ label: 'Course content', href: previewHref('course-editor', { item: 'c-intro' }), onClick: () => go('course-editor', { item: 'c-intro' }) }}
             onLeave={() => go('course-editor', { item: 'c-intro' })}
             notice={<ContractNote>Sample lesson editor. Saving updates this preview only.</ContractNote>}
             onSave={(draft) => { setState((value) => ({ ...value, drafts: { ...value.drafts, [id]: draft }, chapters: value.chapters.map((chapter) => ({ ...chapter, lessons: chapter.lessons.map((lesson) => lesson.id === id ? { ...lesson, title: draft.title, publication: draft.publication, skillIds: draft.skillIds } : lesson) })),
@@ -106,7 +106,7 @@ export function InstructorPreview({ state, setState, screen, item, tab, go }: Pr
     if (screen === 'grading') return <GradingList state={state} go={go} />;
     if (screen === 'grade') {
         const submission = state.submissions.find((row) => row.id === item) ?? state.submissions[0];
-        return <GradeSubmissionPage key={submission.id} submission={submission} back={{ label: 'Grading', href: '#', onClick: () => go('grading') }} onDownload={() => notify('Sample download only.')}
+        return <GradeSubmissionPage key={submission.id} submission={submission} back={{ label: 'Grading', href: previewHref('grading'), onClick: () => go('grading') }} onDownload={() => notify('Sample download only.')}
             notice={<ContractNote>Sample grading. Saving updates this preview only.</ContractNote>}
             onSave={(grade, feedback) => { setState((value) => ({ ...value, submissions: value.submissions.map((row) => row.id === submission.id ? { ...row, graded: { grade, feedback, gradedAtLabel: nowLabel } } : row) })); notify('Grade saved.'); }} />;
     }
@@ -123,7 +123,7 @@ function LearnerDetail({ id, go }: { id: string; go: Go }) {
     const learner = fx.learnerRows.find((row) => row.id === id) ?? fx.learnerRows[0];
     const [view, setView] = useState<LearnerDetailView>('progress'), [mapView, setMapView] = useState<MasteryView>('graph'), [selected, setSelected] = useState<string | null>(null);
     return <LearnerDetailPage learner={learner} view={view} onViewChange={setView} results={learner.id === 'u-linh' ? fx.learnerResults : []} log={learner.id === 'u-linh' ? fx.recommendationLog : []}
-        back={{ label: 'Learners', href: '#', onClick: () => go('learners') }}
+        back={{ label: 'Learners', href: previewHref('learners'), onClick: () => go('learners') }}
         progressDetail={<ContractNote>Sample CT33 course-scoped learner data. Production insights are scoped to courses you own.</ContractNote>}
         masteryMap={<MasteryMapPage embedded courseTitle={fx.COURSE_TITLE} skills={fx.learnerSkills} view={mapView} onViewChange={setMapView} selectedId={selected} onSelect={setSelected} />} />;
 }

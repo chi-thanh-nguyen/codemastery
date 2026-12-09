@@ -1,3 +1,4 @@
+import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Drawer, IconButton, Typography } from '@mui/material';
@@ -58,8 +59,8 @@ export function LiveLearnerDetailPage({ courseId, learnerId, course }: { courseI
     return <LearnerDetail key={`${courseId}:${learnerId}`} courseId={courseId} learnerId={learnerId} course={course} />;
 }
 function LearnerDetail({ courseId, learnerId, course }: { courseId: string; learnerId: string; course: CourseSource }) {
-    const [view, setView] = useState<LearnerDetailView>('progress');
-    const [mapView, setMapView] = useState<'graph' | 'list'>('graph');
+    const [view, setView] = useEntryState<LearnerDetailView>('learner-detail.view', 'progress');
+    const [mapView, setMapView] = useEntryState<'graph' | 'list'>('learner-detail.map-view', 'graph');
     const [selectedSkill, selectSkill] = useState<string | null>(null);
     const graph = useRef<MasteryGraphHandle>(null);
     const sheetTitle = useId(), sectionId = useId();

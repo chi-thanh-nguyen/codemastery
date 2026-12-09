@@ -9,7 +9,7 @@ import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import { Tile } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
-import { PageHeader } from '../../../../shared/components/PageHeader';
+import { PageHeader, useCrumbLink } from '../../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
 import { MarkdownRenderer } from '../../../../shared/components/MarkdownRenderer';
 import { radius, roles, shadow } from '../../../../app/theme/theme';
@@ -284,6 +284,8 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
             move(to);
         }
     };
+    const listLink = useCrumbLink({ label: 'Back to assignments', href: listPath, onClick: () => go(listPath) })!;
+    const catalogueLink = useCrumbLink({ label: 'Catalogue', href: '/courses', onClick: () => go('/courses') })!;
     // Shell navigation (Teaching, Catalogue, the home link, Profile) asks through the same confirmation (S19).
     useNavigationGuard((proceed) => {
         if (!dirtyRef.current) return false;
@@ -496,19 +498,19 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
                         ? 'The creation was refused. We could not refresh the course. Your edits are still here; check the course before another attempt.'
                         : 'The creation was refused. Check the related lesson before trying again. Your edits are still here.'}</Alert>;
             case 'course-not-found':
-                return <Alert severity="warning" action={<Button size="small" variant="text" onClick={() => go('/courses')}>Back to catalogue</Button>}>
+                return <Alert severity="warning" action={<Button component="a" href={catalogueLink.href} size="small" variant="text" onClick={catalogueLink.onClick}>Back to catalogue</Button>}>
                     This course isn&apos;t available. Your edits are still here.
                 </Alert>;
             case 'not-found':
-                return <Alert severity="warning" action={<Button size="small" variant="text" onClick={() => go(listPath)}>Back to assignments</Button>}>
+                return <Alert severity="warning" action={<Button component="a" href={listLink.href} size="small" variant="text" onClick={listLink.onClick}>Back to assignments</Button>}>
                     This assignment isn&apos;t available.
                 </Alert>;
             case 'no-access':
-                return <Alert severity="error" action={<Button size="small" variant="text" onClick={() => go('/courses')}>Back to catalogue</Button>}>
+                return <Alert severity="error" action={<Button component="a" href={catalogueLink.href} size="small" variant="text" onClick={catalogueLink.onClick}>Back to catalogue</Button>}>
                     You don&apos;t have access to this course. Only the course&apos;s instructor can manage its assessments.
                 </Alert>;
             case 'unknown-create':
-                return <Alert severity="warning" action={<Button size="small" variant="text" onClick={() => go(listPath)}>Go to assignments</Button>}>
+                return <Alert severity="warning" action={<Button component="a" href={listLink.href} size="small" variant="text" onClick={listLink.onClick}>Go to assignments</Button>}>
                     We couldn&apos;t confirm whether the assignment was created. Check the assignment list before creating it again.
                 </Alert>;
             case 'unknown':

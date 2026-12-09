@@ -6,7 +6,7 @@ import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../shared/components/PageHeader';
-import { SegmentedControl, ViewRail } from '../../../shared/components/ViewRail';
+import { RouteNavigation, ViewRail } from '../../../shared/components/ViewRail';
 import { DataTable } from '../../../shared/components/DataTable';
 import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
 import { MasteryLegend, masteryMeta, masteryOrder, StatusPill } from '../../../shared/components/StatusPill';
@@ -20,7 +20,7 @@ import { PlacementPrompt } from '../components/PlacementPrompt';
 import { recommendationEntry } from '../components/NextRecommendedCard';
 import { useMasteryMap } from '../hooks/useMasteryMap';
 import type { MasteryMapReaders, RecommendationView, SkillView } from '../types/masteryTypes';
-import { isDestinationLive } from '../../../routes/routePaths';
+import { isDestinationLive, learnerCourseSections } from '../../../routes/routePaths';
 import { pathLine, radius, roles } from '../../../app/theme/theme';
 
 export type MasteryView = 'graph' | 'list';
@@ -127,8 +127,6 @@ export function MasteryMapPage({ courseTitle, skills, view, onViewChange, select
     </Page>;
 }
 
-type CourseSection = 'path' | 'mastery' | 'assessments';
-
 /** Live S14 at `/courses/:courseId/mastery`: CT33 map and guidance with the route-composed course and progress reads. */
 export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; readers: MasteryMapReaders }) {
     const theme = useTheme(), navigate = useNavigate(), [searchParams] = useSearchParams();
@@ -152,8 +150,7 @@ export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; re
     const preselected = requested ? data.skills.find((skill) => sameId(requested, skill.id))?.id ?? null : null;
     const selectedId = selection?.query === searchParams.toString() ? selection.id : preselected;
     const diagnosticPath = `${coursePath}/diagnostic`;
-    const sections = ([['path', 'Path', 'path', `${coursePath}/learn`], ['mastery', 'Mastery Map', 'map', `${coursePath}/mastery`], ['assessments', 'Assessments', 'quiz', `${coursePath}/assessments`]] as const)
-        .filter(([, , , href]) => isDestinationLive(href, 'Learner'));
+    const sections = learnerCourseSections(courseId);
     const notice = <>
         {!data.adaptiveEnabled && <Alert severity="info" sx={{ mb: 3 }}>Adaptive guidance is off for this course. Follow the lessons in order.</Alert>}
         {data.placementOffered && isDestinationLive(diagnosticPath, 'Learner')
@@ -171,8 +168,8 @@ export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; re
         notice={notice}
         lessonHref={(lessonId) => `${coursePath}/lessons/${encodeURIComponent(lessonId)}`}
         onOpenLesson={(lessonId) => navigate(`${coursePath}/lessons/${encodeURIComponent(lessonId)}`)}
-        sectionNav={<SegmentedControl<CourseSection> label="Course sections" value="mastery" onChange={(next) => { const target = sections.find(([value]) => value === next); if (target && next !== 'mastery') navigate(target[3]); }}
-            options={sections.map(([value, label, icon]) => ({ value, label, icon }))} />}
+        sectionNav={<RouteNavigation label="Course sections" value="mastery" options={sections}
+            onChange={next => { const destination = sections.find(option => option.value === next); if (destination) navigate(destination.href); }} />}
         back={{ label: data.courseTitle, href: `${coursePath}/learn`, contextual: true }}
     />;
 }

@@ -2731,6 +2731,18 @@ provide that navigation's first session; ordinary updates never create another
 intent. There is no repeating focus timer. Activation, Profile return, backend
 admission and no-mutation-replay rules are unchanged.
 
+## PR #359 navigation semantics — 9 December 2026
+
+The Leader's explicit application-wide navigation audit/remediation instruction
+authorizes the bounded presentation/consumer clarification in DESIGN r32 D32-1.
+Independently addressable sibling pages use real links with `aria-current="page"`;
+state changes within one route/history entry retain local buttons/segmented
+controls. Production and preview consumers preserve their own destinations and
+ordinary-click routing/unsaved-edit confirmation, with native modified clicks.
+Contextual returns still use CT16-NAVIGATION r1 and are distinct from forward
+sibling navigation. No route registration, role policy, API, data router, durable
+state or protected acceptance is changed or inferred.
+
 ## Related references
 
 [Decision index](README.md) · [Architecture](../architecture.md) · [Implementation and verification](../testing.md)

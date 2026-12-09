@@ -21,7 +21,8 @@ import { AuthLayout } from '../../layouts/AuthLayout';
 import { DashboardLayout, Page, canvasOutlinePath, useStickyBarFocusClearance } from '../../layouts/DashboardLayout';
 import { StatusPill, MasteryTag, MasteryLegend, RecommendationTag } from './StatusPill';
 import { DataTable, PaginationBar } from './DataTable';
-import { SegmentedControl } from './ViewRail';
+import { RouteNavigation, SegmentedControl } from './ViewRail';
+import { learnerCourseSections } from '../../routes/routePaths';
 import { PathSpine } from './PathSpine';
 import { GuidanceStack } from './GuidanceStack';
 import { SearchPill } from './PageHeader';
@@ -69,6 +70,25 @@ const key = async (target: Element, keyName: string) => act(async () => { target
 async function click(node: Element | null) { expect(node).not.toBeNull(); await act(async () => node!.dispatchEvent(new MouseEvent('click', { bubbles: true }))); }
 
 describe('FE01 presentation contracts', () => {
+    it('PR359 route destinations retain exact hrefs, current-page semantics and native modified clicks', async () => {
+        const change = vi.fn(), options = learnerCourseSections('course/id');
+        await render(<RouteNavigation label="Course sections" value="mastery" options={options} onChange={change} />);
+        const navigation = host.querySelector('nav[aria-label="Course sections"]')!;
+        const links = [...navigation.querySelectorAll<HTMLAnchorElement>('a')];
+        expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+            ['Path', '/courses/course%2Fid/learn'], ['Mastery Map', '/courses/course%2Fid/mastery'], ['Assessments', '/courses/course%2Fid/assessments'],
+        ]);
+        expect(navigation.querySelector('[aria-current="page"]')).toBe(links[1]);
+        expect(navigation.querySelector('[aria-pressed], [aria-controls], [role="tab"]')).toBeNull();
+        for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+            const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...init });
+            await act(async () => links[2].dispatchEvent(event)); expect(event.defaultPrevented).toBe(false);
+        }
+        const cancelled = new MouseEvent('click', { bubbles: true, cancelable: true }); cancelled.preventDefault();
+        await act(async () => links[2].dispatchEvent(cancelled));
+        await click(links[1]); expect(change).not.toHaveBeenCalled();
+        await click(links[2]); expect(change).toHaveBeenCalledExactlyOnceWith('assessments');
+    });
     const items = [{ id: 'a', label: 'Alpha', badge: 0 }, { id: 'b', label: 'Beta', badge: 'New' }, { id: 'c', label: 'Gamma', badge: '' }];
     it('uses canonical artwork with a name or decorative semantics and caller-sized height', async () => {
         await render(<><BrandLogo /><BrandLogo size={44} decorative /></>);

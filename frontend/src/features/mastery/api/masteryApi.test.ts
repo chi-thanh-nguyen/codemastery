@@ -237,8 +237,12 @@ describe('FE12 Mastery Map',()=>{
     });
     it('the course section control reaches Path and Assessments',async()=>{
         await mount();const sections=host.querySelector('[aria-label="Course sections"]')!;
-        expect([...sections.querySelectorAll('button')].map(b=>b.textContent)).toEqual(['Path','Mastery Map','Assessments']);
-        await act(async()=>[...sections.querySelectorAll('button')].find(b=>b.textContent==='Assessments')!.click());
+        expect(sections.tagName).toBe('NAV');
+        expect([...sections.querySelectorAll('a')].map(b=>[b.textContent,b.getAttribute('href')])).toEqual([
+            ['Path',`/courses/${c}/learn`],['Mastery Map',`/courses/${c}/mastery`],['Assessments',`/courses/${c}/assessments`],
+        ]);
+        expect(sections.querySelector('[aria-current="page"]')?.textContent).toBe('Mastery Map');
+        await act(async()=>[...sections.querySelectorAll('a')].find(b=>b.textContent==='Assessments')!.click());
         expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/assessments`);
     });
     it('wide screens default to the Graph view and keep the List view available',async()=>{narrow=false;await mount();expect(host.querySelector('table')).toBeNull();expect(host.querySelector(`[aria-label="Skill map for Intro to Python"]`)).not.toBeNull();await act(async()=>button('List view')!.click());expect(host.querySelector('table')).not.toBeNull();});

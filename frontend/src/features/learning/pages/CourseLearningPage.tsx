@@ -4,7 +4,7 @@ import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../shared/components/PageHeader';
-import { ViewRail } from '../../../shared/components/ViewRail';
+import { RouteNavigation, ViewRail } from '../../../shared/components/ViewRail';
 import { GuidanceStack } from '../../../shared/components/GuidanceStack';
 import type { GuidanceEntryData } from '../../../shared/components/GuidanceStack';
 import { ProgressLine, StatGroup, StatTile } from '../../../shared/components/Tile';
@@ -18,7 +18,7 @@ import { Link, useNavigate } from 'react-router';
 import type { LearningReaders } from '../hooks/useCourseLearning';
 import { useCourseLearning } from '../hooks/useCourseLearning';
 import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
-import { isDestinationLive } from '../../../routes/routePaths';
+import { isDestinationLive, learnerCourseSections } from '../../../routes/routePaths';
 import { roles } from '../../../app/theme/theme';
 
 export interface CourseLearningPageProps {
@@ -134,6 +134,7 @@ export function LiveCourseLearningPage({ courseId, readers, renderPlacement, act
     const targetLessonId = resume.resumeLessonId ?? progress.nextLessonId;
     const openLesson = (lessonId: string) => navigate(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`);
     const mapHref = `/courses/${encodeURIComponent(courseId)}/mastery`, mapLive = isDestinationLive(mapHref, 'Learner');
+    const sections = learnerCourseSections(courseId);
 
     const href=(id:string)=>`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(id)}`;
     return <CourseLearningPage
@@ -151,10 +152,8 @@ export function LiveCourseLearningPage({ courseId, readers, renderPlacement, act
         primaryLabel={resume.resumeLessonId ? 'Resume' : progress.completedLessons > 0 ? 'Continue course' : 'Start course'}
         complete={progress.isComplete && !progress.nextLessonId}
         lessonHref={id=>`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(id)}`}
-        sectionNav={<Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
-            {mapLive && <Button component={Link} to={mapHref} variant="outlined" startIcon={<PresentationIcon name="map" />}>Mastery Map</Button>}
-            <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="outlined">Assessments</Button>
-        </Box>}
+        sectionNav={<RouteNavigation label="Course sections" value="path" options={sections}
+            onChange={next => { const destination = sections.find(option => option.value === next); if (destination) navigate(destination.href); }} />}
         mapHref={mapLive ? mapHref : undefined}
         back={{ label: 'My courses', href: '/my-courses', contextual: true }}
         skillCounts={projection && projection.skills.length>0?Object.fromEntries(masteryOrder.map(state=>[state,projection.skills.filter(s=>s.state===state).length])) as Record<MasteryState,number>:undefined}

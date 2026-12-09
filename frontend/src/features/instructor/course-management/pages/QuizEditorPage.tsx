@@ -7,7 +7,7 @@ import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import { Tile, CircleAction } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
-import { PageHeader } from '../../../../shared/components/PageHeader';
+import { PageHeader, useCrumbLink } from '../../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
 import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
 import { PaginationBar } from '../../../../shared/components/DataTable';
@@ -209,6 +209,7 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
     // The list is a return: a history step when the editor was opened from it (S19 "Back to quizzes").
     const openTarget = (to: string) => (to === listPath ? returnTo(to) : navigate(to));
     const go = (to: string) => { if (dirtyRef.current && !noAccess) { setLeaveTo({ go: () => openTarget(to) }); setConfirm('leave'); } else openTarget(to); };
+    const listLink = useCrumbLink({ label: 'Back to quizzes', href: listPath, onClick: () => go(listPath) })!;
     // Shell navigation (Teaching, Catalogue, the home link, Profile) asks through the same confirmation (S19).
     useNavigationGuard((proceed) => {
         if (!dirtyRef.current || noAccess) return false;
@@ -373,12 +374,12 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
             case 'conflict-delete': return <Alert severity="warning">This quiz can&apos;t be deleted because learners have started it. {alert.message}</Alert>;
             case 'conflict-publication': return <Alert severity="warning">{alert.message}{quiz?.questionCount === 0 ? ' Add at least one question and save before publishing.' : ''}</Alert>;
             case 'not-found': return <Alert severity="warning" action={row(
-                <Button key="back" size="small" variant="text" onClick={() => go(listPath)}>Back to quizzes</Button>,
+                <Button key="back" component="a" href={listLink.href} size="small" variant="text" onClick={listLink.onClick}>Back to quizzes</Button>,
                 <Button key="new" size="small" variant="text" onClick={() => void create()} disabled={editor.busy || noAccess}>Create a new quiz from these settings</Button>)}>
                 This quiz isn&apos;t available. It may have been deleted.</Alert>;
             case 'no-access': return <Alert severity="error" action={<Button component={Link} to="/courses" size="small" variant="text">Back to catalogue</Button>}>
                 You don&apos;t have access to this course. Only the course&apos;s instructor can manage its assessments.</Alert>;
-            case 'unknown-create': return <Alert severity="warning" action={<Button size="small" variant="text" onClick={() => go(listPath)}>Go to quizzes</Button>}>
+            case 'unknown-create': return <Alert severity="warning" action={<Button component="a" href={listLink.href} size="small" variant="text" onClick={listLink.onClick}>Go to quizzes</Button>}>
                 We couldn&apos;t confirm whether the quiz was created. Check the quiz list before creating it again.</Alert>;
             case 'unknown': return <Alert severity="warning" action={alert.current === null && !editor.busy ? <Button size="small" variant="text" onClick={alert.retry}>Try again</Button> : undefined}>
                 We couldn&apos;t confirm whether your changes were saved.

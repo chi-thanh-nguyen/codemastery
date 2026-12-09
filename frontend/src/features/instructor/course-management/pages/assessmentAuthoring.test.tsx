@@ -491,6 +491,7 @@ describe('Assessments page (S19, D12-2)', () => {
         expect(rows[1]).toContain('—');
         expect(rows[1]).toContain('Published');
         expect(find('Open assignment: Loops Lab').getAttribute('href')).toBe(`/teach/courses/${courseId}/assignments/${assignmentId}`);
+        expect(document.querySelectorAll(`tbody a[href="/teach/courses/${courseId}/assignments/${assignmentId}"]`)).toHaveLength(1);
     });
     it('switches views by replacing the URL and reads each view from its first page', async () => {
         vi.mocked(listQuestions).mockResolvedValue(questionPage([q(1)], { totalElements: 21, totalPages: 2 }));
@@ -502,6 +503,7 @@ describe('Assessments page (S19, D12-2)', () => {
         expect(rows[0]).toContain('Loops check'); expect(rows[0]).toContain('Practice'); expect(rows[0]).toContain('1 min 35 s'); expect(rows[0]).toContain('Hidden');
         expect(rows[1]).toContain('Final test'); expect(rows[1]).toContain('10 min'); expect(rows[1]).toContain('Published');
         expect(find('Open quiz: Loops check').getAttribute('href')).toBe(`/teach/courses/${courseId}/quizzes/${quizId}`);
+        expect(document.querySelectorAll(`tbody a[href="/teach/courses/${courseId}/quizzes/${quizId}"]`)).toHaveLength(1);
         expect(find('New quiz').getAttribute('href')).toBe(`/teach/courses/${courseId}/quizzes/new`);
         await click('Questions'); expect(location).toBe(`/teach/courses/${courseId}/assessments`); expect(vi.mocked(listQuestions).mock.lastCall?.[1]).toBe(0);
     });

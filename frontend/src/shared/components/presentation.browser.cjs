@@ -1923,7 +1923,7 @@ async function runFE32Engine(playwright, engine, baseUrl, fixtureUrl, selection 
                         const focused = await heading.evaluate((e) => e === document.activeElement);
                         assert.equal(focused, scenario === 'delayed' || scenario === 'background-refresh');
                         if (scenario === 'background-refresh') {
-                            await page.getByRole('button', { name: 'Settings', exact: true }).click();
+                            await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Settings', exact: true }).click();
                             const description = page.getByLabel('Description');
                             await description.fill('Acknowledged description');
                             armRead();
@@ -2433,7 +2433,7 @@ async function runFE17Engine(playwright, engine, baseUrl) {
             const x=await open(); const {page,state}=x;
             try {
                 await goto(page,'/teach/grading'); await page.getByRole('combobox',{name:'Course'}).click(); await page.getByRole('option',{name:'Synthetic course',exact:true}).click(); await page.getByRole('button',{name:'View submissions: Programming lab'}).click();
-                await page.getByRole('button',{name:"Grade Synthetic learner's submission"}).click();
+                await page.getByRole('link',{name:"Grade Synthetic learner's submission"}).click();
                 await page.getByLabel('Grade (0–100)').waitFor(); assert.equal(state.reads.length,1,'same-document row avoids scan');
                 const download=page.waitForEvent('download'); await page.getByRole('button',{name:'Download',exact:true}).click(); assert.equal((await download).suggestedFilename(),'submission.zip');
                 await fill(page); await save(page); await page.getByRole('status').filter({hasText:'Grade saved.'}).waitFor();
@@ -2447,10 +2447,10 @@ async function runFE17Engine(playwright, engine, baseUrl) {
         for(const width of [360,768,1024,1280,1440]) for(const preference of ['light','dark','system']) await check(`S21 list/form/dialog ${width}px ${preference}`,async()=>{
             const x=await open(width,preference); const {page}=x;
             try {
-                await goto(page,listPath); await page.getByRole('button',{name:"Grade Synthetic learner's submission"}).waitFor(); await geometry(page);
+                await goto(page,listPath); await page.getByRole('link',{name:"Grade Synthetic learner's submission"}).waitFor(); await geometry(page);
                 if(width>=900) assert.equal(await page.locator('header nav a[aria-current="page"][href="/teach/grading"]').count(),1);
                 await page.screenshot({path:path.join(dir,`list-${width}-${preference}.png`),fullPage:true});
-                await page.getByRole('button',{name:"Grade Synthetic learner's submission"}).click(); await page.getByLabel('Grade (0–100)').waitFor(); await geometry(page);
+                await page.getByRole('link',{name:"Grade Synthetic learner's submission"}).click(); await page.getByLabel('Grade (0–100)').waitFor(); await geometry(page);
                 await page.getByLabel('Grade (0–100)').focus(); await page.keyboard.press('Tab'); assert.equal(await page.getByRole('textbox',{name:/^Feedback/}).evaluate(n=>n===document.activeElement),true);
                 await fill(page); await page.getByRole('button',{name:'Save grade',exact:true}).click(); await page.getByRole('dialog').waitFor(); await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({state:'hidden'});
                 if(preference==='system') {await page.emulateMedia({colorScheme:'light'}); await page.waitForFunction(()=>document.documentElement.dataset.colorScheme==='light');}
@@ -2547,7 +2547,7 @@ async function runFE17Engine(playwright, engine, baseUrl) {
             const x=await open();try{await goto(x.page,gradePath);await fill(x.page);x.state.unknown=true;await save(x.page);await x.page.getByText(/We couldn't confirm whether your grade was saved/).waitFor();assert.equal(x.state.writes.length,1);assert.equal(await x.page.locator('button[type=submit][form]').isDisabled(),true);await x.page.getByRole('button',{name:'I have reviewed the current result'}).click();assert.equal(x.state.writes.length,1);}finally{await x.context.close();}
         });
         await check('reload rejects retained document state; direct scan size 100; unknown lookup and explicit retry',async()=>{
-            const x=await open();try{await goto(x.page,listPath);await x.page.getByRole('button',{name:"Grade Synthetic learner's submission"}).click();await x.page.getByLabel('Grade (0–100)').waitFor();await x.page.reload();await x.page.getByLabel('Grade (0–100)').waitFor();assert(x.state.reads.some(q=>q.includes('size=100')));x.state.empty=true;await goto(x.page,gradePath);await x.page.getByText(/We couldn't find this submission in the current list/).waitFor();assert.equal(await x.page.getByRole('button',{name:'Save grade',exact:true}).count(),0);x.state.empty=false;await x.page.getByRole('button',{name:'Try again',exact:true}).click();await x.page.getByLabel('Grade (0–100)').waitFor();}finally{await x.context.close();}
+            const x=await open();try{await goto(x.page,listPath);await x.page.getByRole('link',{name:"Grade Synthetic learner's submission"}).click();await x.page.getByLabel('Grade (0–100)').waitFor();await x.page.reload();await x.page.getByLabel('Grade (0–100)').waitFor();assert(x.state.reads.some(q=>q.includes('size=100')));x.state.empty=true;await goto(x.page,gradePath);await x.page.getByText(/We couldn't find this submission in the current list/).waitFor();assert.equal(await x.page.getByRole('button',{name:'Save grade',exact:true}).count(),0);x.state.empty=false;await x.page.getByRole('button',{name:'Try again',exact:true}).click();await x.page.getByLabel('Grade (0–100)').waitFor();}finally{await x.context.close();}
         });
         await check('owned-course pagination keeps a course chosen beyond the first page selected',async()=>{const x=await open();try{x.state.manyCourses=true;await goto(x.page,'/teach/grading');await x.page.getByRole('button',{name:'Go to page 2',exact:true}).click();await x.page.getByRole('combobox',{name:'Course'}).click();await x.page.getByRole('option',{name:'Synthetic course',exact:true}).click();await x.page.getByRole('button',{name:'View submissions: Programming lab'}).waitFor();assert.equal(await x.page.getByRole('combobox',{name:'Course'}).innerText(),'Synthetic course');}finally{await x.context.close();}});
         await check('S19 Grade and Open grading handoffs preserve Course/Assignment identities',async()=>{
@@ -3265,7 +3265,7 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
             for (const caller of ['Course editor', 'Skills', 'wrapped Skills']) {
                 const name = `segmented focus ${caller} ${preference}${forcedColors ? ' forced colours' : ''}`;
                 if (flag('case') && !name.includes(flag('case'))) continue;
-                const wrapped = caller === 'wrapped Skills';
+                const wrapped = caller === 'wrapped Skills', routeCaller = caller === 'Course editor';
                 const context = await browser.newContext({ viewport: { width: wrapped ? 768 : 390, height: 1000 }, reducedMotion: 'reduce', forcedColors: forcedColors ? 'active' : 'none' });
                 try {
                     await context.addInitScript(p => localStorage.setItem('codemastery.theme', p), preference);
@@ -3273,12 +3273,12 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                     page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
                     await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
                     if (caller !== 'Course editor') {
-                        await page.getByRole('button', { name: 'Skills', exact: true }).click();
-                        await page.waitForFunction(() => document.querySelector('[aria-label="Course editor sections"] button[aria-pressed="true"]')?.textContent === 'Skills');
+                        await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Skills', exact: true }).click();
+                        await page.waitForFunction(() => document.querySelector('[aria-label="Course editor sections"] a[aria-current="page"]')?.textContent === 'Skills');
                     }
-                    const group = page.getByRole('group', { name: caller === 'Course editor' ? 'Course editor sections' : 'Skill editor sections', exact: true });
+                    const group = page.getByRole(routeCaller ? 'navigation' : 'group', { name: routeCaller ? 'Course editor sections' : 'Skill editor sections', exact: true });
                     await group.waitFor();
-                    const buttons = group.getByRole('button'), labels = await buttons.allTextContents();
+                    const buttons = group.getByRole(routeCaller ? 'link' : 'button'), labels = await buttons.allTextContents();
                     if (wrapped) {
                         await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
                         await page.waitForFunction(() => Number.parseFloat(getComputedStyle(document.querySelector('[aria-label="Skill editor sections"] button')).fontSize) === 30);
@@ -3286,9 +3286,9 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                     await page.waitForFunction(p => document.documentElement.dataset.colorScheme === p, preference);
                     await page.evaluate(() => document.fonts.ready);
                     assert(await group.evaluate((n, wrapped) => wrapped ? n.clientHeight > 44 : n.scrollWidth > n.clientWidth, wrapped), 'the intended wrapped or scrolling layout is exercised');
-                    await buttons.first().focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft');
+                    await buttons.first().focus(); if (!routeCaller) { await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft'); }
                     for (let i = 0; i < labels.length; i++) {
-                        if (i) await page.keyboard.press('ArrowRight');
+                        if (i) await page.keyboard.press(routeCaller ? 'Tab' : 'ArrowRight');
                         assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[i], 'keyboard focus belongs to the intended segment');
                         const focus = await focusPaint(page, path.join(dir, `${name}-${i}.png`));
                         const target = await buttons.nth(i).evaluate(n => {
@@ -3302,22 +3302,31 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                         result.measurements.push({ name, phase: i, focus });
                     }
                     await page.keyboard.press('Enter');
-                    await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels.at(-1));
-                    // A caller may focus its newly selected region; re-enter the group by keyboard.
-                    await buttons.last().focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowRight');
-                    result.measurements.push({ name, phase: 'last selected', focus: await focusPaint(page, path.join(dir, `${name}-selected.png`)) });
-                    assert.equal(await group.locator('button[aria-pressed="true"]').count(), 1, 'selection stays exclusive');
-                    await page.keyboard.press('Home');
-                    assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[0]);
-                    result.measurements.push({ name, phase: 'Home recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`)) });
-                    if (!wrapped) {
-                        const before = await group.evaluate(n => n.scrollLeft), label = await group.getAttribute('aria-label');
-                        await group.hover(); await page.mouse.wheel(120, 0);
-                        await page.waitForFunction(({ label, before }) => document.querySelector(`[aria-label="${label}"]`).scrollLeft > before, { label, before });
-                        await page.keyboard.press('End'); await page.keyboard.press('Home');
-                        result.measurements.push({ name, phase: 'keyboard recovery after wheel', focus: await focusPaint(page, path.join(dir, `${name}-wheel-recovery.png`)) });
-                        await buttons.first().click();
-                        await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels[0]);
+                    if (routeCaller) {
+                        await page.waitForURL(url => url.searchParams.get('tab') === 'settings');
+                        await buttons.last().and(page.locator('[aria-current="page"]')).waitFor();
+                        assert.equal(await buttons.last().getAttribute('aria-current'), 'page');
+                        assert.equal(await group.locator('[aria-pressed]').count(), 0);
+                        await buttons.first().focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
+                        result.measurements.push({ name, phase: 'native Tab recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`)) });
+                    } else {
+                        await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels.at(-1));
+                        // A caller may focus its newly selected region; re-enter the group by keyboard.
+                        await buttons.last().focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowRight');
+                        result.measurements.push({ name, phase: 'last selected', focus: await focusPaint(page, path.join(dir, `${name}-selected.png`)) });
+                        assert.equal(await group.locator('button[aria-pressed="true"]').count(), 1, 'selection stays exclusive');
+                        await page.keyboard.press('Home');
+                        assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[0]);
+                        result.measurements.push({ name, phase: 'Home recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`)) });
+                        if (!wrapped) {
+                            const before = await group.evaluate(n => n.scrollLeft), label = await group.getAttribute('aria-label');
+                            await group.hover(); await page.mouse.wheel(120, 0);
+                            await page.waitForFunction(({ label, before }) => document.querySelector(`[aria-label="${label}"]`).scrollLeft > before, { label, before });
+                            await page.keyboard.press('End'); await page.keyboard.press('Home');
+                            result.measurements.push({ name, phase: 'keyboard recovery after wheel', focus: await focusPaint(page, path.join(dir, `${name}-wheel-recovery.png`)) });
+                            await buttons.first().click();
+                            await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels[0]);
+                        }
                     }
                     const boxes = await buttons.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
                     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) assert(boxes[i].right <= boxes[j].x || boxes[j].right <= boxes[i].x || boxes[i].bottom <= boxes[j].y || boxes[j].bottom <= boxes[i].y, 'targets do not overlap');
@@ -3347,7 +3356,7 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                 const requests = [];
                 await page.route('**/api/**', route => { requests.push(route.request().url()); return route.abort(); });
                 await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
-                await page.getByRole('button', { name: 'Skills', exact: true }).click();
+                await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Skills', exact: true }).click();
                 const group = page.getByRole('group', { name: 'Skill editor sections', exact: true });
                 await group.waitFor();
                 await page.waitForFunction(p => document.documentElement.dataset.colorScheme === p, preference);
@@ -3480,7 +3489,7 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                 if (initial) await initial;
                 const group = page.getByRole('group', { name: rail ? 'Map view' : caller === 'FE21 filters' ? 'Publication' : 'Report status', exact: true });
                 await group.waitFor(); await page.evaluate(() => document.fonts.ready);
-                const buttons = group.getByRole('button'), labels = await buttons.allTextContents();
+                const buttons = group.getByRole(routeCaller ? 'link' : 'button'), labels = await buttons.allTextContents();
                 const initialSelected = await group.locator('button[aria-pressed="true"]').textContent();
                 await buttons.first().focus(); await page.keyboard.press('End'); await page.keyboard.press('Home');
                 const selected = () => group.locator('button[aria-pressed="true"]').textContent();
@@ -3581,10 +3590,10 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                 const page = await context.newPage();
                 page.on('pageerror', error => result.pageErrors.push({ name: callerName, error: String(error) }));
                 await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
-                const skills = page.getByRole('button', { name: 'Skills', exact: true });
+                const skills = page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Skills', exact: true });
                 await skills.click();
-                await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Course editor sections"] button')].some(n => n.textContent === 'Skills' && n.getAttribute('aria-pressed') === 'true'));
-                assert.equal(await skills.getAttribute('aria-pressed'), 'true', 'Skills never dispatches the neighboring Assessments action');
+                await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Course editor sections"] a')].some(n => n.textContent === 'Skills' && n.getAttribute('aria-current') === 'page'));
+                assert.equal(await skills.getAttribute('aria-current'), 'page', 'Skills never dispatches the neighboring Assessments action');
                 for (const label of ['Skill graph', 'Lesson mapping', 'Adaptive mode']) {
                     const button = page.getByRole('button', { name: label, exact: true });
                     await button.click();
@@ -3611,6 +3620,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
     let browser;
     try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
     result.version = browser.version();
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
     const c = `/courses/${primaryId}`, title = 'Introduction to Programming';
     const run = async (name, { role = 'Learner', viewport = { width: 1280, height: 900 }, colorScheme = 'light', reducedMotion = 'no-preference', delay = null, options = {} }, body) => {
         if (flag('case') && !name.includes(flag('case'))) return;
@@ -3622,8 +3632,8 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
                 if (delay?.active && delay.test.test(new URL(route.request().url()).pathname)) await new Promise(r => setTimeout(r, delay.ms));
                 return api.handle(route);
             });
+            context.on('page', tab => tab.on('pageerror', error => result.pageErrors.push({ name, error: String(error) })));
             const page = await context.newPage(); page.setDefaultTimeout(8000);
-            page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
             const measured = await body(page, { api, context, delay });
             assert.deepEqual(api.unexpected, [], `${name}: no unexpected requests`);
             result.measurements.push({ name, measured }); result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
@@ -3638,7 +3648,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
     const mark = page => page.evaluate(value => { window.__cmDocument = value; return value; }, ++documents);
     const sameDocument = (page, value) => page.evaluate(v => window.__cmDocument === v, value);
     const length = page => page.evaluate(() => history.length);
-    const path = page => new URL(page.url()).pathname;
+    const routePath = page => new URL(page.url()).pathname;
     const back = page => page.locator('main header a').first();
     const backState = async page => ({ label: (await back(page).innerText()).trim(), href: await back(page).getAttribute('href') });
     const pressed = (page, name) => page.getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
@@ -3664,6 +3674,131 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
     };
     const navLink = (page, name) => page.locator('header nav').getByRole('link', { name, exact: true });
 
+    const routeCases = ['light', 'dark', 'system'].flatMap(preference => [320, 390, 900, 1440].map(width => ({ preference, width, scale: 1 })));
+    routeCases.push({ preference: 'dark', width: 320, scale: 2 }, { preference: 'light', width: 1440, scale: 2 });
+    for (const { preference, width, scale } of routeCases) await run(`PR359 navigation Learner ${width}px ${preference}${scale === 2 ? ' 200%' : ''}`,
+        { viewport: { width, height: 1000 }, colorScheme: preference === 'system' ? 'dark' : 'light', reducedMotion: 'reduce' }, async (page, { context }) => {
+            await context.addInitScript(value => { if (/^https?:$/.test(location.protocol)) localStorage.setItem('codemastery.theme', value); }, preference);
+            await page.goto(new URL(`${c}/learn`, baseUrl).href); await heading(page, title); await page.evaluate(() => document.fonts.ready);
+            if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+            const doc = await mark(page), measurements = [];
+            const destinations = [['Path', `${c}/learn`], ['Mastery Map', `${c}/mastery`], ['Assessments', `${c}/assessments`]];
+            for (const [index, [label, href]] of destinations.entries()) {
+                const navigation = page.getByRole('navigation', { name: 'Course sections', exact: true });
+                await navigation.waitFor();
+                assert.deepEqual(await navigation.getByRole('link').allTextContents(), destinations.map(row => row[0]));
+                assert.deepEqual(await navigation.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), destinations.map(row => row[1]));
+                assert.equal(await navigation.locator('[aria-current="page"]').innerText(), label);
+                assert.equal(await navigation.locator('[aria-pressed], [role="tab"], button').count(), 0);
+                const current = navigation.getByRole('link', { name: label, exact: true });
+                const metrics = await current.evaluate(link => {
+                    const box = link.getBoundingClientRect(), track = link.parentElement.getBoundingClientRect(), css = getComputedStyle(link);
+                    return { height: box.height, width: box.width, minHeight: css.minHeight, left: box.left, right: box.right, trackLeft: track.left, trackRight: track.right };
+                });
+                assert(metrics.height >= 44 && metrics.width >= 44 && Number.parseFloat(metrics.minHeight) >= 44, JSON.stringify(metrics));
+                assert(metrics.left >= metrics.trackLeft - 1 && metrics.right <= metrics.trackRight + 1, 'current route is exposed after navigation/reflow');
+                const entries = await length(page); await current.click(); assert.equal(await length(page), entries, 'current-route activation adds no entry');
+                await page.keyboard.press('Tab'); const last = navigation.getByRole('link').last(); await last.focus();
+                assert(await last.evaluate(link => { const r = link.getBoundingClientRect(), p = link.parentElement.getBoundingClientRect(), focus = getComputedStyle(link, '::before'); return link === document.activeElement && r.left >= p.left - 1 && r.right <= p.right + 1 && focus.outlineStyle !== 'none' && Number.parseFloat(focus.outlineWidth) >= 2; }), 'keyboard destination and its focus indicator remain exposed');
+                assert((await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)), 'navigation creates no page overflow');
+                measurements.push({ label, href, ...metrics });
+                await navigation.screenshot({ path: path.join(dir, `pr359-navigation-${width}-${preference}-${scale}-${index}.png`) });
+                if (index < destinations.length - 1) {
+                    const next = navigation.getByRole('link', { name: destinations[index + 1][0], exact: true });
+                    await next.focus(); await page.keyboard.press('Enter');
+                    await page.waitForURL(new URL(destinations[index + 1][1], baseUrl).href);
+                    await heading(page, index === 0 ? 'Mastery Map' : 'Assessments');
+                    assert(await sameDocument(page, doc), 'sibling navigation stays in the application document');
+                }
+            }
+            if (engine === 'chromium' && width === 390 && preference === 'system') {
+                await page.emulateMedia({ forcedColors: 'active' });
+                const current = page.locator('nav[aria-label="Course sections"] [aria-current="page"]'); await current.focus();
+                assert(await current.evaluate(link => { const css = getComputedStyle(link, '::before'); return css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2 && css.borderStyle === 'solid'; }), 'forced-colours current route and focus remain visible');
+            }
+            return measurements;
+        });
+
+    await run('PR359 navigation history and native destinations', { reducedMotion: 'reduce' }, async (page, { context }) => {
+        await page.goto(new URL(`${c}/learn`, baseUrl).href); await heading(page, title); const doc = await mark(page);
+        await page.getByRole('button', { name: 'Outline', exact: true }).click();
+        const entries = await length(page);
+        await page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
+        await page.getByRole('button', { name: 'List view', exact: true }).click();
+        assert.equal(await length(page), entries + 1, 'local Graph/List adds no route entry');
+        await page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+        const beforeFilter = await length(page); await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+        assert.equal(await length(page), beforeFilter, 'assessment type remains a local control');
+        await page.goBack(); await heading(page, 'Mastery Map'); assert.equal(await pressed(page, 'List view'), 'true');
+        await page.goBack(); await heading(page, title); assert.equal(await pressed(page, 'Outline'), 'true');
+        await page.goForward(); await heading(page, 'Mastery Map'); assert.equal(await pressed(page, 'List view'), 'true');
+        assert(await sameDocument(page, doc));
+        const link = page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name: 'Assessments', exact: true });
+        assert(await link.evaluate(link => {
+            const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+            let intercepted;
+            // Observe the app handler, then suppress this synthetic event's browser default.
+            document.addEventListener('click', event => { intercepted = event.defaultPrevented; event.preventDefault(); }, { once: true });
+            link.dispatchEvent(modified);
+            const cancelled = new MouseEvent('click', { bubbles: true, cancelable: true }); cancelled.preventDefault(); link.dispatchEvent(cancelled);
+            return intercepted === false;
+        }), 'modified and cancelled destination activations are not intercepted');
+        assert.equal(routePath(page), `${c}/mastery`);
+        if (engine === 'chromium') {
+            const opened = context.waitForEvent('page'); await link.click({ button: 'middle' }); const tab = await opened;
+            await heading(tab, 'Assessments'); assert.equal(new URL(tab.url()).pathname, `${c}/assessments`); await tab.close();
+            assert.equal(routePath(page), `${c}/mastery`);
+        }
+        return { entries, final: routePath(page) };
+    });
+
+    await run('PR359 navigation Instructor guarded route links', { role: 'Instructor', viewport: { width: 390, height: 1000 }, reducedMotion: 'reduce' }, async (page) => {
+        const root = `/teach/courses/${primaryId}`;
+        await page.goto(new URL(root, baseUrl).href); await heading(page, title);
+        const navigation = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
+        assert.deepEqual(await navigation.getByRole('link').allTextContents(), ['Content', 'Skills', 'Assessments', 'Learners', 'Q&A', 'Settings']);
+        assert.deepEqual(await navigation.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), [root, ...['skills', 'assessments', 'learners', 'qa', 'settings'].map(section => `${root}/${section}`)]);
+        await navigation.getByRole('link', { name: 'Settings', exact: true }).click(); await page.getByRole('textbox', { name: 'Course title' }).fill('Unsaved navigation guard');
+        await navigation.getByRole('link', { name: 'Skills', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Leave without saving?', exact: true }); await dialog.waitFor();
+        await dialog.getByRole('button', { name: 'Stay', exact: true }).click(); assert.equal(routePath(page), `${root}/settings`);
+        assert.equal(await page.getByRole('textbox', { name: 'Course title' }).inputValue(), 'Unsaved navigation guard');
+        await navigation.getByRole('link', { name: 'Skills', exact: true }).click(); await dialog.waitFor(); await dialog.getByRole('button', { name: 'Leave', exact: true }).click();
+        await page.waitForURL(new URL(`${root}/skills`, baseUrl).href);
+        await navigation.locator('a[aria-current="page"]').filter({ hasText: /^Skills$/ }).waitFor();
+        assert.equal(await navigation.locator('[aria-current="page"]').innerText(), 'Skills');
+        assert.equal(await page.getByRole('group', { name: 'Skill editor sections', exact: true }).getByRole('button', { name: 'Skill graph', exact: true }).getAttribute('aria-pressed'), 'true');
+        return { final: routePath(page) };
+    });
+
+    await run('PR359 navigation restores Instructor local views and pagination', { role: 'Instructor', reducedMotion: 'reduce', options: { pagedQuizzes: true } }, async (page, { api }) => {
+        const root = `/teach/courses/${primaryId}`;
+        await page.goto(new URL(`${root}/skills`, baseUrl).href);
+        const sections = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
+        const local = page.getByRole('group', { name: 'Skill editor sections', exact: true });
+        await local.getByRole('button', { name: 'Lesson mapping', exact: true }).click();
+        await sections.getByRole('link', { name: 'Settings', exact: true }).click(); await page.getByRole('textbox', { name: 'Course title' }).waitFor();
+        await page.goBack(); await local.getByRole('button', { name: 'Lesson mapping', exact: true }).waitFor();
+        assert.equal(await local.getByRole('button', { name: 'Lesson mapping', exact: true }).getAttribute('aria-pressed'), 'true');
+        await sections.getByRole('link', { name: 'Assessments', exact: true }).click();
+        await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+        await page.getByRole('button', { name: 'Go to next page', exact: true }).click();
+        const quizLink = page.getByRole('link', { name: `Open quiz: ${api.quiz.title}`, exact: true }); await quizLink.waitFor();
+        await quizLink.click(); await page.getByRole('textbox', { name: 'Quiz title' }).waitFor();
+        await page.goBack(); await quizLink.waitFor();
+        assert.equal(await page.getByRole('button', { name: 'page 2', exact: true }).getAttribute('aria-current'), 'page');
+        assert(api.requests.filter(request => request.path.endsWith('/owned-quizzes') && request.query.page === '1').length >= 2, 'Back re-reads the restored page');
+        await sections.getByRole('link', { name: 'Learners', exact: true }).click();
+        await page.getByRole('link', { name: `Open ${api.learner.displayName}`, exact: true }).click();
+        await page.getByRole('button', { name: 'Mastery Map', exact: true }).click();
+        await page.getByRole('button', { name: 'List', exact: true }).click();
+        await navLink(page, 'Teaching').click(); await heading(page, 'Teaching');
+        await page.goBack(); await heading(page, api.learner.displayName);
+        assert.equal(await page.getByRole('button', { name: 'Mastery Map', exact: true }).getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.getByRole('button', { name: 'List', exact: true }).getAttribute('aria-pressed'), 'true');
+        return { final: routePath(page) };
+    });
+
     await run('workspace links remain active after native fragment navigation', {}, async (page, { api }) => {
         api.lesson.contentMarkdown = `[Next lesson](${c}/lessons/${api.ids.lesson}?next=true)\n\n[Section](#section)\n\n## Section`;
         await open(page, `${c}/lessons/${api.ids.lesson}`); const doc = await mark(page);
@@ -3682,7 +3817,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         await page.addInitScript(() => window.addEventListener('popstate', () => window.__repeatPending?.(), { capture: true }));
         await open(page, `${c}/learn`);
         await page.locator('main').getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
-        await page.getByRole('group', { name: 'Course sections' }).getByRole('button', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+        await page.getByRole('navigation', { name: 'Course sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
         assert.equal((await backState(page)).label, 'Mastery Map'); const before = await length(page);
         await page.evaluate(() => {
             const link = document.querySelector('main header a');
@@ -3696,7 +3831,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         await page.waitForFunction(() => window.__repeatWindow); await settle(page);
         const windowState = await page.evaluate(() => window.__repeatWindow);
         assert.deepEqual(windowState, { native: `${c}/mastery`, painted: 'Assessments' }, `the repeat executes in the real native/React timing window: ${JSON.stringify(windowState)}`);
-        assert.equal(path(page), `${c}/mastery`, 'a pending repeat keeps the original contextual destination');
+        assert.equal(routePath(page), `${c}/mastery`, 'a pending repeat keeps the original contextual destination');
         assert.equal(await length(page), before, 'the repeat cannot PUSH a canonical fallback');
         await page.goForward(); await heading(page, 'Assessments');
         await back(page).click(); await heading(page, 'Mastery Map');
@@ -3718,7 +3853,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         const link = await backState(page);
         assert.equal(link.label, 'Course path'); assert.equal(link.href, `${c}/learn`);
         await back(page).click(); await heading(page, title);
-        assert.equal(path(page), `${c}/learn`); assert(await sameDocument(page, doc), 'no document load');
+        assert.equal(routePath(page), `${c}/learn`); assert(await sameDocument(page, doc), 'no document load');
         assert.equal(await length(page), before + 1, 'Back stepped through history instead of adding an entry');
         await page.goForward(); await heading(page, 'Assessments'); assert(await sameDocument(page, doc), 'Forward stays in the document');
         return { link };
@@ -3729,7 +3864,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         await page.locator('main [data-tile-link]', { hasText: title }).click(); await heading(page, title);
         const before = await length(page);
         await back(page).evaluate(link => { link.click(); link.click(); }); await heading(page, 'Course catalogue'); await page.waitForTimeout(300);
-        assert.equal(path(page), '/courses'); assert.equal(await length(page), before);
+        assert.equal(routePath(page), '/courses'); assert.equal(await length(page), before);
         await page.goForward(); await heading(page, title);
     });
     await run('contextual returns across Mastery Map, Assessments and the workspace restore each view', {}, async page => {
@@ -3738,7 +3873,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         await page.locator('main').getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
         assert.equal((await backState(page)).label, title);
         await page.getByRole('button', { name: 'List view', exact: true }).click(); assert.equal(await pressed(page, 'List view'), 'true');
-        await page.getByRole('group', { name: 'Course sections' }).getByRole('button', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+        await page.getByRole('navigation', { name: 'Course sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
         const fromMap = await backState(page);
         assert.equal(fromMap.label, 'Mastery Map', 'Assessments returns to the Mastery Map it was opened from'); assert.equal(fromMap.href, `${c}/mastery`);
         await back(page).click(); await heading(page, 'Mastery Map');
@@ -3758,7 +3893,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         await page.goBack(); await heading(page, title); await page.goBack(); await heading(page, 'Assessments');
         assert(await sameDocument(page, doc), 'browser Back stays in the document');
         await open(page, `${c}/mastery`);
-        await page.getByRole('group', { name: 'Course sections' }).getByRole('button', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+        await page.getByRole('navigation', { name: 'Course sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
         assert.equal((await backState(page)).label, 'Mastery Map');
         await page.reload(); await heading(page, 'Assessments');
         assert.deepEqual(await backState(page), { label: 'Course path', href: `${c}/learn` }, 'after a reload the origin is unknown');
@@ -3836,7 +3971,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         await page.getByRole('link', { name: 'Open catalogue', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'Leave without saving?', exact: true });
         assert.equal(await dialog.count(), 1); await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
-        assert.equal(path(page), editor); assert.equal(await page.getByRole('textbox', { name: 'Lesson title', exact: true }).inputValue(), 'Unsaved lesson title');
+        assert.equal(routePath(page), editor); assert.equal(await page.getByRole('textbox', { name: 'Lesson title', exact: true }).inputValue(), 'Unsaved lesson title');
         await back(page).click(); await dialog.waitFor(); assert.equal(await dialog.count(), 1);
         await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
         await page.getByRole('link', { name: 'Open catalogue', exact: true }).click();
@@ -3849,7 +3984,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         await back(page).click({ modifiers: ['ControlOrMeta'] });
         const tab = await opened; assert(tab, 'a modified click opens the destination in a new tab');
         await tab.waitForLoadState(); assert.equal(new URL(tab.url()).pathname, `${c}/learn`); await tab.close();
-        assert.equal(path(page), `${c}/assessments`, 'the current tab did not navigate');
+        assert.equal(routePath(page), `${c}/assessments`, 'the current tab did not navigate');
         await back(page).focus(); await page.keyboard.press('Enter'); await heading(page, title);
         await page.goForward(); await heading(page, 'Assessments');
         await page.goBack(); await heading(page, title);
@@ -4749,7 +4884,7 @@ function createExploratoryApi(role, options = {}) {
         else if (p === `${c}/adaptive-settings`) return route.fulfill({ ...ok({ courseId: ids.course, adaptiveEnabled: false, policy: { weak: { numerator: 1, denominator: 2 }, mastered: { numerator: 4, denominator: 5 }, minimumQuestionsPerSkill: 3 } }), headers: { etag: '"exploratory-v1"' } });
         else if (p === `${c}/questions`) value = paged([question]);
         else if (p === `${c}/questions/${ids.question}`) value = question;
-        else if (p === `${c}/owned-quizzes`) value = paged([quiz]);
+        else if (p === `${c}/owned-quizzes`) value = paged(options.pagedQuizzes ? [...Array.from({ length: 20 }, (_, index) => ({ ...quiz, id: id(100 + index), title: `Other quiz ${index + 1}` })), quiz] : [quiz]);
         else if (p === `${c}/quizzes/${ids.quiz}`) value = quiz;
         else if (p === `${c}/owned-assignments`) value = paged([assignment]);
         else if (p === `${c}/owned-assignments/${ids.assignment}`) value = assignment;

@@ -17,6 +17,7 @@ import { LiveQuizResultPage, rememberPlacementQuiz } from './QuizResultPage';
 import { LiveAttemptHistoryPage } from './AttemptHistoryPage';
 import { rememberQuizSummaries, CURRENT_DOC_INSTANCE } from '../hooks/useQuizSummary';
 import type { B3Attempt, B3AttemptResult } from '../types/assessmentTypes';
+import { NavigationHistoryProvider } from '../../../shared/hooks/useNavigationHistory';
 import { isDestinationLive } from '../../../routes/routePaths';
 vi.mock('../api/quizApi',async original=>({...await original<typeof import('../api/quizApi')>(),listLearnerQuizzes:vi.fn(),listAttemptHistory:vi.fn(),startQuizAttempt:vi.fn(),readQuizAttempt:vi.fn(),saveQuizAnswers:vi.fn(),readAttemptResult:vi.fn()}));
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
@@ -372,4 +373,20 @@ it('late diagnostic confirmation survives same-session renewal past the original
         expect(guidance).toHaveBeenCalledTimes(guidanceReads);expect(api.listLearnerQuizzes).not.toHaveBeenCalled();expect(api.startQuizAttempt).toHaveBeenCalledOnce();
         expect(fetcher).toHaveBeenCalledOnce();expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer synthetic-old');
     }finally{unbind();vi.unstubAllEnvs();}
+});
+
+it('PR359 restores the attempted history page after result and Back, re-reading and reconciling current bounds', async () => {
+    vi.mocked(api.listAttemptHistory).mockImplementation(async (_, __, index) => page([{ ...row, status: 'submitted', submittedAt: result.submittedAt, scorePercentage: 0 }], index, 21) as never);
+    await act(async () => root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter initialEntries={[`/courses/${c}/quizzes/${q}/history`]}><NavigationHistoryProvider scope={`Learner:${generation}`} sessionSignal={lifetime.signal} describe={() => null}><Probe /><Routes><Route path="/courses/:courseId/quizzes/:quizId/history" element={<LiveAttemptHistoryPage courseId={c} quizId={q} />} /><Route path="/courses/:courseId/attempts/:attemptId" element={<ResultRoute />} /></Routes></NavigationHistoryProvider></MemoryRouter></AuthContext.Provider></ThemeProvider>));
+    await act(async () => (document.querySelector('button[aria-label="Go to next page"]') as HTMLButtonElement).click());
+    expect(api.listAttemptHistory).toHaveBeenLastCalledWith(c, q, 1, 20, expect.anything());
+    const href = `/courses/${c}/attempts/${a}?quizId=${q}`;
+    expect(document.querySelector(`a[href="${href}"]`)).not.toBeNull();
+    await click('View result'); expect(text()).toContain('Question review');
+    await act(async () => navigate(-1));
+    expect(api.listAttemptHistory).toHaveBeenLastCalledWith(c, q, 1, 20, expect.anything());
+    await click('View result');
+    vi.mocked(api.listAttemptHistory).mockImplementation(async (_, __, index) => page(index === 0 ? [{ ...row, status: 'submitted', submittedAt: result.submittedAt, scorePercentage: 0 }] : [], index, 1) as never);
+    await act(async () => navigate(-1));
+    expect(vi.mocked(api.listAttemptHistory).mock.calls.slice(-2).map(args => args[2])).toEqual([1, 0]);
 });

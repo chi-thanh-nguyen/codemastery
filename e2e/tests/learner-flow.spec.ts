@@ -826,18 +826,18 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await lessonDialog.getByRole('button', { name: 'Add lesson' }).click();
         await expect(page.getByText('Intro to Variables')).toBeVisible();
         const coursePath = new URL(page.url()).pathname;
-        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Settings', exact: true }).click();
         const settings = page.getByRole('heading', { name: 'Settings', exact: true }); await expect(settings).toBeVisible();
         const settingsGeometry = await settings.evaluate(el => { const r = el.parentElement!.getBoundingClientRect(), h = document.querySelector('main header')!.getBoundingClientRect(); return { width: r.width, left: r.left - h.left }; });
         expect(settingsGeometry.width).toBe(Math.min(720, page.viewportSize()!.width - 32)); expect(Math.abs(settingsGeometry.left)).toBeLessThanOrEqual(1);
         await page.screenshot({ path: info.outputPath('form-settings.png') });
         await page.goto(coursePath);
-        await page.getByRole('listitem').filter({ hasText: 'Intro to Variables' }).getByRole('button', { name: 'Edit', exact: true }).click();
+        await page.getByRole('listitem').filter({ hasText: 'Intro to Variables' }).getByRole('link', { name: 'Edit', exact: true }).click();
         await page.getByRole('textbox', { name: 'Lesson title', exact: true }).waitFor(); await formColumn('lesson');
         await page.goto(coursePath);
 
         // Skills tab: create a skill and map it to the lesson.
-        await page.getByRole('button', { name: 'Skills', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Skills', exact: true }).click();
         await expect(page).toHaveURL(/\/skills$/);
         await page.getByRole('button', { name: 'Add skill' }).first().click();
         await page.getByRole('textbox', { name: 'Skill name' }).fill('Variable Binding');
@@ -854,7 +854,7 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await expectNoPageOverflow(page);
 
         // Assessments tab -> Questions view: create a single-choice question tagged with the new skill.
-        await page.getByRole('button', { name: 'Assessments', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click();
         await expect(page).toHaveURL(/\/assessments$/);
         await page.getByRole('button', { name: 'New question' }).click();
         const sheet = page.getByRole('dialog', { name: 'New question' });
@@ -1215,7 +1215,7 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
             selectedOptions: item.options.map(option => item.choose.includes(option)),
         })));
 
-        await page.getByRole('button', { name: 'Attempt history', exact: true }).click();
+        await page.getByRole('link', { name: 'Attempt history', exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/quizzes/${quiz.id}/history$`));
         await expect(page.getByRole('heading', { level: 1, name: 'Attempt history' })).toBeVisible();
         // A table row on wide screens, a stacked list item on phones; either way exactly this one submitted attempt.
@@ -1223,11 +1223,11 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         await expect(entries).toHaveCount(1);
         await expect(entries).toContainText('Attempt 1');
         await expect(entries.getByText('75%', { exact: true })).toBeVisible();
-        await expect(entries.getByRole('button', { name: 'View result', exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'View result', exact: true })).toHaveCount(1);
+        await expect(entries.getByRole('link', { name: 'View result', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'View result', exact: true })).toHaveCount(1);
         const history = await (await request.get(api(`${quizApi}/attempts`), { headers: own })).json();
         expect(history.content).toEqual([expect.objectContaining({ attemptId: attempt.attemptId, attemptNumber: 1, status: 'submitted', scorePercentage: 75 })]);
-        await page.getByRole('button', { name: 'View result', exact: true }).click();
+        await page.getByRole('link', { name: 'View result', exact: true }).click();
         await expect(page).toHaveURL(resultPath);
         await expectResult();
         await expectNoPageOverflow(page);

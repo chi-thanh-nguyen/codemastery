@@ -1,3 +1,4 @@
+import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
 import { gradingPath } from '../../grading/hooks/useSubmissions';
 import { exactDeadlineUtc, parseAssignmentDeadline } from '../api/assessmentAuthoringApi';
 import { isDestinationLive } from '../../../../routes/routePaths';
@@ -162,9 +163,9 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
     const [params, setParams] = useSearchParams();
     const view = assessmentsViewFrom(params.get('view'));
     const location = useLocation(), navigate = useNavigate();
-    // Each view opens on its first page: a view change resets the page during render, before any read.
-    const [paging, setPaging] = useState<{ view: AssessmentsView; page: number }>({ view, page: 0 });
-    if (paging.view !== view) setPaging({ view, page: 0 });
+    // Each view opens on its first page; derive that page before any read, then retain it for this entry.
+    const [paging, setPaging] = useEntryState<{ view: AssessmentsView; page: number }>('authoring-assessments.paging', { view, page: 0 });
+    useEffect(() => { if (paging.view !== view) setPaging({ view, page: 0 }); }, [view, paging.view, setPaging]);
     const page = paging.view === view ? paging.page : 0;
     const setView = (next: AssessmentsView) => setParams((current) => {
         const updated = new URLSearchParams(current);
@@ -277,7 +278,7 @@ function QuizzesView({ courseId, page, onPage, onRefused }: { courseId: string; 
     return <DataTable label="Quizzes" loading={!data} rows={data?.content ?? []} getRowId={(quiz) => quiz.id}
         empty={<EmptyView icon="list" title="No quizzes yet" message="Build a quiz from questions in the question bank." />}
         columns={[
-            { key: 'title', header: 'Title', primary: true, render: (quiz: B3QuizOwned) => <Typography component={Link} to={quizPath(courseId, quiz.id)} sx={{ fontWeight: 600, color: 'inherit' }}>{quiz.title}</Typography> },
+            { key: 'title', header: 'Title', primary: true, render: (quiz: B3QuizOwned) => <Typography component="span" sx={{ fontWeight: 600, color: 'inherit' }}>{quiz.title}</Typography> },
             { key: 'kind', header: 'Kind', render: (quiz) => <StatusPill size="tag" tone="neutral">{quizKindLabel[quiz.kind]}</StatusPill> },
             { key: 'questions', header: 'Questions', render: (quiz) => <span className="cm-tabular">{quiz.questionCount}</span> },
             { key: 'time', header: 'Time limit', render: (quiz) => <span className="cm-tabular">{formatTimeLimit(quiz.timeLimitSeconds)}</span> },
@@ -312,7 +313,7 @@ function AssignmentsView({ courseId, page, onPage, courseContext, onRefused }: {
                 key: 'title',
                 header: 'Title',
                 primary: true,
-                render: (assignment: B5OwnedAssignment) => <Typography component={Link} to={assignmentPath(courseId, assignment.id)} sx={{ fontWeight: 600, color: 'inherit' }}>{assignment.title}</Typography>,
+                render: (assignment: B5OwnedAssignment) => <Typography component="span" sx={{ fontWeight: 600, color: 'inherit' }}>{assignment.title}</Typography>,
             },
             {
                 key: 'deadline',

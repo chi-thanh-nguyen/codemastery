@@ -93,8 +93,8 @@ test('FE10 production lifecycle, full-set saves, results, expiry and themes', as
             if(final.length!==2||final[0].method!=='PUT'||!final[0].path.endsWith('/answers')||!final[1].path.endsWith('/submission')||final[0].body!==final[1].body) fail('Final save/submit sequence mismatch');
             if(!await page.getByText('100',{exact:true}).count() && !(await page.locator('main').innerText()).includes('100%')) fail('Expected actual 100 percent score');
             await page.screenshot({path:info.outputPath('result.png'),fullPage:true});
-            await page.getByRole('button',{name:'Attempt history',exact:true}).click();
-            await page.getByRole('button',{name:'View result',exact:true}).click();
+            await page.getByRole('link',{name:'Attempt history',exact:true}).click();
+            await page.getByRole('link',{name:'View result',exact:true}).click();
             await page.getByRole('heading',{name:'Question review',exact:true}).waitFor();
             if(failures.length) fail('Browser errors: '+failures.join('; '));
     }
@@ -132,7 +132,7 @@ test('FE10 production lifecycle, full-set saves, results, expiry and themes', as
             await page.unroute(answersMatcher);await page.getByRole('button',{name:'Save my answers',exact:true}).click();
             await page.getByText('All answers saved',{exact:true}).first().waitFor();
             const count=starts.length;
-            await page.goBack();await page.getByRole('button',{name:'Resume attempt',exact:true}).waitFor();
+            await page.goBack();await page.getByRole('link',{name:'Resume attempt',exact:true}).waitFor();
             await page.goForward();await page.getByRole('radio',{name:'A',exact:true}).waitFor();
             await page.reload();await page.getByRole('radio',{name:'A',exact:true}).waitFor();
             if(starts.length!==count)fail('Back/Forward/reload created a new attempt');
@@ -146,7 +146,7 @@ test('FE10 production lifecycle, full-set saves, results, expiry and themes', as
             await page.unroute(submitMatcher);
             const terminalResultMatcher=(u: URL)=>u.pathname.endsWith('/attempts/'+attempt+'/result');let firstTerminalRead=true;
             await page.route(terminalResultMatcher,route=>{if(firstTerminalRead){firstTerminalRead=false;return route.fulfill({status:409,contentType:'application/problem+json',body:'{}'});}return route.continue();});
-            await page.getByRole('button',{name:'Attempt history',exact:true}).click();await page.getByRole('button',{name:'View result',exact:true}).first().click();
+            await page.getByRole('link',{name:'Attempt history',exact:true}).click();await page.getByRole('link',{name:'View result',exact:true}).first().click();
             await page.getByRole('heading',{name:'Result not ready yet',exact:true}).waitFor();
             const terminalRead=page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/attempts/'+attempt));
             await page.getByRole('link',{name:'Back to attempt',exact:true}).click();await terminalRead;

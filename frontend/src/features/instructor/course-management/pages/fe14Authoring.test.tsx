@@ -491,7 +491,7 @@ describe('FE14-IR-01 sent work outlives the initiating child', () => {
         expect(button('Edit').disabled).toBe(true); expect(button('Add chapter').disabled).toBe(true);
         expect(api.getOwnedCourse).toHaveBeenCalledTimes(1);
         await act(async () => settle(structuredClone(lesson()))); await flush();
-        expect(button('Edit').disabled).toBe(false);
+        expect(button('Edit').getAttribute('href')).toBe(`/teach/courses/${c}/lessons/${l}`);
         await click('Edit'); expect(field('Lesson title').value).toBe('Server committed title');
         vi.mocked(api.updateCourseLesson).mockImplementation(async (_, __, write) => { Object.assign(lesson(), write); return structuredClone(lesson()); });
         await type('Content (Markdown)', 'Later content only'); await click('Save changes');
@@ -541,7 +541,8 @@ it('FE13 S18c deep link uses the shared Course tree, preserves Skills and regist
     expect(document.querySelector('h1')?.textContent).toBe('Course'); expect(text()).toContain('Questions');
     expect(document.querySelector('[role="combobox"]')?.textContent).toContain('Lesson (hidden)');
     expect(api.getOwnedCourse).toHaveBeenCalledTimes(1); expect(graph.getOwnedSkillGraph).toHaveBeenCalledTimes(1);
-    expect(button('Q&A').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Q&A').getAttribute('aria-current')).toBe('page');
+    expect(button('Q&A').getAttribute('href')).toBe(`/teach/courses/${c}/qa`);
     await click('Content'); await click('Q&A'); expect(api.getOwnedCourse).toHaveBeenCalledTimes(1);
     expect(button('Skills')).toBeTruthy(); expect(button('Assessments')).toBeTruthy(); expect(button('Settings')).toBeTruthy();
 });

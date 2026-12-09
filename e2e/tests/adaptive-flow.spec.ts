@@ -421,7 +421,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     expect(mutations.filter(m=>m.endsWith(`/quizzes/${chosen.quizId}/attempts`))).toHaveLength(attemptsBeforePractice);
     await page.goto(new URL(mapPath,target.base).href);
 
-    await page.getByRole('button', { name: 'Assessments', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Course sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click();
     await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
     // Table row from 600 px, card list item below it (as in the FE10 journey).
     const practiceRow = page.getByRole('row').filter({ hasText: practice.title }).or(page.getByRole('listitem').filter({ hasText: practice.title }));
@@ -1552,7 +1552,7 @@ test('FE19 owner learner insights, shared map and submitted result sheet', { tag
                     && bounds.top >= cell.top && bounds.bottom <= cell.bottom;
             })), `Mastery states and counts remain inside their cell at ${width}px`).toBe(true);
         }
-        const activeTab = page.getByRole('button', { name: 'Learners', exact: true });
+        const activeTab = page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Learners', exact: true });
         await expect.poll(() => activeTab.evaluate(node => {
             const target = node.getBoundingClientRect(), track = node.parentElement!.getBoundingClientRect();
             return target.left >= track.left && target.right <= track.right;
@@ -1807,10 +1807,10 @@ test('PR340 course Learners context and authoritative notification destinations'
     for (let index = 0; index < courses.length; index++) {
         const current = courses[index], scoped = `/teach/courses/${current.id}/learners`;
         await page.goto(`/teach/courses/${current.id}`);
-        await page.getByRole('group', { name: 'Course editor sections', exact: true }).getByRole('button', { name: 'Learners', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Learners', exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${scoped}$`));
         await expect(page.getByRole('heading', { name: current.title, exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Learners', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Learners', exact: true })).toHaveAttribute('aria-current', 'page');
         await expect(page.getByRole('link', { name: `Open ${accounts[index].displayName}`, exact: true })).toBeVisible();
         await expect(page.getByRole('link', { name: `Open ${accounts[1 - index].displayName}`, exact: true })).toHaveCount(0);
         await page.reload(); await expect(page.getByRole('heading', { name: current.title, exact: true })).toBeVisible();
@@ -1829,7 +1829,7 @@ test('PR340 course Learners context and authoritative notification destinations'
         await expect(page.getByRole('heading', { name: accounts[index].displayName, exact: true })).toBeVisible();
         await page.goBack(); await expect(page).toHaveURL(new RegExp(`${scoped}$`));
         await page.goBack(); await expect(page).toHaveURL(new RegExp(`/teach/courses/${current.id}$`));
-        await expect(page.getByRole('button', { name: 'Learners', exact: true })).toHaveAttribute('aria-pressed', 'false');
+        await expect(page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Learners', exact: true })).not.toHaveAttribute('aria-current');
     }
     await page.goto('/teach');
     await revealGuidanceDestination(page, 'Ungraded submissions', `/teach/grading?courseId=${course.id}`);

@@ -368,6 +368,13 @@ first paint, resize and breakpoints, and reduced motion. It supports `--engine` 
 `--case <substring>`; like the other modes it is presentation evidence, not backend,
 screen-reader or physical-device acceptance.
 
+`npm run test:browser -- --navigation --case 'PR359 navigation' --engine chromium,webkit`
+checks native sibling-route links separately from local segmented views, current
+location, exact destinations, 44 px targets, narrow-track focus, native modified
+activation and unchanged history/presentation restoration, across Light/Dark/System,
+320–1440 px and enlarged text. Instructor cases retain
+unsaved-edit confirmation; contextual returns remain a separate operation.
+
 `--layout` runs only the DESIGN.md width-policy geometry checks (Lesson reader and
 stacked aside, stacked row height, Form columns, landing section edges) on preview
 screens and controlled production routes. Production Lesson checks cover long-code
