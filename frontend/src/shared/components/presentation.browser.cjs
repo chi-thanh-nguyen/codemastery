@@ -235,7 +235,9 @@ async function focusPaint(page, screenshotPath, native = false) {
     const readFocus = () => page.evaluate(native => {
         const n = document.activeElement, r = n.getBoundingClientRect(), ring = getComputedStyle(n, native ? null : '::before');
         let ground = n.parentElement;
-        while (native && ground?.parentElement && getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
+        if (native) {
+            while (ground?.parentElement && getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
+        }
         return { label: n.textContent, pressed: n.getAttribute('aria-pressed'), keyboard: n.matches(':focus-visible'),
             width: r.width, height: r.height, x: r.x, y: r.y, right: r.right, bottom: r.bottom,
             color: ring.outlineColor, style: ring.outlineStyle, native, ground: getComputedStyle(ground).backgroundColor };
@@ -1611,7 +1613,7 @@ async function runEngine(playwright, engine, baseUrl) {
                 }));
                 await page.goto(url('/preview?screen=overview')); await ready(page);
                 const sample = await marks();
-                assert.deepEqual([...new Set(sample.map((m) => m.kind))].sort(), ['generic', 'python', 'typescript']);
+                assert.deepEqual([...new Set(sample.map((m) => m.kind))].sort(), ['c', 'cpp', 'generic', 'python', 'typescript']);
                 const neutral = (m) => m.bg === 'rgb(246, 246, 247)' && m.image === 'none';
                 const generic = (m) => m.kind === 'generic' && neutral(m) && m.color === 'rgb(6, 82, 196)' && m.text === '';
                 for (const m of sample) {
