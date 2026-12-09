@@ -84,6 +84,39 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     if (view === 'Graph view') await page.locator('main [data-ready="true"]').waitFor();
                     assert.equal(await panel.getByText('Selected skill', { exact: true }).count(), 0, 'skill heading replaces the redundant caption');
                     assert.equal(await panel.getByRole('heading', { name: names[1], exact: true }).evaluate(node => getComputedStyle(node).fontSize), `${18 * scale}px`);
+                    // Compare resolved roles once explicit labels and the inherited title agree;
+                    // an incorrect foreground or family still fails this bounded readiness check.
+                    await page.waitForFunction(node => {
+                        const title = getComputedStyle(node.querySelector('h2'));
+                        const labels = [...node.querySelectorAll(':scope > dl > div > dt')];
+                        return labels.length === 2 && labels.every(term => {
+                            const css = getComputedStyle(term);
+                            return css.color === title.color && css.fontFamily === title.fontFamily;
+                        });
+                    }, await panel.elementHandle(), { timeout: 8000 });
+                    const hierarchy = await panel.evaluate(node => {
+                        const facts = node.querySelector(':scope > dl'), primary = getComputedStyle(node.querySelector('h2'));
+                        const rgb = value => value.match(/[\d.]+/g).slice(0, 3).map(Number);
+                        const luminance = value => rgb(value).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+                            .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+                        const background = luminance(getComputedStyle(node).backgroundColor), metadata = getComputedStyle(node.querySelector('details dt'));
+                        const labels = [...facts.querySelectorAll(':scope > div > dt')].map(term => {
+                            const css = getComputedStyle(term), foreground = luminance(css.color);
+                            return { text: term.textContent, size: css.fontSize, weight: css.fontWeight, lineHeight: css.lineHeight,
+                                color: css.color, headingColor: primary.color, family: css.fontFamily, headingFamily: primary.fontFamily,
+                                primary: css.color === primary.color && css.fontFamily === primary.fontFamily,
+                                distinctFromMetadata: css.color !== metadata.color && Number.parseFloat(css.fontSize) > Number.parseFloat(metadata.fontSize),
+                                contrast: (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05) };
+                        });
+                        return { labels, sectionGap: getComputedStyle(facts).rowGap, lessonGap: getComputedStyle(facts.lastElementChild).rowGap };
+                    });
+                    assert.deepEqual(hierarchy.labels.map(label => label.text), ['Latest score', 'Related lessons']);
+                    for (const label of hierarchy.labels) {
+                        assert.deepEqual([label.size, label.weight, label.lineHeight], [`${15 * scale}px`, '600', `${18 * scale}px`], `${label.text} uses the compact Label role`);
+                        assert(label.primary && label.distinctFromMetadata && label.contrast >= 4.5, JSON.stringify(label));
+                    }
+                    assert.deepEqual([hierarchy.sectionGap, hierarchy.lessonGap], ['16px', '8px'], 'compact section and content spacing is preserved');
+                    measurements.push({ view, hierarchy });
                     assert.match(await panel.innerText(), /Trace each iteration/); assert.match(await panel.innerText(), /0%/);
                     assert.match(await panel.innerText(), /Dec 3, 2026/); assert.match(await panel.innerText(), /Quiz evidence shows a gap to review/);
                     const connections = panel.locator('details'), summary = connections.locator('summary');

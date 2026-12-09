@@ -47,13 +47,13 @@ export function SkillDetailPanel({ skill, skillsById, onOpenLesson, lessonHref, 
             {skill.description && <Typography variant="body2" sx={{ mt: 1.5, overflowWrap: 'anywhere' }}>{skill.description}</Typography>}
         </Box>
         <Box component="dl" sx={{ m: 0, minWidth: 0, display: 'grid', gap: 2,
-            '& dt': { fontSize: '0.8125rem', fontWeight: 600, color: 'text.secondary' }, '& dd': { m: 0, minWidth: 0, fontSize: '0.9375rem' } }}>
-            <Box sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1, rowGap: .5 }}><dt>Latest score</dt><dd className="cm-tabular">
+            '& dd': { m: 0, minWidth: 0, fontSize: '0.9375rem' } }}>
+            <Box sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1, rowGap: .5 }}><Typography component="dt" variant="subtitle2" sx={{ color: roles.text.primary }}>Latest score</Typography><dd className="cm-tabular">
                 {skill.latestScore === undefined || skill.latestScore === null
                     ? 'No quiz result yet'
                     : `${skill.latestScore}%${skill.latestAssessedAtLabel ? ` · ${skill.latestAssessedAtLabel}` : ''}`}
             </dd></Box>
-            <Box sx={{ minWidth: 0, display: 'grid', gap: 1 }}><dt>Related lessons</dt><dd>
+            <Box sx={{ minWidth: 0, display: 'grid', gap: 1 }}><Typography component="dt" variant="subtitle2" sx={{ color: roles.text.primary }}>Related lessons</Typography><dd>
                 {skill.relatedLessons.length === 0 ? 'No published lessons are mapped to this skill yet.'
                     : <Box component="ul" aria-label="Related lessons" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2, minWidth: 0 }}>
                         {skill.relatedLessons.map((lesson) => {
