@@ -82,8 +82,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             assert.equal(paint.actual,paint.expected,'table-row hover supplies the same readable link role as selected/tinted grounds');
             return paint;
         });
-        for (const preference of ['light', 'dark']) await run('PR359 supplementary Course Marks ' + preference, 1440, preference, null, async ({ page, api, open }) => {
-            const titles = ['Python Fundamentals','TypeScript Basics','C Programming','C++ Fundamentals','C# Fundamentals','Algorithms'];
+        for (const preference of ['light', 'dark', 'system']) await run('PR359 supplementary Course Marks ' + preference, 1440, preference, null, async ({ page, api, open }) => {
+            const titles = ['Python Fundamentals','TypeScript Basics','C Pointers and Memory Management','C++ Fundamentals','C# Fundamentals','Algorithms'];
             await page.route(url => url.pathname === '/api/courses', route => api.handle({
                 request: () => route.request(), fulfill: response => {
                     const value = JSON.parse(response.body), template = value.content[0];
@@ -103,16 +103,35 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             }));
             assert(optical.every(mark => mark.size === 48 && mark.height === 48 && mark.radius === '16px' && mark.loaded));
             assert.equal(new Set(optical.map(mark => mark.background)).size, 1);
+            const cBounds = await page.locator('[data-course-mark="c"] img').evaluate(async img => {
+                const documentSvg = new DOMParser().parseFromString(await (await fetch(img.src)).text(), 'image/svg+xml').documentElement;
+                documentSvg.style.cssText = 'position:absolute;opacity:0;pointer-events:none'; document.body.append(documentSvg);
+                const bounds = documentSvg.getBBox();
+                const value = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, paths: documentSvg.querySelectorAll('path').length };
+                documentSvg.remove(); return value;
+            });
+            assert.equal(cBounds.paths, 3, 'the pinned C asset has two blue hexagon faces and a white C');
+            const c = optical[2].art, cpp = optical[3].art;
+            const visibleC = { x: c.x + cBounds.x / 128 * c.width, y: c.y + cBounds.y / 128 * c.height,
+                width: cBounds.width / 128 * c.width, height: cBounds.height / 128 * c.height };
+            near(visibleC.x + visibleC.width / 2, 24, 'C artwork horizontal centre');
+            near(visibleC.y + visibleC.height / 2, 24, 'C artwork vertical centre');
+            near(visibleC.height, cpp.height, 'C and C++ have the same visible optical height');
             await page.screenshot({ path: path.join(dir, 'supplementary-course-marks-' + preference + '.png'), fullPage: true });
+            let detailTitle = 'C++ Fundamentals';
             await page.route(url => url.pathname === '/api/courses/' + api.ids.course, route => api.handle({
                 request: () => route.request(), fulfill: response => {
-                    const value = JSON.parse(response.body); value.title = 'C++ Fundamentals';
+                    const value = JSON.parse(response.body); value.title = detailTitle;
                     return route.fulfill({ ...response, body: JSON.stringify(value) });
                 },
             }));
             await open('/courses/' + api.ids.course);
             const compact = page.locator('[data-course-mark="cpp"]'); await compact.waitFor();
             assert.equal(await compact.evaluate(node => node.getBoundingClientRect().width), 32);
+            detailTitle = 'C Pointers and Memory Management';
+            await open('/courses/' + api.ids.course);
+            const compactC = page.locator('[data-course-mark="c"]'); await compactC.waitFor();
+            assert.equal(await compactC.evaluate(node => node.getBoundingClientRect().width), 32);
             await noOverflow(page); return optical;
         });
         for (const [role, route, preference] of [[null,'/courses','light'], ['Learner','/home','dark'], ['Instructor','/teach','light'], ['Administrator','/admin','system']]) {

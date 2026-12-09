@@ -14,8 +14,8 @@ import cppLogo from './course-logo-cpp.svg';
  *   viewBox, so one equal to its own canvas was added to let an <img> scale it; nothing else changed.
  *   "Python" and the Python logos are trademarks or registered trademarks of the Python Software
  *   Foundation; used here only to name the language a course teaches (PSF Trademark Usage Policy).
- * - C: community-created Devicon identification artwork, not an official language logo.
- *   https://github.com/devicons/devicon/blob/32fe1d3b3f36ad11f90ab94f7db59738139c2bf6/icons/c/c-original.svg
+ * - C: blue hexagonal Devicon community artwork, not an official language logo.
+ *   https://github.com/devicons/devicon/blob/d98a72cb9a6d8e543ddbddc32bac231572349e96/icons/c/c-original.svg
  *   MIT, copyright (c) 2015 konpa; full notice retained in the SVG. MIT grants copyright
  *   rights, not third-party trademark rights; used only to identify course content.
  * - C++: Jeremy Kratz / Standard C++ Foundation, unchanged artwork from
@@ -52,30 +52,63 @@ export const COURSE_LOGOS: Record<CourseLanguage, LogoSpec> = {
     python: { name: 'Python', src: pythonLogo, aspect: 111.16136 / 134.66811, art: { x: 0, y: 0, w: 1, h: 0.8344 }, scale: 0.66 },
     // A solid filled square carries much more visual weight than an open shape of the same size.
     typescript: { name: 'TypeScript', src: typescriptLogo, aspect: 1, art: { x: 0, y: 0, w: 1, h: 1 }, scale: 0.56 },
-    c: { name: 'C (Devicon community mark)', src: cLogo, aspect: 1, art: { x: 3 / 128, y: 0, w: 122 / 128, h: 1 }, scale: 0.64 },
+    c: { name: 'C (Devicon community mark)', src: cLogo, aspect: 1, art: { x: 10 / 128, y: 2.2 / 128, w: 107.9 / 128, h: 123.6 / 128 }, scale: 0.66 },
     cpp: { name: 'C++', src: cppLogo, aspect: 306 / 344.35, art: { x: 0, y: 0, w: 1, h: 1 }, scale: 0.66 },
 };
 
-// Every language name that may appear in a course title or description. Only names with an entry in
+// Recognized language names in a course title or description. Only names with an entry in
 // COURSE_LOGOS resolve to a logo; the others still count, so "Python and Java" is ambiguous, not Python.
+const PROGRAMMING_TOPIC = '(?:pointers?|memory(?:\\s+management)?|arrays?|strings?|functions?|structs?|unions?|enums?|types?|variables?|recursion|loops?|algorithms?|data\\s+structures|preprocessor|macros?|files?|input|output|concurrency|atomics?|threads?|systems?|embedded)';
 const LANGUAGE_NAMES: { pattern: RegExp; id: CourseLanguage | null }[] = [
     { pattern: /\bpython\b/i, id: 'python' },
     { pattern: /\btypescript\b/i, id: 'typescript' },
     { pattern: /\bjavascript\b/i, id: null }, { pattern: /\bjava\b/i, id: null }, { pattern: /(?:^|[^\w+#-])c\+\+(?![\w+])/i, id: 'cpp' },
     { pattern: /(?:^|[^\w+#-])c#(?![\w#])|\bc\s*sharp\b/i, id: null },
-    { pattern: /(?:^|[^\w+#-])c(?![\w+#-])/i, id: 'c' },
+    { pattern: /(?:^|[^\w+#-])c(?:89|90|95|99|11|17|18|23)?(?![\w+#-])/i, id: 'c' },
     { pattern: /\bobjective[ -]c(?:\+\+)?\b/i, id: null },
-    { pattern: /\b(?:kotlin|swift|ruby|php|rust|go|golang|scala|haskell|dart|perl|lua|matlab|fortran|cobol)\b/i, id: null },
+    { pattern: /\b(?:kotlin|swift|ruby|php|rust|golang|scala|haskell|dart|perl|lua|matlab|fortran|cobol)\b/i, id: null },
 ];
+
+/** Go is also an English verb: require a language label, course context or an adjacent named-language list. */
+function namesGo(text: string): boolean {
+    if (!/\bgo\b/i.test(text)) return false;
+    if (/^\s*go(?:\s*$|\s*[:—–]|\s+-\s+)/i.test(text)) return true;
+    const courseTerm = `(?:programming|language|fundamentals|basics|essentials|tutorials?|development|course|${PROGRAMMING_TOPIC})`;
+    const courseSuffix = new RegExp(`^\\s+${courseTerm}\\b|^\\s+for\\s+(?:[\\w+#]+\\s+)?(?:beginners|developers|programmers)\\b`, 'i');
+    const coursePrefix = /\b(?:in|with)\s+$|\b(?:programming|coding|introduction|intro|learn|learning|modern|advanced)\s+(?:(?:in|with|to)\s+)?$/i;
+    const connector = new RegExp(`^\\s*(?:(?:${courseTerm}|and|or)\\s+)*(?:[,/+&]|and|or|versus|vs\\.?|to)\\s*$`, 'i');
+    const references = LANGUAGE_NAMES.flatMap(({ pattern }) => [...text.matchAll(new RegExp(pattern.source, 'gi'))].map(match => {
+        // C-family patterns consume a preceding delimiter; it belongs to the list, not the name.
+        const name = match[0].replace(/^[^\w]+/, '');
+        return { start: match.index + match[0].length - name.length, end: match.index + match[0].length };
+    }));
+    return [...text.matchAll(/\bgo\b/gi)].some(match => {
+        const start = match.index, end = start + match[0].length;
+        if (text[start - 1] === '-' || text[end] === '-') return false;
+        const before = text.slice(0, start), after = text.slice(end);
+        if (coursePrefix.test(before) || courseSuffix.test(after)) return true;
+        return references.some(reference => reference.start >= end
+            ? connector.test(text.slice(end, reference.start))
+            : reference.end <= start && connector.test(text.slice(reference.end, start))
+                && (/^\s*(?:$|[:,;.!?)])/u.test(after) || courseSuffix.test(after)));
+    });
+}
 
 function languageIn(text: string | null | undefined): CourseLanguage | null | 'none' {
     if (!text) return 'none';
     const named = LANGUAGE_NAMES.filter(({ pattern }) => pattern.test(text));
+    if (namesGo(text)) return null; // Named Go is unsupported, alone or alongside another language.
     if (named.length === 0) return 'none';
     // A lone letter in "Chapter C" or a grade is not reliable language metadata.
-    if (named.length === 1 && named[0].id === 'c' && !/^\s*c\s*$/i.test(text)
-        && !/\bc\s+(?:programming|language|fundamentals|basics|for\b)|\b(?:programming|coding|introduction|intro|learn|learning|modern|advanced)\s+(?:(?:in|with|to)\s+)?c(?![\w+#-])/i.test(text)) return null;
+    if (named.length === 1 && named[0].id === 'c' && !namesC(text)) return null;
     return named.length === 1 ? named[0].id : null;
+}
+
+/** C labels, standard editions and programming topics distinguish the language from an alphabetic label. */
+function namesC(text: string): boolean {
+    if (/^\s*c(?:\s*$|\s*[:—–]|\s+-\s+)|\bc(?:89|90|95|99|11|17|18|23)\b|\b(?:ansi|iso)\s+c\b/i.test(text)) return true;
+    if (/\bc\s+(?:programming|language|fundamentals|basics|for\b)|\b(?:programming|coding|introduction|intro|learn|learning|modern|advanced)\s+(?:(?:in|with|to)\s+)?c(?![\w+#-])/i.test(text)) return true;
+    return new RegExp(`^\\s*c\\s+${PROGRAMMING_TOPIC}\\b|\\b${PROGRAMMING_TOPIC}\\b[\\s\\S]*\\b(?:in|with)\\s+c(?![\\w+#-])`, 'i').test(text);
 }
 
 /** The course's language when its own title (else description) names exactly one language with a logo. */
@@ -100,7 +133,8 @@ export function CourseMark({ title, description, size = 48 }: CourseMarkProps) {
         // No letters: one Deep Logo Blue programming glyph, the same for every such course.
         return <Box aria-hidden data-course-mark="generic" sx={{ ...container, display: 'grid', placeItems: 'center', color: roles.brand.courseMark }}>
             <SvgIcon viewBox="0 0 24 24" sx={{ fontSize: Math.round(size * 0.56), display: 'block', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round' }}>
-                <path d="M8 4H7a2 2 0 0 0-2 2v3a3 3 0 0 1-2 3 3 3 0 0 1 2 3v3a2 2 0 0 0 2 2h1m8-16h1a2 2 0 0 1 2 2v3a3 3 0 0 0 2 3 3 3 0 0 0-2 3v3a2 2 0 0 1-2 2h-1m-3-13-2 10" />
+                <path d="m7.5 4.5-6 7.5 6 7.5m9-15 6 7.5-6 7.5" />
+                <path d="m12 8 4 4-4 4-4-4Z" fill="currentColor" stroke="none" />
             </SvgIcon>
         </Box>;
     }

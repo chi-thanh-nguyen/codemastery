@@ -69,6 +69,65 @@ describe('PR359 browser selection boundaries', () => {
 
 describe('PR359 supplementary consistency', () => {
     it.each([
+        'C Pointers and Memory Management', 'C Arrays and Strings', 'C Functions', 'C Data Structures',
+        'C: Pointers', 'C - Memory Management', 'Pointers in C', 'Memory Management in C',
+        'Data Structures and Algorithms with C', 'ANSI C', 'ISO C', 'C89', 'C90 Basics',
+        'C95', 'C99 Functions', 'C11 Atomics', 'C17', 'C18', 'C23', 'C / C11',
+    ])('uses the same C artwork for the identifiable course %s', title => {
+        expect(courseLanguage({ title })).toBe('c');
+    });
+    it.each(['C Pointers and Go', 'C Pointers and Memory Management and Go', 'C11 and Python', 'C / C++', 'C# Pointers', 'Objective-C Pointers', 'Chapter C', 'Grade C', 'C Grade', 'CMake', 'ABC'])
+        ('keeps mixed or non-C contexts conservative for %s', title => {
+            expect(courseLanguage({ title })).toBeNull();
+        });
+    it('maps C topic descriptions and rendered course titles through the unchanged registry and container', async () => {
+        expect(courseLanguage({ title: 'Systems foundations', description: 'Pointers and memory management in C.' })).toBe('c');
+        const titles = ['C Programming', 'C Pointers and Memory Management', 'C11 Atomics'];
+        await render(<>{[32, 48].flatMap(size => titles.map(title => <CourseMark key={size + title} title={title} size={size} />))}</>);
+        const marks = [...host.querySelectorAll('[data-course-mark]')];
+        expect(marks).toHaveLength(6);
+        for (const mark of marks) {
+            expect(mark.getAttribute('data-course-mark')).toBe('c');
+            expect(mark.querySelector('img')?.getAttribute('src')).toBe(COURSE_LOGOS.c.src);
+            expect(getComputedStyle(mark).backgroundColor).toBe(roles.bg.courseMark);
+        }
+        expect(COURSE_LOGOS.c.scale).toBe(COURSE_LOGOS.cpp.scale);
+    });
+    it.each([
+        ['Python on the go', 'python'], ['TypeScript on the GO', 'typescript'],
+        ['C Programming on the go', 'c'], ['C++ on the go', 'cpp'],
+        ['Go beyond Python', 'python'], ['Go further with TypeScript', 'typescript'],
+        ['Python: ready, set, go', 'python'], ['Go-to Python recipes', 'python'], ['Go-based Python exercises', 'python'],
+        ['Learn Python and go deeper', 'python'], ['Python and go home', 'python'],
+        ['Python and Go', null], ['python and go', null], ['Go & Python', null],
+        ['Python, Go: concurrency', null], ['C++/Go', null], ['Go/C++', null],
+        ['Python to Go', null], ['Go versus Python', null], ['C, Go and Python', null],
+        ['Python and Go fundamentals', null], ['Go for Python developers', null],
+        ['Python APIs with Go', null], ['Python examples in Go', null],
+        ['Go Basics with Python examples', null], ['Python and Golang', null],
+        ['PYTHON / GOLANG', null], ['TypeScript and golang', null],
+    ] as const)('uses Go language evidence in %s (%s)', (title, expected) => {
+        expect(courseLanguage({ title })).toBe(expected);
+    });
+    it.each(['Go', 'go', 'Go: concurrency', 'Go – concurrency', 'Go - concurrency', 'Go Fundamentals', 'go programming', 'Programming in Go', 'Learn Go', 'Go for beginners', 'Building APIs with Go', 'Golang', 'GOLANG'])
+        ('keeps the unsupported Go language title %s authoritative over its description', title => {
+            expect(courseLanguage({ title, description: 'Python examples.' })).toBeNull();
+        });
+    it.each([
+        ['On the go', 'Practice Python anywhere.', 'python'],
+        ['Go further', 'Learn TypeScript.', 'typescript'],
+        ['Programming', 'Study Python on the go.', 'python'],
+        ['Programming', 'Compare Python and Go.', null],
+        ['Programming', 'Python and go deeper into loops.', 'python'],
+        ['Python on the go', 'Comparison with Go programming.', 'python'],
+    ] as const)('keeps Go evidence and title precedence consistent for %s / %s', (title, description, expected) => {
+        expect(courseLanguage({ title, description })).toBe(expected);
+    });
+    it('renders supported prose titles and genuine Go ambiguity through the same Course Mark owner', async () => {
+        await render(<><CourseMark title="Python on the go" /><CourseMark title="Python and Go" /><CourseMark title="Go" description="Python examples." /></>);
+        expect([...host.querySelectorAll('[data-course-mark]')].map(node => node.getAttribute('data-course-mark'))).toEqual(['python', 'generic', 'generic']);
+    });
+    it.each([
         ['C', 'c'], ['C Programming', 'c'], ['Programming in C.', 'c'], ['Learn C', 'c'],
         ['C++ Fundamentals', 'cpp'], ['Learn C++: templates', 'cpp'], ['(C++)', 'cpp'],
         ['C / C++', null], ['C and Python', null], ['C++ and TypeScript', null],
@@ -88,10 +147,17 @@ describe('PR359 supplementary consistency', () => {
         await render(<>{[32,48].flatMap(size => ['C Programming','C++ Basics','C# Basics','Pointers','Memory'].map(title => <CourseMark key={String(size) + title} title={title} size={size} />))}</>);
         const generic = [...host.querySelectorAll('[data-course-mark="generic"]')];
         expect(new Set(generic.map(mark => mark.querySelector('svg')?.innerHTML)).size).toBe(1);
+        const glyph = generic[0].querySelector('svg')!;
+        expect(glyph.getAttribute('viewBox')).toBe('0 0 24 24');
+        expect([...glyph.querySelectorAll('path')].map(path => path.getAttribute('d'))).toEqual([
+            'm7.5 4.5-6 7.5 6 7.5m9-15 6 7.5-6 7.5', 'm12 8 4 4-4 4-4-4Z',
+        ]);
+        expect(glyph.querySelector('path[fill="currentColor"][stroke="none"]')).not.toBeNull();
         for (const mark of host.querySelectorAll('[data-course-mark]')) {
             expect(getComputedStyle(mark).backgroundColor).toBe(roles.bg.courseMark);
             expect(mark.getAttribute('aria-hidden')).toBe('true');
         }
+        for (const mark of generic) expect(getComputedStyle(mark).color).toBe(roles.brand.courseMark);
         expect(Object.keys(COURSE_LOGOS)).toEqual(['python','typescript','c','cpp']);
     });
     it.each([false,true])('discloses read state programmatically and draws only the unread glyph (read=%s)', async read => {
