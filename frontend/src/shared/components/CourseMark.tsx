@@ -106,9 +106,12 @@ function languageIn(text: string | null | undefined): CourseLanguage | null | 'n
 
 /** C labels, standard editions and programming topics distinguish the language from an alphabetic label. */
 function namesC(text: string): boolean {
-    if (/^\s*c(?:\s*$|\s*[:—–]|\s+-\s+)|\bc(?:89|90|95|99|11|17|18|23)\b|\b(?:ansi|iso)\s+c\b/i.test(text)) return true;
+    if (/^\s*c(?:\s*$|\s*[:—–]|\s+-\s+)/i.test(text)
+        || /\bc(?:89|90|95|99|11|17|18|23)\b/i.test(text)
+        || /\b(?:ansi|iso)\s+c\b/i.test(text)) return true;
     if (/\bc\s+(?:programming|language|fundamentals|basics|for\b)|\b(?:programming|coding|introduction|intro|learn|learning|modern|advanced)\s+(?:(?:in|with|to)\s+)?c(?![\w+#-])/i.test(text)) return true;
-    return new RegExp(`^\\s*c\\s+${PROGRAMMING_TOPIC}\\b|\\b${PROGRAMMING_TOPIC}\\b[\\s\\S]*\\b(?:in|with)\\s+c(?![\\w+#-])`, 'i').test(text);
+    return new RegExp(`^\\s*c\\s+${PROGRAMMING_TOPIC}\\b`, 'i').test(text)
+        || new RegExp(`\\b${PROGRAMMING_TOPIC}\\b[\\s\\S]*\\b(?:in|with)\\s+c(?![\\w+#-])`, 'i').test(text);
 }
 
 /** The course's language when its own title (else description) names exactly one language with a logo. */

@@ -288,16 +288,29 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             await noOverflow(page); await page.screenshot({path:path.join(dir,'supplementary-titled-'+width+'.png'),fullPage:true});
             return {geometry,line,scale};
         });
-        for (const preference of ['light', 'dark', 'system']) await run('PR359 supplementary static process ' + preference, 390, preference, null, async ({ page, open }) => {
+        for (const preference of ['light', 'dark', 'system']) for (const width of [390, 1440]) await run('PR359 supplementary illustrative process ' + width + ' ' + preference, width, preference, null, async ({ page, open, requests }) => {
             await open('/');
             const steps = page.getByRole('list', { name: 'How a course works', exact: true });
-            assert.deepEqual(await steps.locator('[data-node]').evaluateAll(nodes => nodes.map(node => node.dataset.node)), ['static','static','static']);
-            assert.equal(await steps.locator('button, a, svg').count(), 0);
-            assert.equal(await steps.locator('[data-path-line="dashed"]').count(), 4);
+            await page.getByText('An example learning journey.', { exact: true }).waitFor();
+            assert.deepEqual(await steps.locator('[data-node]').evaluateAll(nodes => nodes.map(node => node.dataset.node)), ['done','current','todo']);
+            assert.equal(await steps.locator('button, a, input, [aria-current], [role="progressbar"]').count(), 0);
+            assert.equal(await steps.locator('svg').count(), 1);
+            assert.equal(await steps.locator('[data-path-line="solid"]').count(), 2);
+            assert.equal(await steps.locator('[data-path-line="dashed"]').count(), 2);
             assert((await steps.textContent()).includes('eligible')); assert((await steps.textContent()).includes('adaptive-enabled'));
             await steps.scrollIntoViewIfNeeded(); await noOverflow(page);
-            await page.screenshot({ path: path.join(dir, 'supplementary-process-' + preference + '.png'), fullPage: true });
-            return { items: 3, static: true };
+            const edges = await steps.evaluate(node => {
+                const items = [...node.querySelectorAll('li')];
+                return items.slice(0, -1).map((item, index) => {
+                    const outgoing = item.querySelector('[data-path-segment="outgoing"]'), incoming = items[index + 1].querySelector('[data-path-segment="incoming"]');
+                    const a = outgoing.getBoundingClientRect(), b = incoming.getBoundingClientRect();
+                    return { gap: b.top - a.bottom, alignment: b.x - a.x, outgoing: getComputedStyle(outgoing).background, incoming: getComputedStyle(incoming).background };
+                });
+            });
+            for (const edge of edges) { near(edge.gap, 0, 'illustrative connector continuity'); near(edge.alignment, 0, 'illustrative connector alignment'); assert.equal(edge.outgoing, edge.incoming); }
+            assert.deepEqual(requests, ['/api/auth/refresh'], 'the process illustration reads no learner progress');
+            await page.getByRole('heading', { name: 'How a course works', exact: true }).locator('..').screenshot({ path: path.join(dir, 'supplementary-process-' + width + '-' + preference + '.png') });
+            return { items: 3, illustrative: true, edges };
         });
         for (const preference of ['light', 'dark']) await run('PR359 supplementary AutoFill styling ' + preference, 900, preference, null, async ({ page, open }) => {
             await open('/login'); const input = page.locator('#login-password'); await input.fill('Synthetic password only 42');
@@ -715,7 +728,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 api.base.state.restore=false;
                 await open('/'); await page.getByRole('heading',{name:'Mastery Map',exact:true}).waitFor();
                 const steps=page.getByRole('list',{name:'How a course works'});
-                assert.equal(await steps.locator('li').count(),3);assert.equal(await steps.locator('svg').count(),0);assert.deepEqual(await steps.locator('[data-node]').evaluateAll(nodes=>nodes.map(n=>n.dataset.node)),['static','static','static']);
+                assert.equal(await steps.locator('li').count(),3);assert.equal(await steps.locator('svg').count(),1);assert.deepEqual(await steps.locator('[data-node]').evaluateAll(nodes=>nodes.map(n=>n.dataset.node)),['done','current','todo']);
                 await page.getByRole('heading',{name:'Follow learner progress',exact:true}).waitFor();await noOverflow(page);
                 await page.screenshot({path:path.join(dir,`FJ-landing-${width}-${preference}.png`),fullPage:true});
                 api.base.state.restore=true;

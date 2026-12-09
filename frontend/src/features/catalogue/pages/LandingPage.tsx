@@ -111,9 +111,10 @@ export function LandingPage({ exampleMap }: LandingPageProps) {
                 <Box sx={{ maxWidth: 1440 - 64, mx: 'auto', display: 'grid', columnGap: 6, rowGap: 8, alignItems: 'start',
                     gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 5fr) minmax(0, 6fr)' } }}>
                     <Box>
-                        <Typography component="h2" variant="h2" sx={{ mb: 4, maxWidth: '24ch' }}>How a course works</Typography>
+                        <Typography component="h2" variant="h2" sx={{ mb: 1.5, maxWidth: '24ch' }}>How a course works</Typography>
+                        <Typography variant="body2" sx={{ mb: 3, color: 'text.secondary' }}>An example learning journey.</Typography>
                         <PathSpine density="rows" listLabel={() => 'How a course works'} sections={[{ id: 'process', items: steps.map((step, index) => ({
-                            id: step.title, node: 'static', content: <Box sx={{ pt: .5, pb: index === steps.length - 1 ? 0 : 3, minWidth: 0 }}>
+                            id: step.title, node: index === 0 ? 'done' : index === 1 ? 'current' : 'todo', content: <Box sx={{ pt: .5, pb: index === steps.length - 1 ? 0 : 3, minWidth: 0 }}>
                                 <Typography component="h3" variant="h3">{step.title}</Typography>
                                 <Typography sx={{ mt: 1, color: 'text.secondary', maxWidth: '56ch' }}>{step.body}</Typography>
                             </Box>,

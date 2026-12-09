@@ -364,10 +364,15 @@ describe('PR344 F-J presentation invariants',()=>{
         }
         expect([...host.querySelectorAll('ol')][1].querySelector('[data-path-line]')).toBeNull();
     });
-    it('uses the shared static Path Spine without learner progress states',async()=>{
+    it('uses the shared illustrative Path Spine without claiming learner progress',async()=>{
         await render(<LandingPage exampleMap={<p>Example map fixture</p>}/>);
         const steps=host.querySelector('ol[aria-label="How a course works"]')!;
-        expect(steps.querySelectorAll('li')).toHaveLength(3);expect(steps.querySelectorAll('svg')).toHaveLength(0);expect([...steps.querySelectorAll('[data-node]')].map(node=>node.getAttribute('data-node'))).toEqual(['static','static','static']);
+        expect(host.textContent).toContain('An example learning journey.');
+        expect(steps.querySelectorAll('li')).toHaveLength(3);expect(steps.querySelectorAll('svg')).toHaveLength(1);expect([...steps.querySelectorAll('[data-node]')].map(node=>node.getAttribute('data-node'))).toEqual(['done','current','todo']);
+        expect(steps.querySelectorAll('[data-path-line="solid"]')).toHaveLength(2);
+        expect(steps.querySelectorAll('[data-path-line="dashed"]')).toHaveLength(2);
+        expect(steps.querySelector('button, a, input, [aria-current], [role="progressbar"]')).toBeNull();
+        expect(steps.querySelector('svg')?.closest('[aria-hidden="true"]')).not.toBeNull();
         for(const title of ['Design your course','Assess understanding','Follow learner progress'])expect(host.textContent).toContain(title);
         expect([...host.querySelectorAll('a')].find(a=>a.textContent==='Already an instructor? Sign in')?.getAttribute('href')).toBe('/login');
         expect(host.querySelectorAll('footer')).toHaveLength(1);
