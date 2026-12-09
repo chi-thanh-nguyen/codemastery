@@ -129,14 +129,14 @@ describe('FE12 Mastery Map',()=>{
     });
     it('selecting a skill shows meaning, latest score with time, prerequisites and related lessons; Escape clears; ?skill= preselects',async()=>{
         await mount(`/courses/${c}/mastery?skill=${s2.toUpperCase()}`);
-        expect(aside()).toContain('Selected skill');expect(aside()).toContain('Loops');expect(aside()).toMatch(/Latest score0% · Nov 28, 2026/);
+        expect(host.querySelector('section[aria-labelledby="skill-'+s2+'-title"] h2')?.textContent).toBe('Loops');expect(aside()).toMatch(/Latest score0% · Nov 28, 2026/);
         expect(aside()).toContain('Variables');expect(aside()).toContain('Mastered · Counted as complete');expect(aside()).toContain('Not started');
         await act(async()=>row('Functions').querySelector('button')!.click());
         expect(aside()).toContain('No quiz result yet');
         await act(async()=>row('Functions').querySelector('button')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
         expect(aside()).toContain('Select a skill to see related lessons and your latest score.');
         await act(async()=>row('Loops').querySelector('button')!.click());
-        await act(async()=>[...host.querySelectorAll<HTMLElement>('aside button,aside a')].find(b=>b.textContent==='Loops in practice')!.click());
+        await act(async()=>host.querySelector<HTMLAnchorElement>(`section[aria-labelledby="skill-${s2}-title"] a[href="/courses/${c}/lessons/${l2}"]`)!.click());
         expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/lessons/${l2}`);
     });
     it('an unknown ?skill= is ignored rather than inventing a selection',async()=>{await mount(`/courses/${c}/mastery?skill=${L}`);expect(aside()).toContain('Select a skill to see related lessons');});

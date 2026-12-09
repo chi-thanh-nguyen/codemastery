@@ -40,6 +40,102 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
         assert(m.scroll <= m.width + 1, JSON.stringify(m)); assert.deepEqual(m.clipped, [], 'no clipped controls'); return m;
     };
     try {
+        const panelCases = ['light', 'dark', 'system'].flatMap(preference => [320, 390, 900, 1200, 1440].map(width => ({ preference, width, scale: 1 })));
+        panelCases.push({ preference: 'dark', width: 320, scale: 2 }, { preference: 'light', width: 1200, scale: 2 });
+        for (const { preference, width, scale } of panelCases) {
+            await run(`PR359 Selected skill ${width}px ${preference}${scale === 2 ? ' 200%' : ''}`, width, preference, 'Learner', async ({ page, api, open, requests }) => {
+                const ids = ['00000000-0000-4000-8098-000000000001', api.ids.skill, '00000000-0000-4000-8098-000000000003'];
+                const names = ['Foundations', 'Reasoning about loops and program state', 'Combining functions'];
+                const lessons = ['Tracing program state', 'Choosing a loop for repeated work', 'AdvancedLoopPatterns'.repeat(5)];
+                let lessonIds;
+                await page.route(url => url.pathname === `/api/courses/${api.ids.course}`, route => api.handle({ request: () => route.request(), fulfill: response => {
+                    const value = JSON.parse(response.body), all = value.syllabus.flatMap(chapter => chapter.lessons);
+                    lessonIds = all.map(lesson => lesson.id); assert.equal(lessonIds.length, 3);
+                    all.forEach((lesson, index) => { lesson.title = lessons[index]; });
+                    return route.fulfill({ ...response, body: JSON.stringify(value) });
+                } }));
+                await page.route('**/mastery-map', route => api.handle({ request: () => route.request(), fulfill: response => {
+                    const value = JSON.parse(response.body), sample = value.skills[0];
+                    value.skills = names.map((name, index) => ({ ...sample, id: ids[index], name,
+                        description: index === 1 ? 'Trace each iteration and explain how the program state changes.' : null,
+                        prerequisiteSkillIds: index ? [ids[index - 1]] : [], relatedLessonIds: index === 1 ? [1, 2, 3].map(n => `00000000-0000-4000-8003-${String(n).padStart(12, '0')}`) : [],
+                        state: index === 0 ? 'mastered' : index === 1 ? 'weak' : 'unknown', latestScore: index === 1 ? 0 : null,
+                        latestAssessedAt: index === 1 ? '2026-12-03T08:00:00Z' : null }));
+                    return route.fulfill({ ...response, body: JSON.stringify(value) });
+                } }));
+                await page.route('**/progress', route => api.handle({ request: () => route.request(), fulfill: response => {
+                    const value = JSON.parse(response.body); value.lessons[2].completed = true; value.lessons[2].masterySkipped = true;
+                    value.completedLessons = 2; value.progressPercentage = 66;
+                    return route.fulfill({ ...response, body: JSON.stringify(value) });
+                } }));
+                await page.route('**/adaptive-guidance', route => api.handle({ request: () => route.request(), fulfill: response => {
+                    const value = JSON.parse(response.body); value.currentRecommendation.targetLessonId = '00000000-0000-4000-8003-000000000002';
+                    value.currentRecommendation.targetCompleted = false;
+                    return route.fulfill({ ...response, body: JSON.stringify(value) });
+                } }));
+                await open(`/courses/${api.ids.course}/mastery?skill=${ids[1]}`);
+                if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+                const panel = page.locator(`section[aria-labelledby="skill-${ids[1]}-title"]`);
+                await panel.getByRole('heading', { name: names[1], exact: true }).waitFor();
+                await panel.screenshot({ path: path.join(dir, `selected-skill-${width}-${preference}.png`) });
+                const beforeRequests = requests.length, measurements = [];
+                for (const view of ['Graph view', 'List view']) {
+                    await page.getByRole('button', { name: view, exact: true }).click();
+                    if (view === 'Graph view') await page.locator('main [data-ready="true"]').waitFor();
+                    assert.equal(await panel.getByText('Selected skill', { exact: true }).count(), 0, 'skill heading replaces the redundant caption');
+                    assert.equal(await panel.getByRole('heading', { name: names[1], exact: true }).evaluate(node => getComputedStyle(node).fontSize), `${18 * scale}px`);
+                    assert.match(await panel.innerText(), /Trace each iteration/); assert.match(await panel.innerText(), /0%/);
+                    assert.match(await panel.innerText(), /Dec 3, 2026/); assert.match(await panel.innerText(), /Quiz evidence shows a gap to review/);
+                    const connections = panel.locator('details'), summary = connections.locator('summary');
+                    assert(await summary.evaluate(node => node.getBoundingClientRect().height >= 44), 'disclosure retains a 44 px target');
+                    assert.equal(await connections.getAttribute('open'), null, 'secondary relationship lists are collapsed initially');
+                    await summary.focus(); await page.keyboard.press('Enter');
+                    assert.equal(await connections.evaluate(node => node.open), true);
+                    assert.equal(await connections.getByRole('button', { name: 'Foundations, Mastered. Select skill', exact: true }).count(), 1);
+                    assert.equal(await connections.getByRole('button', { name: 'Combining functions, Unknown. Select skill', exact: true }).count(), 1);
+                    await connections.getByRole('button', { name: 'Foundations, Mastered. Select skill', exact: true }).click();
+                    const rootPanel = page.locator(`section[aria-labelledby="skill-${ids[0]}-title"]`);
+                    assert.match(await rootPanel.innerText(), /None — this skill starts a path/);
+                    await rootPanel.getByRole('button', { name: `${names[1]}, Weak. Select skill`, exact: true }).click();
+                    const wasOpen = await connections.evaluate(node => node.open);
+                    assert.equal(wasOpen, true, 'relationship navigation preserves the open disclosure');
+                    await panel.locator('summary').focus(); await page.keyboard.press('Space');
+                    await page.waitForFunction(({ node, open }) => node.open === open, { node: await connections.elementHandle(), open: !wasOpen });
+                    const groups = panel.getByRole('list', { name: 'Related lessons', exact: true }).getByRole('listitem');
+                    assert.equal(await groups.count(), 3);
+                    const expected = [['Completed'], ['Recommended', 'Not started'], ['Mastered · Counted as complete']];
+                    for (let i = 0; i < 3; i++) {
+                        const group = groups.nth(i), link = group.getByRole('link');
+                        assert.equal(await link.getAttribute('href'), `/courses/${api.ids.course}/lessons/${lessonIds[i]}`);
+                        assert.deepEqual(await group.locator('[data-lesson-status] > [data-tone]').allTextContents(), expected[i]);
+                        await link.focus();
+                        const layout = await link.evaluate(node => {
+                            const title = node.querySelector('[data-lesson-title]'), tags = node.querySelector('[data-lesson-status]');
+                            const r = node.getBoundingClientRect(), t = title.getBoundingClientRect(), s = tags.getBoundingClientRect();
+                            const previous = node.closest('li').previousElementSibling?.getBoundingClientRect();
+                            return { height: r.height, left: r.left, titleLeft: t.left, tagsLeft: s.left, gap: s.top - t.bottom,
+                                clipped: [...node.querySelectorAll('*')].some(child => child.scrollWidth > child.clientWidth + 1),
+                                focus: getComputedStyle(node).outlineStyle, previousBottom: previous?.bottom, bottom: r.bottom, top: r.top };
+                        });
+                        assert(layout.height >= 44 && Math.abs(layout.titleLeft - layout.tagsLeft) < 1 && Math.abs(layout.titleLeft - layout.left) < 1 && layout.gap >= 5 && layout.gap <= 9 && !layout.clipped, JSON.stringify(layout));
+                        assert.notEqual(layout.focus, 'none', 'each lesson retains a visible keyboard focus indicator');
+                        if (i) assert(layout.top - layout.previousBottom >= 15, 'consecutive lessons remain clearly separated');
+                        measurements.push(layout);
+                    }
+                    await panel.screenshot({ path: path.join(dir, `selected-skill-${view.split(' ')[0]}-${width}-${preference}.png`) });
+                }
+                if (engine === 'chromium' && width === 390 && preference === 'system') {
+                    await page.emulateMedia({ forcedColors: 'active' });
+                    for (const target of [panel.locator('summary'), panel.getByRole('link').first()]) {
+                        await target.focus();
+                        assert(await target.evaluate(node => { const css = getComputedStyle(node); return css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2; }), 'native forced-colour focus remains visible');
+                    }
+                    await panel.screenshot({ path: path.join(dir, 'selected-skill-forced-colours.png') });
+                }
+                assert.equal(requests.length, beforeRequests, 'selection, disclosure and view changes make no API requests');
+                await noOverflow(page); return measurements;
+            });
+        }
         for (const preference of ['light', 'dark', 'system']) {
             await run('PR359 menu alignment ' + preference, 1440, preference, 'Learner', async ({ page, open, requests }) => {
                 await open('/home');

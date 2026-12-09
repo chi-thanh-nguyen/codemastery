@@ -3,7 +3,7 @@ import { act, isValidElement, useState } from 'react';
 import { createRequire } from 'node:module';
 import type { RootContent } from 'hast';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appTheme, codePalette, presentationTokens, radius, roles, themeRoles } from '../../app/theme/theme';
@@ -22,10 +22,13 @@ import { tokenizeCode } from './codeHighlight.worker';
 import { renderCode } from './codeHighlight';
 import { LessonContent, LiveLessonContent } from '../../features/learning/components/LessonContent';
 import { PlacementPrompt } from '../../features/mastery/components/PlacementPrompt';
+import { SkillDetailPanel } from '../../features/mastery/components/SkillDetailPanel';
+import type { SkillView } from '../../features/mastery/types/masteryTypes';
 import { PasswordChecklist } from '../../features/auth/components/RegisterForm';
 import { QuizTimer } from '../../features/assessment/components/QuizTimer';
 import { ContractNote } from '../../app/preview/previewKit';
 import { FileUploadField } from './FileUploadField';
+import { masteryMeta } from './StatusPill';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 /** Exercise the real grammar/AST path; real worker scheduling and responsiveness are browser-checked. */
@@ -49,6 +52,75 @@ const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[
 const click = async (node: HTMLElement) => act(async () => node.click());
 const row = (id: string, group = 'Recommendations', tone: GuidanceEntryData['tone'] = 'lilac'): GuidanceEntryData => ({
     id, group, tone, icon: 'route', type: `Type ${id}`, meta: `Course ${id}`, body: <p>Reason {id}</p>, action: { label: `Open ${id}`, href: `/courses/${id}` },
+});
+
+describe('PR359 Selected skill composition', () => {
+    const rootSkill: SkillView = { id: 'root', name: 'Variables', state: 'mastered', prerequisiteIds: [], relatedLessons: [] };
+    const selected: SkillView = { id: 'selected', name: 'Reasoning about loops', description: 'Trace each iteration.', state: 'weak',
+        prerequisiteIds: ['root'], latestScore: 0, latestAssessedAtLabel: 'Dec 3, 2026', relatedLessons: [
+            { id: 'done', title: 'Tracing values', progress: 'Completed' },
+            { id: 'next', title: 'Choosing a loop', progress: 'Not started' },
+            { id: 'skip', title: 'Advanced loop patterns', progress: 'Mastered' },
+        ] };
+    const dependent: SkillView = { id: 'dependent', name: 'Functions', state: 'unknown', prerequisiteIds: ['selected'], relatedLessons: [] };
+    const skillsById = new Map([rootSkill, selected, dependent].map(skill => [skill.id, skill]));
+    const props = { skill: selected, skillsById, onSelectSkill: vi.fn() };
+    it('uses the skill heading once and preserves description, meaning, zero score, time and Updated', async () => {
+        await render(<SkillDetailPanel {...props} updated />);
+        const panel = host.querySelector('section')!;
+        expect(panel.querySelector('h2')?.textContent).toBe(selected.name);
+        expect(panel.getAttribute('aria-labelledby')).toBe(panel.querySelector('h2')?.id);
+        expect(panel.textContent?.startsWith('Selected skill')).toBe(false);
+        expect(panel.textContent).toContain('Trace each iteration.');
+        expect(panel.textContent).toContain(masteryMeta.weak.meaning);
+        expect(panel.textContent).toContain('Latest score0% · Dec 3, 2026');
+        expect(panel.textContent).toContain('Updated');
+    });
+    it('consolidates both relationship directions without removing named skill navigation', async () => {
+        const onSelectSkill = vi.fn();
+        await render(<SkillDetailPanel {...props} onSelectSkill={onSelectSkill} />);
+        const details = host.querySelector('details')!;
+        expect(details.open).toBe(false); expect(details.querySelector('summary')?.textContent).toBe('Skill connections');
+        details.open = true;
+        expect(details.textContent).toContain('Prerequisites'); expect(details.textContent).toContain('Builds toward');
+        for (const [name, id] of [['Variables, Mastered. Select skill', 'root'], ['Functions, Unknown. Select skill', 'dependent']]) {
+            await click(details.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!);
+            expect(onSelectSkill).toHaveBeenLastCalledWith(id);
+        }
+        await render(<SkillDetailPanel {...props} skill={rootSkill} />);
+        expect(host.querySelector('details')).toBe(details); expect(details.open).toBe(true);
+        expect(host.querySelector('details')?.textContent).toContain('None — this skill starts a path.');
+        expect(host.textContent).toContain('No quiz result yet');
+    });
+    it('keeps each lesson title and its own status tags within one native destination', async () => {
+        const onOpenLesson = vi.fn(), Where = () => <output>{useLocation().pathname}</output>;
+        await render(<><SkillDetailPanel {...props} recommendedLessonId="NEXT" lessonHref={id => `/lessons/${id}`} onOpenLesson={onOpenLesson} /><Where /></>);
+        const groups = host.querySelectorAll('ul[aria-label="Related lessons"] > li');
+        expect(groups).toHaveLength(3);
+        for (const [index, expected] of ['Completed', 'RecommendedNot started', 'Mastered · Counted as complete'].entries()) {
+            const link = groups[index].querySelector<HTMLAnchorElement>('a')!;
+            expect(link.getAttribute('href')).toBe(`/lessons/${selected.relatedLessons[index].id}`);
+            expect(link.querySelector('[data-lesson-title]')?.textContent).toBe(selected.relatedLessons[index].title);
+            expect(link.querySelector('[data-lesson-status]')?.textContent).toBe(expected);
+        }
+        const target = groups[1].querySelector<HTMLAnchorElement>('a')!, modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+        await act(async () => target.dispatchEvent(modified)); expect(modified.defaultPrevented).toBe(false);
+        expect(host.querySelector('output')?.textContent).toBe('/');
+        await click(target); expect(host.querySelector('output')?.textContent).toBe('/lessons/next');
+        expect(onOpenLesson).not.toHaveBeenCalled();
+    });
+    it('retains callback-only lesson actions and read-only empty states', async () => {
+        const onOpenLesson = vi.fn();
+        await render(<SkillDetailPanel {...props} onOpenLesson={onOpenLesson} />);
+        const action = host.querySelector<HTMLButtonElement>('ul[aria-label="Related lessons"] button')!;
+        expect(action.textContent).toContain('Tracing valuesCompleted'); await click(action);
+        expect(onOpenLesson).toHaveBeenCalledWith('done');
+        await render(<SkillDetailPanel {...props} skill={dependent} />);
+        expect(host.textContent).toContain('No published lessons are mapped to this skill yet.');
+        await render(<SkillDetailPanel {...props} skill={null} />);
+        expect(host.querySelector('h2')?.textContent).toBe('Selected skill');
+        expect(host.textContent).toContain('Select a skill to see related lessons and your latest score.');
+    });
 });
 
 describe('PR359 purpose-based icon foregrounds', () => {

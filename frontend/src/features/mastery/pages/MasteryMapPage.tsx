@@ -105,8 +105,8 @@ export function MasteryMapPage({ courseTitle, skills, view, onViewChange, select
                 {legend}
             </Box>
         </Box>;
-    const aside = <Box sx={{ display: 'grid', gap: 3 }}>
-        {recommendation && <Box><Typography component="h2" variant="h2" sx={{ mb: 2 }}>Next recommended</Typography><GuidanceEntry component="div" entry={recommendationEntry(recommendation, onOpenLesson, lessonHref)} /></Box>}
+    const aside = <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
+        {recommendation && <Box sx={{ minWidth: 0 }}><Typography component="h2" variant="h2" sx={{ mb: 2, overflowWrap: 'anywhere' }}>Next recommended</Typography><GuidanceEntry component="div" entry={recommendationEntry(recommendation, onOpenLesson, lessonHref)} /></Box>}
         <SkillDetailPanel skill={selected} skillsById={byId} updated={!!selected && updated.has(selected.id)} recommendedLessonId={targetLessonId}
             onOpenLesson={onOpenLesson} lessonHref={lessonHref} onSelectSkill={(id) => onSelect(id)} />
         <Box component="section" aria-labelledby="mastery-summary">

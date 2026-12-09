@@ -745,6 +745,11 @@ The CT19 L-N3/L-N4 notification journeys require the persisted event-derived row
 its accessible Unread heading, visible unread dot and explicit Mark as read action;
 they do not require a separate visible Unread pill.
 
+`npm run test:browser -- --pr344 --case 'PR359 Selected skill' --engine chromium,webkit`
+checks the shared Graph/List panel at 320–1440 px in all three themes: native
+relationship disclosure/navigation, preserved evidence, full Lesson/status groups,
+wrapping, alignment, spacing and keyboard focus without extra API requests.
+
 `npm run test:browser -- --theme --case 'Theme menu:' --engine chromium,webkit`
 selects the shared Theme menu state checks: transparent 600-weight selection with
 a trailing check, neutral hover/focus, keyboard outline and trigger-focus restoration.
