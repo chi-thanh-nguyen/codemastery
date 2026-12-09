@@ -183,6 +183,33 @@ asset="$(docker exec "$prefix-frontend" sh -c 'ls /usr/share/nginx/html/assets |
 request "/assets/$asset"
 expect "existing build asset" "$STATUS" 200
 
+# Parse script raw text, not a substring match: require valid JSON and one exact homepage entity.
+website_metadata() {  # HTML expected-count
+  printf '%s' "$1" | python3 -c 'import json, sys
+from html.parser import HTMLParser
+class Scripts(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.active = False; self.scripts = []; self.text = []
+    def handle_starttag(self, tag, attrs):
+        if tag == "script" and dict(attrs).get("type") == "application/ld+json":
+            assert not self.active
+            self.active = True; self.text = []
+            assert "data-search-metadata" in dict(attrs)
+    def handle_data(self, text):
+        if self.active: self.text.append(text)
+    def handle_endtag(self, tag):
+        if tag == "script" and self.active:
+            self.scripts.append("".join(self.text)); self.active = False
+parser = Scripts(); parser.feed(sys.stdin.read()); parser.close()
+assert not parser.active, "Unclosed JSON-LD script"
+assert len(parser.scripts) == int(sys.argv[2]), parser.scripts
+for text in parser.scripts:
+    assert "<" not in text, "Unescaped script raw text"
+    assert json.loads(text) == {"@context": "https://schema.org", "@type": "WebSite", "name": "CodeMastery", "url": sys.argv[1] + "/"}
+' "https://$host" "$2" || fail "homepage WebSite metadata count=$2"
+  pass "homepage WebSite metadata count=$2"
+}
+
 echo "== search artifacts and initial HTML"
 request /robots.txt
 expect "robots status" "$STATUS" 200; expect "robots type" "$TYPE" text/plain
@@ -206,15 +233,18 @@ for path in / '/?tracking=synthetic' /courses '/COURSES///?tracking=synthetic'; 
   contains "public initial indexing $path" "$BODY" 'content="index, follow"'
   contains "public initial canonical $path" "$BODY" 'rel="canonical"'
   lacks "no contradictory public noindex $path" "$BODY" 'noindex'
+  if [[ "$path" == / || "$path" == /\?* ]]; then website_metadata "$BODY" 1; else website_metadata "$BODY" 0; fi
 done
 request /courses/3f1d2c4b-0000-4000-8000-000000000001
 contains "course shell allows rendering" "$BODY" 'content="index, follow"'
 lacks "course canonical waits for published read" "$BODY" 'rel="canonical"'
+website_metadata "$BODY" 0
 for path in /profile /login /register /reset-password /preview /preview/components /unknown-url /courses/x/learn /teach /admin /index.html; do
   request "$path"
   expect "SPA deep link preserved $path" "$STATUS" 200
   contains "private/error initial noindex $path" "$BODY" 'content="noindex, follow"'
   lacks "no public canonical on private/error $path" "$BODY" 'rel="canonical"'
+  website_metadata "$BODY" 0
 done
 for path in /seo-home.html /seo-catalogue.html /seo-course.html /seo-locations.conf; do
   request "$path"
@@ -364,6 +394,10 @@ contains "local image disallows crawling" "$out" 'Disallow: /'
 out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -fsS "http://$prefix-local:8080/courses")"
 contains "local initial document noindex" "$out" 'content="noindex, follow"'
 lacks "local has no public canonical" "$out" 'rel="canonical"'
+website_metadata "$out" 0
+out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -fsS "http://$prefix-local:8080/")"
+contains "local homepage noindex" "$out" 'content="noindex, follow"'
+website_metadata "$out" 0
 expect "local image has no baked healthcheck (Compose supplies the HTTP probe)" \
   "$(docker image inspect --format '{{json .Config.Healthcheck}}' "$local_image")" null
 echo "INGRESS_STUB_TESTS_PASS"

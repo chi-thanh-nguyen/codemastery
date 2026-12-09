@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import type { ReactNode } from 'react';
 import { BrowserRouter, matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { currentSection, isDestinationLive, notificationsAvailable, returnPlace, roleNavigation, roleStartPath, ROUTE_PATHS, WORKSPACE_ROUTES } from './routePaths';
+import { currentSection, isDestinationLive, notificationsAvailable, returnPlace, roleNavigation, roleStartPath, ROUTE_PATHS, searchTags, WORKSPACE_ROUTES } from './routePaths';
 import { NavigationHistoryProvider, useEntryScroll, useEntryState, useReturnTo } from '../shared/hooks/useNavigationHistory';
 import { PageHeader } from '../shared/components/PageHeader';
 import { AssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
@@ -2126,10 +2126,52 @@ describe('PR #345 navigation semantics: returns, history memory and restoration'
 describe('public search metadata lifecycle', () => {
     const content = (selector: string) => document.head.querySelector(selector)?.getAttribute('content');
     const canonical = () => document.head.querySelector('link[rel="canonical"]')?.getAttribute('href');
+    const websites = () => [...document.head.querySelectorAll('script[type="application/ld+json"]')].map(node => JSON.parse(node.textContent!));
+    const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'CodeMastery', url: 'https://codemastery.app/' };
     beforeEach(() => {
         const origin = document.createElement('meta'); origin.name = 'application-public-origin'; origin.content = 'https://codemastery.app'; document.head.append(origin);
     });
     afterEach(() => { document.head.querySelector('meta[name="application-public-origin"]')?.remove(); });
+    it('derives the homepage identity from the release origin without page-specific data or aliases', () => {
+        const tags = searchTags({ title: '<script>untrusted page title</script>', description: 'Page description', path: '/', indexable: true }, 'https://ingress.codemastery.test');
+        const scripts = tags.filter(tag => tag.tag === 'script');
+        expect(scripts).toHaveLength(1);
+        expect(scripts[0].attrs).toEqual({ type: 'application/ld+json' });
+        expect(JSON.parse(scripts[0].text!)).toEqual({ ...website, url: 'https://ingress.codemastery.test/' });
+    });
+    it.each([
+        ['', '/', true], ['https://codemastery.app', '/', false], ['https://codemastery.app', '/', undefined],
+        ['https://codemastery.app', '/courses', true], ['https://codemastery.app', undefined, true],
+        ['https://codemastery.app', '/profile', false],
+    ] as const)('omits the entity for origin=%s path=%s indexable=%s', (origin, path, indexable) => {
+        expect(searchTags({ title: 'CodeMastery', path, indexable }, origin).filter(tag => tag.tag === 'script')).toEqual([]);
+    });
+    it.each(['/', '/?tracking=synthetic#intro'])('reconciles initial homepage JSON-LD on direct load and remount at %s', async (path) => {
+        const initial = document.createElement('script');
+        initial.type = 'application/ld+json'; initial.setAttribute('data-search-metadata', '');
+        initial.textContent = JSON.stringify(website); document.head.append(initial);
+        await mount(path);
+        expect(initial.isConnected).toBe(false);
+        expect(websites()).toEqual([website]);
+        expect(canonical()).toBe(website.url);
+        expect(content('meta[property="og:site_name"]')).toBe(website.name);
+        await act(async () => root.unmount());
+        expect(websites()).toEqual([]);
+        root = createRoot(host); await mount(path);
+        expect(websites()).toEqual([website]);
+    });
+    it('recreates one homepage entity through SPA navigation and real Back/Forward events', async () => {
+        vi.useRealTimers(); await mount('/');
+        expect(websites()).toEqual([website]);
+        await go('/courses'); expect(websites()).toEqual([]);
+        await go('/?tracking=synthetic#intro'); expect(websites()).toEqual([website]);
+        const travel = async (delta: number) => act(async () => {
+            const popped = new Promise<void>(done => window.addEventListener('popstate', () => done(), { once: true }));
+            navigate(delta); await popped;
+        });
+        await travel(-1); expect(window.location.pathname).toBe('/courses'); expect(websites()).toEqual([]);
+        await travel(1); expect(window.location.pathname).toBe('/'); expect(websites()).toEqual([website]);
+    });
     it('replaces initial tags and clears public metadata across private, preview, invalid and signed-in routes', async () => {
         document.head.insertAdjacentHTML('beforeend', '<title data-search-metadata>Initial title</title><meta data-search-metadata name="robots" content="index, follow">');
         await mount('/courses?tracking=synthetic#section', <div>Design preview</div>);
@@ -2140,7 +2182,8 @@ describe('public search metadata lifecycle', () => {
         expect(document.head.querySelectorAll('title')).toHaveLength(1);
         expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(1);
         for (const path of ['/login', '/register', '/profile', '/preview', '/unknown-url', '/courses/x/unknown']) {
-            await go(path);
+            await go('/'); expect(websites()).toEqual([website]);
+            await go(path); expect(websites()).toEqual([]);
             expect(content('meta[name="robots"]'), path).toBe('noindex, follow');
             expect(canonical()).toBeUndefined();
             expect(content('meta[property="og:title"]')).toBeUndefined();
@@ -2148,6 +2191,7 @@ describe('public search metadata lifecycle', () => {
         }
         await go('/courses'); await login('Private synthetic display name');
         await go('/profile');
+        expect(websites()).toEqual([]);
         expect(document.title).toBe('CodeMastery');
         expect(document.head.textContent).not.toContain('Private synthetic display name');
         await go('/courses');
@@ -2156,6 +2200,7 @@ describe('public search metadata lifecycle', () => {
         expect(window.location.pathname).toBe('/profile');
         await go('/');
         expect(window.location.pathname).toBe('/home');
+        expect(websites()).toEqual([]);
         expect(content('meta[name="robots"]')).toBe('noindex, follow');
         expect(canonical()).toBeUndefined();
     });
@@ -2225,9 +2270,11 @@ describe('public search metadata lifecycle', () => {
     });
     it('keeps ordinary local builds noindex and omits canonical/social URLs', async () => {
         document.head.querySelector('meta[name="application-public-origin"]')?.remove();
-        await mount('/courses');
+        await mount('/');
+        expect(websites()).toEqual([]);
         expect(content('meta[name="robots"]')).toBe('noindex, follow');
         expect(canonical()).toBeUndefined();
+        await go('/courses'); expect(websites()).toEqual([]);
         await go(`/courses/${id}`);
         expect(content('meta[name="robots"]')).toBe('noindex, follow');
         expect(canonical()).toBeUndefined();

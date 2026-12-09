@@ -349,6 +349,19 @@ descriptions, canonical URLs and Open Graph metadata. Query strings, fragments,
 case and trailing-slash aliases resolve to the same canonical URL without changing
 navigation. Existing favicons, semantic landmarks and native links are retained.
 
+The indexable release homepage also provides one `WebSite` JSON-LD entity with
+`name: CodeMastery` and its canonical homepage URL derived from `PUBLIC_ORIGIN`.
+The same metadata generator owns initial HTML and SPA updates: the entity is
+recreated on homepage navigation and removed on other routes. No alternate brand,
+organization claim or extra sitemap entry is introduced; local/development stays
+`noindex` without the entity. After deployment, check both initial HTML and rendered
+DOM for one matching entity, validate with [Schema Markup Validator](https://validator.schema.org/),
+and compare indexed/live HTML in Search Console URL Inspection. The human property
+owner may request a recrawl after verification, then monitor dated observations.
+[Google Site Names](https://developers.google.com/search/docs/appearance/site-names)
+are selected automatically; valid markup and recrawl do not guarantee the displayed
+name. Rich Results Test does not support this feature.
+
 Published course details are eligible for indexing using only the existing decoded
 public response. Their initial shell permits JavaScript rendering and has no
 course-specific canonical or description until that response arrives. Loading clears
