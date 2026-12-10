@@ -6,7 +6,7 @@ import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../shared/components/PageHeader';
-import { SegmentedControl, ViewRail } from '../../../shared/components/ViewRail';
+import { ViewRail } from '../../../shared/components/ViewRail';
 import { DataTable } from '../../../shared/components/DataTable';
 import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
 import { MasteryLegend, masteryMeta, masteryOrder, StatusPill } from '../../../shared/components/StatusPill';
@@ -36,7 +36,6 @@ export interface MasteryMapPageProps {
     updatedIds?: string[];
     onOpenLesson?: (lessonId: string) => void;
     lessonHref?: (lessonId: string) => string;
-    sectionNav?: ReactNode;
     back?: Crumb;
     notice?: ReactNode;
     embedded?: boolean;
@@ -46,7 +45,7 @@ export interface MasteryMapPageProps {
 const sameId = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
 
 /** S14 Mastery Map: four states, prerequisite edges, list equivalent, legend and skill detail (US-07 / DESIGN.md r12). */
-export function MasteryMapPage({ courseTitle, skills, view, onViewChange, selectedId, onSelect, recommendation, updatedIds, onOpenLesson, lessonHref, sectionNav, back, notice, embedded, title }: MasteryMapPageProps) {
+export function MasteryMapPage({ courseTitle, skills, view, onViewChange, selectedId, onSelect, recommendation, updatedIds, onOpenLesson, lessonHref, back, notice, embedded, title }: MasteryMapPageProps) {
     const graph = useRef<MasteryGraphHandle>(null);
     const byId = useMemo(() => new Map(skills.map((skill) => [skill.id, skill])), [skills]);
     const ordered = useMemo(() => orderedSkillIds(masteryGraphLayout(skills)).map((id) => byId.get(id)!), [skills, byId]);
@@ -105,8 +104,8 @@ export function MasteryMapPage({ courseTitle, skills, view, onViewChange, select
                 {legend}
             </Box>
         </Box>;
-    const aside = <Box sx={{ display: 'grid', gap: 3 }}>
-        {recommendation && <Box><Typography component="h2" variant="h2" sx={{ mb: 2 }}>Next recommended</Typography><GuidanceEntry component="div" entry={recommendationEntry(recommendation, onOpenLesson, lessonHref)} /></Box>}
+    const aside = <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
+        {recommendation && <Box sx={{ minWidth: 0 }}><Typography component="h2" variant="h2" sx={{ mb: 2, overflowWrap: 'anywhere' }}>Next recommended</Typography><GuidanceEntry component="div" entry={recommendationEntry(recommendation, onOpenLesson, lessonHref)} /></Box>}
         <SkillDetailPanel skill={selected} skillsById={byId} updated={!!selected && updated.has(selected.id)} recommendedLessonId={targetLessonId}
             onOpenLesson={onOpenLesson} lessonHref={lessonHref} onSelectSkill={(id) => onSelect(id)} />
         <Box component="section" aria-labelledby="mastery-summary">
@@ -121,13 +120,10 @@ export function MasteryMapPage({ courseTitle, skills, view, onViewChange, select
     if (embedded) return <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', xl: 'minmax(0, 1fr) 340px' } }}><Box sx={{ minWidth: 0 }}>{body}</Box>{skills.length > 0 && aside}</Box>;
     return <Page aside={skills.length > 0 ? aside : undefined} asideLabel="Skill details">
         <PageHeader title={title ?? 'Mastery Map'} subtitle={`${courseTitle} · Your skills, their prerequisites and what to study next.`} back={back} />
-        {sectionNav && <Box sx={{ mb: 4 }}>{sectionNav}</Box>}
         {notice}
         {body}
     </Page>;
 }
-
-type CourseSection = 'path' | 'mastery' | 'assessments';
 
 /** Live S14 at `/courses/:courseId/mastery`: CT33 map and guidance with the route-composed course and progress reads. */
 export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; readers: MasteryMapReaders }) {
@@ -152,8 +148,6 @@ export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; re
     const preselected = requested ? data.skills.find((skill) => sameId(requested, skill.id))?.id ?? null : null;
     const selectedId = selection?.query === searchParams.toString() ? selection.id : preselected;
     const diagnosticPath = `${coursePath}/diagnostic`;
-    const sections = ([['path', 'Path', 'path', `${coursePath}/learn`], ['mastery', 'Mastery Map', 'map', `${coursePath}/mastery`], ['assessments', 'Assessments', 'quiz', `${coursePath}/assessments`]] as const)
-        .filter(([, , , href]) => isDestinationLive(href, 'Learner'));
     const notice = <>
         {!data.adaptiveEnabled && <Alert severity="info" sx={{ mb: 3 }}>Adaptive guidance is off for this course. Follow the lessons in order.</Alert>}
         {data.placementOffered && isDestinationLive(diagnosticPath, 'Learner')
@@ -171,8 +165,6 @@ export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; re
         notice={notice}
         lessonHref={(lessonId) => `${coursePath}/lessons/${encodeURIComponent(lessonId)}`}
         onOpenLesson={(lessonId) => navigate(`${coursePath}/lessons/${encodeURIComponent(lessonId)}`)}
-        sectionNav={<SegmentedControl<CourseSection> label="Course sections" value="mastery" onChange={(next) => { const target = sections.find(([value]) => value === next); if (target && next !== 'mastery') navigate(target[3]); }}
-            options={sections.map(([value, label, icon]) => ({ value, label, icon }))} />}
         back={{ label: data.courseTitle, href: `${coursePath}/learn`, contextual: true }}
     />;
 }

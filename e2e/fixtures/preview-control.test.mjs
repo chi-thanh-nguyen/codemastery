@@ -20,8 +20,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const server = join(here, 'preview-server.mjs');
 /** A stub of the pinned Vite preview API: it binds the port and closes on request, like `preview()`. */
 const STUB_VITE = `import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 export async function preview(options) {
-    const http = createServer((_, response) => response.end('<!doctype html><html><head></head><body>stub</body></html>'));
+    const respond = (_, response) => response.end('<!doctype html><html><head></head><body>stub</body></html>');
+    const http = options.preview.https ? createHttpsServer(options.preview.https, respond) : createServer(respond);
     await new Promise((ready, failed) => { http.once('error', failed); http.listen(options.preview.port, options.preview.host, ready); });
     return { close: () => new Promise((closed) => { http.closeAllConnections(); http.close(closed); }), httpServer: http };
 }
@@ -49,11 +51,12 @@ const freePort = () => new Promise((done) => {
 });
 
 /** Starts a real preview process on its own control socket and waits until the channel is ready. */
-async function startPreview(runId, socketName = 'p.sock') {
+async function startPreview(runId, socketName = 'p.sock', tls = false) {
     const control = join(scratch, socketName);
     const port = await freePort();
     const child = spawn(process.execPath, [server, '--root', scratch, '--outDir', join(scratch, 'dist'),
-        '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--control', control, '--run', runId],
+        '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--control', control, '--run', runId,
+        ...(tls ? ['--tls-cert', join(scratch, 'cert.pem'), '--tls-key', join(scratch, 'key.pem')] : [])],
     { cwd: scratch, env: { ...process.env, E2E_VITE_MODULE: join(scratch, 'stub-vite.mjs') }, stdio: ['ignore', 'pipe', 'pipe'] });
     started.push(child);
     let out = '';
@@ -96,6 +99,18 @@ describe('the preview acknowledges its own identity over its private channel', (
         } finally {
             preview.child.kill('SIGKILL');
         }
+    });
+
+    test('reports the actual HTTPS listener scheme in its private identity', async () => {
+        const cert = join(scratch, 'cert.pem'), key = join(scratch, 'key.pem');
+        const generated = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+            '-subj', '/CN=127.0.0.1', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+        assert.equal(generated.status, 0);
+        const preview = await startPreview('cm-e2e-https-ping', 'tls.sock', true);
+        try {
+            const pong = await ask(preview.control, { command: 'ping' });
+            assert.equal(pong.baseUrl, `https://127.0.0.1:${preview.port}`);
+        } finally { preview.child.kill('SIGKILL'); }
     });
 
     test('a request naming another run, another birth identity or an unknown command is refused', async () => {

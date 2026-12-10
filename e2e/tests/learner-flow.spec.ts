@@ -1,3 +1,4 @@
+import { mailbox } from '../fixtures/mailbox';
 /**
  * Group A authentication, learner and Administrator reporting journeys through the real frontend, REST API and PostgreSQL.
  * Runs against the disposable stack from fixtures/local-stack.ts (or E2E_BASE_URL).
@@ -162,18 +163,26 @@ test.describe('public landing and Learner start', () => {
         await expect(page.getByRole('heading', { level: 1, name: 'Learn programming at the pace of what you actually know.' })).toBeVisible();
         const header = page.getByRole('banner');
         const nav = header.getByRole('navigation', { name: 'Main navigation' });
-        // D15-1 keeps authentication and Theme together outside primary navigation.
-        // Catalogue collapses below 900 px; Create account leaves the header below 600 px.
+        // D21-4 omits duplicate Catalogue navigation; Theme and authentication stay together.
+        // Create account leaves the header below 600 px.
         const width = page.viewportSize()?.width ?? 1280;
-        if (width < 900) await expect(nav).toHaveCount(0);
-        else await expect(nav.getByRole('link', { name: 'Catalogue' })).toHaveAttribute('href', '/courses');
+        await expect(nav).toHaveCount(0);
         if (width < 600) await expect(header.getByRole('link', { name: 'Create account' })).toHaveCount(0);
         else await expect(header.getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
         await expect(header.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
         await expect(header.getByRole('button', { name: /^Theme: / })).toBeVisible();
         await expect(page.getByRole('main').getByRole('link', { name: 'Browse courses' })).toHaveAttribute('href', '/courses');
-        await expect(page.getByRole('main').getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
-        await expect(page.getByText('Illustration · not learner data')).toBeVisible();
+        const hero = page.getByRole('region', { name: 'Learn programming at the pace of what you actually know.', exact: true });
+        if (width < 600) await expect(hero.getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
+        else await expect(hero.getByRole('link', { name: 'Create account' })).toHaveCount(0);
+        await expect(hero.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
+        await expect(hero.getByText('Illustration · not learner data', { exact: true })).toHaveCount(0);
+        await expect(hero.getByText('Mastery follows submitted quiz evidence, not lesson completion.', { exact: true })).toHaveCount(0);
+        await expect(hero.getByText(/^Illustrative quiz journey · \d+ of \d+$/)).toHaveCount(0);
+        const skills = width < 600 ? hero.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }) : hero.locator('.react-flow__nodes');
+        await expect(skills.getByText('Conditionals', { exact: true })).toBeVisible();
+        if (width < 600) await expect(hero.getByRole('list', { name: 'Example skills (illustration, not learner data)', exact: true }).getByRole('listitem')).toHaveCount(6);
+        else await expect(hero.locator('.react-flow__node button')).toHaveCount(6);
         await expectNoPageOverflow(page);
         // ADR014: the only request is one bearer-less session check against the (absent) refresh cookie.
         expect(api).toEqual([{ method: 'POST', path: '/api/auth/refresh', bearer: false }]);
@@ -221,14 +230,19 @@ test.describe('public landing and Learner start', () => {
             nextLessonId: fixture.primaryFirstLesson, nextLessonTitle: 'What a Program Is',
         })] });
         const list = page.getByRole('list', { name: 'Your active courses' });
-        await expect(list.getByRole('link', { name: fixture.primaryTitle, exact: true })).toHaveAttribute('href', `/courses/${fixture.primary}`);
+        const course = list.getByRole('listitem').filter({ has: page.getByRole('link', { name: fixture.primaryTitle, exact: true }) });
+        await expect(course).toHaveCount(1);
+        await expect(course.getByRole('link', { name: fixture.primaryTitle, exact: true })).toHaveAttribute('href', `/courses/${fixture.primary}`);
         // FE33 replaces the loading-time instructor detail with authoritative progress and a canonical action.
-        await expect(list.getByRole('progressbar', { name: `${fixture.primaryTitle} progress`, exact: true })).toHaveAttribute('aria-valuenow', '0');
-        await expect(list.getByText('0 of 2 lessons · 0%', { exact: true })).toBeVisible();
-        await expect(list.getByRole('link', { name: `Next lesson in ${fixture.primaryTitle}: What a Program Is`, exact: true }))
+        const progress = course.getByRole('progressbar', { name: `${fixture.primaryTitle} progress`, exact: true });
+        await expect(progress).toHaveAttribute('aria-valuenow', '0');
+        await expect(progress).toHaveAttribute('aria-valuetext', '0 of 2 lessons · 0%');
+        await expect(course.getByText('0 of 2 lessons', { exact: true })).toBeVisible();
+        await expect(course.getByText('0%', { exact: true })).toBeVisible();
+        await expect(course.getByRole('link', { name: `Next lesson in ${fixture.primaryTitle}: What a Program Is`, exact: true }))
             .toHaveAttribute('href', `/courses/${fixture.primary}/lessons/${fixture.primaryFirstLesson}`);
         await expectNoPageOverflow(page);
-        await list.getByRole('link', { name: fixture.primaryTitle, exact: true }).click();
+        await course.getByRole('link', { name: fixture.primaryTitle, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}$`));
         await expect(page.getByText('Membership: Active')).toBeVisible();
     });
@@ -244,13 +258,17 @@ test.describe('public landing and Learner start', () => {
         await page.clock.fastForward('15:05');
         await expect(page).toHaveURL(/\/login$/);
         await expect(page.getByRole('status').filter({ hasText: 'Your session ended. Sign in again to continue.' })).toBeVisible();
-        // Shown once: leaving and returning to Sign in does not repeat it. (Signing in again here would
-        // compare the server's real-time token with the fast-forwarded browser clock, so it is not attempted.)
-        await page.getByRole('link', { name: 'Browse courses' }).click();
-        await expect(page).toHaveURL(/\/courses$/);
+        // Shown once: leaving and returning to Sign in does not repeat it.
+        await page.getByRole('link', { name: 'CodeMastery home', exact: true }).click();
+        await expect(page).toHaveURL(new RegExp('/$'));
         await page.getByRole('link', { name: 'Sign in', exact: true }).first().click();
         await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
         await expect(page.getByText('Your session ended')).toHaveCount(0);
+        // A fresh server token remains usable after the device clock has advanced.
+        await page.locator('#login-email').fill(learner.email);
+        await page.locator('#login-password').fill(learner.password);
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await expect(page).toHaveURL(/\/profile$/);
     });
 });
 
@@ -264,18 +282,23 @@ test.describe('accounts and sessions', () => {
         await page.locator('#register-password').fill('short');
         await expect(page.getByRole('list', { name: 'Password rules' })).toBeVisible();
         await page.locator('#register-confirm').fill('short');
-        await page.getByRole('button', { name: 'Create account', exact: true }).click();
+        await page.getByRole('button', { name: 'Send verification code', exact: true }).click();
         await expect(page).toHaveURL(/\/register$/);
         await expect(page.locator('#register-password')).toHaveAttribute('aria-invalid', 'true');
 
         await page.locator('#register-password').fill(account.password);
         await page.locator('#register-confirm').fill(account.password);
-        await page.getByRole('button', { name: 'Create account', exact: true }).click();
+        await page.getByRole('button', { name: 'Send verification code', exact: true }).click();
+        const codeMail = await mailbox(account.email, 'Verify your CodeMastery email');
+        const code = codeMail.text.match(/code is: ([0-9]{6})/)?.[1];
+        if (!code) throw new Error('Verification code missing from isolated mailbox');
+        await page.locator('#register-code').fill(code);
+        await page.getByRole('button', { name: 'Verify and create account', exact: true }).click();
         await expect(page.getByText('Account created. Sign in to continue.')).toBeVisible();
 
         // The same email cannot be registered twice; the API answers without creating a second account.
-        const duplicate = await page.request.post(new URL('/api/auth/register', target.api).href, { data: account });
-        expect(duplicate.status()).toBe(409);
+        const duplicate = await page.request.post(new URL('/api/auth/register', target.api).href, { data: { ...account, challenge: 'A'.repeat(43), code: '123456' } });
+        expect(duplicate.status()).toBe(400);
 
         await signIn(page, account);
         const stored = await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length, cookie: document.cookie }));
@@ -335,7 +358,7 @@ test.describe('accounts and sessions', () => {
         await attacker.goto(new URL('/courses', other).href);
         for (const operation of ['refresh', 'logout']) {
             await attacker.evaluate(async (url) => { await fetch(url, { method: 'POST', credentials: 'include', mode: 'no-cors' }).catch(() => undefined); },
-                new URL(`/api/auth/${operation}`, target.api).href);
+                new URL(`/api/auth/${operation}`, target.browserApi).href);
         }
         await expect.poll(() => ['/api/auth/refresh', '/api/auth/logout'].every((path) => answers.some((answer) => answer.path === path))).toBe(true);
         expect(answers.every((answer) => answer.status === 403), JSON.stringify(answers)).toBe(true);
@@ -372,7 +395,7 @@ test.describe('accounts and sessions', () => {
         // Server side: the sign-out then revoked the session and deleted the cookie.
         await expect.poll(async () => (await context.cookies()).length).toBe(0);
         const status = await other.evaluate(async (url) => (await fetch(url, { method: 'POST', credentials: 'include' })).status,
-            new URL('/api/auth/refresh', target.api).href);
+            new URL('/api/auth/refresh', target.browserApi).href);
         expect(status).toBe(401);
         await other.close();
     });
@@ -407,7 +430,7 @@ test.describe('accounts and sessions', () => {
         expect(await page.evaluate(() => typeof navigator.locks?.request)).toBe('function');
         // A second real sign-in through this context's API client replaces the shared cookie with a
         // new session (no broadcast), so the tab's next renewal genuinely returns another sid.
-        const replaced = await page.request.post(new URL('/api/auth/login', target.api).href,
+        const replaced = await page.request.post(new URL('/api/auth/login', target.browserApi).href,
             { headers: { Origin: new URL(target.base).origin }, data: { email: learner.email, password: learner.password } });
         expect(replaced.status()).toBe(200);
         const logins: string[] = [];
@@ -542,7 +565,7 @@ test.describe('accounts and sessions', () => {
         await expect(page.getByText("You're signed in as an Instructor. This page is for learners.")).toBeVisible();
 
         // Backend authorization is independent of the hidden link and the route guard.
-        const login = await page.request.post(new URL('/api/auth/login', target.api).href, { data: { email: instructor!.email, password: instructor!.password } });
+        const login = await page.request.post(new URL('/api/auth/login', target.browserApi).href, { data: { email: instructor!.email, password: instructor!.password } });
         const token = (await login.json()).accessToken as string;
         const denied = await page.request.put(new URL(`/api/courses/${fixture.primary}/membership`, target.api).href, { headers: { Authorization: `Bearer ${token}` } });
         expect(denied.status()).toBe(403);
@@ -803,18 +826,18 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await lessonDialog.getByRole('button', { name: 'Add lesson' }).click();
         await expect(page.getByText('Intro to Variables')).toBeVisible();
         const coursePath = new URL(page.url()).pathname;
-        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Settings', exact: true }).click();
         const settings = page.getByRole('heading', { name: 'Settings', exact: true }); await expect(settings).toBeVisible();
         const settingsGeometry = await settings.evaluate(el => { const r = el.parentElement!.getBoundingClientRect(), h = document.querySelector('main header')!.getBoundingClientRect(); return { width: r.width, left: r.left - h.left }; });
         expect(settingsGeometry.width).toBe(Math.min(720, page.viewportSize()!.width - 32)); expect(Math.abs(settingsGeometry.left)).toBeLessThanOrEqual(1);
         await page.screenshot({ path: info.outputPath('form-settings.png') });
         await page.goto(coursePath);
-        await page.getByRole('listitem').filter({ hasText: 'Intro to Variables' }).getByRole('button', { name: 'Edit', exact: true }).click();
+        await page.getByRole('listitem').filter({ hasText: 'Intro to Variables' }).getByRole('link', { name: 'Edit', exact: true }).click();
         await page.getByRole('textbox', { name: 'Lesson title', exact: true }).waitFor(); await formColumn('lesson');
         await page.goto(coursePath);
 
         // Skills tab: create a skill and map it to the lesson.
-        await page.getByRole('button', { name: 'Skills', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Skills', exact: true }).click();
         await expect(page).toHaveURL(/\/skills$/);
         await page.getByRole('button', { name: 'Add skill' }).first().click();
         await page.getByRole('textbox', { name: 'Skill name' }).fill('Variable Binding');
@@ -831,7 +854,7 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await expectNoPageOverflow(page);
 
         // Assessments tab -> Questions view: create a single-choice question tagged with the new skill.
-        await page.getByRole('button', { name: 'Assessments', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Assessments', exact: true }).click();
         await expect(page).toHaveURL(/\/assessments$/);
         await page.getByRole('button', { name: 'New question' }).click();
         const sheet = page.getByRole('dialog', { name: 'New question' });
@@ -895,6 +918,7 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await page.getByRole('option', { name: 'Intro to Variables (hidden)' }).click();
         await page.getByRole('button', { name: 'Create assignment' }).click();
         await expect(page).toHaveURL(/\/assignments\/[0-9a-f-]{36}$/i);
+        const createdAssignmentPath = new URL(page.url()).pathname;
         await expect(page.getByRole('status').filter({ hasText: 'Assignment created. It stays hidden until you publish it.' })).toBeVisible();
         await expectNoPageOverflow(page);
 
@@ -908,7 +932,10 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
 
         await page.getByRole('link', { name: 'Back to assignments' }).click();
         await expect(page).toHaveURL(/\/assessments\?view=assignments$/);
-        await expect(page.getByRole('link', { name: 'Lab 1: Variables', exact: true })).toBeVisible();
+        await expect(page.getByText('Lab 1: Variables', { exact: true })).toBeVisible();
+        const openAssignment = page.getByRole('link', { name: 'Open assignment: Lab 1: Variables', exact: true });
+        await expect(openAssignment).toBeVisible();
+        await expect(openAssignment).toHaveAttribute('href', createdAssignmentPath);
         await expect(page.getByText('Intro to Variables (hidden)')).toBeVisible();
         await expectNoPageOverflow(page);
     });
@@ -1000,7 +1027,11 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         const results = page.getByRole('region', { name: 'Notifications' });
         await expect(results.getByRole('listitem')).toHaveCount(1);
         await expect(results.getByRole('listitem').getByText(message, { exact: true })).toBeVisible();
-        await expect(results.getByRole('listitem').getByText('Unread', { exact: true })).toHaveCount(1);
+        const row = results.getByRole('listitem');
+        await expect(row.getByRole('heading', { level: 3 })).toHaveAccessibleName(/, Unread$/);
+        await expect(row.locator('[data-notification-read="false"]')).toHaveCount(1);
+        await expect(row.locator('[data-notification-unread]')).toBeVisible();
+        await expect(row.getByRole('button', { name: 'Mark as read', exact: true })).toBeVisible();
     }
 
     const visitOf = (courseId: string) => (response: Response) =>
@@ -1188,7 +1219,7 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
             selectedOptions: item.options.map(option => item.choose.includes(option)),
         })));
 
-        await page.getByRole('button', { name: 'Attempt history', exact: true }).click();
+        await page.getByRole('link', { name: 'Attempt history', exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/quizzes/${quiz.id}/history$`));
         await expect(page.getByRole('heading', { level: 1, name: 'Attempt history' })).toBeVisible();
         // A table row on wide screens, a stacked list item on phones; either way exactly this one submitted attempt.
@@ -1196,11 +1227,11 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         await expect(entries).toHaveCount(1);
         await expect(entries).toContainText('Attempt 1');
         await expect(entries.getByText('75%', { exact: true })).toBeVisible();
-        await expect(entries.getByRole('button', { name: 'View result', exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'View result', exact: true })).toHaveCount(1);
+        await expect(entries.getByRole('link', { name: 'View result', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'View result', exact: true })).toHaveCount(1);
         const history = await (await request.get(api(`${quizApi}/attempts`), { headers: own })).json();
         expect(history.content).toEqual([expect.objectContaining({ attemptId: attempt.attemptId, attemptNumber: 1, status: 'submitted', scorePercentage: 75 })]);
-        await page.getByRole('button', { name: 'View result', exact: true }).click();
+        await page.getByRole('link', { name: 'View result', exact: true }).click();
         await expect(page).toHaveURL(resultPath);
         await expectResult();
         await expectNoPageOverflow(page);

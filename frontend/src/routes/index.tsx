@@ -1,4 +1,5 @@
 import { PagedGuidanceGroup } from '../shared/components/PagedGuidanceGroup';
+import { roles } from '../app/theme/theme';
 import type { GuidanceEntryData } from '../shared/components/GuidanceStack';
 import { readMyDeadlines } from '../features/assessment/api/assignmentApi';
 import { readMyAssessmentResults } from '../features/assessment/api/quizApi';
@@ -41,7 +42,7 @@ import { ProductionLessonEditorPage } from '../features/instructor/course-manage
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
-import { isDestinationLive, WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation, notificationsAvailable, returnPlace } from './routePaths';
+import { isDestinationLive, WORKSPACE_ROUTES, ROUTE_PATHS, PUBLIC_SEARCH_PAGES, currentSection, roleNavigation, notificationsAvailable, returnPlace } from './routePaths';
 import { NavigationHistoryProvider, useReturnLink } from '../shared/hooks/useNavigationHistory';
 import type { WorkspaceHandle } from './routePaths';
 import { generatePath, Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
@@ -75,6 +76,8 @@ import { ProductionAdminCoursesPage } from '../features/admin/course-management/
 import { NotificationBell } from '../features/interaction/components/NotificationBell';
 import { LiveNotificationsPage } from '../features/interaction/pages/NotificationsPage';
 import { useNotifications } from '../features/interaction/hooks/useNotifications';
+
+import { PageSearchMetadata } from '../shared/components/PageHeader';
 
 export { currentSection } from './routePaths';
 
@@ -128,7 +131,7 @@ export function SessionNavigation() {
         </MenuItem>,
     ]} />;
     return <>
-        <Button component={Link} to="/login" variant="text" color="inherit" size="small" sx={{ color: 'common.white' }}>Sign in</Button>
+        <Button component={Link} to="/login" variant="text" color="inherit" size="small" sx={{ color: roles.text.onChrome }}>Sign in</Button>
         {/* Below 900 px "Create account" lives in the navigation drawer so the bar never overflows at large text sizes. */}
         <Button component={Link} to="/register" variant="contained" color="onChrome" size="small" sx={{ display: { xs: 'none', md: 'inline-flex' } }}>Create account</Button>
     </>;
@@ -391,33 +394,34 @@ function LearnerResourceActivity({ courseId }: { courseId?: string }) {
         const href = notificationHref(resourceDestination(row), 'Learner');
         if (!href) return null;
         const result = row.kind === 'QUIZ_RESULT' || row.kind === 'ASSIGNMENT_RESULT';
-        return { id: `${row.kind}|${row.id}`, tone: row.kind === 'DEADLINE' ? 'butter' : result ? 'mint' : 'sky',
+        return { id: `${row.kind}|${row.id}`, group: row.kind === 'DEADLINE' ? 'Deadlines' : result ? 'Results' : 'Replies', tone: row.kind === 'DEADLINE' ? 'butter' : result ? 'mint' : 'sky',
             icon: row.kind === 'DEADLINE' ? 'clock' : result ? 'check-circle' : 'message',
-            type: row.kind === 'DEADLINE' ? 'Deadline' : result ? 'Result available' : 'Discussion reply', meta: row.courseTitle,
-            body: <Box><Typography sx={{ fontWeight: 600 }}>{row.title}</Typography>
-                {row.scorePercentage !== null && <Typography>Score: {row.scorePercentage}%</Typography>}
-                {row.body && <Typography sx={{ whiteSpace: 'pre-wrap', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{row.body}</Typography>}
-                <Typography component="time" dateTime={row.occurredAt} variant="caption" sx={{ display: 'block', mt: 1 }}>{row.kind === 'DEADLINE' ? 'Due ' : ''}{new Date(row.occurredAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</Typography></Box>,
+            type: row.kind === 'DEADLINE' ? 'Deadline' : result ? 'Result available' : 'Discussion reply',
+            title: row.title, context: row.courseTitle, dateTime: row.occurredAt,
+            meta: `${row.kind === 'DEADLINE' ? 'Due ' : ''}${new Date(row.occurredAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}`,
+            body: row.scorePercentage === null && !row.body ? null : <>{row.scorePercentage !== null && <Typography sx={{ fontWeight: 600, color: roles.text.primary, fontVariantNumeric: 'tabular-nums' }}>Score: {row.scorePercentage}%</Typography>}
+                {row.body && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{row.body}</Typography>}</>,
             action: { label: row.kind === 'DEADLINE' ? 'Open assignment' : result ? 'View result' : 'Open discussion', href, onClick: () => { void navigate(href); } } };
     }, [navigate]);
     return <Box data-resource-up-next>{groups.map(group => <PagedGuidanceGroup key={group.title} title={group.title} identity={`${generation}|${location.key}|${courseId ?? ''}`}
-        read={group.read} entry={entry} isCurrent={isCurrent} />)}</Box>;
+        read={group.read} entry={entry} isCurrent={isCurrent} allRowsEligible />)}</Box>;
 }
 
 const ATTENTION_GROUPS: {
     title: string; label: string; read: typeof readTeachingGrading; href: (row: TeachingAttentionRow) => string;
+    allRowsEligible: boolean;
     view: (row: TeachingAttentionRow) => Pick<GuidanceEntryData, 'tone' | 'icon' | 'type' | 'body'> | null;
 }[] = [
-    { title: 'Ungraded submissions', label: 'Open grading', read: readTeachingGrading,
+    { title: 'Ungraded submissions', label: 'Open grading', read: readTeachingGrading, allRowsEligible: true,
         href: row => `${ROUTE_PATHS.TEACH_GRADING}?${new URLSearchParams({ courseId: row.courseId })}`,
         view: row => ({ tone: 'butter', icon: 'assignment', type: 'Ungraded submissions', body: <Typography>{row.count} waiting</Typography> }) },
-    { title: 'Unanswered questions', label: 'Open questions', read: readTeachingQuestions,
+    { title: 'Unanswered questions', label: 'Open questions', read: readTeachingQuestions, allRowsEligible: true,
         href: row => generatePath(ROUTE_PATHS.TEACH_QA, { courseId: row.courseId }),
         view: row => ({ tone: 'sky', icon: 'message', type: 'Unanswered questions', body: <Typography>{row.count} awaiting your reply</Typography> }) },
-    { title: 'Adaptive readiness', label: 'Review readiness', read: readTeachingReadiness,
+    { title: 'Adaptive readiness', label: 'Review readiness', read: readTeachingReadiness, allRowsEligible: false,
         href: row => generatePath(ROUTE_PATHS.TEACH_COURSE_SKILLS, { courseId: row.courseId }),
         view: row => row.problems?.length ? { tone: 'lilac', icon: 'route', type: 'Adaptive mode not ready',
-            body: <Box>{row.problems.map(problem => <Typography key={problem}>{problem}</Typography>)}</Box> } : null },
+            body: <Box sx={{ display: 'grid', gap: 1 }}>{row.problems.map(problem => <Typography variant="body2" key={problem}>{problem}</Typography>)}</Box> } : null },
 ];
 
 /** CT16-TEACHING-ATTENTION: owned-Course projections plus historical task updates. */
@@ -428,11 +432,11 @@ function TeachingAttention() {
         const view = group.view(row);
         if (!view) return null;
         const href = group.href(row);
-        return { id: row.courseId, meta: row.courseTitle, ...view, action: { label: group.label, href, onClick: () => { void navigate(href); } } };
+        return { id: row.courseId, group: group.title, title: row.courseTitle, ...view, action: { label: group.label, href, onClick: () => { void navigate(href); } } };
     }), [navigate]);
     return <Box component="section" aria-label="Needs attention"><Typography variant="h2">Needs attention</Typography>
         {ATTENTION_GROUPS.map((group, index) => <PagedGuidanceGroup key={group.title} title={group.title} identity={String(generation)} read={group.read}
-            entry={entries[index]} isCurrent={isCurrent} emptyText="No items need attention on this page." />)}
+            entry={entries[index]} isCurrent={isCurrent} allRowsEligible={group.allRowsEligible} emptyText="No items need attention." />)}
         <NotificationActivity title="Task updates" />
     </Box>;
 }
@@ -444,15 +448,25 @@ export function LearnerHomeRoute() {
         const rec = row.recommendation;
         if (!rec) return [];
         const href = `/courses/${encodeURIComponent(row.courseId)}/lessons/${encodeURIComponent(rec.targetLessonId)}`;
-        return [{ id: row.courseId, tone: 'lilac' as const, icon: 'route' as const, type: rec.type === 'remedial' ? 'Remedial' : 'Continue', meta: row.courseTitle,
-            body: <Box sx={{ display: 'grid', gap: .75 }}><Box component="p" sx={{ fontWeight: 600 }}>{row.targetLessonTitle}</Box><p>{rec.reason}</p>
-                {rec.targetCompleted && <p>You've completed this lesson. Reviewing it again is still recommended.</p>}
-                <Box component="time" dateTime={rec.recommendedAt} sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>{new Date(rec.recommendedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</Box></Box>,
+        return [{ id: row.courseId, group: 'Recommendations', tone: 'lilac' as const, icon: 'route' as const, type: rec.type === 'remedial' ? 'Remedial' : 'Continue',
+            title: row.targetLessonTitle ?? undefined, context: row.courseTitle, dateTime: rec.recommendedAt,
+            meta: new Date(rec.recommendedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+            body: <><Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{rec.reason}</Typography>
+                {rec.targetCompleted && <Typography variant="body2">You've completed this lesson. Reviewing it again is still recommended.</Typography>}</>,
             action: { label: 'Open lesson', href, onClick: () => navigate(href) } }];
     });
     return <LearnerHome activity={<LearnerResourceActivity />} guidance={guidance} guidanceState={{ loading: recommendations.loading,
         error: recommendations.error ? 'Recommendations could not be loaded. Please try again.' : null, onRetry: recommendations.retry }}
         guidancePaging={recommendations.paging} />;
+}
+
+/** Course detail owns its metadata from the decoded published response, including error cleanup. */
+function RouteSearchMetadata() {
+    const { pathname } = useLocation();
+    const leaf = matchRoutes(WORKSPACE_ROUTES, pathname)?.at(-1)?.route.id;
+    if (leaf === 'course-detail') return null;
+    const page = PUBLIC_SEARCH_PAGES.find(page => !!matchRoutes([{ path: page.path }], pathname));
+    return <PageSearchMetadata title={page?.title ?? 'CodeMastery'} description={page?.description} path={page?.path} indexable={!!page} />;
 }
 
 /** Public catalogue routes share the current Auth/Profile workspace. */
@@ -505,7 +519,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
     const generation = auth.generation, userId = auth.user?.id;
     const describe = useCallback((pathname: string) => returnPlace(pathname, role), [role]);
     return <SessionEndProvider><NavigationHistoryProvider scope={`${generation}|${userId ?? ''}|${role ?? ''}`} sessionSignal={auth.sessionSignal}
-        sessionCurrent={() => auth.generation === generation && auth.user?.id === userId && auth.user?.role === role} describe={describe} routable={isWorkspacePath}><Routes>
+        sessionCurrent={() => auth.generation === generation && auth.user?.id === userId && auth.user?.role === role} describe={describe} routable={isWorkspacePath}><RouteSearchMetadata /><Routes>
         <Route path="/" element={<Landing />} />
         <Route path={PREVIEW_PATH} element={preview ?? <Navigate to="/courses" replace />} />
         <Route path="/login" element={<SignIn />} />

@@ -5,6 +5,7 @@ import { AppHeader, ThemeControl } from '../shared/components/AppHeader';
 import { SidebarNav } from '../shared/components/SidebarNav';
 import type { NavItem } from '../shared/components/SidebarNav';
 import { presentationTokens, radius, roles } from '../app/theme/theme';
+import { useEntryScroll } from '../shared/hooks/useNavigationHistory';
 
 export interface DashboardLayoutProps {
     /** Retained for API compatibility; the wordmark names the product. */
@@ -158,7 +159,7 @@ export interface PageProps {
 const PAGE_PADDING_PX = Object.fromEntries(Object.entries(presentationTokens.pagePadding).map(([key, units]) => [key, units * 8])) as Record<keyof typeof presentationTokens.pagePadding, number>;
 
 /** Page body with the standard padding rhythm and an optional contextual aside. */
-export function Page({ children, aside, asideLabel, width = 'wide', stickyAside = false, stackedAsideMaxWidth }: PageProps) {
+export function Page({ children, aside, asideLabel, width = 'wide', stickyAside = true, stackedAsideMaxWidth }: PageProps) {
     const maxWidth = width === 'reading' ? presentationTokens.narrowWidth : width === 'form' ? presentationTokens.formWidth : presentationTokens.contentMax;
     const padding = { px: presentationTokens.pagePadding, pt: { xs: 3, md: 5 }, pb: { xs: 4, md: 6 } };
     // The padded box is capped at the column width plus that breakpoint's padding, so the content is exactly the
@@ -171,13 +172,47 @@ export function Page({ children, aside, asideLabel, width = 'wide', stickyAside 
         gridTemplateColumns: aside ? { xs: 'minmax(0, 1fr)', lg: `minmax(0, 1fr) ${presentationTokens.asideWidth}px`, xl: `minmax(0, 1fr) ${presentationTokens.asideWidthWide}px` } : 'minmax(0, 1fr)' }}>
         <Box sx={{ ...padding, minWidth: 0, width: '100%', maxWidth: aside ? undefined : paddedMax, mx: aside ? 0 : 'auto', boxSizing: 'border-box',
             ...(aside && width !== 'wide' ? { '& > *': { maxWidth } } : {}) }}>{children}</Box>
-        {aside && <Box component="aside" aria-label={asideLabel} sx={{ minWidth: 0, bgcolor: roles.bg.fill, boxSizing: 'border-box',
-            px: { xs: 2, sm: 3 }, py: { xs: 3, lg: 5 }, mx: { xs: 2, sm: 3, md: 4, lg: 0 }, mb: { xs: 4, lg: 0 },
+        {aside && <Box component="aside" aria-label={asideLabel} sx={{ minWidth: 0, bgcolor: roles.bg.fill, boxSizing: 'border-box', '--cm-link-foreground': roles.accent.linkOnTint,
+            px: { xs: 2, sm: 3 }, py: { xs: 3, lg: stickyAside ? 0 : 5 }, mx: { xs: 2, sm: 3, md: 4, lg: 0 }, mb: { xs: 4, lg: 0 },
             ...(stackedAsideMaxWidth ? { justifySelf: { xs: 'center', lg: 'stretch' }, width: { xs: `calc(100% - ${PAGE_PADDING_PX.xs * 2}px)`, sm: `calc(100% - ${PAGE_PADDING_PX.sm * 2}px)`, md: `calc(100% - ${PAGE_PADDING_PX.md * 2}px)`, lg: 'auto' }, maxWidth: { xs: stackedAsideMaxWidth, lg: 'none' } } : {}),
             borderRadius: { xs: `${radius.lg}px`, lg: 0 } }}>
-            {stickyAside ? <Box sx={{ position: { lg: 'sticky' }, top: { lg: presentationTokens.topBarHeight + 24 } }}>{aside}</Box> : aside}
+            <AsideContent label={asideLabel} sticky={stickyAside}>{aside}</AsideContent>
         </Box>}
     </Box>;
+}
+
+/** The full-height family surface stays on the column; only its viewport-sized content scrolls. */
+function AsideContent({ children, label, sticky }: { children: ReactNode; label?: string; sticky: boolean }) {
+    const desktop = useMediaQuery(useTheme().breakpoints.up('lg'));
+    const [bounded, setBounded] = useState(desktop && sticky);
+    const ref = useEntryScroll(`aside-scroll:${label ?? 'context'}`, bounded);
+    const [overflow, setOverflow] = useState(false);
+    useLayoutEffect(() => {
+        const element = ref.current;
+        if (!element) return;
+        const header = document.querySelector<HTMLElement>('[data-sticky-header]');
+        const measure = () => {
+            // If a wrapped header leaves less than two control targets, use natural document scrolling.
+            const fits = desktop && sticky && innerHeight - (header?.getBoundingClientRect().height ?? 80) - 88 >= 88;
+            setBounded(fits);
+            setOverflow(fits && element.scrollHeight > element.clientHeight + 1);
+        };
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+        observer?.observe(element);
+        if (element.firstElementChild) observer?.observe(element.firstElementChild);
+        if (header) observer?.observe(header);
+        window.addEventListener('resize', measure);
+        measure();
+        return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
+    }, [desktop, sticky]);
+    return <Box ref={ref} data-contextual-scroll tabIndex={overflow ? 0 : undefined} role={overflow ? 'region' : undefined}
+        aria-label={overflow ? `${label ?? 'Contextual'} content` : undefined}
+        sx={{ minWidth: 0, p: .5, m: -.5, ...(desktop && sticky ? { py: 5, my: 0 } : {}), ...(bounded ? {
+            position: { lg: 'sticky' }, top: { lg: 'calc(var(--cm-sticky-header-clearance, 88px) - 8px)' },
+            maxHeight: { lg: 'calc(100dvh - var(--cm-sticky-header-clearance, 88px))' }, boxSizing: 'border-box',
+            overflowY: { xs: 'visible', lg: 'auto' }, overscrollBehaviorY: overflow ? 'contain' : 'auto',
+            scrollbarWidth: 'thin', scrollbarColor: `${roles.line.strong} transparent`, scrollPaddingBlock: '8px',
+        } : {}) }}><Box sx={{ minWidth: 0 }}>{children}</Box></Box>;
 }
 
 /** The active selection endpoint in a textarea, including soft wrapping and native internal scrolling. */

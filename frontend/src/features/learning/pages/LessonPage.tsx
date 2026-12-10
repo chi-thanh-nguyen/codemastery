@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { Alert, Box, Button, Drawer, IconButton, Typography, useMediaQuery, useTheme } from '@mui/material';
+import type { MouseEvent, ReactNode } from 'react';
+import { Alert, Box, Button, Drawer, IconButton, Link as TextLink, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Page, useStickyBarFocusClearance } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
+import { isPlainClick } from '../../../shared/components/SidebarNav';
 import type { Crumb } from '../../../shared/components/PageHeader';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { MasteryTag } from '../../../shared/components/StatusPill';
@@ -21,7 +22,7 @@ import { Link, useNavigate } from 'react-router';
 import { isDestinationLive } from '../../../routes/routePaths';
 import { createLearningGuidance, LearningAdviceFeedback } from './CourseLearningPage';
 import { ApiError } from '../../../shared/types/apiTypes';
-export interface PrerequisiteWarningView { skillName: string; reviewLessonTitle?: string; onReview?: () => void }
+export interface PrerequisiteWarningView { skillName: string; reviewLessonTitle?: string; reviewHref?: string; onReview?: () => void }
 export interface LessonPageProps {
     courseTitle: string;
     liveContent?: ReactNode;
@@ -80,18 +81,18 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
         if(done && document.activeElement===document.body)completionStatus.current?.focus({preventScroll:true});
     },[]); // Mount only: the flag belongs to the remount it requested.
     const outline = <CourseOutline lessonHref={lessonHref} compact chapters={chapters} view="outline" currentLessonId={lesson.id} onOpenLesson={(id) => { setOutlineOpen(false); onOpenLesson(id); }} />;
-    const aside = <Box sx={{ display: 'grid', gap: 3 }}>
+    const aside = <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         {skillFeedback}
-        {(lesson.skills.length>0) && <Box component="section" aria-labelledby="lesson-skills">
+        {(lesson.skills.length>0) && <Box component="section" aria-labelledby="lesson-skills" sx={{ pb: 3, borderBottom: `1px solid ${roles.line.hairline}` }}>
             <Typography id="lesson-skills" component="h2" variant="h4" sx={{ mb: 1.5 }}>Skills in this lesson</Typography>
-            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
-                {lesson.skills.map((skill) => <Box component="li" key={skill.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                    <Typography sx={{ fontWeight: 600 }}>{skill.href?<Box component={Link} to={skill.href} sx={{display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</Box>:skill.name}</Typography><MasteryTag state={skill.state} />
+            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: .5 }}>
+                {lesson.skills.map((skill) => <Box component="li" key={skill.id} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 1, rowGap: .5, minHeight: 44 }}>
+                    <Typography variant="body2" sx={{ minWidth: 0, flex: '1 1 8rem', fontWeight: 400 }}>{skill.href?<TextLink component={Link} to={skill.href} sx={{color:roles.accent.linkOnTint,display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere',maxWidth:'100%'}}>{skill.name}</TextLink>:skill.name}</Typography><MasteryTag state={skill.state} />
                 </Box>)}
             </Box>
-            <Typography variant="caption" sx={{ display: 'block', mt: 1.5, color: 'text.secondary' }}>Completing a lesson doesn't change skill mastery. Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>
+            <Typography variant="caption" sx={{ display: 'block', mt: 1.5, color: 'text.secondary' }}>Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>
         </Box>}
-        {guidance && guidance.length>0 ? <GuidanceStack title="Up next" entries={guidance} /> : activity ? <Typography component="h2" variant="h2">Up next</Typography> : null}{activity}
+        {guidance && guidance.length>0 ? <GuidanceStack title="Up next" headingVariant="h4" entries={guidance} /> : activity ? <Typography component="h2" variant="h4">Up next</Typography> : null}{activity}
         {recommendation && <Box><Typography component="h2" variant="h4" sx={{ mb: 1.5 }}>Recommended next</Typography><GuidanceEntry component="div" entry={recommendation} /></Box>}
         {!liveContent && <Box component="section" aria-labelledby="lesson-materials">
             <Typography id="lesson-materials" component="h2" variant="h4" sx={{ mb: 1.5 }}>Materials</Typography>
@@ -108,12 +109,13 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                     meta={<><Typography variant="body2" sx={{ color: 'text.secondary' }}>{courseTitle} · {chapterTitle} · Lesson {lesson.position}</Typography>
                         <LessonProgressPill progress={lesson.progress} />{lesson.markers?.map((marker) => <MarkerTag key={marker} marker={marker} />)}</>}
                     actions={!wide && <Button variant="outlined" onClick={() => setOutlineOpen(true)} startIcon={<PresentationIcon name="list" />}>Course outline</Button>} />
-                {remedialReason && <Alert severity="info" icon={<PresentationIcon name="route" />} sx={{ mb: 3, bgcolor: roles.tone.lilac.tint, '& .MuiAlert-icon': { color: roles.tone.lilac.strong } }}>
+                {remedialReason && <Alert severity="info" icon={<PresentationIcon name="route" />} sx={{ mb: 3, bgcolor: roles.tone.lilac.tint }}>
                     <strong>Recommended review.</strong> <Box sx={{whiteSpace:'pre-wrap'}}>{remedialReason}</Box>
                     {remedialCompleted && <Box>You've completed this lesson. Reviewing it again is still recommended.</Box>}
                 </Alert>}
                 {prerequisiteWarning && <Alert severity="warning" sx={{ mb: 3 }} action={prerequisiteWarning.onReview && prerequisiteWarning.reviewLessonTitle
-                    ? <Button variant="text" size="small" color="inherit" onClick={prerequisiteWarning.onReview}>Review {prerequisiteWarning.reviewLessonTitle}</Button> : undefined}>
+                    ? <Button component={prerequisiteWarning.reviewHref ? 'a' : 'button'} href={prerequisiteWarning.reviewHref} variant="text" size="small" color="inherit"
+                        onClick={(event: MouseEvent<HTMLElement>) => { if (prerequisiteWarning.reviewHref && !isPlainClick(event)) return; event.preventDefault(); prerequisiteWarning.onReview?.(); }}>Review {prerequisiteWarning.reviewLessonTitle}</Button> : undefined}>
                     You haven't mastered {prerequisiteWarning.skillName} yet. This lesson builds on it. You can continue anyway.
                 </Alert>}
                 {!warningsDismissed && prerequisiteSkills && prerequisiteSkills.length > 0 && <Alert severity="warning" sx={{mb:3}} onClose={event=>{
@@ -124,15 +126,15 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                         if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
                     }
                     setWarningsDismissed(true);
-                }}>You haven't mastered {prerequisiteSkills.map((skill,i)=><Box component="span" key={skill.id}>{i>0&&', '}{skill.href?<Box component={Link} to={skill.href} sx={{display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</Box>:skill.name}</Box>)} yet. This lesson builds on it. You can continue anyway.</Alert>}
+                }}>You haven't mastered {prerequisiteSkills.map((skill,i)=><Box component="span" key={skill.id}>{i>0&&', '}{skill.href?<TextLink component={Link} to={skill.href} sx={{color:roles.accent.linkOnTint,display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</TextLink>:skill.name}</Box>)} yet. This lesson builds on it. You can continue anyway.</Alert>}
                 {liveContent ?? <LessonContent blocks={lesson.blocks??[]} />}
                 {lesson.video && <Box component="figure" sx={{ m: 0, my: 4 }}>
                     <Box sx={{ aspectRatio: '16 / 9', bgcolor: roles.bg.frame, borderRadius: `${radius.md}px`, display: 'grid', placeItems: 'center', color: roles.text.onChrome, textAlign: 'center', p: 3 }}>
                         <Box><PresentationIcon name="video" sx={{ fontSize: 32, mb: 1 }} /><Typography>External video embed</Typography>
-                            <Typography variant="caption" sx={{ color: roles.chrome.muted }}>Videos play from the instructor's external link. CodeMastery doesn't host video.</Typography></Box>
+                            <Typography variant="caption" sx={{ color: roles.text.onChromeMuted }}>Videos play from the instructor's external link. CodeMastery doesn't host video.</Typography></Box>
                     </Box>
                     <Typography component="figcaption" variant="caption" sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>
-                        {lesson.video.title} · <Box component="a" href={lesson.video.url} target="_blank" rel="noreferrer noopener" sx={{ color: roles.accent.link }}>Open video in a new tab</Box>
+                        {lesson.video.title} · <TextLink href={lesson.video.url} target="_blank" rel="noreferrer noopener" sx={{ color: roles.accent.link }}>Open video in a new tab</TextLink>
                     </Typography>
                 </Box>}
                 {discussion && <Box id="discussion" tabIndex={-1} sx={{ mt: 6, scrollMarginTop: 12 }}>{discussion}</Box>}
@@ -147,14 +149,18 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                         <Typography role="alert" variant="body2" sx={{ color: roles.tone.rose.strong, flex:'1 1 240px' }}>{completionError ?? "Couldn't save. Try again."}</Typography>
                         {done && onRefreshProgress && <Button onClick={onRefreshProgress}>Refresh progress</Button>}
                     </Box>}
-                    <Box sx={{ display:'flex', alignItems:'center', gap:1, minWidth:0 }}>
-                        <IconButton aria-label="Previous lesson" onClick={onPrevious} disabled={!onPrevious} sx={control.secondary}><PresentationIcon name="arrow-left" /></IconButton>
-                        <Box sx={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                            {done ? <Typography ref={completionStatus} tabIndex={-1} role="status" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}><PresentationIcon name="check-circle" sx={{ color: roles.tone.mint.strong }} />{lesson.progress === 'completed' ? 'Lesson completed' : 'Counted as complete'}</Typography>
-                                : <Button variant="contained" onClick={(event)=>{restoreCompletionFocus.current=document.activeElement===event.currentTarget;onMarkComplete();}} disabled={completion === 'saving'} aria-busy={completion === 'saving' || undefined}>{completion === 'saving' ? 'Saving…' : 'Mark as complete'}</Button>}
+                    <Box data-lesson-action-grid sx={{ display:'grid', gridTemplateColumns:'minmax(44px, 1fr) minmax(0, 3fr) minmax(44px, 1fr)', alignItems:'center', gap:1, minWidth:0 }}>
+                        <Box sx={{ display:'flex', justifyContent:'flex-start', minWidth:0 }}>
+                        <IconButton aria-label="Previous lesson" onClick={onPrevious} disabled={!onPrevious} sx={{...control.secondary,width:44,height:44,p:0,'& svg':{fontSize:24}}}><PresentationIcon name="arrow-left" /></IconButton>
                         </Box>
-                        {onNext ? <Button variant={done ? 'contained' : 'outlined'} onClick={onNext} endIcon={<PresentationIcon name="arrow-right" />} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>Next lesson</Button> : null}
-                        <IconButton aria-label="Next lesson" onClick={onNext} disabled={!onNext} sx={{ ...control.secondary, display: { sm: 'none' } }}><PresentationIcon name="arrow-right" /></IconButton>
+                        <Box data-lesson-completion sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minWidth: 0, textAlign:'center' }}>
+                            {done ? <Typography ref={completionStatus} tabIndex={-1} role="status" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent:'center', gap: 1, minWidth:0, maxWidth:'100%', '& > span':{minWidth:0,overflowWrap:'anywhere'} }}><PresentationIcon name="check-circle" sx={{ color: roles.tone.mint.strong, flexShrink:0 }} /><span>{lesson.progress === 'completed' ? 'Lesson completed' : 'Counted as complete'}</span></Typography>
+                                : <Button variant="contained" sx={{ minWidth:0, maxWidth:'100%', whiteSpace:'normal', overflowWrap:'anywhere' }} onClick={(event)=>{restoreCompletionFocus.current=document.activeElement===event.currentTarget;onMarkComplete();}} disabled={completion === 'saving'} aria-busy={completion === 'saving' || undefined}>{completion === 'saving' ? 'Saving…' : 'Mark as complete'}</Button>}
+                        </Box>
+                        <Box sx={{ display:'flex', justifyContent:'flex-end', minWidth:0 }}>
+                            {onNext ? <Button variant={done ? 'contained' : 'outlined'} onClick={onNext} endIcon={<PresentationIcon name="arrow-right" />} sx={{ display: { xs: 'none', md: 'inline-flex' }, maxWidth:'100%', whiteSpace:'normal' }}>Next lesson</Button> : null}
+                            <IconButton aria-label="Next lesson" onClick={onNext} disabled={!onNext} sx={{ ...control.secondary, width:44,height:44,p:0,'& svg':{fontSize:24}, display: { md: 'none' } }}><PresentationIcon name="arrow-right" /></IconButton>
+                        </Box>
                     </Box>
                 </Box>
             </Box>
@@ -238,7 +244,7 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
         skillFeedback={<LearningAdviceFeedback loading={learning.projectionLoading} error={learning.projectionError} retry={learning.refreshProjection}
             practiceLoading={learning.practiceLoading} practiceError={learning.practiceError} retryPractice={learning.refreshPractice}/>}
         activity={activity}
-        guidance={createLearningGuidance(courseId,course,projection,learning.practice,path=>void navigate(path))}
+        guidance={createLearningGuidance(courseId,course,projection,learning.practice,path=>void navigate(path),skills.length===0)}
         remedialReason={projection?.recommendation?.kind==='remedial' && projection.recommendation.lessonId.toLowerCase()===lesson.id.toLowerCase()?projection.recommendation.reason:undefined}
         remedialCompleted={projection?.recommendation?.targetCompleted}
         prerequisiteSkills={prerequisiteSkills} chapters={chapters} lessonHref={href} onOpenLesson={open}

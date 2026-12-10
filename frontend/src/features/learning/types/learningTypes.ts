@@ -35,7 +35,7 @@ export type LessonBlock =
     | { kind: 'paragraph'; text: string }
     | { kind: 'heading'; text: string }
     | { kind: 'list'; items: string[] }
-    | { kind: 'code'; code: string; caption?: string }
+    | { kind: 'code'; code: string; caption?: string; language?: string }
     | { kind: 'note'; text: string };
 export type LessonMaterialView =
     | { id: string; kind: 'file'; name: string; description: string }

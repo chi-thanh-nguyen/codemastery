@@ -10,8 +10,9 @@
 //
 // Run as: node preview-server.mjs --root <frontend> --outDir <dir> --host <h> --port <n>
 //                                --control <socket> --run <runId> [--strictPort]
-import { chmodSync, unlinkSync } from 'node:fs';
+import { chmodSync, unlinkSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { Server as TlsServer } from 'node:tls';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { processIdentity } from './host-identity.mjs';
@@ -85,7 +86,7 @@ function startControlChannel() {
             if (request.command === 'ping') {
                 const address = server?.httpServer?.address();
                 const baseUrl = address && typeof address === 'object' && address.address === '127.0.0.1'
-                    ? `http://127.0.0.1:${address.port}` : null;
+                    ? `${server.httpServer instanceof TlsServer ? 'https' : 'http'}://127.0.0.1:${address.port}` : null;
                 socket.end(JSON.stringify({ ok: true, runId, pid: process.pid, birth, baseUrl }));
                 return;
             }
@@ -130,7 +131,9 @@ try {
     const { preview } = await loadVite();
     server = await preview({
         root, configFile: undefined, logLevel: 'error',
-        build: { outDir }, preview: { host, port, strictPort },
+        build: { outDir }, preview: { host, port, strictPort,
+            ...(value('--tls-cert') ? { https: { cert: readFileSync(value('--tls-cert')), key: readFileSync(value('--tls-key')) },
+                proxy: { '/api': { target: value('--api-proxy') } } } : {}) },
     });
     startControlChannel();
     // SIGTERM remains honoured for the supervised path, where the parent still holds this child's

@@ -48,9 +48,11 @@ RUN apk add --no-cache su-exec=0.3-r0
 # Unlike an unbounded `apk upgrade`, the build fails if the index no longer
 # offers one of these versions; re-scan and update the list instead
 # (docs/deployment.md, "DP01 release image security remediation").
+# BusyBox/binsh/ssl_client 1.37.0-r32 adds the CVE-2026-140044 packaging fix.
 RUN apk add --no-cache \
-        alpine-release=3.24.4-r0 krb5-libs=1.22.3-r0 libcrypto3=3.5.10-r0 \
-        libssl3=3.5.10-r0 libxml2=2.13.9-r5 libxslt=1.1.43-r4 zlib=1.4-r0
+        alpine-release=3.24.4-r0 busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 \
+        krb5-libs=1.22.3-r0 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
+        libxml2=2.13.9-r5 libxslt=1.1.43-r4 ssl_client=1.37.0-r32 zlib=1.4-r0
 
 RUN rm /usr/local/bin/gosu
 

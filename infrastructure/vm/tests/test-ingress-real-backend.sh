@@ -15,7 +15,7 @@ work="$(mktemp -d)"
 prefix="codemastery-ingress-be-${GITHUB_RUN_ID:-local}-$$"
 net="$prefix-net"
 cleanup() {
-  docker rm -f "$prefix-postgres" "$prefix-backend" "$prefix-frontend" >/dev/null 2>&1 || true
+  docker rm -f "$prefix-postgres" "$prefix-backend" "$prefix-frontend" "$prefix-smtp" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
   if [[ "$(uname -s)" == Linux ]]; then sudo rm -rf "$work"; else rm -rf "$work"; fi
 }
@@ -47,6 +47,9 @@ password="$(openssl rand -hex 16)"
 chmod 600 "$work/backend.env"
 
 docker network create "$net" >/dev/null
+source infrastructure/testing/auth-email/fixture.sh
+auth_email_fixture_start "$prefix" "$net" "$work"
+auth_email_fixture_config "$work/backend.env" "$work/smtp.env"
 docker run -d --name "$prefix-postgres" --network "$net" --network-alias postgres \
   --tmpfs /var/lib/postgresql/data:rw,size=256m \
   -e POSTGRES_DB=codemastery -e POSTGRES_USER=cm_ci -e POSTGRES_PASSWORD="$password" \
@@ -56,7 +59,8 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 docker run -d --name "$prefix-backend" --network "$net" --network-alias backend \
-  --env-file "$work/backend.env" "$be_image" >/dev/null
+  --env-file "$work/backend.env" --entrypoint sh "$be_image" -ec "$AUTH_EMAIL_TEST_JAVA" >/dev/null
+auth_email_fixture_trust "$prefix-backend"
 docker run -d --name "$prefix-frontend" --network "$net" --network-alias "$host" \
   -v "$tls:/etc/nginx/tls:ro" "$fe_image" >/dev/null
 # Read the whole log before matching: `docker logs | grep -q` fails under pipefail
@@ -81,6 +85,15 @@ fail() { echo "FAIL: $*" >&2; docker logs "$prefix-backend" 2>&1 | tail -15 >&2;
 pass() { printf '  ok: %s\n' "$*"; }
 request() {  # method path [curl args...] -> STATUS TYPE HEADERS BODY
   local method="$1" path="$2" out; shift 2
+  if [[ "$path" == /api/auth/register ]]; then
+    local rewritten=() arg
+    while (( $# )); do
+      arg="$1"; shift
+      if [[ "$arg" == --data ]]; then rewritten+=("$arg" "$(auth_email_fixture_proof "$prefix-backend" "$1")"); shift;
+      else rewritten+=("$arg"); fi
+    done
+    set -- "${rewritten[@]}"
+  fi
   out="$(docker run --rm --network "$net" -v "$work/trust:/trust:ro" --entrypoint curl "$fe_image" \
     --silent --show-error --cacert /trust/root.pem --dump-header - \
     --write-out '\n%{http_code} %{content_type}' -X "$method" "$@" "$origin:8080$path" 2>&1)" \
@@ -213,6 +226,30 @@ expect "a ';' in the query reaches the real catalogue" "$STATUS" 200
 expect "query ';' keeps the catalogue representation" "$TYPE" application/json
 
 echo "== deploy.sh private backend health probe (exact command from wait_backend_health)"
+# No proof-bearing request is used for admission probes. One socket peer varies
+# forged forwarding headers: it must still exhaust the per-peer proof burst.
+docker run --rm --network "$net" -v "$work/trust:/trust:ro" --entrypoint sh "$fe_image" -ec '
+  origin="$1"
+  for path in registration-email-requests registration-email-resends register password-reset-requests password-resets; do
+    code=$(head -c 9000 /dev/zero | tr "\000" " " | curl --silent --show-error --cacert /trust/root.pem \
+      -H "Content-Type: application/json" --data-binary @- -o /dev/null -w "%{http_code}" "$origin:8080/api/auth/$path")
+    [ "$code" = 413 ] || { echo "Auth body limit failed for $path ($code)" >&2; exit 1; }
+  done
+  accepted=0; limited=0
+  for n in $(seq 1 80); do
+    code=$(curl --silent --show-error --cacert /trust/root.pem -H "Content-Type: application/json" \
+      -H "X-Forwarded-For: 198.51.100.$n" -H "Forwarded: for=198.51.100.$n" \
+      --data "{}" -o /dev/null -w "%{http_code}" "$origin:8080/api/auth/register")
+    case "$code" in 400) accepted=$((accepted+1));; 429) limited=$((limited+1));;
+      *) echo "Unexpected Auth admission status $code" >&2; exit 1;; esac
+  done
+  [ "$accepted" -gt 0 ] && [ "$limited" -gt 0 ] || { echo "Forwarded headers bypassed the per-peer burst" >&2; exit 1; }
+  echo "AUTH_INGRESS_ADMISSION_PASS: five 8KiB limits and forged-IP burst rejection"
+' _ "$origin"
+for path in '/api/auth/register;ignored' '/api/auth/registration-email-requests;ignored' '/api/auth/password-resets;ignored'; do
+  request POST "$path" --path-as-is -H "$json" --data '{}'
+  expect "$path cannot bypass exact admission" "$STATUS" 400
+done
 probe() {  # path -> PROBE_CODE PROBE_OUT, over the private Compose network
   PROBE_OUT="$(timeout 90 docker exec "$prefix-frontend" wget -S -O - "http://backend:8080$1" 2>&1 </dev/null || true)"
   PROBE_CODE="$(printf '%s\n' "$PROBE_OUT" | grep -Eo 'HTTP/[0-9.]+ [0-9]{3}' | tail -1 | awk '{print $2}' || true)"

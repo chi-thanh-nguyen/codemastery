@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material';
-import { brandFontStack } from '../../app/theme/theme';
+import { brandFontStack, roles } from '../../app/theme/theme';
 
 /**
  * A pixel size, or one per breakpoint (`xs` below 600 px, `sm` from 600 px). `narrow` is one fixed
@@ -41,7 +41,7 @@ export function BrandWordmark({ size = 32, tone = 'onChrome', hideTextBelow, tex
             letterSpacing: '-0.035em', lineHeight: 1, fontSynthesis: 'none', fontKerning: 'normal',
             // Optical alignment: Poppins sits slightly high in its line box, so drop it to the mark's centre.
             transform: 'translateY(0.04em)',
-            color: tone === 'onChrome' ? 'common.white' : 'text.primary', whiteSpace: 'nowrap',
+            color: tone === 'onChrome' ? roles.text.onChrome : 'text.primary', whiteSpace: 'nowrap',
             ...(hideTextBelow ? { [`@media (max-width:${hideTextBelow - 0.05}px)`]: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' } } : {}) }}>
             {/* Intrinsic content still resizes inside the clipped compact wordmark. */}
             <Box component="span" data-wordmark-measure sx={{ display: 'inline-block' }}>CodeMastery</Box>

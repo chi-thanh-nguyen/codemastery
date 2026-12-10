@@ -7,7 +7,11 @@ import com.codemastery.modules.auth.domain.repository.UserRepository.PasswordRes
 import com.codemastery.modules.auth.infrastructure.email.SmtpPasswordResetEmailAdapter;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.InOrder;
-import org.springframework.mail.SimpleMailMessage;
+import jakarta.mail.Message;
+import jakarta.mail.Multipart;
+import jakarta.mail.Session;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mock.env.MockEnvironment;
@@ -21,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
@@ -45,6 +50,7 @@ import com.codemastery.modules.auth.api.controller.AuthController;
 import com.codemastery.modules.auth.api.dto.AuthRequests;
 import com.codemastery.modules.auth.api.dto.UserResponse;
 import com.codemastery.modules.auth.application.service.AuthService;
+import com.codemastery.modules.auth.application.service.AuthEmailService;
 import com.codemastery.modules.auth.application.service.PasswordResetService;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailDelivery;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailMessage;
@@ -138,6 +144,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuthServiceTest {
 
     private static final UUID USER_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    private static final String CHALLENGE = "A".repeat(43), CODE = "123456";
     private static final String PASSWORD = " unit-only-passphrase ";
     private static final BCryptPasswordEncoder BCRYPT =
             new BCryptPasswordEncoder(BCryptPasswordEncoder.BCryptVersion.$2B, 14);
@@ -168,7 +175,11 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUpService() {
-        service = new AuthService(users, validator, transactionManager);
+        AuthEmailService verification = mock(AuthEmailService.class);
+        lenient().when(verification.createVerified(any(), any(), any(), any())).thenAnswer(call ->
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(tx ->
+                        ((java.util.function.Supplier<?>) call.getArgument(3)).get()));
+        service = new AuthService(users, validator, verification);
     }
 
     private void allowTransaction() {
@@ -593,22 +604,222 @@ class AuthServiceTest {
         }
 
         @Test
-        void smtpAdapterSendsOnlyThePlainTextLinkMessageAndRefusesWhenInactive() {
-            JavaMailSender mail = mock(JavaMailSender.class);
-            new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test").send(new ResetEmailMessage(
-                    "learner@example.test", "https://codemastery.test/reset-password#token=abc", now));
-            ArgumentCaptor<SimpleMailMessage> sent = ArgumentCaptor.forClass(SimpleMailMessage.class);
-            verify(mail).send(sent.capture());
-            assertEquals("auth@codemastery.test", sent.getValue().getFrom());
-            assertArrayEquals(new String[] {"learner@example.test"}, sent.getValue().getTo());
-            assertEquals("Reset your CodeMastery password", sent.getValue().getSubject());
-            assertTrue(sent.getValue().getText().contains("https://codemastery.test/reset-password#token=abc"));
-            assertTrue(sent.getValue().getText().contains("30 minutes"));
+        void smtpAdapterSendsEquivalentResetAlternativesWithoutChangingTheCapability() throws Exception {
+            String link = "https://codemastery.test/reset-password#token=abc_012-XYZ";
+            MimeMessage sent = composedMail(adapter -> adapter.send(new ResetEmailMessage(
+                    "learner@example.test", link, now)));
+            assertEquals("Reset your CodeMastery password", sent.getSubject());
+            Multipart alternatives = assertAlternatives(sent);
+            String plain = (String) alternatives.getBodyPart(0).getContent();
+            String html = htmlAlternative(alternatives);
+            assertEquals("We received a password reset request for your CodeMastery account.\n\n"
+                    + "Reset your password using this link:\n\n" + link
+                    + "\n\nThis link expires 30 minutes after it was issued."
+                    + "\n\nIf you didn't request a password reset, you can ignore this email.", plain);
+            assertEquals(2, html.split("href=\"" + java.util.regex.Pattern.quote(link) + "\"", -1).length - 1);
+            assertTrue(html.contains(">" + link + "</a>"));
+            assertTrue(html.contains(">Reset password</a>"));
+            for (String content : List.of(plain, html)) {
+                assertTrue(content.contains("30 minutes after it was issued"));
+                assertTrue(content.contains("If you didn't request a password reset, you can ignore this email."));
+            }
+        }
 
+        @ParameterizedTest
+        @ValueSource(strings = {"000000", "001234", "987654"})
+        void smtpAdapterPreservesSelectableRegistrationCodesAndBoundedExpiry(String code) throws Exception {
+            MimeMessage sent = composedMail(adapter -> adapter.send(new AuthEmailService.RegistrationEmail(
+                    "learner@example.test", code)));
+            assertEquals("Verify your CodeMastery email", sent.getSubject());
+            Multipart alternatives = assertAlternatives(sent);
+            String plain = (String) alternatives.getBodyPart(0).getContent();
+            String html = htmlAlternative(alternatives);
+            assertTrue(plain.startsWith("Your CodeMastery registration code is: " + code + "\n"));
+            assertTrue(html.contains(">" + code + "</span>"), "one selectable text node, preserving leading zeros");
+            assertFalse(html.contains("Verification code</p>"), "the code needs no redundant caption");
+            assertFalse(html.contains("href="), "verification has no alternate action or magic link");
+            for (String content : List.of(plain, html)) {
+                assertTrue(content.contains("verify your email and create your CodeMastery account"));
+                assertTrue(content.contains("10 minutes after it was issued"));
+                assertTrue(content.contains("30-minute registration window ends, whichever comes first"));
+                assertTrue(content.contains("only in the browser where you requested it"));
+                assertTrue(content.contains("Keep it private."));
+                assertTrue(content.contains("If you didn't request this, you can ignore this email. No account has been created."));
+            }
+        }
+
+        @Test
+        void smtpAdapterEscapesHtmlWithoutAlteringTheUtf8PlainAlternative() throws Exception {
+            String link = "https://codemastery.test/reset-password#token=synthetic&probe=\"<é>'";
+            MimeMessage sent = composedMail(adapter -> adapter.send(new ResetEmailMessage(
+                    "learner@example.test", link, now)));
+            Multipart alternatives = assertAlternatives(sent);
+            assertTrue(((String) alternatives.getBodyPart(0).getContent()).contains(link));
+            String html = htmlAlternative(alternatives);
+            assertTrue(html.contains("#token=synthetic&amp;probe=&quot;&lt;é&gt;&#39;"));
+            assertFalse(html.contains(link));
+            MimeMessage registration = composedMail(adapter -> adapter.send(new AuthEmailService.RegistrationEmail(
+                    "learner@example.test", "<>&\"'")));
+            assertTrue(htmlAlternative(assertAlternatives(registration))
+                    .contains("&lt;&gt;&amp;&quot;&#39;"));
+        }
+
+        @Test
+        void smtpBrandFramePaintMatchesThePackagedImageWithoutADarkMediaQuery() throws Exception {
+            String imageGround;
+            try (var source = new org.springframework.core.io.ClassPathResource("email/codemastery-brand.png").getInputStream()) {
+                var image = javax.imageio.ImageIO.read(source);
+                assertNotNull(image);
+                imageGround = "#%06X".formatted(image.getRGB(0, 0) & 0xFFFFFF);
+            }
+            for (boolean registration : List.of(true, false)) {
+                MimeMessage sent = composedMail(adapter -> {
+                    if (registration) adapter.send(new AuthEmailService.RegistrationEmail("learner@example.test", "001234"));
+                    else adapter.send(new ResetEmailMessage("learner@example.test",
+                            "https://codemastery.test/reset-password#token=abc", now));
+                });
+                String html = htmlAlternative(assertAlternatives(sent));
+                var frame = java.util.regex.Pattern.compile(
+                        "<td class=\"brand-frame\" bgcolor=\"([^\"]+)\" style=\"([^\"]+)\"").matcher(html);
+                assertTrue(frame.find(), "both purposes need the same protected brand frame");
+                assertEquals(imageGround, frame.group(1), "solid fallback matches the CID image ground");
+                var paint = java.util.regex.Pattern.compile(
+                        "background:linear-gradient\\((#[0-9A-F]{6}),(#[0-9A-F]{6})\\)").matcher(frame.group(2));
+                assertTrue(paint.find(), "inline image paint survives an ignored dark media query");
+                assertEquals(imageGround, paint.group(1));
+                assertEquals(imageGround, paint.group(2), "identical stops render a flat colour, not decoration");
+                assertTrue(frame.group(2).contains("background-color:" + imageGround), "retain the no-image-CSS fallback");
+            }
+        }
+
+        @Test
+        void smtpEmailCanvasUsesTheMessageWidthWithoutAFixedDesktopClamp() throws Exception {
+            for (boolean registration : List.of(true, false)) {
+                MimeMessage sent = composedMail(adapter -> {
+                    if (registration) adapter.send(new AuthEmailService.RegistrationEmail("learner@example.test", "001234"));
+                    else adapter.send(new ResetEmailMessage("learner@example.test",
+                            "https://codemastery.test/reset-password#token=abc", now));
+                });
+                String html = htmlAlternative(assertAlternatives(sent));
+                var canvas = java.util.regex.Pattern.compile(
+                        "<table class=\"email-canvas\"[^>]+style=\"([^\"]+)\"").matcher(html);
+                assertTrue(canvas.find());
+                assertTrue(canvas.group(1).contains("width:100%"));
+                assertFalse(canvas.group(1).contains("max-width"), "use the available message pane instead of a centred card clamp");
+                assertFalse(html.contains("width=\"600\""), "Outlook must not retain the old fixed-width wrapper");
+            }
+        }
+
+        private MimeMessage composedMail(java.util.function.Consumer<SmtpPasswordResetEmailAdapter> send) throws Exception {
+            JavaMailSender mail = mock(JavaMailSender.class);
+            Session session = Session.getInstance(new Properties());
+            when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(session));
+            send.accept(new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test"));
+            ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
+            verify(mail).send(sent.capture());
+            // Exercise real MIME serialization and transfer decoding, not only the in-memory parts.
+            ByteArrayOutputStream wire = new ByteArrayOutputStream();
+            sent.getValue().writeTo(wire);
+            assertTrue(wire.size() < 65536, "complete inline image fits the existing SMTP fixture DATA limit");
+            return new MimeMessage(session, new java.io.ByteArrayInputStream(wire.toByteArray()));
+        }
+
+        private String htmlAlternative(Multipart alternatives) throws Exception {
+            return (String) ((Multipart) alternatives.getBodyPart(1).getContent()).getBodyPart(0).getContent();
+        }
+
+        private Multipart assertAlternatives(MimeMessage sent) throws Exception {
+            InternetAddress from = (InternetAddress) sent.getFrom()[0];
+            assertEquals("auth@codemastery.test", from.getAddress());
+            assertEquals("CodeMastery", from.getPersonal());
+            assertArrayEquals(new InternetAddress[] {new InternetAddress("learner@example.test")},
+                    sent.getRecipients(Message.RecipientType.TO));
+            assertEquals(1, sent.getAllRecipients().length);
+            assertTrue(sent.isMimeType("multipart/alternative"));
+            Multipart alternatives = (Multipart) sent.getContent();
+            assertEquals(2, alternatives.getCount());
+            assertTrue(alternatives.getBodyPart(0).isMimeType("text/plain"));
+            assertTrue(alternatives.getBodyPart(1).isMimeType("multipart/related"));
+            assertEquals("text/html", new jakarta.mail.internet.ContentType(
+                    alternatives.getBodyPart(1).getContentType()).getParameter("type"));
+            Multipart related = (Multipart) alternatives.getBodyPart(1).getContent();
+            assertEquals(2, related.getCount(), "HTML root plus exactly one inline brand image");
+            assertTrue(related.getBodyPart(0).isMimeType("text/html"));
+            assertTrue(related.getBodyPart(1).isMimeType("image/png"));
+            assertEquals("inline", related.getBodyPart(1).getDisposition());
+            assertArrayEquals(new String[] {"<codemastery-brand>"}, related.getBodyPart(1).getHeader("Content-ID"));
+            assertArrayEquals(new String[] {"base64"}, related.getBodyPart(1).getHeader("Content-Transfer-Encoding"));
+            try (var expected = new org.springframework.core.io.ClassPathResource("email/codemastery-brand.png").getInputStream();
+                 var actual = related.getBodyPart(1).getInputStream()) {
+                assertArrayEquals(expected.readAllBytes(), actual.readAllBytes(), "canonical packaged PNG survives MIME transfer");
+            }
+            assertTrue(alternatives.getBodyPart(0).getContentType().toLowerCase(Locale.ROOT).contains("charset=utf-8"));
+            assertTrue(related.getBodyPart(0).getContentType().toLowerCase(Locale.ROOT).contains("charset=utf-8"));
+            String html = htmlAlternative(alternatives).toLowerCase(Locale.ROOT);
+            assertEquals(1, html.split("<img ", -1).length - 1, "only the fixed inline brand asset");
+            assertTrue(html.contains("src=\"cid:codemastery-brand\" alt=\"codemastery\" width=\"218\" height=\"40\""));
+            for (String forbidden : List.of("<script", "<svg", "<iframe", "<form", "@import", "url(",
+                    "<link", "@font-face", "javascript:", "data:")) {
+                assertFalse(html.contains(forbidden), "no external resources, tracking or active content: " + forbidden);
+            }
+            assertTrue(html.contains("<html lang=\"en\">"));
+            assertTrue(html.contains("role=\"presentation\""));
+            return alternatives;
+        }
+
+        @Test
+        void smtpAdapterRefusesBothPurposesWhenInactive() {
             SmtpPasswordResetEmailAdapter inactive = new SmtpPasswordResetEmailAdapter(
                     PasswordResetActivation.inactive("Missing, placeholder or invalid consumed configuration: SMTP_HOST"));
-            assertThrows(IllegalStateException.class, () -> inactive.send(new ResetEmailMessage(
-                    "learner@example.test", "https://codemastery.test/reset-password#token=abc", now)));
+            try (var resources = mockConstruction(org.springframework.core.io.ClassPathResource.class)) {
+                assertThrows(IllegalStateException.class, () -> inactive.send(new ResetEmailMessage(
+                        "learner@example.test", "https://codemastery.test/reset-password#token=abc", now)));
+                assertThrows(IllegalStateException.class, () -> inactive.send(new AuthEmailService.RegistrationEmail(
+                        "learner@example.test", "001234")));
+                assertTrue(resources.constructed().isEmpty(), "inactive delivery never touches the brand asset");
+            }
+        }
+
+        @Test
+        void smtpAdapterDoesNotReplayFailedOrUncertainMimeSubmission() {
+            JavaMailSender mail = mock(JavaMailSender.class);
+            when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
+            org.springframework.mail.MailSendException failure = new org.springframework.mail.MailSendException("Synthetic refusal");
+            doThrow(failure).when(mail).send(any(MimeMessage.class));
+            SmtpPasswordResetEmailAdapter adapter = new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test");
+            assertSame(failure, assertThrows(MailException.class, () -> adapter.send(new ResetEmailMessage(
+                    "learner@example.test", "https://codemastery.test/reset-password#token=abc", now))));
+            verify(mail, times(1)).send(any(MimeMessage.class));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"first@example.test,second@example.test", "learner@example.test\r\nBcc: other@example.test",
+                "team:first@example.test,second@example.test;", "team:learner@example.test;", "undisclosed:;"})
+        void smtpAdapterRetainsTheSingleRecipientBoundary(String recipient) {
+            JavaMailSender mail = mock(JavaMailSender.class);
+            when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
+            SmtpPasswordResetEmailAdapter adapter = new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test");
+            assertThrows(org.springframework.mail.MailPreparationException.class, () -> adapter.send(
+                    new AuthEmailService.RegistrationEmail(recipient, "001234")));
+            verify(mail, never()).send(any(MimeMessage.class));
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {true, false})
+        void smtpCompositionFailureDoesNotSubmitOrReplayEitherPurpose(boolean registration) throws Exception {
+            JavaMailSender mail = mock(JavaMailSender.class);
+            when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
+            var adapter = new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test");
+            try (var resources = mockConstruction(org.springframework.core.io.ClassPathResource.class,
+                    (resource, context) -> when(resource.getInputStream()).thenThrow(new IOException("Synthetic asset failure")))) {
+                assertThrows(org.springframework.mail.MailPreparationException.class, () -> {
+                    if (registration) adapter.send(new AuthEmailService.RegistrationEmail("learner@example.test", "001234"));
+                    else adapter.send(new ResetEmailMessage("learner@example.test",
+                            "https://codemastery.test/reset-password#token=abc", now));
+                });
+                assertEquals(1, resources.constructed().size(), "composition never retries the asset read");
+            }
+            verify(mail, never()).send(any(MimeMessage.class));
         }
     }
 
@@ -1000,7 +1211,7 @@ class AuthServiceTest {
                     Base64.getEncoder().encodeToString(SubmissionServer.USER.getBytes(StandardCharsets.UTF_8)),
                     Base64.getEncoder().encodeToString(SubmissionServer.SECRET.getBytes(StandardCharsets.UTF_8)),
                     "https://codemastery.test/reset-password#token=abc", "token=abc", "learner@example.test",
-                    "auth@codemastery.test", "A password reset was requested", "Reset your CodeMastery password")) {
+                    "auth@codemastery.test", "We received a password reset request", "Reset your CodeMastery password")) {
                 assertFalse(output.contains(secret), "sensitive SMTP diagnostics were emitted");
             }
             String compact = output.replaceAll("\\s", "").toLowerCase(Locale.ROOT);
@@ -1340,7 +1551,7 @@ class AuthServiceTest {
         @Test
         void canonicalizesIdentityCreatesOnlyActiveLearnerAndUsesExactBcryptPolicy() {
             saveSubmittedAccount();
-            User result = service.register("  LEARNER@EXAMPLE.TEST\t", PASSWORD, "  Unit Learner  ");
+            User result = service.register("  LEARNER@EXAMPLE.TEST\t", PASSWORD, "  Unit Learner  ", CHALLENGE, CODE);
             assertNotNull(result.id());
             assertEquals("learner@example.test", result.email());
             assertEquals("Unit Learner", result.displayName());
@@ -1350,7 +1561,7 @@ class AuthServiceTest {
             assertNotEquals(PASSWORD, result.passwordHash());
             assertTrue(BCRYPT.matches(PASSWORD, result.passwordHash()));
             assertFalse(BCRYPT.matches(PASSWORD.strip(), result.passwordHash()));
-            verify(users).findByEmail("learner@example.test");
+            verify(users, never()).findByEmail(any());
             verify(users).save(result);
             verify(transactionManager).commit(any());
         }
@@ -1359,13 +1570,13 @@ class AuthServiceTest {
         void acceptsOneHundredSupplementaryDisplayNameCodePoints() {
             saveSubmittedAccount();
             String name = "\uD83D\uDE00".repeat(100);
-            assertEquals(name, service.register("learner@example.test", PASSWORD, name).displayName());
+            assertEquals(name, service.register("learner@example.test", PASSWORD, name, CHALLENGE, CODE).displayName());
         }
 
         @Test
         void preservesAValidSpaceOnlyPassword() {
             saveSubmittedAccount();
-            User result = service.register("learner@example.test", " ".repeat(15), "Unit Learner");
+            User result = service.register("learner@example.test", " ".repeat(15), "Unit Learner", CHALLENGE, CODE);
             assertTrue(BCRYPT.matches(" ".repeat(15), result.passwordHash()));
         }
 
@@ -1374,7 +1585,7 @@ class AuthServiceTest {
             allowTransaction();
             User stored = account(Role.LEARNER, AccountStatus.ACTIVE);
             when(users.save(any())).thenReturn(stored);
-            assertSame(stored, service.register("learner@example.test", PASSWORD, "Unit Learner"));
+            assertSame(stored, service.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE));
         }
 
         @ParameterizedTest
@@ -1382,7 +1593,7 @@ class AuthServiceTest {
         @ValueSource(strings = {"", "learner", "name @example.test", "é@example.test", "K@example.test"})
         void rejectsInvalidOrNonAsciiEmailBeforePersistence(String email) {
             BusinessRuleException error = assertThrows(BusinessRuleException.class,
-                    () -> service.register(email, PASSWORD, "Unit Learner"));
+                    () -> service.register(email, PASSWORD, "Unit Learner", CHALLENGE, CODE));
             assertEquals(HttpStatus.BAD_REQUEST, error.getStatus());
             verifyNoInteractions(users, transactionManager);
         }
@@ -1392,14 +1603,14 @@ class AuthServiceTest {
         @ValueSource(strings = {"", "   ", "Unit\tLearner", "Unit\u0000Learner", "Unit\uD800", "Unit\uDC00"})
         void rejectsMissingBlankOrControlCharacterDisplayNames(String name) {
             assertEquals(HttpStatus.BAD_REQUEST, assertThrows(BusinessRuleException.class,
-                    () -> service.register("learner@example.test", PASSWORD, name)).getStatus());
+                    () -> service.register("learner@example.test", PASSWORD, name, CHALLENGE, CODE)).getStatus());
             verifyNoInteractions(users, transactionManager);
         }
 
         @Test
         void rejectsOneHundredAndOneDisplayNameCodePoints() {
             assertThrows(BusinessRuleException.class,
-                    () -> service.register("learner@example.test", PASSWORD, "\uD83D\uDE00".repeat(101)));
+                    () -> service.register("learner@example.test", PASSWORD, "\uD83D\uDE00".repeat(101), CHALLENGE, CODE));
             verifyNoInteractions(users, transactionManager);
         }
 
@@ -1413,17 +1624,16 @@ class AuthServiceTest {
         @MethodSource("invalidPasswords")
         void rejectsInvalidPasswordsBeforePersistence(String password) {
             assertEquals(HttpStatus.BAD_REQUEST, assertThrows(BusinessRuleException.class,
-                    () -> service.register("learner@example.test", password, "Unit Learner")).getStatus());
+                    () -> service.register("learner@example.test", password, "Unit Learner", CHALLENGE, CODE)).getStatus());
             verifyNoInteractions(users, transactionManager);
         }
 
         @Test
-        void rejectsAnAlreadyRegisteredCanonicalEmail() {
-            when(users.findByEmail("learner@example.test")).thenReturn(Optional.of(account(Role.LEARNER, AccountStatus.ACTIVE)));
-            assertEquals(HttpStatus.CONFLICT, assertThrows(BusinessRuleException.class,
-                    () -> service.register("LEARNER@EXAMPLE.TEST", PASSWORD, "Unit Learner")).getStatus());
-            verify(users, never()).save(any());
-            verifyNoInteractions(transactionManager);
+        void registrationDoesNotProbeAccountExistenceBeforeProof() {
+            saveSubmittedAccount();
+            service.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE);
+            verify(users, never()).findByEmail(any());
+            verify(users).save(any());
         }
 
         @Test
@@ -1431,7 +1641,7 @@ class AuthServiceTest {
             allowTransaction();
             when(users.save(any())).thenThrow(constraintFailure("uq_users_email", "23505"));
             assertEquals(HttpStatus.CONFLICT, assertThrows(BusinessRuleException.class,
-                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner")).getStatus());
+                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE)).getStatus());
             verify(transactionManager).rollback(any());
         }
 
@@ -1440,7 +1650,7 @@ class AuthServiceTest {
             saveSubmittedAccount();
             doThrow(constraintFailure("uq_users_email", "23505")).when(transactionManager).commit(any());
             assertEquals(HttpStatus.CONFLICT, assertThrows(BusinessRuleException.class,
-                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner")).getStatus());
+                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE)).getStatus());
         }
 
         static Stream<Arguments> unrelatedConstraints() {
@@ -1455,7 +1665,7 @@ class AuthServiceTest {
             RuntimeException failure = constraintFailure(name, state);
             when(users.save(any())).thenThrow(failure);
             assertSame(failure, assertThrows(DataIntegrityViolationException.class,
-                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner")));
+                    () -> service.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE)));
         }
     }
 
@@ -1800,18 +2010,18 @@ class AuthServiceTest {
             resets = mock(PasswordResetService.class);
             mvc = MockMvcBuilders.standaloneSetup(new AuthController(application, mock(JwtTokenProvider.class),
                             resets, mock(RefreshSessionService.class),
-                            new RefreshCookieSecurity(new AppConfig.CorsSettings(List.of("http://localhost:5173")))))
+                            new RefreshCookieSecurity(new AppConfig.CorsSettings(List.of("http://localhost:5173"))), mock(AuthEmailService.class)))
                     .setControllerAdvice(new GlobalExceptionHandler(), new AuthController.RegistrationCacheAdvice())
                     .setValidator(new SpringValidatorAdapter(validator)).build();
         }
 
         private String registrationJson(String email, String password, String name) {
-            return JSON.writeValueAsString(Map.of("email", email, "password", password, "displayName", name));
+            return JSON.writeValueAsString(Map.of("email", email, "password", password, "displayName", name, "challenge", CHALLENGE, "code", CODE));
         }
 
         @Test
         void registrationBindingReturnsOnlyTheApprovedPublicShapeAndDoesNotIssueAToken() throws Exception {
-            when(application.register("learner@example.test", PASSWORD, "Unit Learner"))
+            when(application.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE))
                     .thenReturn(account(Role.LEARNER, AccountStatus.ACTIVE));
             mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                             .content(registrationJson(" LEARNER@EXAMPLE.TEST ", PASSWORD, " Unit Learner ")))
@@ -2001,7 +2211,7 @@ class AuthServiceTest {
 
         @Test
         void conflictUsesSharedSafe409AndNoStore() throws Exception {
-            when(application.register("learner@example.test", PASSWORD, "Unit Learner"))
+            when(application.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE))
                     .thenThrow(new BusinessRuleException(HttpStatus.CONFLICT, "Synthetic confidential SQL details"));
             mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                             .content(registrationJson("learner@example.test", PASSWORD, "Unit Learner")))
@@ -2012,7 +2222,7 @@ class AuthServiceTest {
 
         @Test
         void unexpectedFailureDoesNotDiscloseThePasswordOrPersistenceDetails() throws Exception {
-            when(application.register("learner@example.test", PASSWORD, "Unit Learner"))
+            when(application.register("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE))
                     .thenThrow(new DataAccessResourceFailureException("Synthetic confidential storage error"));
             mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                             .content(registrationJson("learner@example.test", PASSWORD, "Unit Learner")))
@@ -2028,7 +2238,7 @@ class AuthServiceTest {
             assertEquals("short", input.password());
             assertTrue(validator.validate(input).isEmpty());
             assertFalse(input.toString().contains("short"));
-            assertFalse(new AuthRequests.RegisterRequest("learner@example.test", PASSWORD, "Unit Learner")
+            assertFalse(new AuthRequests.RegisterRequest("learner@example.test", PASSWORD, "Unit Learner", CHALLENGE, CODE)
                     .toString().contains(PASSWORD));
         }
 

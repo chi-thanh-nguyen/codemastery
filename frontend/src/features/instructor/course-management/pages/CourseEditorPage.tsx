@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Skeleton, TextField, Typography } from '@mui/material';
-import { generatePath, Outlet, useLocation, useNavigate, useParams } from 'react-router';
-import { ROUTE_PATHS } from '../../../../routes/routePaths';
+import { generatePath, Link, matchRoutes, Outlet, useLocation, useNavigate, useParams } from 'react-router';
+import { ROUTE_PATHS, WORKSPACE_ROUTES } from '../../../../routes/routePaths';
 import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../../shared/components/PageHeader';
-import { SegmentedControl } from '../../../../shared/components/ViewRail';
+import { RouteNavigation, SegmentedControl } from '../../../../shared/components/ViewRail';
 import { CircleAction, Tile } from '../../../../shared/components/Tile';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
 import { EmptyView, ErrorView } from '../../../../shared/components/StatusViews';
@@ -120,11 +120,12 @@ export function CourseRefreshAlert({ course }: { course: { data: OwnedCourse | n
 }
 
 function activeTabFrom(pathname: string): DeliveredCourseTab {
-    if (/\/learners\/?$/i.test(pathname)) return 'learners';
-    if (/\/qa\/?$/i.test(pathname)) return 'qa';
-    if (pathname.endsWith('/skills')) return 'skills';
-    if (pathname.endsWith('/assessments')) return 'assessments';
-    if (pathname.endsWith('/settings')) return 'settings';
+    const routeId = matchRoutes(WORKSPACE_ROUTES, pathname)?.at(-1)?.route.id;
+    if (routeId === 'course-learners') return 'learners';
+    if (routeId === 'course-qa') return 'qa';
+    if (routeId === 'course-skills') return 'skills';
+    if (routeId === 'course-assessments') return 'assessments';
+    if (routeId === 'course-settings') return 'settings';
     return 'content';
 }
 
@@ -232,11 +233,10 @@ export function CourseEditorFrame() {
         {alert && <Alert severity="warning" sx={{ mb: 2.5 }}>{alert}</Alert>}
         <CourseRefreshAlert course={course} />
         <Box sx={{ mb: 4 }}>
-            <SegmentedControl
+            <RouteNavigation
                 label="Course editor sections"
                 value={tab}
                 onChange={(next) => go(tabPath(courseId, next))}
-                controls={regionId}
                 options={[
                     { value: 'content', label: 'Content' },
                     { value: 'skills', label: 'Skills' },
@@ -244,7 +244,7 @@ export function CourseEditorFrame() {
                     { value: 'learners', label: 'Learners' },
                     { value: 'qa', label: 'Q&A' },
                     { value: 'settings', label: 'Settings' },
-                ]} />
+                ].map(option => ({ ...option, value: option.value as CourseEditorTab, href: tabPath(courseId, option.value as CourseEditorTab) }))} />
         </Box>
         <Box role="region" id={regionId} aria-label={tab === 'qa' ? 'Q&A section' : `${tab[0].toUpperCase()}${tab.slice(1)} section`}>
             <Outlet />
@@ -410,7 +410,8 @@ export function CourseContentTab() {
                                 </Box>
                                 <PublicationPill publication={lesson.publicationStatus} />
                                 <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center', flexWrap: 'wrap' }}>
-                                    <Button size="small" variant="outlined" disabled={locked} onClick={() => navigate(`/teach/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lesson.id)}`)}>Edit</Button>
+                                    {locked ? <Button size="small" variant="outlined" disabled>Edit</Button>
+                                        : <Button size="small" variant="outlined" component={Link} to={`/teach/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lesson.id)}`}>Edit</Button>}
                                     <CircleAction label={`Move ${lesson.title} up`} icon="move-up" variant="plain"
                                         disabled={locked || index === 0} onClick={() => void moveLesson(chapter.id, lesson.id, -1)} />
                                     <CircleAction label={`Move ${lesson.title} down`} icon="move-down" variant="plain"
@@ -591,18 +592,20 @@ export interface CourseEditorPageProps extends Omit<ChapterListProps, never> {
     onSaveSettings: (settings: { title: string; description: string; prerequisiteDescription: string }) => void;
     /** Tabs owned by other Instructor features are composed by the caller. */
     tabContent?: Partial<Record<Exclude<CourseEditorTab, 'content' | 'settings'>, ReactNode>>;
+    sectionHref?: (tab: CourseEditorTab) => string;
     back?: Crumb;
     status?: ReactNode;
 }
 
 /** S18 Course editor preview component. */
-export function CourseEditorPage({ course, tab, onTabChange, onPublicationChange, onSaveSettings, tabContent = {}, back, status, ...chapterProps }: CourseEditorPageProps) {
+export function CourseEditorPage({ course, tab, onTabChange, onPublicationChange, onSaveSettings, tabContent = {}, sectionHref, back, status, ...chapterProps }: CourseEditorPageProps) {
     const regionId = `${useId()}-section`;
+    const sections: { value: CourseEditorTab; label: string }[] = [{ value: 'content', label: 'Content' }, { value: 'skills', label: 'Skills' }, { value: 'assessments', label: 'Assessments' }, { value: 'learners', label: 'Learners' }, { value: 'qa', label: 'Q&A' }, { value: 'settings', label: 'Settings' }];
     return <Page>
         <PageHeader title={course.title} back={back} actions={<PublishToggle publication={course.publication} itemLabel="course" onChange={onPublicationChange} />} />
         {status}
-        <Box sx={{ mb: 4 }}><SegmentedControl label="Course editor sections" value={tab} onChange={onTabChange} controls={regionId}
-            options={[{ value: 'content', label: 'Content' }, { value: 'skills', label: 'Skills' }, { value: 'assessments', label: 'Assessments' }, { value: 'learners', label: 'Learners' }, { value: 'qa', label: 'Q&A' }, { value: 'settings', label: 'Settings' }]} /></Box>
+        <Box sx={{ mb: 4 }}>{sectionHref ? <RouteNavigation label="Course editor sections" value={tab} onChange={onTabChange} options={sections.map(option => ({ ...option, href: sectionHref(option.value) }))} />
+            : <SegmentedControl label="Course editor sections" value={tab} onChange={onTabChange} controls={regionId} options={sections} />}</Box>
         <Box role="region" id={regionId} aria-label={`${tab === 'qa' ? 'Q&A' : tab[0].toUpperCase() + tab.slice(1)} section`}>
             {tab === 'content' && <ChapterList {...chapterProps} />}
             {tab === 'settings' && <PreviewCourseSettings course={course} onSave={onSaveSettings} />}

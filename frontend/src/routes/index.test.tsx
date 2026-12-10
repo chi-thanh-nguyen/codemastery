@@ -4,9 +4,10 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import type { ReactNode } from 'react';
 import { BrowserRouter, matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { currentSection, isDestinationLive, notificationsAvailable, returnPlace, roleNavigation, roleStartPath, ROUTE_PATHS, WORKSPACE_ROUTES } from './routePaths';
-import { NavigationHistoryProvider, useEntryState, useReturnTo } from '../shared/hooks/useNavigationHistory';
-import { PageHeader } from '../shared/components/PageHeader';
+import { currentSection, isDestinationLive, notificationsAvailable, returnPlace, roleNavigation, roleStartPath, ROUTE_PATHS, searchTags, WORKSPACE_ROUTES } from './routePaths';
+import * as searchMetadata from './routePaths';
+import { NavigationHistoryProvider, useEntryScroll, useEntryState, useReturnTo } from '../shared/hooks/useNavigationHistory';
+import { PageHeader, PageSearchMetadata } from '../shared/components/PageHeader';
 import { AssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
 import { MarkdownRenderer } from '../shared/components/MarkdownRenderer';
 import type { Crumb } from '../shared/components/PageHeader';
@@ -31,7 +32,7 @@ const id = '00000000-0000-4000-8000-000000000001';
 const encode = (value: unknown) => btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 function loginResponse(name = 'Person A', role = 'Learner') {
     const iat = Math.floor(Date.now() / 1000);
-    return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, iss: 'codemastery', aud: 'codemastery-api', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id, displayName: name, role } };
+    return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, iss: 'codemastery', aud: 'codemastery-api', sid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id, displayName: name, role } };
 }
 const course = { id, title: 'Course details', description: 'Programming foundations', instructorId: id, instructorDisplayName: 'Instructor Demo' };
 const page = { content: [course], page: 0, size: 20, totalElements: 1, totalPages: 1 };
@@ -58,8 +59,8 @@ beforeEach(() => {
     window.history.replaceState(null, '', '/'); localStorage.clear(); sessionStorage.clear(); host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); window.history.replaceState(null, '', '/'); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
-async function mount(path = '/') {
-    window.history.replaceState(null, '', path); await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
+async function mount(path = '/', preview?: ReactNode) {
+    window.history.replaceState(null, '', path); await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider><Probe /><AppRouter preview={preview} /></AuthProvider></BrowserRouter></ThemeProvider>));
 }
 async function go(path: string) { await act(async () => navigate(path)); }
 async function login(name = 'Person A', role = 'Learner') { fetcher.mockResolvedValueOnce(json(loginResponse(name, role))); await act(async () => { await auth.login({ email: 'learner@example.com', password: 'synthetic' }); }); }
@@ -164,7 +165,7 @@ describe('real declarative routing and Profile', () => {
     });
     it.each(['timer', 'pageshow'])('expiry via %s removes active Profile before redirect', async (mode) => {
         await mount('/courses'); await login(); await go('/profile');
-        if (mode === 'timer') await act(async () => vi.advanceTimersByTime(900000)); else { vi.setSystemTime(new Date(Date.now() + 900000)); await act(async () => window.dispatchEvent(new Event('pageshow'))); }
+        if (mode === 'timer') await act(async () => vi.advanceTimersByTime(900000)); else { vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 900000); await act(async () => window.dispatchEvent(new Event('pageshow'))); }
         expect(location.pathname).toBe('/login'); expect(host.querySelector('dl')).toBeNull(); expect(host.textContent).not.toContain('Person A'); await formLogin('Person B'); expect(location.pathname).toBe('/profile');
     });
     it('eligible current 401 removes Profile; public 401 does not remove it', async () => {
@@ -236,16 +237,20 @@ class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
 it('serves the public landing page at / with public navigation and no request', async () => {
     vi.stubGlobal('ResizeObserver', ResizeObserverStub); vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
     await mount('/');
-    for (let attempt = 0; attempt < 50 && !host.textContent?.includes('Illustration'); attempt++) await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    await act(async () => { await import('../features/mastery/components/ExampleMasteryMap'); });
     expect(host.querySelector('main h1')?.textContent).toBe('Learn programming at the pace of what you actually know.');
-    const nav = host.querySelector('nav[aria-label="Main navigation"]')!;
-    expect([...nav.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Catalogue', '/courses']]);
+    expect(host.querySelector('header nav')).toBeNull();
+    expect(host.querySelector('main a[href="/courses"]')?.textContent).toBe('Browse courses');
     expect(host.querySelector('header a[href="/login"]')?.textContent).toBe('Sign in');
     expect(host.querySelector('header a[href="/register"]')?.textContent).toBe('Create account');
     expect(host.querySelector('a[href="#main-content"]')?.textContent).toBe('Skip to main content');
-    expect(host.textContent).toContain('Illustration · not learner data');
+    expect(host.querySelector('h2')?.textContent).toBe('Mastery Map');
+    expect(host.textContent).not.toContain('Illustration · not learner data');
+    expect(host.textContent).not.toContain('Mastery follows submitted quiz evidence, not lesson completion.');
+    expect(host.textContent).not.toContain('Illustrative quiz journey');
+    expect(host.textContent).toContain('Conditionals');
     expect(fetcher).not.toHaveBeenCalled();
-    await click('Catalogue'); expect(location.pathname).toBe('/courses');
+    await click('Browse courses'); expect(location.pathname).toBe('/courses');
     expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/');
 });
 it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/admin']])('sends a signed-in %s from / to %s and points the logo there', async (role, start) => {
@@ -388,7 +393,7 @@ describe('FE34 theme preference across routes and the session', () => {
         expect(themeButton()?.getAttribute('aria-label')).toBe('Theme: Light');
         expect(fetcher).toHaveBeenCalledTimes(1);
     });
-    it('separates landing primary navigation from utilities while preserving DOM and tab order (D15-1)', async () => {
+    it('keeps landing utilities in DOM and tab order without duplicate Catalogue navigation (D21-4)', async () => {
         vi.stubGlobal('matchMedia', desktopMedia);
         vi.stubGlobal('ResizeObserver', class { observe() { /* test double */ } unobserve() { /* test double */ } disconnect() { /* test double */ } });
         fetcher.mockResolvedValueOnce(unauthorized());
@@ -396,7 +401,7 @@ describe('FE34 theme preference across routes and the session', () => {
         await act(async () => root.render(<App />));
         const header = host.querySelector('header')!;
         expect([...header.querySelectorAll('a, button')].map((node) => node.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : node.textContent))
-            .toEqual(['Catalogue', 'Theme', 'Sign in', 'Create account']);
+            .toEqual(['Theme', 'Sign in', 'Create account']);
     });
     it('keeps "Create account" out of the mobile drawer while the restore runs, with the drawer Theme control still there (F2)', async () => {
         vi.stubGlobal('ResizeObserver', class { observe() { /* test double */ } unobserve() { /* test double */ } disconnect() { /* test double */ } });
@@ -1498,7 +1503,7 @@ describe('FE09 live route composition',()=>{
     beforeEach(()=>{offered=false;enabled=true;mapEnabled=true;historyReads=0;});
     it('S7 reads guidance once through route composition and practice for its visible target, preserving native hrefs',async()=>{
         await mount('/courses');await login();install();await go(`/courses/${id}/learn`);
-        expect(host.textContent).toContain('Server guidance verbatim');expect(host.textContent).toContain('Server practice');
+        expect(host.textContent).toContain('Server guidance verbatim');await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Next entry"]')!.click());expect(host.textContent).toContain('Server practice');
         expect(host.querySelector('a[href$="/quizzes/'+quiz+'"]')?.textContent).toContain('Start practice');expect(host.querySelector('a[href$="/mastery"]')).not.toBeNull();
         const links=[...host.querySelectorAll<HTMLAnchorElement>('a')];const practice=links.find(a=>a.textContent?.includes('Start practice'))!;
         const before=location.pathname;let native=true;await act(async()=>{native=practice.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true}));});expect(native).toBe(true);expect(location.pathname).toBe(before);
@@ -2053,11 +2058,251 @@ describe('PR #345 navigation semantics: returns, history memory and restoration'
         await act(async () => navigate(-1)); expect(host.textContent).toBe('2');
         await act(async () => navigate(1)); expect(host.textContent).toBe('4');
     });
+    it('restores contextual offsets per history entry and clears them on session replacement', async () => {
+        function ScrollView() {
+            const ref = useEntryScroll('contextual-scroll', true);
+            return <div data-scroll ref={node => {
+                ref.current = node;
+                if (node) Object.defineProperties(node, { clientHeight: { configurable: true, value: 200 }, scrollHeight: { configurable: true, value: 1000 } });
+            }}><div>Contextual content</div></div>;
+        }
+        const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope={scope} describe={() => null}><Where /><ScrollView /></NavigationHistoryProvider></MemoryRouter>));
+        const scroller = () => host.querySelector<HTMLElement>('[data-scroll]')!;
+        const scroll = async (top: number) => act(async () => { scroller().scrollTop = top; scroller().dispatchEvent(new Event('scroll')); });
+        await render('s1'); await scroll(240);
+        await go(c); expect(scroller().scrollTop).toBe(0); await scroll(120);
+        await act(async () => navigate(-1)); expect(scroller().scrollTop).toBe(240);
+        await act(async () => navigate(1)); expect(scroller().scrollTop).toBe(120);
+        await render('s2'); expect(scroller().scrollTop).toBe(0);
+        await act(async () => navigate(-1)); expect(scroller().scrollTop).toBe(0);
+    });
+    it('cancels a pending contextual restore when its session ends before content grows', async () => {
+        const lifetime = new AbortController();
+        let height = 1000, resize = () => {};
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(private callback: () => void) {}
+            observe(element: Element) { if (element.hasAttribute('data-scroll')) resize = this.callback; }
+            disconnect() {}
+        });
+        function ScrollView() {
+            const ref = useEntryScroll('contextual-scroll', true);
+            return <div data-scroll ref={node => {
+                ref.current = node;
+                if (node) Object.defineProperties(node, { clientHeight: { configurable: true, value: 200 }, scrollHeight: { configurable: true, get: () => height } });
+            }}><div>Contextual content</div></div>;
+        }
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" sessionSignal={lifetime.signal} describe={() => null}><Where /><ScrollView /></NavigationHistoryProvider></MemoryRouter>));
+        const node = host.querySelector<HTMLElement>('[data-scroll]')!;
+        await act(async () => { node.scrollTop = 240; node.dispatchEvent(new Event('scroll')); });
+        await go(c); height = 200;
+        await act(async () => navigate(-1));
+        expect(node.scrollTop).toBe(0);
+        lifetime.abort(); height = 1000;
+        await act(async () => resize());
+        // Assert before navigation or remount can independently reset the DOM offset.
+        expect(node.scrollTop).toBe(0);
+    });
+    it('does not accept a stale session scroll event before its replacement renders', async () => {
+        const lifetime = new AbortController();
+        function ScrollView() {
+            const ref = useEntryScroll('contextual-scroll', true);
+            return <div data-scroll ref={ref}><div>Contextual content</div></div>;
+        }
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" sessionSignal={lifetime.signal} describe={() => null}><Where /><ScrollView /></NavigationHistoryProvider></MemoryRouter>));
+        const node = host.querySelector<HTMLElement>('[data-scroll]')!;
+        await act(async () => { node.scrollTop = 200; node.dispatchEvent(new Event('scroll')); lifetime.abort(); node.scrollTop = 600; node.dispatchEvent(new Event('scroll')); });
+        await go(c); await act(async () => navigate(-1));
+        expect(host.querySelector<HTMLElement>('[data-scroll]')!.scrollTop).toBe(0);
+    });
     it('drops a workflow return captured by a previous session', async () => {
         let workflow!: (href: string) => void;
         function Workflow() { workflow = useReturnTo(); return null; }
         const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={[`${c}/assessments`]}><NavigationHistoryProvider scope={scope} describe={() => null}><Where /><Workflow /></NavigationHistoryProvider></MemoryRouter>));
         await render('s1'); const old = workflow; await render('s2');
         await act(async () => old(`${c}/learn`)); expect(at.pathname).toBe(`${c}/assessments`);
+    });
+});
+
+
+describe('public search metadata lifecycle', () => {
+    const content = (selector: string) => document.head.querySelector(selector)?.getAttribute('content');
+    const canonical = () => document.head.querySelector('link[rel="canonical"]')?.getAttribute('href');
+    const websites = () => [...document.head.querySelectorAll('script[type="application/ld+json"]')].map(node => JSON.parse(node.textContent!));
+    const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'CodeMastery', url: 'https://codemastery.app/' };
+    beforeEach(() => {
+        const origin = document.createElement('meta'); origin.name = 'application-public-origin'; origin.content = 'https://codemastery.app'; document.head.append(origin);
+    });
+    afterEach(() => { document.head.querySelector('meta[name="application-public-origin"]')?.remove(); });
+    it('preserves JSON and prevents script breakout through the actual Vite HTML transform', async () => {
+        const { default: config } = await import('../../vite.config');
+        const entity = { ...website, name: '</ScRiPt><script id="breakout">window.injected=true</script><!-- & \u2028\u2029' };
+        vi.spyOn(searchMetadata, 'searchTags').mockReturnValue([
+            { tag: 'script', attrs: { type: 'application/ld+json' }, text: JSON.stringify(entity) },
+        ]);
+        const plugin = config.plugins?.flat().find(value => value && typeof value === 'object' && 'name' in value && value.name === 'codemastery-search');
+        if (!plugin || typeof plugin !== 'object' || !('transformIndexHtml' in plugin)) throw new Error('Missing search transform');
+        const transform = plugin.transformIndexHtml as (html: string) => string;
+        const html = transform('<html><head><!-- search metadata --><!-- /search metadata --></head><body></body></html>');
+        const parsed = new DOMParser().parseFromString(html, 'text/html');
+        const scripts = parsed.querySelectorAll('script');
+        expect(scripts).toHaveLength(1);
+        expect(scripts[0].type).toBe('application/ld+json');
+        expect(scripts[0].textContent).not.toContain('<');
+        expect(JSON.parse(scripts[0].textContent!)).toEqual(entity);
+        expect(parsed.querySelector('#breakout')).toBeNull();
+    });
+    it('retains one entity during StrictMode effect replay and clears it on unmount', async () => {
+        await act(async () => root.render(<StrictMode><PageSearchMetadata title="CodeMastery" path="/" indexable /></StrictMode>));
+        expect(websites()).toEqual([website]);
+        await act(async () => root.render(null));
+        expect(websites()).toEqual([]);
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+    });
+    it('derives the homepage identity from the release origin without page-specific data or aliases', () => {
+        const tags = searchTags({ title: '<script>untrusted page title</script>', description: 'Page description', path: '/', indexable: true }, 'https://ingress.codemastery.test');
+        const scripts = tags.filter(tag => tag.tag === 'script');
+        expect(scripts).toHaveLength(1);
+        expect(scripts[0].attrs).toEqual({ type: 'application/ld+json' });
+        expect(JSON.parse(scripts[0].text!)).toEqual({ ...website, url: 'https://ingress.codemastery.test/' });
+    });
+    it.each([
+        ['', '/', true], ['https://codemastery.app', '/', false], ['https://codemastery.app', '/', undefined],
+        ['https://codemastery.app', '/courses', true], ['https://codemastery.app', undefined, true],
+        ['https://codemastery.app', '/profile', false],
+    ] as const)('omits the entity for origin=%s path=%s indexable=%s', (origin, path, indexable) => {
+        expect(searchTags({ title: 'CodeMastery', path, indexable }, origin).filter(tag => tag.tag === 'script')).toEqual([]);
+    });
+    it.each(['/', '/?tracking=synthetic#intro'])('reconciles initial homepage JSON-LD on direct load and remount at %s', async (path) => {
+        const initial = document.createElement('script');
+        initial.type = 'application/ld+json'; initial.setAttribute('data-search-metadata', '');
+        initial.textContent = JSON.stringify(website); document.head.append(initial);
+        await mount(path);
+        expect(initial.isConnected).toBe(false);
+        expect(websites()).toEqual([website]);
+        expect(canonical()).toBe(website.url);
+        expect(content('meta[property="og:site_name"]')).toBe(website.name);
+        await act(async () => root.unmount());
+        expect(websites()).toEqual([]);
+        root = createRoot(host); await mount(path);
+        expect(websites()).toEqual([website]);
+    });
+    it('recreates one homepage entity through SPA navigation and real Back/Forward events', async () => {
+        vi.useRealTimers(); await mount('/');
+        expect(websites()).toEqual([website]);
+        await go('/courses'); expect(websites()).toEqual([]);
+        await go('/?tracking=synthetic#intro'); expect(websites()).toEqual([website]);
+        const travel = async (delta: number) => act(async () => {
+            const popped = new Promise<void>(done => window.addEventListener('popstate', () => done(), { once: true }));
+            navigate(delta); await popped;
+        });
+        await travel(-1); expect(window.location.pathname).toBe('/courses'); expect(websites()).toEqual([]);
+        await travel(1); expect(window.location.pathname).toBe('/'); expect(websites()).toEqual([website]);
+    });
+    it('replaces initial tags and clears public metadata across private, preview, invalid and signed-in routes', async () => {
+        document.head.insertAdjacentHTML('beforeend', '<title data-search-metadata>Initial title</title><meta data-search-metadata name="robots" content="index, follow">');
+        await mount('/courses?tracking=synthetic#section', <div>Design preview</div>);
+        expect(document.title).toBe('Course catalogue | CodeMastery');
+        expect(canonical()).toBe('https://codemastery.app/courses');
+        expect(content('meta[name="robots"]')).toBe('index, follow');
+        expect(content('meta[property="og:url"]')).toBe(canonical());
+        expect(document.head.querySelectorAll('title')).toHaveLength(1);
+        expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(1);
+        for (const path of ['/login', '/register', '/profile', '/preview', '/unknown-url', '/courses/x/unknown']) {
+            await go('/'); expect(websites()).toEqual([website]);
+            await go(path); expect(websites()).toEqual([]);
+            expect(content('meta[name="robots"]'), path).toBe('noindex, follow');
+            expect(canonical()).toBeUndefined();
+            expect(content('meta[property="og:title"]')).toBeUndefined();
+            expect(content('meta[name="description"]')).toBeUndefined();
+        }
+        await go('/courses'); await login('Private synthetic display name');
+        await go('/profile');
+        expect(websites()).toEqual([]);
+        expect(document.title).toBe('CodeMastery');
+        expect(document.head.textContent).not.toContain('Private synthetic display name');
+        await go('/courses');
+        expect(canonical()).toBe('https://codemastery.app/courses');
+        await go('/'); // Preserve the existing one-use profile return, then the role start page.
+        expect(window.location.pathname).toBe('/profile');
+        await go('/');
+        expect(window.location.pathname).toBe('/home');
+        expect(websites()).toEqual([]);
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+    });
+    it('uses only decoded published data and removes it on failed reads and private navigation', async () => {
+        await mount(`/courses/${id}?tracking=synthetic`);
+        expect(document.title).toBe('Course details | CodeMastery');
+        expect(canonical()).toBe(`https://codemastery.app/courses/${id}`);
+        expect(content('meta[name="description"]')).toBe(detail.description);
+        expect(content('meta[property="og:title"]')).toBe(document.title);
+        for (const status of [400, 403, 404, 500]) {
+            fetcher.mockResolvedValueOnce(json({ title: 'Unavailable', status }, status));
+            await go(`/courses/00000000-0000-4000-8000-00000000000${status === 400 ? 2 : status === 403 ? 3 : status === 404 ? 4 : 5}`);
+            expect(content('meta[name="robots"]')).toBe('noindex, follow');
+            expect(canonical()).toBeUndefined();
+            expect(content('meta[name="description"]')).toBeUndefined();
+        }
+        await go('/courses');
+        expect(canonical()).toBe('https://codemastery.app/courses');
+        await go('/login'); expect(canonical()).toBeUndefined();
+    });
+    it('cannot leak a late public course response into a private route', async () => {
+        let finish!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        await mount(`/courses/${id}`);
+        expect(canonical()).toBeUndefined();
+        expect(content('meta[name="description"]')).toBeUndefined();
+        await go('/login');
+        await act(async () => finish(json({ ...detail, title: 'Obsolete public title' })));
+        expect(document.title).toBe('CodeMastery');
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+        expect(document.head.textContent).not.toContain('Obsolete public title');
+    });
+    it.each(['network', 'unavailable', 'malformed'])('restores published metadata after a %s failure and a successful retry', async (failure) => {
+        if (failure === 'network') fetcher.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        else fetcher.mockResolvedValueOnce(failure === 'unavailable'
+            ? json({ title: 'Service unavailable', status: 503 }, 503)
+            : json({ ...detail, title: 'Undecoded course title', syllabus: 'invalid' }));
+        await mount(`/courses/${id}`);
+        expect(host.textContent).toContain("Couldn't load this course");
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+        expect(content('meta[name="description"]')).toBeUndefined();
+        expect(document.head.querySelectorAll('meta[property^="og:"]')).toHaveLength(0);
+        expect(document.head.textContent).not.toContain('Undecoded course title');
+        const heading = host.querySelector('h1');
+        await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Try again')!.click());
+        expect(host.querySelector('h1')).toBe(heading);
+        expect(content('meta[name="robots"]')).toBe('index, follow');
+        expect(canonical()).toBe(`https://codemastery.app/courses/${id}`);
+        expect(content('meta[name="description"]')).toBe(detail.description);
+        expect(content('meta[property="og:url"]')).toBe(canonical());
+        expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(1);
+        expect(document.head.querySelectorAll('link[rel="canonical"]')).toHaveLength(1);
+    });
+    it('keeps markup in decoded course metadata inert', async () => {
+        const title = '<script>window.injected=true</script> & "Course"';
+        const description = '<img src=x onerror=alert(1)> & "Description"';
+        fetcher.mockResolvedValueOnce(json({ ...detail, title, description }));
+        await mount(`/courses/${id}`);
+        expect(document.title).toBe(`${title} | CodeMastery`);
+        expect(content('meta[name="description"]')).toBe(description);
+        expect(content('meta[property="og:title"]')).toBe(document.title);
+        expect(content('meta[property="og:description"]')).toBe(description);
+        expect(document.head.querySelector('script, img')).toBeNull();
+        expect(document.head.querySelectorAll('title')).toHaveLength(1);
+    });
+    it('keeps ordinary local builds noindex and omits canonical/social URLs', async () => {
+        document.head.querySelector('meta[name="application-public-origin"]')?.remove();
+        await mount('/');
+        expect(websites()).toEqual([]);
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+        await go('/courses'); expect(websites()).toEqual([]);
+        await go(`/courses/${id}`);
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
     });
 });

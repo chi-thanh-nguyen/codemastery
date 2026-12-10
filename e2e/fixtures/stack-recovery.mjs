@@ -100,7 +100,8 @@ export const pinnedTo = (docker, endpoint) => (typeof docker.at === 'function' ?
 export async function admitDisposableTarget(record, target, docker = makeDocker(record.docker?.endpoint, 10_000)) {
     const require = (ok) => { if (!ok) throw new Error('Disposable target refused: live stack identity does not match'); };
     require(record.mode === 'disposable' && /^(unix|npipe):\/\//.test(record.docker?.endpoint ?? ''));
-    for (const url of [target.base, target.api]) require(/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(url));
+    require(/^https?:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(target.base));
+    require(/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(target.api));
     const daemon = docker(['info', '--format', '{{.ID}}']);
     require(daemon.ok && daemon.stdout.trim() === record.docker.daemonId);
     const intent = (kind, role) => {

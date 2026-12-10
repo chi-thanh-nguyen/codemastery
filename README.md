@@ -55,13 +55,13 @@ publication and deployment are separate states.
 
 | Area | Implemented | Remaining work or limitation |
 | --- | --- | --- |
-| Authentication | Registration, BCrypt passwords, locked-account rejection, memory-only access JWTs, rotating HttpOnly refresh cookies, logout and password recovery | Account administration; operational recovery-delivery binding. See [ADR014](docs/decisions/authentication.md). |
+| Authentication | Pre-account email verification, BCrypt passwords, locked-account rejection, memory-only access JWTs, rotating HttpOnly refresh cookies, logout and password recovery | Transactional email needs operator activation and real-provider verification; local/test mail uses an isolated TLS/AUTH sink. See [Auth decisions](docs/decisions/authentication.md). |
 | Course | Catalogue/membership, authoring and publication, protected materials, Course workspace and Lesson reader, progress/resume; Instructor content and skill/settings workflows | Broader product and seeded-profile acceptance remain separate from delivered routes. |
 | Assessment | Question-bank/quiz authoring, timed attempts with server-owned deadlines and expiry finalization, results/history, Learner placement-diagnostic entry, protected Assignment submissions and Instructor grading | Independent end-to-end acceptance; guidance/practice composition is implemented. |
 | Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads, Learner Mastery Map and Instructor insights UI | Comparative evaluation and operational-risk acceptance. |
 | Interaction and admin | Lesson Q&A/reporting, after-commit notifications, reminder scheduler, User administration, Course hiding, moderation, transactional audit and platform metrics reporting | Timely notification delivery and pool-capacity qualification. |
 | Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings/insights, notifications and Administrator Overview/Users/Course/report/audit routes; Light, Dark and System themes | Production adapters and Home composition are integrated; `/preview` keeps sample presentations. Independent acceptance remains separate. |
-| Data and storage | Flyway V001–V013, protected MinIO file delivery and Final-v1 synthetic Course/skill/question/learner-profile seeds | Seed loading requires an explicitly disposable target; [sample slides](sample-data/README.md#sample-materials) remain repository-only. |
+| Data and storage | Flyway V001–V014, protected MinIO file delivery and Final-v1 synthetic Course/skill/question/learner-profile seeds | Seed loading requires an explicitly disposable target; [sample slides](sample-data/README.md#sample-materials) remain repository-only. |
 
 [OpenAPI](docs/api/openapi.yaml) includes future operations as well as implemented
 ones. Confirm controllers, [security route rules](backend/src/main/java/com/codemastery/modules/auth/infrastructure/security/SecurityConfig.java)
@@ -208,7 +208,7 @@ all user-facing interface text must also be in English.
 The approved scope excludes code-execution sandboxes, AI chatbots, certificates,
 payments, video hosting, email/SMS/push notifications, real-time chat, native mobile
 apps, cross-course adaptation and plagiarism detection. Notifications are in-app
-only; configured password-recovery email is a separate authentication capability.
+only; configured recovery and pre-account verification email are separate Auth capabilities.
 
 Contributors are credited in the [contribution history](https://github.com/chi-thanh-nguyen/codemastery/graphs/contributors).
 The frontend visual reference and its non-reuse boundaries are credited in
@@ -223,6 +223,14 @@ adaptive engine is rule-based and uses no AI/ML service.
 
 <details>
 <summary>Development assistance and third-party tools</summary>
+
+For transactional Auth email, OpenAI Codex assisted bounded technical decisions,
+implementation, isolated verification and the implementation self-audit
+([PR #360](https://github.com/chi-thanh-nguyen/codemastery/pull/360)). Resend was
+selected and provisioned by the Leader; actual SMTP authentication and mailbox
+delivery require separate operator verification. Its
+[activation and privacy limits](docs/deployment.md#transactional-authentication-email-activation)
+apply; local tests use an isolated sink, without provider delivery.
 
 **OpenAI Codex** assisted with repository documentation and environment contracts;
 frontend bootstrap, backend integration-test/CI, container/Nginx, PostgreSQL/Flyway

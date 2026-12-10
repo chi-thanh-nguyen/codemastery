@@ -333,6 +333,78 @@ There is no lint script. Keep the manifest and npm lockfile synchronized.
 `node_modules/` and `dist/` are generated local state. Passing unit tests and a
 build does not prove real backend/browser integration.
 
+### Public search metadata and crawler artifacts
+
+The release image reuses its required `PUBLIC_ORIGIN` build argument for search
+URLs. No extra environment variable, dependency, backend API or data snapshot is
+introduced. Ordinary host/local builds have `noindex` HTML, a disallow-all
+`robots.txt` and an empty sitemap. Vite development also remains `noindex`.
+A build with `PUBLIC_ORIGIN` opts that origin into public discovery; do not expose
+such an image as a publicly accessible staging site without separate access control.
+
+Vite generates `robots.txt`, `sitemap.xml` and three public HTML shells. Nginx
+selects those shells from generated locations based on the existing route constants;
+the default SPA shell is `noindex`. Homepage and catalogue have initial titles,
+descriptions, canonical URLs and Open Graph metadata. Query strings, fragments,
+case and trailing-slash aliases resolve to the same canonical URL without changing
+navigation. Existing favicons, semantic landmarks and native links are retained.
+
+The indexable release homepage also provides one `WebSite` JSON-LD entity with
+`name: CodeMastery` and its canonical homepage URL derived from `PUBLIC_ORIGIN`.
+The same metadata generator owns initial HTML and SPA updates: the entity is
+recreated on homepage navigation and removed on other routes. No alternate brand,
+organization claim or extra sitemap entry is introduced; local/development stays
+`noindex` without the entity. After deployment, check both initial HTML and rendered
+DOM for one matching entity, validate with [Schema Markup Validator](https://validator.schema.org/),
+and compare indexed/live HTML in Search Console URL Inspection. The human property
+owner may request a recrawl after verification, then monitor dated observations.
+[Google Site Names](https://developers.google.com/search/docs/appearance/site-names)
+are selected automatically; valid markup and recrawl do not guarantee the displayed
+name. Rich Results Test does not support this feature.
+
+Release qualification reads the homepage entity expectation from the selected
+source revision's ingress test contract, not from the image response. Sources
+predating this feature must omit it; sources declaring it must provide exactly one
+valid entity. Current tooling still enforces the same ingress security and upload
+binding checks for both, so this does not waive historical-source admission gates.
+
+Published course details are eligible for indexing using only the existing decoded
+public response. Their initial shell permits JavaScript rendering and has no
+course-specific canonical or description until that response arrives. Loading clears
+previous course metadata; any failed read adds `noindex` and removes canonical and
+social metadata. This includes transient network/server failures, not just missing
+courses; a successful retry restores public metadata. Temporary failures can therefore
+affect indexing until a successful recrawl. Authenticated workspaces,
+authentication/recovery pages, preview, unknown routes and protected course
+descendants start and remain `noindex`.
+Robots allows release crawling, including public APIs and rendering assets, so
+crawlers can observe these directives. Release API responses additionally carry
+`X-Robots-Tag: noindex`, including failures. Backend access control remains authoritative.
+
+The sitemap contains only `/` and `/courses`, with no invented modification dates.
+Course IDs are absent because the image has no live publication inventory; no
+build-time credentials or synchronization job are added. Published course tiles
+remain crawlable links. Catalogue pagination/filtering is entry-local state, so
+courses beyond the first page have no separately crawlable listing URL. Dynamic
+sitemap coverage and true document-level 404s for database-dependent resources
+remain future work requiring an appropriate contract/operational decision. Existing
+SPA document responses stay HTTP 200; failed course reads use Google's documented
+JavaScript `noindex` mitigation for soft 404s. Page content still requires JavaScript;
+this change does not add server rendering, rich-result claims or indexing guarantees.
+
+After an authorized deployment, verify `/robots.txt` (200, text), `/sitemap.xml`
+(200, XML; exactly the two intended HTTPS URLs), public initial/rendered metadata,
+a published course, a hidden/missing course, private/preview routes and static-file
+404s at the deployed origin. Submit `/sitemap.xml` in the verified Search Console
+property; inspect homepage, catalogue and a published course using live/rendered
+URL inspection. Monitor indexing/exclusion reports after recrawling. DNS ownership
+verification and an indexing request do not establish actual Google indexing.
+
+References: [Google JavaScript SEO](https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics),
+[robots guidance](https://developers.google.com/search/docs/crawling-indexing/robots/intro),
+[sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap)
+and [canonical URLs](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls).
+
 ### Current frontend loading behavior
 
 `VITE_API_BASE_URL` is public build-time configuration. The shared HTTP client
@@ -448,7 +520,8 @@ allowlist. A variable in the root file is not automatically a container input.
 | MinIO administration | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`; server/initializer only |
 | Application storage | `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PATH_STYLE_ACCESS`; SH05 adapter |
 | Security | `JWT_SECRET`, `JWT_EXPIRATION`, `CORS_ALLOWED_ORIGINS`; JWT and CORS/cookie-operation checks |
-| Optional password recovery | `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `PASSWORD_RESET_EMAIL_FROM`, `PASSWORD_RESET_FRONTEND_ORIGIN`, `PASSWORD_RESET_TOKEN_TTL`; host backend AU07 activation |
+| Auth email transport/recovery | `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `PASSWORD_RESET_EMAIL_FROM`, `PASSWORD_RESET_FRONTEND_ORIGIN`, `PASSWORD_RESET_TOKEN_TTL`; backend, local Compose and guarded VM bindings |
+| Registration proof and email budgets | `REGISTRATION_EMAIL_ENABLED`, `REGISTRATION_OTP_SECRET`, `AUTH_EMAIL_DAILY_LIMIT`, `AUTH_EMAIL_MONTHLY_LIMIT`, `AUTH_EMAIL_RECOVERY_DAILY_RESERVE`, `AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE`; fail-closed registration and shared durable admission |
 | Quiz expiry | `APP_QUIZ_AUTO_SUBMIT_ENABLED`, `APP_QUIZ_AUTO_SUBMIT_DELAY_MS`, `APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE`; mandatory feature configuration |
 | Runtime/logging | `SERVER_PORT`, `MAX_UPLOAD_SIZE`, `LOG_LEVEL_ROOT`, `LOG_LEVEL_APP`, `SCHEDULING_ENABLED`; checked-in application bindings |
 | Deadline reminders | `APP_DEADLINE_REMINDER_ENABLED`, `APP_DEADLINE_REMINDER_DELAY_MS`, `APP_DEADLINE_REMINDER_LEAD_MINUTES`, `APP_DEADLINE_REMINDER_BATCH_SIZE`; mandatory feature inputs |
@@ -543,13 +616,21 @@ fixture-dependent cases. [Testing](testing.md#browser-harness-and-e2e-suite) own
 commands, isolation and acceptance limits; revision-specific evidence stays in
 [PR #266](https://github.com/chi-thanh-nguyen/codemastery/pull/266).
 
-### Optional password recovery
+### Transactional authentication email
 
 AU07 activates delivery only with valid SMTP host/user/password, a bare sender
 address, a trusted lowercase HTTPS frontend origin and TTL exactly `PT30M`.
 Missing/placeholder/invalid inputs leave recovery inactive without stopping the
 rest of the backend. Requests still return the generic 202 and prove no delivery.
-Local Compose and the VM override do not forward these inputs.
+Local Compose now forwards these inputs; VM preflight also checks the selected
+Resend binding and authoritative values. Registration always requires OTP proof.
+`REGISTRATION_EMAIL_ENABLED=false` (default), an invalid/missing independent
+`REGISTRATION_OTP_SECRET`, or inactive transport makes registration unavailable
+with safe 503 while login continues. No test/development flag bypasses proof.
+Malformed shared email budgets disable both sending purposes without stopping
+login; guarded VM preflight rejects that configuration.
+E2E and expanded sample-data tooling obtain actual codes from a lifecycle-owned
+authenticated TLS SMTP sink; never route synthetic addresses to Resend.
 
 SMTP uses authenticated port 587 with mandatory verified STARTTLS, fixed LOGIN/PLAIN
 mechanisms and no SASL; no AUTH offer means no message. Wire/auth diagnostics are
@@ -560,7 +641,10 @@ fragment, never request Host/Forwarded. Frontend capture/erasure, no third-party
 resources/Referer and no token persistence follow ADR006. Confirmation returns no
 JWT; subsequent session invalidation follows ADR014's supersession of the earlier
 copied-token reset limitation. Real SMTP delivery, abuse/security qualification
-and production bindings remain separate evidence/authority gates.
+and operational activation remain separate evidence/authority gates. Shared quota
+and the pre-account lifecycle are owned by [authentication decisions](decisions/authentication.md#transactional-authentication-email--7-december-2026).
+[Deployment](deployment.md#transactional-authentication-email-activation) owns
+Resend inputs, safe injection, usage reconciliation and privacy limits.
 
 ### Required deadline-reminder inputs
 

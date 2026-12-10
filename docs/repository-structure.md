@@ -115,7 +115,8 @@ codemastery/
 │       │   │               │       │   ├── RestSecurityErrorHandler.java
 │       │   │               │       │   └── SecurityConfig.java
 │       │   │               │       └── email/
-│       │   │               │           └── SmtpPasswordResetEmailAdapter.java
+│       │   │               │           ├── SmtpPasswordResetEmailAdapter.java
+│       │   │               │           └── AuthEmailTemplate.java
 │       │   │               ├── course/
 │       │   │               │   ├── api/
 │       │   │               │   │   ├── controller/
@@ -409,6 +410,8 @@ codemastery/
 │       │   └── resources/
 │       │       ├── application.yml
 │       │       ├── logback-spring.xml
+│       │       ├── email/
+│       │       │   └── codemastery-brand.png
 │       │       └── db/
 │       │           └── migration/
 │       │               ├── V001__create_auth_schema.sql
@@ -764,6 +767,8 @@ codemastery/
 │           │   ├── StatusViews.tsx
 │           │   ├── Tile.tsx
 │           │   ├── ViewRail.tsx
+│           │   ├── course-logo-c.svg
+│           │   ├── course-logo-cpp.svg
 │           │   ├── course-logo-python.svg
 │           │   ├── course-logo-typescript.svg
 │           │   ├── presentation.browser.cjs
@@ -1440,6 +1445,17 @@ unchanged; this is an explicit addition, not a reinterpretation of its original
 inventory. No other directory, module or file and no execution of V007 against a
 shared or production database are approved.
 
+The Leader's “Premium Transactional Auth Email Design” task of 8 December 2026
+additionally authorizes `AuthEmailTemplate.java` in the same Auth-owned email
+package, solely for the two fixed presentations and their shared frame
+([format amendment](decisions/authentication.md#transactional-email-presentation--8-december-2026)).
+No template framework, resource pipeline, dependency or module boundary is added.
+The same-day critical-refinement follow-up additionally authorizes the single
+packaged `backend/src/main/resources/email/codemastery-brand.png`: the unchanged
+canonical SVG and approved Poppins wordmark, rasterized for inline CID delivery.
+Source/font hashes and rendering proportions are embedded in the PNG metadata;
+the canonical artwork, fonts and their licence remain in their original locations.
+
 <a id="adr014-hybrid-authentication-file-additions--16-november-2026"></a>
 
 ### ADR014 hybrid-authentication file additions — 16 November 2026
@@ -1996,3 +2012,68 @@ restoration ([CT16-NAVIGATION r1](decisions/frontend.md#pr-345-navigation--ct16-
 Its tests extend the existing `routes/index.test.tsx`, `presentation.test.tsx` and
 `presentation.browser.cjs`. No directory, dependency, module or immutable reference
 changes.
+
+
+## PR #344 presentation additions — 6 December 2026
+
+The Leader's explicit PR #344 delegation authorizes these necessary supporting
+files within existing directories:
+
+- `frontend/src/features/auth/components/PasswordField.tsx`: shared native-compatible
+  password geometry and visibility control.
+- `frontend/src/shared/components/codeHighlight.tsx`: local syntax job owner and safe AST adapter.
+- `frontend/src/shared/components/codeHighlight.worker.ts`: same-origin grammar worker,
+  added under the Leader's PR #344 independent-review/remediation delegation to
+  keep adversarial tokenization off the UI thread.
+- `frontend/public/code-highlighting-NOTICES.txt`: distributed highlighting dependency licenses.
+- `frontend/src/shared/components/refinements.test.tsx`: focused component/security regressions.
+- `frontend/src/shared/components/refinements.browser.cjs`: focused responsive,
+  theme and production-consumer checks, selected through the existing browser harness.
+
+[CT37 Markdown r2 and CT16 Guidance r1](decisions/frontend.md#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2)
+record the bounded contract/dependency choices. Existing architecture, directories,
+feature ownership and immutable reference artifacts are unchanged.
+
+## PR #360 transactional Auth email additions — 7 December 2026
+
+The Leader's explicit PR #360 instruction authorizes the bounded additions in
+[AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026):
+
+- Auth `application/service/AuthEmailService.java`,
+  `domain/repository/AuthEmailRepository.java` and
+  `infrastructure/persistence/repository/JdbcAuthEmailRepository.java` own
+  pre-account verification and durable email admission in the existing module.
+- Flyway `V014__create_auth_email_state.sql` adds that technical state.
+- Backend tests: `integration/AuthEmailIntegrationTest.java`,
+  `integration/RegistrationMailbox.java` and `modules/auth/AuthEmailSettingsTest.java`.
+- E2E: `fixtures/mailbox.ts` and `tests/auth-email.spec.ts` exercise actual proofs.
+- Test-only `infrastructure/testing/auth-email/` contains `Dockerfile`, `sink.py`,
+  `fixture.sh`, `proof.py` and `capacity.py`, shared by disposable infrastructure,
+  E2E and sample-data lifecycles. It is not a deployed email service.
+
+All production additions remain in existing modules/layers; no dependency,
+architecture-level directory, CODEOWNERS rule or immutable reference changes.
+
+## PR #359 registration presentation addition — 9 December 2026
+
+The Leader’s explicit F01–F15 implementation/structural delegation authorizes
+`frontend/src/features/auth/components/VerificationCodeField.tsx`: the Auth-owned
+six-position presentation of one native verification input. It consumes existing
+form/theme roles and introduces no dependency, shared authentication owner or
+architecture-level directory. Supporting regressions extend the existing Auth,
+Guidance, notification and browser harness files.
+
+### PR #359 supplementary Course Mark assets — 9 December 2026
+
+The Leader's explicit F16–F26 implementation/shared-component delegation
+authorizes two assets alongside the existing CourseMark registry:
+
+- `frontend/src/shared/components/course-logo-c.svg`: MIT-licensed Devicon
+  community C artwork, with the full upstream notice in the file.
+- `frontend/src/shared/components/course-logo-cpp.svg`: unchanged Standard C++
+  Foundation artwork under its educational-use terms.
+
+[DESIGN D25-5](../DESIGN.md#design-decisions-of-r25-9-december-2026) and the
+registry own provenance, conservative resolution and optical sizing. No module,
+dependency, API metadata or parallel structure is added; immutable originals
+and other placement decisions remain unchanged.

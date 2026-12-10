@@ -26,6 +26,7 @@ import base64
 import datetime
 import fcntl
 import hashlib
+import io
 import json
 import os
 import re
@@ -1562,18 +1563,217 @@ def inspect_minio_tar(path, component, key, passphrase, cert):
 
 # --------------------------------------------------------------------------- CLI (workstation)
 
+def release_command(argv, what):
+    try:
+        result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError:
+        refuse("%s could not start" % what)
+    if result.returncode != 0:
+        refuse("%s failed (exit %d)" % (what, result.returncode))
+    return result.stdout
+
+
+def cache_archive_member(member):
+    """Reconstruct an OCI archive header from its closed namespace, without PAX paths."""
+    directories = {"blobs": "blobs", "blobs/sha256": "blobs/sha256"}
+    metadata = {"index.json": "index.json", "manifest.json": "manifest.json", "oci-layout": "oci-layout"}
+    if member.isdir() and member.name in directories:
+        name = directories[member.name]
+    elif member.isfile() and member.name in metadata:
+        name = metadata[member.name]
+    elif member.isfile():
+        match = re.fullmatch(r"blobs/sha256/([0-9a-f]{64})", member.name)
+        if not match:
+            refuse("image archive contains a path outside the OCI namespace")
+        name = "blobs/sha256/" + match.group(1)
+    else:
+        refuse("image archive contains a link, special file or unexpected directory")
+    header = tarfile.TarInfo(name)
+    header.type = tarfile.DIRTYPE if member.isdir() else tarfile.REGTYPE
+    header.mode = 0o755 if member.isdir() else 0o644
+    header.size = 0 if member.isdir() else member.size
+    return header
+
+
+def require_recovery_images(docker, images):
+    """Read-only exact-ID availability check; never substitute a store's other ID."""
+    for service, image in images.items():
+        _require(isinstance(image, str) and DIGEST.fullmatch(image),
+                 "%s has no exact recovery image ID" % service)
+        actual = docker.run("image", "inspect", "--format", "{{.Id}}", image, ok_fail=True)
+        _require(actual == image, "%s captured image is unavailable by exact ID; use a compatible Docker image store "
+                 "before Prepare" % service)
+    return images
+
+
+def cmd_check_images(args):
+    # The input is the operator's saved, pinned-SSH Plan response, not a restore
+    # receipt. Check current writers as well as candidate images before any hold.
+    plan = load_json(args.plan, "VM plan")
+    images = {service: (plan.get("containers", {}).get(service) or {}).get("image")
+              for service in ("postgres", "minio", "minio-init")}
+    require_recovery_images(Docker(), images)
+    print(json.dumps({"result": "AVAILABLE", "images": images}, indent=2, sort_keys=True))
+    return 0
+
+
+def cache_release_images(package, tooling, source, version, docker=None, recovery_store=None):
+    """Verify and consume a private snapshot, never reopen the shared input package."""
+    with tempfile.TemporaryDirectory(prefix="cm-recovery-package-") as work:
+        staged = os.path.join(work, "package")
+        os.mkdir(staged, 0o700)
+        # A release package is flat. Refuse links/special files before copying;
+        # all copied bytes still have to pass the authenticated release verifier.
+        try:
+            directory = os.open(package, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                for name in os.listdir(directory):
+                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+                    try:
+                        _require(stat.S_ISREG(os.fstat(fd).st_mode),
+                                 "release package entries must be regular files")
+                        # Keep descriptor ownership here even if fdopen refuses
+                        # the source. A refused directory must not leak its fd.
+                        with os.fdopen(fd, "rb", closefd=False) as src, open(os.path.join(staged, name), "xb") as dst:
+                            os.fchmod(dst.fileno(), 0o600)
+                            shutil.copyfileobj(src, dst, CHUNK)
+                    finally:
+                        os.close(fd)
+            finally:
+                os.close(directory)
+        except OSError:
+            refuse("release package snapshot failed; entries must be readable regular files without links")
+        return _cache_release_images(staged, tooling, source, version, docker, recovery_store)
+
+
+def _cache_release_images(package, tooling, source, version, docker=None, recovery_store=None):
+    """Authenticate an admitted package, then cache its bytes under isolated local tags.
+
+    This never installs VM tooling, changes the publisher selector or deploys an
+    application. The original archive and existing release tags remain intact.
+    """
+    package, tooling, source = map(os.path.abspath, (package, tooling, source))
+    path = os.path.join(package, "release.json")
+    manifest_sha = sha256_file(path)
+    manifest = load_json(path, "release manifest")
+    sha = (manifest.get("tooling") or {}).get("sha", "")
+    _require(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha), "release has no exact tooling revision")
+    _require(manifest.get("version") == version, "the package is not the intended release")
+    repository = "chi-thanh-nguyen/codemastery"
+    # Bootstrap authenticity before executing any tooling named by the package.
+    release_command(["gh", "attestation", "verify", path, "--repo", repository, "--cert-identity",
+                     "https://github.com/%s/.github/workflows/release.yml@refs/heads/main" % repository,
+                     "--source-ref", "refs/heads/main", "--source-digest", sha, "--deny-self-hosted-runners"],
+                    "release manifest attestation")
+    actual = release_command(["git", "-C", tooling, "rev-parse", "HEAD"], "tooling revision").decode().strip()
+    _require(actual == sha, "the tooling checkout is not the authenticated release tooling")
+    top = release_command(["git", "-C", tooling, "rev-parse", "--show-toplevel"], "tooling root").decode().strip()
+    _require(os.path.realpath(top) == os.path.realpath(tooling), "tooling must name the checkout root")
+    _require(not release_command(["git", "-C", tooling, "status", "--porcelain"], "tooling cleanliness"),
+             "the release tooling checkout is dirty")
+    release_command(["bash", os.path.join(tooling, "infrastructure/release/verify-release.sh"), package,
+                     "--version", version, "--source", source], "online release package verification")
+    _require(sha256_file(path) == manifest_sha, "release manifest changed during verification")
+    archive = manifest["archive"]
+    _require(os.path.basename(archive["name"]) == archive["name"], "archive name is not a basename")
+    archive_path = os.path.join(package, archive["name"])
+    _require(sha256_file(archive_path) == archive["sha256"], "release archive changed during verification")
+    images = manifest["images"]
+    # A registry-qualified .invalid name avoids Docker's implicit docker.io/
+    # normalization when an OCI archive is loaded into the containerd store.
+    refs = {entry["release_ref"]: "codemastery-recovery.invalid/%s:%s" % (service, manifest_sha)
+            for service, entry in images.items()}
+    docker = docker or Docker()
+    drivers = json.loads(docker.run("info", "--format", "{{json .DriverStatus}}"))
+    kinds = [v for k, v in drivers if k == "driver-type"]
+    _require(not kinds or kinds == ["io.containerd.snapshotter.v1"], "unrecognized Docker image store")
+    store = "containerd" if kinds else "graphdriver"
+    recovery_store = recovery_store or store
+    _require(recovery_store in ("containerd", "graphdriver"), "unknown recovery image store")
+    _require(all(e[store] == e[recovery_store] for e in images.values()),
+             "the workstation image store cannot preserve the VM's exact image IDs; use a compatible store before Prepare")
+    expected = {refs[e["release_ref"]]: {k: e[k] for k in ("containerd", "graphdriver", "platform")}
+                for e in images.values()}
+    for ref, identity in expected.items():
+        old = docker.run("image", "inspect", "--format", "{{.Id}}", ref, ok_fail=True)
+        _require(old is None or old == identity[store], "a recovery cache tag already names another image")
+    with tempfile.TemporaryDirectory(prefix="cm-recovery-images-") as work:
+        renamed = os.path.join(work, "images.tar")
+        # Rewrite names only, preserving all content-addressed blobs. Do not load
+        # :release tags, which may still be needed by an older retained point.
+        with tarfile.open(archive_path, "r:*") as src, tarfile.open(renamed, "w") as dst:
+            for member in src:
+                header = cache_archive_member(member)
+                payload = src.extractfile(member) if member.isfile() else None
+                if member.name in ("index.json", "manifest.json"):
+                    data = json.load(payload)
+                    if member.name == "index.json":
+                        for entry in data["manifests"]:
+                            annotations = entry.get("annotations") or {}
+                            old = annotations.get("io.containerd.image.name")
+                            if old in refs:
+                                annotations["io.containerd.image.name"] = refs[old]
+                                annotations["org.opencontainers.image.ref.name"] = manifest_sha
+                    else:
+                        for entry in data:
+                            entry["RepoTags"] = [refs[tag] for tag in entry.get("RepoTags") or []]
+                    payload = io.BytesIO(dump_json(data))
+                    header.size = len(payload.getvalue())
+                dst.addfile(header, payload)
+        argv = [sys.executable, "-I", os.path.join(tooling, "infrastructure/release/release.py"),
+                "archive-identities", renamed]
+        for ref in expected:
+            argv += ["--ref", ref]
+        identities = json.loads(release_command(argv, "renamed archive identity verification"))
+        _require(identities == expected, "renaming changed the admitted image identities")
+        docker.run("load", "--input", renamed)
+    for ref, identity in expected.items():
+        _require(docker.inspect(ref, "{{.Id}}") == identity[store], "loaded recovery image identity differs")
+    require_recovery_images(docker, {service: entry[recovery_store] for service, entry in images.items()})
+    return {"version": version, "release_manifest_sha256": manifest_sha, "image_store": store,
+            "recovery_image_store": recovery_store,
+            "images": {ref: e[store] for ref, e in expected.items()}, "result": "CACHED"}
+
+
+def publisher_restore(ws, cfg):
+    settings = cfg.get("restore_test") or {}
+    image = settings.get("postgres_image")
+    if not image:
+        return None
+
+    def restore(directory, manifest):
+        selected = manifest["postgres"].get("container_image") if image == "captured" else image
+        _require(isinstance(selected, str) and (image != "captured" or DIGEST.fullmatch(selected)),
+                 "the authenticated recovery manifest has no exact PostgreSQL image")
+        return restore_test(directory, manifest, ws, selected, minio_escrow=settings.get("minio_escrow"),
+                            helper_image=settings.get("helper_image", "ubuntu:24.04"))
+
+    return restore
+
+
 def cmd_publish(args):
     ws = Workstation(args.home)
     cfg = ws.config()
     remote = Remote(cfg)
-    staged = json.loads(remote.ops("recovery-list").decode("utf-8"))
-    blob = Blob(cfg["azure"]) if cfg.get("azure") else None
-    restore = None
-    if cfg.get("restore_test", {}).get("postgres_image"):
-        image = cfg["restore_test"]["postgres_image"]
-        restore = lambda d, m: restore_test(d, m, ws, image, minio_escrow=cfg["restore_test"].get("minio_escrow"),
-                                           helper_image=cfg["restore_test"].get("helper_image", "ubuntu:24.04"))  # noqa: E731
+    try:
+        staged = json.loads(remote.ops("recovery-list").decode("utf-8"))
+    except (RecoveryError, OSError, ValueError) as exc:
+        # A shutdown/offline VM must still report both-copy age; no publication
+        # or acknowledgement may be minted from the last successful invocation.
+        print(json.dumps({"published": [], "failures": [str(exc)],
+                          "status": workstation_status(ws, azure_configured=bool(cfg.get("azure")))},
+                         indent=2, sort_keys=True))
+        return 1
+    try:
+        blob = Blob(cfg["azure"]) if cfg.get("azure") else None
+    except (RecoveryError, OSError, ValueError) as exc:
+        print(json.dumps({"published": [], "failures": [str(exc)],
+                          "status": workstation_status(ws, azure_configured=True)}, indent=2, sort_keys=True))
+        return 1
+    restore = publisher_restore(ws, cfg)
     published, failures = [], []
+    if args.set and not any(e["set_id"] == args.set for e in staged):
+        failures.append("the requested recovery set is not staged")
     for entry in sorted(staged, key=lambda e: e["set_id"]):
         if args.set and entry["set_id"] != args.set:
             continue
@@ -1585,10 +1785,11 @@ def cmd_publish(args):
             print("PUBLISH FAILED %s: %s" % (entry["set_id"], exc), file=sys.stderr)
     status = workstation_status(ws, blob)
     print(json.dumps({"published": published, "failures": failures, "status": status}, indent=2, sort_keys=True))
-    return 1 if failures or status["independent"]["state"] in ("MISSING", "BREACH", "CLOCK_ERROR") else 0
+    return 1 if failures or any(e["state"] in ("MISSING", "BREACH", "CLOCK_ERROR")
+                                for e in status.values()) else 0
 
 
-def workstation_status(ws, blob=None, now=None):
+def workstation_status(ws, blob=None, now=None, azure_configured=False):
     now = now or utc_now()
     ledger = list({e["set_id"]: e for e in ws.ledger()}.values())
     independent = [e for e in ledger if e.get("independent") == "VERIFIED" and restore_qualified(e.get("restore_test"))
@@ -1598,7 +1799,8 @@ def workstation_status(ws, blob=None, now=None):
     for label, entries in (("independent", independent), ("azure", azure)):
         newest = max([parse_iso(e["t_cut"], "t_cut") for e in entries] or [None]) if entries else None
         state, hours = point_age_status(newest, now)
-        out[label] = {"state": state if (label == "independent" or blob is not None or entries) else "NOT_CONFIGURED",
+        configured = label == "independent" or azure_configured or blob is not None or entries
+        out[label] = {"state": state if configured else "NOT_CONFIGURED",
                       "newest_cut": iso(newest) if newest else None,
                       "age_hours": round(hours, 2) if hours is not None else None, "points": len(entries)}
     return out
@@ -1606,9 +1808,9 @@ def workstation_status(ws, blob=None, now=None):
 
 def cmd_status(args):
     ws = Workstation(args.home)
-    result = workstation_status(ws)
+    result = workstation_status(ws, azure_configured=bool(ws.config().get("azure")))
     print(json.dumps(result, indent=2, sort_keys=True))
-    return 1 if result["independent"]["state"] in ("MISSING", "BREACH", "CLOCK_ERROR") else 0
+    return 1 if any(e["state"] in ("MISSING", "BREACH", "CLOCK_ERROR") for e in result.values()) else 0
 
 
 def cmd_verify(args):
@@ -1673,6 +1875,14 @@ def main(argv=None):
     s.add_argument("--set")
     s.add_argument("--allow-older", action="store_true")
     sub.add_parser("status")
+    s = sub.add_parser("check-images")
+    s.add_argument("--plan", required=True)
+    s = sub.add_parser("cache-release")
+    s.add_argument("package")
+    s.add_argument("--recovery-store", choices=("containerd", "graphdriver"), required=True)
+    s.add_argument("--tooling", required=True)
+    s.add_argument("--source", required=True)
+    s.add_argument("--version", required=True)
     s = sub.add_parser("verify")
     s.add_argument("directory")
     s.add_argument("--manifest-sha256")
@@ -1696,6 +1906,14 @@ def main(argv=None):
         if args.command == "prune":
             with WorkstationLock(Workstation(args.home)):
                 return cmd_prune(args)
+        if args.command == "check-images":
+            return cmd_check_images(args)
+        if args.command == "cache-release":
+            with WorkstationLock(Workstation(args.home)):
+                print(json.dumps(cache_release_images(args.package, args.tooling, args.source, args.version,
+                                                      recovery_store=args.recovery_store),
+                                 indent=2, sort_keys=True))
+            return 0
         return {"publish": cmd_publish, "status": cmd_status, "verify": cmd_verify,
                 "restore-test": cmd_restore_test, "prune": cmd_prune}[args.command](args)
     except RecoveryError as exc:

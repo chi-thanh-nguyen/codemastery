@@ -82,9 +82,24 @@
                 "$ref": "#/components/headers/AuthenticationNoStore"
               }
             }
+          },
+          "503": {
+            "description": "Registration verification unavailable; no unverified fallback.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           }
         },
-        "description": "Public operation; no bearer credential required or consumed. Canonical ASCII email; approved unmodified password/displayName predicates; Learner only, no role/status input and no auto-login."
+        "description": "AUTH-EMAIL-2026-12-07-r1: matching email OTP and private challenge are mandatory. Account creation and proof consumption are atomic. Invalid/expired/used proof is generic 400; an email uniqueness race after valid proof is 409; missing/invalid proof is generic 400 even for an existing account; inactive verification is 503. No session is created. Public operation; no bearer credential required or consumed. Canonical ASCII email; approved unmodified password/displayName predicates; Learner only, no role/status input and no auto-login."
       }
     },
     "/api/auth/login": {
@@ -1949,7 +1964,24 @@
         },
         "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#3-ct22progress",
         "parameters": [
-          {"name": "courseId", "in": "query", "required": false, "description": "Optional unique Course UUIDs (1–100). Intersect self ACTIVE/published population before count/order/paging; omitted preserves the full population. CT22-PROGRESS-FILTER-2026-11-29-r1.", "style": "form", "explode": true, "schema": {"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}},
+          {
+            "name": "courseId",
+            "in": "query",
+            "required": false,
+            "description": "Optional unique Course UUIDs (1–100). Intersect self ACTIVE/published population before count/order/paging; omitted preserves the full population. CT22-PROGRESS-FILTER-2026-11-29-r1.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
           {
             "in": "query",
             "name": "page",
@@ -8801,6 +8833,159 @@
         "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1"
       }
+    },
+    "/api/auth/registration-email-requests": {
+      "post": {
+        "operationId": "requestRegistrationEmail",
+        "tags": [
+          "Batch 2 contracts"
+        ],
+        "description": "AUTH-EMAIL-2026-12-07-r1: public strict UTF-8 closed JSON; no credentials. Identical acknowledgement for eligibility, throttling, quota, queue and submission outcomes. No automatic retries. Proofs never belong in URLs. Returns a new random handle even when suppressed; never returns another requester handle.",
+        "security": [],
+        "responses": {
+          "202": {
+            "description": "Best-effort request acknowledged; not mailbox-delivery evidence.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationEmailAcknowledgement"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Batch2Invalid"
+          },
+          "415": {
+            "$ref": "#/components/responses/Batch2UnsupportedMedia"
+          },
+          "500": {
+            "$ref": "#/components/responses/Batch2Failure"
+          },
+          "503": {
+            "description": "Registration verification unavailable; no unverified fallback.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "x-approval-reference": "../decisions/authentication.md#transactional-authentication-email--7-december-2026",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "description": "Trim outer whitespace, ASCII lowercase, then validate ASCII email with no remaining whitespace; no provider dot/plus rewriting."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/registration-email-resends": {
+      "post": {
+        "operationId": "resendRegistrationEmail",
+        "tags": [
+          "Batch 2 contracts"
+        ],
+        "description": "AUTH-EMAIL-2026-12-07-r1: public strict UTF-8 closed JSON; no credentials. Identical acknowledgement for eligibility, throttling, quota, queue and submission outcomes. No automatic retries. Proofs never belong in URLs. Resend replaces only this challenge after admission without resetting cumulative limits.",
+        "security": [],
+        "responses": {
+          "202": {
+            "description": "Best-effort request acknowledged; not mailbox-delivery evidence.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationEmailAcknowledgement"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Batch2Invalid"
+          },
+          "415": {
+            "$ref": "#/components/responses/Batch2UnsupportedMedia"
+          },
+          "500": {
+            "$ref": "#/components/responses/Batch2Failure"
+          },
+          "503": {
+            "description": "Registration verification unavailable; no unverified fallback.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "x-approval-reference": "../decisions/authentication.md#transactional-authentication-email--7-december-2026",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email",
+                  "challenge"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "description": "Trim outer whitespace, ASCII lowercase, then validate ASCII email with no remaining whitespace; no provider dot/plus rewriting."
+                  },
+                  "challenge": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+                    "writeOnly": true,
+                    "description": "Private registration handle; POST body only."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8864,12 +9049,26 @@
           "displayName": {
             "type": "string",
             "description": "Trim first; resulting value must be well-formed Unicode, nonblank, at most 100 code points and contain no control characters or unpaired surrogates. Raw input length is not the trimmed-length predicate."
+          },
+          "challenge": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+            "writeOnly": true,
+            "description": "Private registration handle; POST body only."
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "writeOnly": true,
+            "description": "Latest code delivered to this challenge; no unverified fallback."
           }
         },
         "required": [
           "email",
           "password",
-          "displayName"
+          "displayName",
+          "challenge",
+          "code"
         ]
       },
       "LoginRequest": {
@@ -13894,6 +14093,29 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          }
+        }
+      },
+      "RegistrationEmailAcknowledgement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message",
+          "challenge",
+          "retryAfterSeconds"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "const": "If registration is available, a verification code will be sent. Check your inbox."
+          },
+          "challenge": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "const": 60
           }
         }
       }

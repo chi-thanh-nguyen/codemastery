@@ -5,6 +5,12 @@
 # CI runs it from the repository root, where its relative paths resolve:
 #   bash infrastructure/vm/tests/test-ingress-stub-backend.sh
 set -euo pipefail
+# Source-owned feature expectation, read by current release tooling for historical sources.
+readonly HOMEPAGE_WEBSITE_METADATA=1
+homepage_website_count="${EXPECTED_HOMEPAGE_WEBSITE_METADATA:-$HOMEPAGE_WEBSITE_METADATA}"
+[[ "$homepage_website_count" == 0 || "$homepage_website_count" == 1 ]] || {
+  echo 'INGRESS REFUSED: invalid homepage WebSite contract.' >&2; exit 2;
+}
 # The frontend release image's HTTPS ingress against a stub backend.
 fe_image="$FRONTEND_RELEASE_IMAGE"; local_image="$FRONTEND_LOCAL_IMAGE"
 host="${INGRESS_TEST_HOST:-ingress.codemastery.test}"
@@ -183,7 +189,77 @@ asset="$(docker exec "$prefix-frontend" sh -c 'ls /usr/share/nginx/html/assets |
 request "/assets/$asset"
 expect "existing build asset" "$STATUS" 200
 
+# Parse script raw text, not a substring match: require valid JSON and one exact homepage entity.
+website_metadata() {  # HTML expected-count
+  printf '%s' "$1" | python3 -c 'import json, sys
+from html.parser import HTMLParser
+class Scripts(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.active = False; self.scripts = []; self.text = []
+    def handle_starttag(self, tag, attrs):
+        if tag == "script" and dict(attrs).get("type") == "application/ld+json":
+            assert not self.active
+            self.active = True; self.text = []
+            assert "data-search-metadata" in dict(attrs)
+    def handle_data(self, text):
+        if self.active: self.text.append(text)
+    def handle_endtag(self, tag):
+        if tag == "script" and self.active:
+            self.scripts.append("".join(self.text)); self.active = False
+parser = Scripts(); parser.feed(sys.stdin.read()); parser.close()
+assert not parser.active, "Unclosed JSON-LD script"
+assert len(parser.scripts) == int(sys.argv[2]), parser.scripts
+for text in parser.scripts:
+    assert "<" not in text, "Unescaped script raw text"
+    assert json.loads(text) == {"@context": "https://schema.org", "@type": "WebSite", "name": "CodeMastery", "url": sys.argv[1] + "/"}
+' "https://$host" "$2" || fail "homepage WebSite metadata count=$2"
+  pass "homepage WebSite metadata count=$2"
+}
+
+echo "== search artifacts and initial HTML"
+request /robots.txt
+expect "robots status" "$STATUS" 200; expect "robots type" "$TYPE" text/plain
+contains "sitemap discovery" "$BODY" "Sitemap: https://$host/sitemap.xml"
+lacks "public rendering is crawlable" "$BODY" 'Disallow: /'
+request /sitemap.xml
+expect "sitemap status" "$STATUS" 200; expect "sitemap type" "$TYPE" text/xml
+printf '%s' "$BODY" | python3 -c 'import sys, xml.etree.ElementTree as ET
+root = ET.fromstring(sys.stdin.read())
+ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+assert root.tag == ns + "urlset"
+assert [entry.findtext(ns + "loc") for entry in root] == [sys.argv[1] + "/", sys.argv[1] + "/courses"]
+assert all(len(entry) == 1 for entry in root)' "https://$host" || fail "valid canonical sitemap XML"
+pass "valid canonical sitemap XML"
+expect "only stable canonical sitemap entries" "$(printf '%s' "$BODY" | grep -c '<loc>')" 2
+contains "homepage canonical in sitemap" "$BODY" "<loc>https://$host/</loc>"
+contains "catalogue canonical in sitemap" "$BODY" "<loc>https://$host/courses</loc>"
+for path in / '/?tracking=synthetic' /courses '/COURSES///?tracking=synthetic'; do
+  request "$path"
+  expect "public initial document status $path" "$STATUS" 200
+  contains "public initial indexing $path" "$BODY" 'content="index, follow"'
+  contains "public initial canonical $path" "$BODY" 'rel="canonical"'
+  lacks "no contradictory public noindex $path" "$BODY" 'noindex'
+  if [[ "$path" == / || "$path" == /\?* ]]; then website_metadata "$BODY" "$homepage_website_count"; else website_metadata "$BODY" 0; fi
+done
+request /courses/3f1d2c4b-0000-4000-8000-000000000001
+contains "course shell allows rendering" "$BODY" 'content="index, follow"'
+lacks "course canonical waits for published read" "$BODY" 'rel="canonical"'
+website_metadata "$BODY" 0
+for path in /profile /login /register /reset-password /preview /preview/components /unknown-url /courses/x/learn /teach /admin /index.html; do
+  request "$path"
+  expect "SPA deep link preserved $path" "$STATUS" 200
+  contains "private/error initial noindex $path" "$BODY" 'content="noindex, follow"'
+  lacks "no public canonical on private/error $path" "$BODY" 'rel="canonical"'
+  website_metadata "$BODY" 0
+done
+for path in /seo-home.html /seo-catalogue.html /seo-course.html /seo-locations.conf; do
+  request "$path"
+  expect "generated internals are not public $path" "$STATUS" 404
+done
+
 echo "== /api proxy: prefix, query, statuses, content types and headers"
+request /api
+contains "public API documents are noindex" "$HEADERS" "X-Robots-Tag: noindex"
 request /api/conditional -X PUT -H 'If-Match: "current"' -H 'If-None-Match: W/"other"' --data '{}'
 contains 'If-Match survives the release ingress' "$BODY" 'ifmatch="current" '
 contains 'If-None-Match survives the release ingress' "$BODY" 'ifnonematch=W/"other" '
@@ -270,6 +346,7 @@ expect "API 401 status" "$STATUS" 401; expect "API 401 content type" "$TYPE" app
 contains "WWW-Authenticate preserved" "$HEADERS" "WWW-Authenticate: Bearer"
 contains "Cache-Control preserved" "$HEADERS" "Cache-Control: no-store"
 request /api/problem-404
+contains "API errors are noindex without blocking rendering fetches" "$HEADERS" "X-Robots-Tag: noindex"
 expect "API 404 status" "$STATUS" 404; expect "API 404 content type" "$TYPE" application/problem+json
 lacks "API 404 is not the SPA" "$BODY" "$spa_marker"
 request /api/server-error
@@ -318,6 +395,17 @@ out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -s -o /dev
 expect "local image serves the SPA over plain HTTP on 8080" "$out" 200
 out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -s -o /dev/null -w '%{http_code}' "http://$prefix-local:8080/assets/missing.js")"
 expect "local image missing asset" "$out" 404
+out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -fsS "http://$prefix-local:8080/robots.txt")"
+contains "local image disallows crawling" "$out" 'Disallow: /'
+# The separate client above verifies network reachability. Inspect both local documents
+# through its network namespace's loopback, using the release image's curl client.
+# No TLS is configured for the local target, and no host service is reachable here.
+for path in /courses /; do
+  out="$(docker run --rm --network "container:$prefix-local" --entrypoint curl "$fe_image" -fsS "http://127.0.0.1:8080$path")"
+  contains "local initial document noindex $path" "$out" 'content="noindex, follow"'
+  lacks "local has no public canonical $path" "$out" 'rel="canonical"'
+  website_metadata "$out" 0
+done
 expect "local image has no baked healthcheck (Compose supplies the HTTP probe)" \
   "$(docker image inspect --format '{{json .Config.Healthcheck}}' "$local_image")" null
 echo "INGRESS_STUB_TESTS_PASS"

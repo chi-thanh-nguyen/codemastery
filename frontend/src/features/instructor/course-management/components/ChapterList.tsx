@@ -8,13 +8,14 @@ import { radius, roles } from '../../../../app/theme/theme';
 export interface ChapterListProps {
     chapters: ChapterEditView[];
     onEditLesson: (lessonId: string) => void;
+    lessonHref?: (lessonId: string) => string;
     onMoveLesson: (chapterId: string, lessonId: string, direction: -1 | 1) => void;
     onAddLesson: (chapterId: string) => void;
     onAddChapter: () => void;
 }
 
 /** Ordered chapters and lessons with keyboard-operable reordering (Move up / Move down), announced via status. */
-export function ChapterList({ chapters, onEditLesson, onMoveLesson, onAddLesson, onAddChapter }: ChapterListProps) {
+export function ChapterList({ chapters, onEditLesson, lessonHref, onMoveLesson, onAddLesson, onAddChapter }: ChapterListProps) {
     return <Box>
         {chapters.map((chapter) => <Box component="section" key={chapter.id} aria-labelledby={`chapter-${chapter.id}`} sx={{ mb: 4 }}>
             <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 1.5 }}>
@@ -34,7 +35,7 @@ export function ChapterList({ chapters, onEditLesson, onMoveLesson, onAddLesson,
                         <Box sx={{ display: 'flex', gap: .5 }}>
                             <CircleAction label={`Move ${lesson.title} up`} icon="move-up" variant="plain" disabled={index === 0} onClick={() => onMoveLesson(chapter.id, lesson.id, -1)} />
                             <CircleAction label={`Move ${lesson.title} down`} icon="move-down" variant="plain" disabled={index === chapter.lessons.length - 1} onClick={() => onMoveLesson(chapter.id, lesson.id, 1)} />
-                            <CircleAction label={`Edit ${lesson.title}`} icon="edit" variant="ink" onClick={() => onEditLesson(lesson.id)} />
+                            <CircleAction label={`Edit ${lesson.title}`} icon="edit" variant="ink" href={lessonHref?.(lesson.id)} onClick={() => onEditLesson(lesson.id)} />
                         </Box>
                     </Box>)}
                 </Box>}

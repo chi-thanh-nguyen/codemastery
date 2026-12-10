@@ -69,6 +69,18 @@ Final loads the original assessment/profile definitions and protected L01 slides
 its approved P1–P3 learning scripts remain separate, without prefilled scores.
 Only Expanded creates the full additional showcase activity.
 
+The managed stack owns a local authenticated STARTTLS SMTP sink and synthetic
+email settings. Expanded's API-created accounts obtain real registration codes
+from that sink; no production proof bypass or Resend delivery is used. Its public
+test certificate is trusted only inside the owned backend. Cleanup includes the
+sink; custody/journal recovery rules still apply.
+
+Registration email admission is journaled before dispatch. Unknown outcomes and
+acknowledged requests whose in-memory proof was lost are never automatically
+replayed; retain custody for inspection or explicitly clean up the owned installation.
+Mail proof selection starts after a pre-dispatch mailbox snapshot. SMTP certificate
+custody survives a restart of the same owned container and retires with its removal.
+
 `list`/`validate` need no Docker, credentials or custody. Default private state is
 outside the checkout: sibling `codemastery-interim-v1-state`,
 `codemastery-final-v1-state` or the preserved `sd05-expanded-v1-state`.

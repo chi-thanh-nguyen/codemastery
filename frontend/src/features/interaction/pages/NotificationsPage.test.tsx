@@ -11,6 +11,8 @@ import { appTheme } from '../../../app/theme/theme';
 import { notificationHref } from '../components/NotificationItem';
 import type { NotificationDestination } from '../api/notificationApi';
 import { NotificationBell } from '../components/NotificationBell';
+import { NotificationActivity } from '../components/NotificationActivity';
+import * as notificationApi from '../api/notificationApi';
 import { LiveNotificationsPage, NotificationsPage, notificationDay } from './NotificationsPage';
 import type { NotificationsState } from '../hooks/useNotifications';
 const id = '00000000-0000-3000-8000-000000000001';
@@ -29,6 +31,23 @@ async function render() {
     </Route></Routes></MemoryRouter></AuthContext.Provider></ThemeProvider>));
 }
 async function click(text: string) { const button = [...host.querySelectorAll('button')].find((node) => node.textContent === text)!; expect(button).toBeTruthy(); await act(async () => button.click()); }
+
+it('renders the production Task updates visible and machine-readable event timestamp', async () => {
+    const createdAt = '2026-12-06T08:00:05Z';
+    const read = vi.spyOn(notificationApi, 'readNotificationActivity').mockResolvedValue({
+        content: [{ ...row, createdAt, type: 'GRADING', destination: { kind: 'GRADING', courseId: id, resourceId: id } }],
+        page: 0, size: 5, totalPages: 1, totalElements: 1,
+    });
+    await act(async () => root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={{
+        user: { id, role: 'Instructor', displayName: 'Synthetic' }, generation: 1, isCurrent: () => true,
+    } as unknown as AuthContextValue}><MemoryRouter><NotificationActivity title="Task updates" /></MemoryRouter></AuthContext.Provider></ThemeProvider>));
+    const group = host.querySelector('section[aria-label="Task updates"]');
+    expect(group).not.toBeNull(); expect(read).toHaveBeenCalled();
+    const timestamp = group!.querySelector('time');
+    expect(timestamp?.getAttribute('datetime')).toBe(createdAt);
+    expect(timestamp?.textContent).toBe(new Date(createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }));
+    expect(group!.textContent).toContain(row.message);
+});
 
 describe('S15 and F10 production presentation', () => {
     it('renders plain text, calendar groups, explicit actions and one list surface with no inferred destinations', async () => {
@@ -74,11 +93,11 @@ describe('S15 and F10 production presentation', () => {
         const now = new Date(2026, 10, 26, 0, 5); expect(notificationDay(new Date(2026, 10, 26, 0, 1).toISOString(), now)).toBe('Today');
         expect(notificationDay(new Date(2026, 10, 25, 23, 59).toISOString(), now)).toBe('Yesterday'); expect(notificationDay(new Date(2026, 10, 20).toISOString(), now)).toBe('Nov 20, 2026');
     });
-    it('keeps the preview message-only and uses explicit read actions without navigation', async () => {
+    it('uses preview category metadata and explicit read actions without inventing destinations', async () => {
         const mark = vi.fn(); await act(async () => root.render(<ThemeProvider theme={appTheme}><NotificationsPage
             notifications={[{ ...row, kind: 'deadline', createdAtLabel: '9:00 AM', dayGroup: 'Today', targetLabel: 'Must not render' }]}
             filter="all" onFilterChange={vi.fn()} onMarkRead={mark} onMarkAllRead={vi.fn()} /></ThemeProvider>));
-        expect(host.querySelector('a')).toBeNull(); expect(host.textContent).not.toContain('Must not render'); expect(host.textContent).not.toContain('Deadline'); await click('Mark as read'); expect(mark).toHaveBeenCalledWith(id);
+        expect(host.querySelector('a')).toBeNull(); expect(host.textContent).not.toContain('Must not render'); expect(host.textContent).toContain('Deadline reminder'); await click('Mark as read'); expect(mark).toHaveBeenCalledWith(id);
     });
 });
 
@@ -143,7 +162,7 @@ it.each([false, true])('renders an authoritative native link independently of ex
     state.notifications = [{ ...row, read, destination }]; await render();
     const link = host.querySelector<HTMLAnchorElement>('li a')!;
     expect(link.getAttribute('href')).toBe(`/courses/${id}/attempts/${id}?quizId=${id}`);
-    expect(link.getAttribute('aria-label')).toBe(row.message); expect(link.querySelector('time')?.getAttribute('datetime')).toBe(row.createdAt); expect(link.querySelector('img,button')).toBeNull();
+    expect(link.getAttribute('aria-label')).toBe(`View result: ${row.message}`); expect(link.closest('li')?.querySelector('time')?.getAttribute('datetime')).toBe(row.createdAt); expect(link.querySelector('img,button')).toBeNull();
     for (const modifier of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) {
         const event = new MouseEvent('click', { button: 0, bubbles: true, cancelable: true, [modifier]: true });
         await act(async () => { link.dispatchEvent(event); }); expect(event.defaultPrevented).toBe(false);

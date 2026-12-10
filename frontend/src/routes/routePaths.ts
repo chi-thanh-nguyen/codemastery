@@ -48,6 +48,41 @@ export const ROUTE_PATHS = {
     PREVIEW: '/preview',
 } as const;
 
+/** Search presentation for the two stable public entry pages; never a route activation list. */
+export const PUBLIC_SEARCH_PAGES = [
+    { path: ROUTE_PATHS.HOME, document: 'seo-home.html', title: 'CodeMastery — Mastery-based programming learning',
+        description: 'Learn programming at the pace of what you actually know. Lessons, practice quizzes and assignments from your instructor, in one shared path.' },
+    { path: ROUTE_PATHS.COURSES, document: 'seo-catalogue.html', title: 'Course catalogue | CodeMastery',
+        description: 'Introductory programming courses built for mastery learning.' },
+] as const;
+
+export interface SearchPage { title: string; description?: string; path?: string; indexable?: boolean }
+export interface SearchTag { tag: 'title' | 'meta' | 'link' | 'script'; attrs?: Record<string, string>; text?: string }
+/** Shared by release HTML and SPA updates. Only explicitly public data enters search metadata. */
+export function searchTags(page: SearchPage, origin: string): SearchTag[] {
+    const indexable = !!origin && page.indexable === true;
+    const tags: SearchTag[] = [
+        { tag: 'title', text: page.title },
+        { tag: 'meta', attrs: { name: 'robots', content: indexable ? 'index, follow' : 'noindex, follow' } },
+    ];
+    if (page.description) tags.push({ tag: 'meta', attrs: { name: 'description', content: page.description } });
+    if (indexable && page.path) {
+        const url = origin + page.path;
+        tags.push({ tag: 'link', attrs: { rel: 'canonical', href: url } },
+            { tag: 'meta', attrs: { property: 'og:type', content: 'website' } },
+            { tag: 'meta', attrs: { property: 'og:site_name', content: 'CodeMastery' } },
+            { tag: 'meta', attrs: { property: 'og:title', content: page.title } },
+            { tag: 'meta', attrs: { property: 'og:url', content: url } });
+        if (page.description) tags.push({ tag: 'meta', attrs: { property: 'og:description', content: page.description } });
+        if (page.path === ROUTE_PATHS.HOME) tags.push({
+            tag: 'script', attrs: { type: 'application/ld+json' }, text: JSON.stringify({
+                '@context': 'https://schema.org', '@type': 'WebSite', name: 'CodeMastery', url: new URL('/', origin).href,
+            }),
+        });
+    }
+    return tags;
+}
+
 /**
  * The production workspace's React Router tree. AppRouter binds these IDs to the delivered
  * elements; navigation and start pages inspect this same tree, never a second live-path list.
@@ -114,6 +149,15 @@ function accessible(matches: ReturnType<typeof matchRoutes>, role?: UserRole) {
 }
 export function isDestinationLive(path: string, role?: UserRole, routes: RouteObject[] = WORKSPACE_ROUTES) {
     return accessible(matchRoutes(routes, path), role);
+}
+
+/** Delivered page destinations from the Learner Course Path hub. */
+export function learnerCourseSections(courseId: string) {
+    const course = `/courses/${encodeURIComponent(courseId)}`;
+    return ([
+        { value: 'mastery', label: 'Mastery Map', icon: 'map', href: `${course}/mastery` },
+        { value: 'assessments', label: 'Assessments', href: `${course}/assessments` },
+    ] as const).filter(option => isDestinationLive(option.href, 'Learner'));
 }
 
 export type RoleStartPath = '/home' | '/teach' | '/admin' | '/courses';

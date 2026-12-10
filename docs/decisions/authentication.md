@@ -6,6 +6,131 @@ AUTH-SESSION-2026-11-16-r1 and its 16–17 November corrections govern session-b
 
 ## Decision and revision map
 
+### Transactional authentication email — 7 December 2026
+
+**AUTH-EMAIL-2026-12-07-r1: bounded decision under explicit Leader delegation
+for [PR #360](https://github.com/chi-thanh-nguyen/codemastery/pull/360).** The
+authorizing task explicitly grants "contract amendments, repository structure
+additions" and delegates extending the "reset-only email exception" to exactly
+password recovery and registration email verification. This records that actual
+instruction, not a personal Leader review or independent acceptance. The changes
+below supersede only the affected CT01 registration, CT02 delivery/configuration
+and reset-only email clauses. Other Auth/session, architecture and notification
+invariants remain effective; canonical originals are unchanged. Protected
+integration, activation, deployment and residual-risk acceptance remain separate.
+
+- Auth sends only reset links and pre-account registration codes (presentation
+  follows the [bounded format amendment](#transactional-email-presentation--8-december-2026)),
+  sharing the existing mandatory authenticated STARTTLS/certificate/hostname
+  policy. The Leader-provisioned provider is Resend (`smtp.resend.com:587`, user
+  `resend`); runtime credentials remain operator-owned. Use the bare sender
+  `noreply@auth.codemastery.app` and reset origin `https://codemastery.app`.
+- Public registration requires `challenge` and six-digit `code` in addition to
+  the existing fields. Closed/strict JSON and no-store apply. No legacy payload,
+  disabled integration or provider failure permits unverified creation. Creation
+  of an ACTIVE Learner and consumption of all that email's proofs are atomic;
+  existing accounts/roles acquire no inferred verification label or new login rule.
+  Validate proof before any account-existence probe or BCrypt work: unknown/used
+  proof is generic 400 for existing and absent accounts alike. A database email
+  uniqueness race after valid proof remains 409. Registration owns its physical
+  transaction; callers already in a transaction are rejected before proof writes.
+- The request operation takes `{email}`; resend takes `{email,challenge}`. Both
+  return 202 `{message,challenge,retryAfterSeconds:60}` without revealing account,
+  challenge or delivery state. Initial handles are fresh random 256-bit values
+  even on suppression; only their SHA-256 digests persist. OTPs use SecureRandom
+  and HMAC-SHA256 with an independent runtime `REGISTRATION_OTP_SECRET`.
+- Up to three independent challenges per email preserve other browsers' proofs.
+  Each has a 30-minute absolute deadline, ten-minute code TTL bounded by that
+  deadline, 60-second resend cooldown, three sends and five wrong guesses.
+  Per-email UTC windows cap sends at three/hour and five/day, and verification
+  checks at ten/hour across challenges; resend never resets those counters.
+  Wrong guesses commit before returning generic 400. Reload/cancel discards the
+  browser-memory handle and requires a new request. Passwords are not persisted
+  before verification; proofs travel in POST bodies only.
+- Eligibility/cooldown precede durable quota reservation and capability writes.
+  Quota denial preserves prior codes/reset tokens and address send allowances;
+  address allowance and shared reservation commit together. Email advisory locks precede
+  challenge work; reset retains User-first locking. A separate global quota mutex
+  follows eligibility. SMTP starts after commit without database locks; failed or
+  unknown acceptance is never refunded or automatically replayed.
+- Application budgets default to 90/day UTC and 2,700 over the current plus
+  preceding 31 UTC dates, conservatively covering an unknown monthly billing
+  anchor. Registration leaves 20/day and 600/window reserved for recovery;
+  recovery additionally allows six sends/email/UTC day. The four `AUTH_EMAIL_*`
+  inputs configure these limits. Other provider usage and restored ledger loss
+  require operator reconciliation. Free quota cannot support 50 initial OTPs,
+  50 resends and recovery on the same day.
+- Registration has two workers, 64 pending requests and a 30-second admission
+  age limit, separate from recovery's queue. Shared SMTP starts are spaced by
+  200 ms outside transactions. These bound resources; they assert no throughput
+  SLA or production-load acceptance. V014 owns durable challenges, abuse counters
+  and submission reservations, with bounded opportunistic expiry cleanup.
+- `REGISTRATION_EMAIL_ENABLED=false` disables registration admission; valid
+  independent secret and active transport are required when enabled. Otherwise
+  registration returns safe 503 while login continues. Compose/VM guards now bind
+  the existing SMTP/reset inputs and the new feature/budget inputs. No SDK,
+  broker, Redis, new service or real-provider test is authorized by this record.
+  Malformed shared budgets disable both email purposes rather than preventing
+  unrelated login/startup; VM preflight rejects them before activation.
+- A pre-V014 binary is not an approved rollback target: it permits unverified
+  registration. Restore must retire restored capabilities/sessions and reconcile
+  provider usage before reopening admission; migration/restore alone proves none
+  of those operational conditions.
+
+### Registration verification work — 9 December 2026
+
+**AUTH-EMAIL-VERIFY-2026-12-09-r1 — bounded Leader-delegated decision for
+[PR #359](https://github.com/chi-thanh-nguyen/codemastery/pull/359).** The explicit
+F01–F15 instruction authorizes this defensive refinement of AUTH-EMAIL r1’s
+verification work and the synchronized S2 presentation. It changes no public
+payload, response, proof predicate, schema, quota, expiry or session contract.
+
+Every well-shaped proof computes its HMAC and compares fixed-length digests,
+including unknown/foreign proofs. After the email advisory lock, use one challenge
+read and one conditional admission/failure statement for unknown, foreign,
+expired, exhausted and wrong proofs. Only an eligible, email-bound challenge
+spends the existing ten/hour allowance; a wrong eligible attempt commits its
+failure before the generic refusal. Unknown inputs create no counter or challenge
+row, and foreign/expired/exhausted proofs spend no other challenge’s allowance.
+Account creation/consumption remain atomic and BCrypt remains behind valid proof.
+No dummy BCrypt, artificial delay, extra global mutex or padding write is added.
+Database/cache/scheduler effects can still vary; this is bounded work equalization,
+not a constant-latency or production exploitability guarantee.
+
+Request/resend 202 acknowledges best-effort work only: it establishes neither
+challenge persistence, code replacement nor delivery. The UI retains the entered
+code, treats `retryAfterSeconds` as a request delay, offers the same sign-in/reset
+and start-again recovery to everyone, and never infers authoritative expiry or
+account existence. [DESIGN.md S2](../../DESIGN.md#s2-sign-in-create-account-and-recovery)
+owns presentation. AUTH-EMAIL r1’s queue bounds, secure randomness, budgets/recovery
+reserves, no automatic replay and operational/independent acceptance gates remain.
+
+### Transactional email presentation — 8 December 2026
+
+**AUTH-EMAIL-PRESENTATION-2026-12-08-r1 — bounded Leader-delegated decision.**
+The Leader's explicit “CodeMastery — Premium Transactional Auth Email Design”
+task (§§1, 6, 10) authorizes branded HTML with an equivalent plain-text alternative,
+the necessary owning documentation amendments and minimal Auth-owned helpers.
+This supersedes only the plain-text-only format restrictions in AUTH-EMAIL r1,
+CT02 delivery and the AU07 transport record; their historical rationale and all
+other constraints remain effective. It grants no independent acceptance or deployment.
+
+The Leader's same-day critical-refinement follow-up additionally authorizes the
+official CodeMastery logo. Both purposes use UTF-8 `multipart/alternative` (plain
+text first, HTML representation second); that representation is `multipart/related`
+with HTML first and one fixed, packaged PNG referenced by a constant CID. Image
+loading is local to the message, not a remote request. Composition failures remain
+isolated to delivery; inactive delivery does not read the asset. Preserve the
+configured bare From address, display name `CodeMastery` and existing subjects.
+Fixed templates escape inserted values; the selectable six-digit OTP
+and exact trusted reset URL/fragment remain unchanged. Both alternatives explain
+the same purpose, expiry, browser binding where applicable and unsolicited-request
+guidance. No remote resources, tracking, new provider/configuration, capability in
+headers or additional authentication action is permitted. Layout and email-client
+adaptations belong to [DESIGN.md S2](../../DESIGN.md#transactional-auth-emails).
+Auth services, SMTP security/deadlines/redaction, pacing, quota reservations,
+failure isolation and no-retry/no-refund semantics are unchanged.
+
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
 | [ADR001 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
@@ -216,9 +341,10 @@ late responses from superseded generations, never restore a logged-out session
 from an in-flight login, and discard private results after logout. A failed public
 login does not clear an unrelated current session. A late 401
 from an old session must not clear a newer login. 403 preserves the session;
-network/5xx failures are not authentication failures. The UI timer uses receipt
-time plus expiresIn as an upper bound, also stops at the JWT exp (decoded only for
-UI scheduling), and checks expiry before sends/on resume; server validation is
+network/5xx failures are not authentication failures. The UI timer conservatively
+bounds the fresh JWT lifetime using the request's elapsed budget under
+[CT16-AUTH-CLOCK-2026-12-08-r1](frontend.md#auth-response-timing--ct16-auth-clock-2026-12-08-r1),
+and checks expiry before sends/on resume; server validation is
 authoritative. No retry of mutations or silent renewal. Browser-controlled state
 and role guards never authorize backend access. These are approved CT01 session
 requirements on consumers; the delegation does not approve CT16's remaining

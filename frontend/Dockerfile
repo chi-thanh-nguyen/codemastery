@@ -16,7 +16,9 @@ COPY public/ public/
 
 # Single-origin API base (CT16/CT17 P1, B2).
 FROM dependencies AS release-build
-RUN VITE_API_BASE_URL=/api npm run build
+ARG PUBLIC_ORIGIN
+RUN PUBLIC_ORIGIN="$PUBLIC_ORIGIN" VITE_API_BASE_URL=/api npm run build \
+    && mv dist/seo-locations.conf /app/seo-locations.conf
 
 # Renders the ingress for exactly one origin. PUBLIC_ORIGIN is public build
 # input (https://hostname, as passed to deploy.sh --origin); it has no default.
@@ -25,6 +27,12 @@ ARG PUBLIC_ORIGIN
 ARG MAX_UPLOAD_SIZE
 COPY <<'NGINX' /render/default.conf
 # HTTPS ingress for the single approved origin (CT17 P1/P7, B2/B3).
+
+# Only the socket peer identifies the client: forwarding headers remain discarded.
+# Separate budgets allow a 50-person campus NAT burst without unbounded admission.
+limit_req_zone $binary_remote_addr zone=auth_email_ip:1m rate=30r/m;
+limit_req_zone $server_name zone=auth_email_global:1m rate=5r/s;
+limit_req_zone $binary_remote_addr zone=auth_proof_ip:1m rate=30r/m;
 
 # Missing or unexpected TLS server name: refuse the handshake, show no
 # certificate. Requests whose Host is not the approved name also land here.
@@ -85,15 +93,68 @@ server {
     # must hold no ";" or "%3B" in any case. REST paths never contain one; the
     # query string is not checked.
     location = /api {
+        add_header X-Robots-Tag noindex always;
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
         proxy_pass $backend;
     }
     location ^~ /api/ {
+        add_header X-Robots-Tag noindex always;
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
+        proxy_pass $backend;
+    }
+
+    location = /api/auth/registration-email-requests {
+        add_header X-Robots-Tag noindex always;
+        add_header Cache-Control no-store always;
+        if ($request_uri ~* "^[^?]*(;|%3b)") { return 400; }
+        client_max_body_size 8k;
+        limit_req zone=auth_email_ip burst=100 nodelay;
+        limit_req zone=auth_email_global burst=100 nodelay;
+        limit_req_status 429;
+        proxy_pass $backend;
+    }
+    location = /api/auth/registration-email-resends {
+        add_header X-Robots-Tag noindex always;
+        add_header Cache-Control no-store always;
+        if ($request_uri ~* "^[^?]*(;|%3b)") { return 400; }
+        client_max_body_size 8k;
+        limit_req zone=auth_email_ip burst=100 nodelay;
+        limit_req zone=auth_email_global burst=100 nodelay;
+        limit_req_status 429;
+        proxy_pass $backend;
+    }
+    location = /api/auth/register {
+        add_header X-Robots-Tag noindex always;
+        add_header Cache-Control no-store always;
+        if ($request_uri ~* "^[^?]*(;|%3b)") { return 400; }
+        client_max_body_size 8k;
+        limit_req zone=auth_proof_ip burst=60 nodelay;
+        limit_req zone=auth_email_global burst=100 nodelay;
+        limit_req_status 429;
+        proxy_pass $backend;
+    }
+    location = /api/auth/password-reset-requests {
+        add_header X-Robots-Tag noindex always;
+        add_header Cache-Control no-store always;
+        if ($request_uri ~* "^[^?]*(;|%3b)") { return 400; }
+        client_max_body_size 8k;
+        limit_req zone=auth_email_ip burst=100 nodelay;
+        limit_req zone=auth_email_global burst=100 nodelay;
+        limit_req_status 429;
+        proxy_pass $backend;
+    }
+    location = /api/auth/password-resets {
+        add_header X-Robots-Tag noindex always;
+        add_header Cache-Control no-store always;
+        if ($request_uri ~* "^[^?]*(;|%3b)") { return 400; }
+        client_max_body_size 8k;
+        limit_req zone=auth_proof_ip burst=60 nodelay;
+        limit_req zone=auth_email_global burst=100 nodelay;
+        limit_req_status 429;
         proxy_pass $backend;
     }
 
@@ -104,6 +165,7 @@ server {
     # Exact matches only; every other /api path keeps dropping Cookie.
     # Set-Cookie responses pass through unchanged.
     location = /api/auth/login {
+        add_header X-Robots-Tag noindex always;
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
@@ -120,6 +182,7 @@ server {
         proxy_pass $backend;
     }
     location = /api/auth/refresh {
+        add_header X-Robots-Tag noindex always;
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
@@ -136,6 +199,7 @@ server {
         proxy_pass $backend;
     }
     location = /api/auth/logout {
+        add_header X-Robots-Tag noindex always;
         if ($request_uri ~* "^[^?]*(;|%3b)") {
             return 400;
         }
@@ -159,6 +223,9 @@ server {
     location ~ \.[A-Za-z0-9]+$ {
         try_files $uri =404;
     }
+
+    # Build-generated public shells; all other SPA documents start with noindex.
+    include /etc/nginx/seo-locations.conf;
 
     # Client-side routes (deep links) load the SPA.
     location / {
@@ -214,7 +281,8 @@ RUN set -eu; \
 # no nginx-unprivileged 1.30.7 image was published (23 November 2026). The base
 # installed Nginx and its four dynamic modules from nginx.org's signed Alpine
 # repository, so they are raised there, together and to exact versions: the
-# packages upstream's 1.30.7 Dockerfiles install. apk verifies them against
+# packages upstream's Dockerfiles install. The 1.30.8 security revision retains
+# those fixes and addresses CVE-2026-132779. apk verifies them against
 # nginx.org's signing key, which the base already trusts and whose SHA-512 is
 # checked first (upstream's pin). Only that repository is consulted for them,
 # so Alpine's differently built nginx package can never be selected. The base's
@@ -224,6 +292,7 @@ RUN set -eu; \
 # runtime user could rewrite nginx.conf or replace conf.d entries. Nginx only
 # writes /var/cache/nginx and /tmp, which stay as the base sets them. The
 # base's non-root UID 101 is then restored.
+# BusyBox's pinned security revision also covers its binsh/ssl_client packages.
 FROM nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS release
 ARG MAX_UPLOAD_SIZE
 LABEL com.codemastery.max-upload-size-bytes="${MAX_UPLOAD_SIZE}"
@@ -231,24 +300,26 @@ LABEL com.codemastery.max-upload-size-bytes="${MAX_UPLOAD_SIZE}"
 USER root
 RUN set -eu; \
     apk add --no-cache \
-        alpine-release=3.24.4-r0 brotli-libs=1.2.1-r0 c-ares=1.34.9-r0 \
+        alpine-release=3.24.4-r0 brotli-libs=1.2.1-r0 \
+        busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 c-ares=1.34.9-r0 \
         ca-certificates=20261020-r0 ca-certificates-bundle=20261020-r0 \
         curl=8.23.0-r0 libcrypto3=3.5.10-r0 libcurl=8.23.0-r0 libexpat=2.11.0-r0 \
         libssl3=3.5.10-r0 libxml2=2.13.9-r5 libxslt=1.1.43-r4 musl=1.2.6-r3 \
-        musl-utils=1.2.6-r3 zlib=1.4-r0; \
+        musl-utils=1.2.6-r3 ssl_client=1.37.0-r32 zlib=1.4-r0; \
     echo 'e09fa32f0a0eab2b879ccbbc4d0e4fb9751486eedda75e35fac65802cc9faa266425edf83e261137a2f4d16281ce2c1a5f4502930fe75154723da014214f0655  /etc/apk/keys/nginx_signing.rsa.pub' \
         | sha512sum -c -; \
     apk add --no-cache --repositories-file /dev/null \
         -X https://nginx.org/packages/alpine/v3.24/main \
-        nginx=1.30.7-r1 nginx-module-geoip=1.30.7-r1 nginx-module-image-filter=1.30.7-r1 \
-        nginx-module-njs=1.30.7.1.0.2-r1 nginx-module-xslt=1.30.7-r1; \
+        nginx=1.30.8-r1 nginx-module-geoip=1.30.8-r1 nginx-module-image-filter=1.30.8-r1 \
+        nginx-module-njs=1.30.8.1.0.2-r1 nginx-module-xslt=1.30.8-r1; \
     rm /etc/nginx/nginx.conf.apk-new /etc/nginx/conf.d/default.conf.apk-new; \
-    [ "$(nginx -v 2>&1)" = 'nginx version: nginx/1.30.7' ]; \
+    [ "$(nginx -v 2>&1)" = 'nginx version: nginx/1.30.8' ]; \
     chown -R -h root:root /etc/nginx; \
     chmod -R go-w /etc/nginx
 USER 101
 
 COPY --from=release-build /app/dist/ /usr/share/nginx/html/
+COPY --from=release-build --chown=root:root --chmod=0444 /app/seo-locations.conf /etc/nginx/seo-locations.conf
 COPY --from=release-config --chown=root:root --chmod=0444 \
     /render/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=release-config --chown=root:root --chmod=0555 \
@@ -269,29 +340,32 @@ RUN if [ -n "${VITE_API_BASE_URL:-}" ]; then \
         VITE_API_BASE_URL="$VITE_API_BASE_URL" npm run build; \
     else \
         npm run build; \
-    fi
+    fi \
+    && mv dist/seo-locations.conf /app/seo-locations.conf
 
 FROM nginxinc/nginx-unprivileged:1.30.6-alpine-slim@sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6 AS runtime
 
-# Apply the same reviewed Alpine fixes, Nginx 1.30.7 from nginx.org and
+# Apply the same reviewed Alpine fixes, Nginx 1.30.8 from nginx.org and
 # configuration ownership as the release target, limited to packages present
 # in the slim HTTP runtime (it has no dynamic modules).
 USER root
 RUN set -eu; \
     apk add --no-cache \
-        alpine-release=3.24.4-r0 ca-certificates-bundle=20261020-r0 \
+        alpine-release=3.24.4-r0 busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 \
+        ca-certificates-bundle=20261020-r0 \
         libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
         musl=1.2.6-r3 musl-utils=1.2.6-r3 zlib=1.4-r0; \
     echo 'e09fa32f0a0eab2b879ccbbc4d0e4fb9751486eedda75e35fac65802cc9faa266425edf83e261137a2f4d16281ce2c1a5f4502930fe75154723da014214f0655  /etc/apk/keys/nginx_signing.rsa.pub' \
         | sha512sum -c -; \
     apk add --no-cache --repositories-file /dev/null \
-        -X https://nginx.org/packages/alpine/v3.24/main nginx=1.30.7-r1; \
+        -X https://nginx.org/packages/alpine/v3.24/main nginx=1.30.8-r1; \
     rm /etc/nginx/nginx.conf.apk-new /etc/nginx/conf.d/default.conf.apk-new; \
-    [ "$(nginx -v 2>&1)" = 'nginx version: nginx/1.30.7' ]; \
+    [ "$(nginx -v 2>&1)" = 'nginx version: nginx/1.30.8' ]; \
     chown -R -h root:root /etc/nginx; \
     chmod -R go-w /etc/nginx
 USER 101
 
 COPY --from=build /app/dist/ /usr/share/nginx/html/
+COPY --from=build --chown=root:root --chmod=0444 /app/seo-locations.conf /etc/nginx/seo-locations.conf
 COPY --chown=root:root --chmod=0444 nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 8080

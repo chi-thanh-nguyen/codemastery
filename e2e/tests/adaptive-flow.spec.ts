@@ -15,7 +15,8 @@ test.use({ actionTimeout: 15_000, navigationTimeout: 20_000 });
 /** Keep the 44px CSS contract and tolerate only sub-centipixel engine rounding.
  * Poll the live locator because responsive replacement can detach an earlier node. */
 async function expectLearningTarget(link:Locator, checkWidth=false) {
-    await expect.poll(()=>link.evaluate(el=>parseFloat(getComputedStyle(el).minHeight)),{message:'Learning target CSS minimum is at least 44px'}).toBeGreaterThanOrEqual(44);
+    await expect(link).toBeVisible();
+    await expect.poll(()=>link.evaluate(el=>Number.parseFloat(getComputedStyle(el).minHeight)),{message:'Learning target CSS minimum is at least 44px'}).toBeGreaterThanOrEqual(44);
     await expect.poll(async()=>{const box=await link.boundingBox();return !!box && Math.round(box.height*100)/100>=44 && (!checkWidth || Math.round(box.width*100)/100>=44);},{message:'Learning target is visible and at least 44px'}).toBe(true);
 }
 
@@ -97,6 +98,42 @@ function observeCompletedResponses(page: Page, matches: ((request: Request) => b
     return { completed, dispose: () => fail('Response settlement observation disposed') };
 }
 
+/** A local presentation step, independent of API paging and the server's selected quiz. */
+async function revealRecommendedPractice(page: import('@playwright/test').Page) {
+    const practice = page.getByRole('link', { name:'Start practice', exact:true });
+    const navigation = page.getByRole('navigation', { name:'Recommendations entries', exact:true });
+    await expect(practice.or(navigation).first()).toBeVisible();
+    await expect(async()=>{
+        if (!await practice.isVisible()) await navigation.getByRole('button', { name:'Next entry', exact:true }).click({timeout:500});
+        await expect(practice).toBeVisible({timeout:500});
+    }).toPass({timeout:10000});
+}
+
+/** Traverse the unified, owner-read Guidance sequence without assuming page sizes or global counts. */
+async function revealGuidanceDestination(page: Page, title: string, href: string) {
+    const region = page.getByRole('region', { name: title, exact: true });
+    const content = region.locator('[aria-busy]').first();
+    const destination = region.locator(`a[href="${href}"]`);
+    for (;;) {
+        await expect(content).toHaveAttribute('aria-busy', 'false');
+        await expect(region.locator('[aria-busy="true"]')).toHaveCount(0);
+        await expect(region.getByRole('list', { name: 'Guidance', exact: true })).toBeVisible();
+        if (await destination.count()) { await expect(destination).toBeVisible(); return destination; }
+        const navigation = region.getByRole('navigation', { name: `${title} entries`, exact: true });
+        const next = navigation.getByRole('button', { name: 'Next entry', exact: true });
+        if (!await navigation.count() || !await next.isEnabled()) {
+            throw new Error(`${title}: destination ${href} missing after all entries and pages`);
+        }
+        // Singleton or filtered-empty pages can have identical visible counts.
+        const before = await content.evaluate(node => [node.dataset.guidancePage, node.dataset.guidanceSelected]);
+        await next.click();
+        await expect(async () => {
+            await expect(content).toHaveAttribute('aria-busy', 'false');
+            expect(await content.evaluate(node => [node.dataset.guidancePage, node.dataset.guidanceSelected])).not.toEqual(before);
+        }).toPass();
+    }
+}
+
 /** Real CT33/CT25/Assessment transaction witness, entirely inside the lifecycle-owned disposable stack. */
 test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: '@catalogue-writer' }, async ({ page, request, catalogue }, info) => {
     test.skip(!target.fixture, 'Requires this run’s disposable backend and synthetic data.');
@@ -110,7 +147,8 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     };
     const teacher = await login(target.instructor!), learner = newAccount('FE12');
     await registerThroughApi(request, learner); const own = await login(learner);
-    const createdCourse = await request.post(url('/instructor/courses'), { headers: teacher, data: { title: `FE12 ${randomUUID()}`, description: 'Disposable adaptive journey.', prerequisiteDescription: null } });
+    const courseTitle = `FE12 ${randomUUID()}`;
+    const createdCourse = await request.post(url('/instructor/courses'), { headers: teacher, data: { title: courseTitle, description: 'Disposable adaptive journey.', prerequisiteDescription: null } });
     expect(createdCourse.status()).toBe(201); const courseId = (await createdCourse.json()).id; catalogue.track(courseId, teacher);
     const course = `/courses/${courseId}`, ownerCourse = `/instructor/courses/${courseId}`, mapPath = `${course}/mastery`;
     const chapterResponse = await request.post(url(`${ownerCourse}/chapters`), { headers: teacher, data: { title: 'Canonical chapter' } });
@@ -173,7 +211,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const skipReads = observeCompletedResponses(page, [
         ['GET', `${course}/mastery-map`], ['GET', `${course}/adaptive-guidance`],
         ['GET', `/lessons/${initialProgress.nextLessonId}/discussion`], ['PUT', `${course}/resume`],
-    ].map(([method, path]) => r => r.method() === method && new URL(r.url()).origin === target.api
+    ].map(([method, path]) => r => r.method() === method && new URL(r.url()).origin === target.browserApi
         && new URL(r.url()).pathname === `/api${path}`
         && (method !== 'PUT' || r.postDataJSON()?.lessonId === initialProgress.nextLessonId)));
     try {
@@ -183,6 +221,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     // Verify the Skip destination has consumed its canonical advice before replacing
     // its document. A URL alone can precede the Lesson's passive read effects.
     await expect(page.getByRole('heading', { name: 'What a Program Is', exact: true })).toBeVisible();
+    await revealRecommendedPractice(page);
     await expect(page.getByRole('link', { name: 'Start practice', exact: true })).toHaveAttribute('href', `${course}/quizzes/${lessonPractices[0].id}`);
 
     await page.goto(new URL(`${course}/learn`,target.base).href);
@@ -269,8 +308,24 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const loopsControl = skillList.getByRole('button', { name: 'Loops', exact: true });
     await expectLearningTarget(loopsControl, true); await loopsControl.click();
     const skillDetails = page.getByRole('region', { name: 'Loops', exact: true });
-    await expectLearningTarget(skillDetails.getByRole('button', { name: /^Values, .*Select skill$/ }), true);
-    await expectLearningTarget(skillDetails.getByRole('link').first(), true);
+    const connections = skillDetails.locator('details'), summary = connections.locator('summary');
+    await expect(connections).not.toHaveAttribute('open');
+    await expectLearningTarget(summary, true);
+    await summary.focus(); await page.keyboard.press('Space');
+    await expect(connections).toHaveAttribute('open', '');
+    const valuesControl = connections.getByRole('button', { name: 'Values, Weak. Select skill', exact: true });
+    await expect(valuesControl).toHaveCSS('min-width', '44px');
+    await expectLearningTarget(valuesControl, true);
+    const relatedLesson = skillDetails.getByRole('link', { name: 'If Statements Not started', exact: true });
+    await expect(relatedLesson).toHaveAttribute('href', `/courses/${courseId}/lessons/${lessonIds[1]}`);
+    await expectLearningTarget(relatedLesson, true);
+    await valuesControl.click();
+    const valuesDetails = page.getByRole('region', { name: 'Values', exact: true });
+    await expect(valuesDetails.locator('details')).toHaveAttribute('open', '');
+    const buildsToward = valuesDetails.getByRole('button', { name: 'Loops, Weak. Select skill', exact: true });
+    await expect(buildsToward).toHaveCSS('min-width', '44px');
+    await expectLearningTarget(buildsToward, true); await buildsToward.click();
+    await expect(skillDetails.getByRole('heading', { name: 'Loops', exact: true })).toBeVisible();
     await loopsControl.click(); // Restore the unselected state for the graph-interaction journey below.
     await graphView.click();
     const weakGuidance = await (await request.get(url(`${course}/adaptive-guidance`), { headers: own })).json();
@@ -298,7 +353,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     await listView.click();
     await expect(listView).toHaveAttribute('aria-pressed', 'true'); await expect(skillList).toBeVisible();
     await expect(page.locator('aside')).toContainText('FE12 Loops');
-    await page.getByRole('link', { name: 'If Statements', exact: true }).click();
+    await page.getByRole('region', { name: 'Loops', exact: true }).getByRole('link', { name: 'If Statements Not started', exact: true }).click();
     await page.getByRole('link', { name: 'Values', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`mastery\\?skill=${skillIds[0]}`));
     await expect(page.locator('aside')).toContainText('FE12 Values');
@@ -310,7 +365,13 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const chosen=(await practiceRead.json()).recommendation;expect(chosen).not.toBeNull();expect(chosen.quizId).toBe(lessonPractices[lessonIds.indexOf(targetLesson)].id);
     const guidanceContrast:{scheme:string;ratio:number}[]=[];
     const checkGuidance=async()=>{
-        await expect(page.getByText(weakGuidance.currentRecommendation.reason,{exact:true}).first()).toBeVisible();
+        const previous=page.getByRole('navigation',{name:'Recommendations entries',exact:true}).getByRole('button',{name:'Previous entry',exact:true});
+        await expect(async()=>{
+            const reason=page.getByText(weakGuidance.currentRecommendation.reason,{exact:true}).first();
+            if(!await reason.isVisible())await previous.click({timeout:500});
+            await expect(reason).toBeVisible({timeout:500});
+        }).toPass({timeout:10000});
+        await revealRecommendedPractice(page);
         const start=page.getByRole('link',{name:'Start practice',exact:true});await expect(start).toHaveAttribute('href',`${course}/quizzes/${chosen.quizId}`);
         await expect(page.getByText(chosen.reason,{exact:true})).toBeVisible();
         await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.',{exact:true}).first()).toBeVisible();
@@ -361,11 +422,34 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     expect(mutations.filter(m=>m.endsWith(`/quizzes/${chosen.quizId}/attempts`))).toHaveLength(attemptsBeforePractice);
     await page.goto(new URL(mapPath,target.base).href);
 
-    await page.getByRole('button', { name: 'Assessments', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Course sections', exact: true })).toHaveCount(0);
+    const documentToken = randomUUID();
+    await page.evaluate(token => Reflect.set(window, '__fe12NavigationDocument', token), documentToken);
+    // This is a cold entry, so no in-memory origin survives: use the canonical
+    // Course Path return, labelled with this Course's title (D16 / D33-1).
+    const mapReturn = page.locator('main header').getByRole('link', { name: courseTitle, exact: true });
+    await expect(mapReturn).toHaveAttribute('href', `${course}/learn`);
+    await mapReturn.click();
+    await expect(page).toHaveURL(new URL(`${course}/learn`, target.base).href);
+    await expect(page.getByRole('heading', { name: courseTitle, exact: true })).toBeVisible();
+    const courseSections = page.getByRole('navigation', { name: 'Course sections', exact: true });
+    await expect(courseSections.getByRole('link')).toHaveCount(2);
+    await expect(courseSections.getByRole('link', { name: 'Mastery Map', exact: true })).toHaveAttribute('href', mapPath);
+    const assessments = courseSections.getByRole('link', { name: 'Assessments', exact: true });
+    await expect(assessments).toHaveAttribute('href', `${course}/assessments`);
+    await assessments.click();
+    await expect(page).toHaveURL(new URL(`${course}/assessments`, target.base).href);
+    await expect(page.getByRole('heading', { name: 'Assessments', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Course sections', exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => Reflect.get(window, '__fe12NavigationDocument'))).toBe(documentToken);
     await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Quizzes', exact: true })).toHaveAttribute('aria-pressed', 'true');
     // Table row from 600 px, card list item below it (as in the FE10 journey).
     const practiceRow = page.getByRole('row').filter({ hasText: practice.title }).or(page.getByRole('listitem').filter({ hasText: practice.title }));
-    await practiceRow.getByRole('link', { name: 'Open', exact: true }).click();
+    const targetPractice = practiceRow.getByRole('link', { name: 'Open', exact: true });
+    await expect(targetPractice).toHaveAttribute('href', `${course}/quizzes/${practice.id}`);
+    await targetPractice.click();
     await page.getByRole('button', { name: 'Start quiz', exact: true }).click();
     await page.waitForURL('**/attempt?attemptId=*'); await answerAndSubmit('A');
     console.log('FE12: practice submitted');
@@ -466,6 +550,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
             const freshProgress=await (await request.get(url(`${course}/progress`),{headers})).json();
             const freshTarget=surface==='course'?freshProgress.nextLessonId:lessonIds[0];
             const fresh=await (await request.get(url(`${course}/lessons/${freshTarget}/practice-recommendation`),{headers})).json();
+            await revealRecommendedPractice(race);
             await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
             await expect(race.getByRole('link',{name:'Start practice',exact:true})).toHaveAttribute('href',`${course}/quizzes/${fresh.recommendation.quizId}`);
             await expect(race.getByRole('button',{name:'Retry practice',exact:true})).toHaveCount(0);
@@ -490,6 +575,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
                     const canonicalReads=reads.filter(p=>p.endsWith('/progress')).length;
                     await race.screenshot({path:info.outputPath(`fixture-practice-${failure}.png`),fullPage:true});
                     await race.unroute(practiceUrl);await race.getByRole('button',{name:'Retry practice',exact:true}).click();
+                    await revealRecommendedPractice(race);
                     await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
                     expect(reads.filter(p=>p.endsWith('/progress')).length).toBe(canonicalReads);
                 }
@@ -498,6 +584,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
                 await race.reload();await expect(race.getByText('Learn',{exact:true})).toBeVisible();
                 await expect(race.getByRole('button',{name:'Try again',exact:true})).toBeVisible();
                 await race.unroute(guidanceUrl);await race.getByRole('button',{name:'Try again',exact:true}).click();
+                await revealRecommendedPractice(race);
                 await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
 
                 // Long-content fixtures retain real identities and state; only presentation
@@ -513,7 +600,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
                 await race.route(`**/api${course}/lessons/*/practice-recommendation`,async route=>{const response=await route.fetch(),body=await response.json();await route.fulfill({json:{...body,recommendation:body.recommendation?{...body.recommendation,skillName:longName,quizTitle:longTitle,reason:longReason}:null}});});
                 for(const screen of ['course','lesson']){
                     await race.goto(new URL(screen==='course'?`${course}/learn`:`${course}/lessons/${lessonIds[0]}`,target.base).href);
-                    await expect(race.getByRole('link',{name:'Start practice',exact:true})).toBeVisible();
+                    await revealRecommendedPractice(race);
                     for(const theme of ['Light','Dark']){
                         await race.setViewportSize({width:1280,height:900});await race.getByRole('button',{name:/^Theme:/}).click();await race.getByRole('menuitemradio',{name:theme,exact:true}).click();await race.keyboard.press('Escape');
                         for(const width of [360,768,1024,1280,1440]){
@@ -1032,7 +1119,7 @@ function expectAdaptiveProfile(fx: AdaptiveCourseFixture, state: Awaited<ReturnT
         .toEqual(fx.lessons.map((lesson, index) => ({ lessonId: lesson.id, completed: skipped.includes(index), masterySkipped: skipped.includes(index) })));
 }
 
-async function expectAdaptiveMap(page: Page, fx: AdaptiveCourseFixture, states: MasteryStateCode[], skipped: number[]) {
+async function expectAdaptiveMap(page: Page, fx: AdaptiveCourseFixture, states: MasteryStateCode[], skipped: number[], recommendedIndex: number | null) {
     await page.goto(`/courses/${fx.courseId}/mastery`);
     await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
     await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.', { exact: true }).first()).toBeVisible();
@@ -1048,9 +1135,14 @@ async function expectAdaptiveMap(page: Page, fx: AdaptiveCourseFixture, states: 
         await expect(cell.getByText(states[index][0].toUpperCase() + states[index].slice(1), { exact: true })).toBeVisible();
         await select.click();
         const detail = page.getByRole('region', { name: skill.name, exact: true });
-        await expect(detail.getByRole('link', { name: fx.lessons[index].title, exact: true }))
-            .toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${fx.lessons[index].id}`);
-        await expect(detail.getByText(skipped.includes(index) ? 'Mastered · Counted as complete' : 'Not started', { exact: true })).toBeVisible();
+        const lesson = fx.lessons[index], status = skipped.includes(index) ? 'Mastered · Counted as complete' : 'Not started';
+        const recommended = index === recommendedIndex;
+        const link = detail.getByRole('link', { name: `${lesson.title} ${recommended ? 'Recommended ' : ''}${status}`, exact: true });
+        await expect(link).toHaveCount(1);
+        await expect(link).toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${lesson.id}`);
+        await expect(link.getByText(lesson.title, { exact: true })).toBeVisible();
+        await expect(link.getByText(status, { exact: true })).toBeVisible();
+        await expect(link.getByText('Recommended', { exact: true })).toHaveCount(recommended ? 1 : 0);
     }
     await expectNoPageOverflow(page);
 }
@@ -1150,7 +1242,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         // Check initial browser request URLs against the admitted frontend and API origins.
         await page.context().route('**/*', async route => {
             const url = new URL(route.request().url());
-            const allowed = url.origin === (url.pathname.startsWith('/api/') ? target.api : target.base);
+            const allowed = url.origin === (url.pathname.startsWith('/api/') ? target.browserApi : target.base);
             if (!allowed) {
                 adaptivePageErrors.get(page)?.push('Browser request refused: outside the admitted disposable target');
                 await route.abort();
@@ -1173,7 +1265,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         const strong = await adaptiveState(request, fx, a.headers);
         expectAdaptiveProfile(fx, strong, a.learnerId, STRONG, [0, 1, 2, 3], 4);
         const strongHistory = await expectAdaptiveHistory(request, fx, a.learnerId, [0, 1, 2, 3], 'continue', 4);
-        await expectAdaptiveMap(page, fx, STRONG, [0, 1, 2, 3]);
+        await expectAdaptiveMap(page, fx, STRONG, [0, 1, 2, 3], 4);
         await expectAdaptiveGuidance(page, fx, strong, 'continue', 4);
         await signOut(page, a.account);
         const b = await enrollAdaptiveLearner(page, request, fx, 'GapB');
@@ -1181,7 +1273,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         const gap = await adaptiveState(request, fx, b.headers);
         expectAdaptiveProfile(fx, gap, b.learnerId, GAP, [0], 1);
         const gapHistory = await expectAdaptiveHistory(request, fx, b.learnerId, [0], 'remedial', 1);
-        await expectAdaptiveMap(page, fx, GAP, [0]);
+        await expectAdaptiveMap(page, fx, GAP, [0], 1);
         await expectAdaptiveGuidance(page, fx, gap, 'remedial', 1);
         expect(strong.map.learnerId).not.toBe(gap.map.learnerId);
         // The second learner's submission cannot overwrite the first learner's state.
@@ -1251,7 +1343,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
             ['GET', `/courses/${fx.courseId}/lessons/${fx.lessons[0].id}/practice-recommendation`],
             ['GET', `/lessons/${fx.lessons[0].id}/discussion`],
             ['PUT', `/courses/${fx.courseId}/resume`],
-        ].map(([method, path]) => r => r.method() === method && new URL(r.url()).origin === target.api
+        ].map(([method, path]) => r => r.method() === method && new URL(r.url()).origin === target.browserApi
             && new URL(r.url()).pathname === `/api${path}`
             && (method !== 'PUT' || r.postDataJSON()?.lessonId === fx.lessons[0].id)));
         try {
@@ -1275,7 +1367,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         await page.reload();
         await expect(page.getByRole('heading', { name: 'Take a short placement diagnostic', exact: true })).toBeVisible();
         await settleCoursePractice();
-        await expectAdaptiveMap(page, fx, Array<MasteryStateCode>(5).fill('unknown'), []);
+        await expectAdaptiveMap(page, fx, Array<MasteryStateCode>(5).fill('unknown'), [], null);
         const after = await adaptiveState(request, fx, c.headers);
         expect(after).toEqual(before);
         const persisted = await adaptivePersistenceCounts(fx.courseId, c.learnerId);
@@ -1322,6 +1414,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
                     } });
                     await page.goto(`${course}/lessons/${lesson.id}`);
                     await expect(page.getByRole('heading', { name: lesson.title, exact: true })).toBeVisible();
+                    await revealRecommendedPractice(page);
                     await expect(page.getByText(quiz.title, { exact: true })).toBeVisible();
                     await expect(page.getByText(expected.difficulty[0].toUpperCase() + expected.difficulty.slice(1), { exact: true })).toBeVisible();
                     await expect(page.getByText(expected.reason, { exact: true })).toBeVisible();
@@ -1330,7 +1423,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
                     const practice = page.getByRole('link', { name: 'Start practice', exact: true });
                     await expect(practice).toHaveAttribute('href', `${course}/quizzes/${quiz.id}`);
                     const introHistory = observeCompletedResponses(page, [r => r.method() === 'GET'
-                        && new URL(r.url()).origin === target.api && new URL(r.url()).pathname === `/api${course}/quizzes/${quiz.id}/attempts`]);
+                        && new URL(r.url()).origin === target.browserApi && new URL(r.url()).pathname === `/api${course}/quizzes/${quiz.id}/attempts`]);
                     try {
                         await practice.click();
                         const [introResponse] = await introHistory.completed;
@@ -1483,7 +1576,7 @@ test('FE19 owner learner insights, shared map and submitted result sheet', { tag
                     && bounds.top >= cell.top && bounds.bottom <= cell.bottom;
             })), `Mastery states and counts remain inside their cell at ${width}px`).toBe(true);
         }
-        const activeTab = page.getByRole('button', { name: 'Learners', exact: true });
+        const activeTab = page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Learners', exact: true });
         await expect.poll(() => activeTab.evaluate(node => {
             const target = node.getBoundingClientRect(), track = node.parentElement!.getBoundingClientRect();
             return target.left >= track.left && target.right <= track.right;
@@ -1674,6 +1767,18 @@ test('PR340 course Learners context and authoritative notification destinations'
         for (const lessonId of lessons) await publication(`${owner}/lessons/${lessonId}/publication`, true);
         courses.push({ id: course.id, title: course.title, lessons });
     }
+    // Five real earlier-title rows force the target beyond the first Teaching page.
+    // Both projects share the Instructor, so prior-project task notices also remain valid.
+    for (let index = 0; index < 5; index++) {
+        const earlier = await create('/instructor/courses', { title: `A-PR344 grading ${index} ${randomUUID()}`, description: 'Disposable preceding teaching context.', prerequisiteDescription: null });
+        catalogue.track(earlier.id, teacher.headers);
+        await publication(`/instructor/courses/${earlier.id}/publication`, true);
+        expect((await request.put(api(`/courses/${earlier.id}/membership`), { headers: learners[0].headers })).status()).toBe(200);
+        const task = await create(`/courses/${earlier.id}/assignments`, { title: `Earlier task ${index}`, instructions: 'Submit the PDF.', deadlineAt: new Date(Date.now() + 86400000).toISOString(), lessonId: null });
+        await publication(`/courses/${earlier.id}/owned-assignments/${task.id}/publication`, true);
+        expect((await request.put(api(`/courses/${earlier.id}/assignments/${task.id}/submission`), { headers: learners[0].headers,
+            multipart: { file: { name: 'earlier.pdf', mimeType: 'application/pdf', buffer: completionPdf() } } })).status()).toBe(201);
+    }
     await catalogue.recordPopulation();
     const [course] = courses, own = learners[0].headers, base = `/courses/${course.id}`;
     const skill = await create(`${base}/skills`, { name: 'Notification skill', description: null });
@@ -1691,6 +1796,7 @@ test('PR340 course Learners context and authoritative notification destinations'
     expect((await request.put(api(`${base}/assignments/${assignment.id}/submission`), { headers: own, multipart: { file: { name: 'activity.pdf', mimeType: 'application/pdf', buffer: completionPdf() } } })).status()).toBe(201);
     const pending = await read('/me/teaching/grading?size=100&page=0', teacher.headers);
     expect(pending.content).toContainEqual({ courseId: course.id, courseTitle: course.title, count: 1 });
+    expect(pending.content.findIndex((row: { courseId: string }) => row.courseId === course.id)).toBeGreaterThanOrEqual(5);
     expect((await read('/me/notifications/activity?size=100&page=0', teacher.headers)).content).toContainEqual(expect.objectContaining({ type: 'GRADING', destination: { kind: 'GRADING', courseId: course.id, resourceId: assignment.id } }));
     for (const path of ['/me/teaching/grading', '/me/teaching/questions', '/me/teaching/readiness']) {
         expect((await request.get(api(path), { headers: own })).status()).toBe(403);
@@ -1725,10 +1831,10 @@ test('PR340 course Learners context and authoritative notification destinations'
     for (let index = 0; index < courses.length; index++) {
         const current = courses[index], scoped = `/teach/courses/${current.id}/learners`;
         await page.goto(`/teach/courses/${current.id}`);
-        await page.getByRole('group', { name: 'Course editor sections', exact: true }).getByRole('button', { name: 'Learners', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Learners', exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${scoped}$`));
         await expect(page.getByRole('heading', { name: current.title, exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Learners', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Learners', exact: true })).toHaveAttribute('aria-current', 'page');
         await expect(page.getByRole('link', { name: `Open ${accounts[index].displayName}`, exact: true })).toBeVisible();
         await expect(page.getByRole('link', { name: `Open ${accounts[1 - index].displayName}`, exact: true })).toHaveCount(0);
         await page.reload(); await expect(page.getByRole('heading', { name: current.title, exact: true })).toBeVisible();
@@ -1747,10 +1853,12 @@ test('PR340 course Learners context and authoritative notification destinations'
         await expect(page.getByRole('heading', { name: accounts[index].displayName, exact: true })).toBeVisible();
         await page.goBack(); await expect(page).toHaveURL(new RegExp(`${scoped}$`));
         await page.goBack(); await expect(page).toHaveURL(new RegExp(`/teach/courses/${current.id}$`));
-        await expect(page.getByRole('button', { name: 'Learners', exact: true })).toHaveAttribute('aria-pressed', 'false');
+        await expect(page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Learners', exact: true })).not.toHaveAttribute('aria-current');
     }
     await page.goto('/teach');
+    await revealGuidanceDestination(page, 'Ungraded submissions', `/teach/grading?courseId=${course.id}`);
     await expect(page.getByRole('region', { name: 'Ungraded submissions', exact: true }).locator('[data-card]').filter({ hasText: course.title }).getByText('1 waiting', { exact: true })).toBeVisible();
+    await revealGuidanceDestination(page, 'Task updates', `/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}`);
     await expect(page.getByRole('region', { name: 'Task updates', exact: true }).locator(`a[href="/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}"]`)).toHaveAttribute('href', `/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}`);
     await page.getByRole('region', { name: 'Task updates', exact: true }).locator(`a[href="/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}"]`).click();
     await expect(page.getByRole('combobox', { name: 'Course', exact: true })).toHaveText(course.title);
@@ -1766,7 +1874,7 @@ test('PR340 course Learners context and authoritative notification destinations'
     await signIn(page, accounts[0]);
     const beforeSingleRead = (await read('/me/notifications/unread-count', own)).unreadCount;
     await page.goto('/notifications');
-    const resultRow = page.locator('li').filter({ has: page.getByRole('link', { name: result.message, exact: true }) });
+    const resultRow = page.locator('li').filter({ has: page.getByRole('link', { name: `View result: ${result.message}`, exact: true }) });
     await resultRow.getByRole('button', { name: 'Mark as read', exact: true }).click();
     await expect(resultRow.getByRole('button', { name: 'Mark as read', exact: true })).toHaveCount(0);
     expect((await notifications()).find(n => n.id === result.id)?.read).toBe(true);
@@ -1791,7 +1899,7 @@ test('PR340 course Learners context and authoritative notification destinations'
     for (const preference of ['light', 'dark']) {
         await page.evaluate(value => localStorage.setItem('codemastery.theme', value), preference);
         await page.goto('/notifications');
-        const link = page.getByRole('link', { name: result.message, exact: true });
+        const link = page.getByRole('link', { name: `View result: ${result.message}`, exact: true });
         await expect(link).toHaveAttribute('href', `${base}/attempts/${attempt.attemptId}?quizId=${quiz.id}`);
         await link.focus(); await expect(link).toBeFocused();
         await info.attach(`pr340-notifications-${preference}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
@@ -1802,10 +1910,10 @@ test('PR340 course Learners context and authoritative notification destinations'
         expect((await read('/me/notifications/unread-count', own)).unreadCount).toBe(countBefore);
     }
     await page.goto('/notifications');
-    const [nativeTab] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: result.message, exact: true }).click({ modifiers: ['ControlOrMeta'] })]);
+    const [nativeTab] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: `View result: ${result.message}`, exact: true }).click({ modifiers: ['ControlOrMeta'] })]);
     try { await expect(nativeTab).toHaveURL(new RegExp(`${base}/attempts/${attempt.attemptId}\\?quizId=${quiz.id}$`)); await expect(nativeTab.getByRole('heading', { name: 'Quiz result', exact: true })).toBeVisible(); }
     finally { await nativeTab.close(); }
-    await page.getByRole('link', { name: reply.message, exact: true }).click();
+    await page.getByRole('link', { name: `Open discussion: ${reply.message}`, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${base}/lessons/${course.lessons[0]}#discussion$`));
     await expect(page.locator('#discussion').getByText('Instructor reply', { exact: true })).toBeVisible();
     await expect(page.locator('#discussion')).toBeFocused();

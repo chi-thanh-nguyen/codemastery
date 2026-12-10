@@ -2,6 +2,9 @@
 name: CodeMastery
 description: Mastery-based programming learning platform for beginner university students, with Learner, Instructor and Administrator workspaces, in light, dark and system-matched colour schemes.
 colors:
+  code-background: "#1F1F1F"
+  code-foreground: "#CCCCCC"
+  code-border: "#3C3C3C"
   ink-950: "#0A0B0F"
   ink-900: "#15171C"
   ink-700: "#3A3E46"
@@ -365,7 +368,7 @@ components:
     height: "36px"
   tag-mastery-unknown:
     backgroundColor: "{colors.surface}"
-    textColor: "{colors.ink-700}"
+    textColor: "{colors.ink-900}"
     typography: "{typography.caption}"
     rounded: "{rounded.xs}"
     height: "28px"
@@ -422,15 +425,15 @@ components:
     rounded: "{rounded.lg}"
     padding: "16px"
   code-block:
-    backgroundColor: "{colors.ink-950}"
-    textColor: "{colors.fill-150}"
+    backgroundColor: "{colors.code-background}"
+    textColor: "{colors.code-foreground}"
     typography: "{typography.code}"
     rounded: "{rounded.sm}"
     padding: "20px"
   code-block-dark:
-    backgroundColor: "{colors.graphite-980}"
-    textColor: "{colors.mist-100}"
-    borderColor: "{colors.graphite-600}"
+    backgroundColor: "{colors.code-background}"
+    textColor: "{colors.code-foreground}"
+    borderColor: "{colors.code-border}"
     typography: "{typography.code}"
     rounded: "{rounded.sm}"
     padding: "20px"
@@ -470,9 +473,11 @@ components:
   theme-menu-item-hover-dark:
     backgroundColor: "{colors.graphite-600}"
   theme-menu-item-selected:
-    backgroundColor: "{colors.brand-100}"
+    backgroundColor: "transparent"
+    fontWeight: 600
   theme-menu-item-selected-dark:
-    backgroundColor: "{colors.brand-900}"
+    backgroundColor: "transparent"
+    fontWeight: 600
 ---
 
 # CodeMastery — UI/UX Design Specification
@@ -490,11 +495,11 @@ contract that supplies it and designs only what that contract returns.
 
 | Item | Value |
 | --- | --- |
-| Current delivery baseline | `main` at `55f0b19321e956634708e403a551df486c6313b8` (3 December 2026). Current navigation and [Sitemap](#sitemap) delivery labels refer to this baseline; earlier dated audits, screen delivery cells and handoff registers keep their stated baselines. Source presence and author verification do not establish independent acceptance, release or deployment. |
-| Revision | `DESIGN-2026-12-05-r16` — r16 records the delegated PR #345 navigation decisions (D16-1–D16-5): contextual back links, in-app navigation without document loads, history restoration of scroll and presentation state, and in-place canvas reach rise and sink. r15 (`DESIGN-2026-12-03-r15`) records the delegated PR #340 refinements (D15-1–D15-19): navigation grouping, deterministic identity avatars, column budgets, Course Detail actions, layered Guidance Stack, concise Theme controls, resilient interaction feedback, bounded hover, authoritative notification links, existing-resource Up next, Teaching Needs attention and next-lesson titles. All unaffected r14 and earlier decisions remain effective. |
-| Repository state audited | r16: `main` `20dd044d8ccd9cdba02e8cd907ecbd738bca1a80` (5 December 2026) merged into PR #345; production routes, `PageHeader`, `AppHeader`, `DashboardLayout`, every production back-link and workflow-return consumer, the route registry and CT16.shell. r15: `main` `55f0b19321e956634708e403a551df486c6313b8` (3 December 2026); production routes, shared components, feature API consumers and the owning CT11/CT16/CT22 contracts. r14: `origin/main` at `a9ca68fc487593d73fad002e94d087514bf58b9f` (1 December 2026); the delivered production routes, `layouts/DashboardLayout.tsx`, `theme.ts`, the affected screens and the then-open frontend PRs #324, #325, #326 and #328 inspected; rendered against a disposable backend with the synthetic `final-v1` sample data; rebased on 2 December 2026 onto `main` `b2d2b7d` (PRs #326, #324, #333 and #298), with the Lesson reader reconciled with #326; synchronized on 3 December 2026 with `main` `11117d0`, preserving the S6 pagination amendment and the production Home, Administrator and Instructor route composition. r12: `origin/main` re-fetched on 19 November 2026, unchanged at `298b1de`; OpenAPI operations `b3StartAttempt`, `b3ReadAttempt`, `b3AttemptHistory`, `getOwnedSkillGraph`, `getOwnedCourse`, `deleteCourseSkill`, `b3ListOwnedQuizzes`, `b5ListOwnedAssignments` and schemas `B3Attempt`, `B3AttemptRead`, `B3AttemptResult`, `B3Question`, `B3QuizOwned`, `B5OwnedAssignment`, `SkillGraph`, `LessonSkillMapping`, `OwnedCourse`, `B6CurrentRecommendation`, `B6MasterySkill` re-read; ADR007 §§5–11, ADR010 §12, ADR011 §§5, 11 (CT25.binding), ADR012 §10.1, ADR014 §§6–7 and CT16.routes (`docs/setup.md`) re-read; Issues FE10 (#195), FE15 (#200) and FE16 (#201) checked for owner confirmations (none). r11: `origin/main` re-fetched on 19 November 2026, unchanged at `298b1de`; OpenAPI schemas `B3QuizSummary`, `B3AttemptSummary`, `B3AttemptResult`, `B3Attempt` and `B8RecommendedPractice`, ADR005 §§13, 15, 16.1, ADR007 §§9–11 and ADR011 §5 re-read. r10: `origin/main` at `298b1dea262727d0d7213bdd739875b3a6acee98` (18 November 2026), which adds PRs #248 (CT22 progress and resume, backend), #249 (CT13 Course-side metric reads) and #250 (Interaction discussion and report persistence); OpenAPI now marks 18 of its 108 operations implemented; no frontend file and no `DESIGN.md` change; review history of PRs #228–#246 read with the GitHub API; `frontend/src/app/providers/AuthProvider.tsx` re-read for preview isolation; ADR005 §15, ADR007 §§4–11, ADR010 §§9–13, ADR012 §§8–9 and §19.5, and CT16.shell (`docs/setup.md`) re-read for the findings. r9: `origin/main` re-fetched on 18 November 2026, unchanged at `65d14ca`; `DESIGN.md` on `main` still equals r7, so r8 applies without conflict. r9 additionally inspected the frontend API clients and view-model types (`features/assessment/api/quizApi.ts`, `assignmentApi.ts` and `features/instructor/grading/api/gradingApi.ts` are empty files; `assessmentTypes.ts` and `learningTypes.ts` hold preview view models) and ADR007 §7 (learner Quiz list semantics). r8: `origin/main` at `65d14ca54b1d9c517b0cc72f954ffe89d6a49377` (18 November 2026, Asia/Ho_Chi_Minh), fetched the same day; read from source: decision records ADR001–ADR014 and their index, OpenAPI (108 operations), `docs/setup.md`, `docs/data-model.md`, `docs/adaptive-learning.md`, `docs/testing.md`, `docs/deployment.md`, `docs/requirements.md`, `docs/architecture.md`, `docs/repository-structure.md`, `CONTRIBUTING.md`, and the frontend (`frontend/src/**`, `frontend/index.html`, `frontend/package.json`). The source of this revision is r7 at `5a83a00cd20d263ef0feee4be5618882aeaf3d09`, unchanged on `main` since 8 November 2026. Open PRs #248 (CT22 progress and resume, backend), #249 (CT13 metrics reads, backend) and #250 (Interaction repositories, backend) were not merged on that commit and are treated as unmerged. No browser check was run for r8. Earlier audits are recorded in the revision history. |
-| Design authority | The Leader's explicit PR #345 instruction of 5 December 2026 (system-wide navigation consistency, rendering stability and Canvas Reach remediation) delegates r16 and its supporting frontend slice, within the same boundaries. The Leader's explicit PR #340 instructions of 3 December 2026 (system-wide UI/UX refinement, full-frontend exploratory audit and the completion follow-ups) delegate r15 and its directly supporting technical amendments; canonical requirements, architecture, security and business invariants remain binding, and independent acceptance, protected integration and release remain separate. The Leader's instruction of 6 November 2026 delegated UI/UX and frontend-presentation decisions in this file (visual direction, design tokens, component specifications, layouts, interaction patterns and UX copy). The Leader's instruction of 18 November 2026, "CodeMastery — Final DESIGN.md Reconstruction, Full Contract Reconciliation & Three-Theme Design System", renewed that delegation for r8 and expressly authorized revising existing UI/UX decisions for consistency, accessibility, design quality or conformity with effective contracts. A further instruction of 18 November 2026, "CodeMastery — Final DESIGN.md Remediation, Completeness Audit & Dedicated Pull Request", explicitly overrode D8-3 (theme selection must be available to all users throughout the website) and authorized r9. The instruction of 19 November 2026 "CodeMastery — PR #252 \| Second Independent Review Remediation (N01–N04)" authorized r11, and the instruction of 19 November 2026 "CodeMastery — PR #252 \| Final Design Completeness Remediation (R11-01–R11-05)" authorized r12. The instruction of 21 November 2026 "CodeMastery PR #261 — Final UI Refinement, Theme Interaction Fixes & Comprehensive Playwright Verification" authorized r13 (D13-1–D13-5) within PR #261, and the instruction of the same day "CodeMastery PR #261 — Complete Remediation of Independent Codex & Claude Code Review Findings" authorized the amendment of the D13-5 wording recorded in the r13 revision entry. The instruction of 18 November 2026 "CodeMastery — PR #252 Independent Review Findings Verification & Complete Remediation" authorized r10 and decided that the Theme control must also be available during quiz and diagnostic attempts. The instruction of 1 December 2026 "CodeMastery — Comprehensive Responsive Layout, Spatial Balance & Design Fidelity Audit and Remediation" authorized r14, bounded to layout, spacing, alignment, spatial allocation and responsive presentation. The instruction of 3 December 2026 "CodeMastery — PR #332 Main Synchronization, Extended Spatial Audit & Responsive Layout Remediation" extends the same r14 layout scope; it and the instruction of the same day "CodeMastery — Full-Scope Independent Responsive Layout, Spatial Balance & Design Fidelity Review and Remediation — PR #332" authorize implementing that scope, with bounded corrections, on PR #332 only. That is the only implementation authorization recorded here: none of these delegations approves API contracts, route paths, role or permission rules, dependencies, new repository files, business rules, storage policies or security policy, or authorizes implementation start for any other screen, Issue or contract. The session user is identified only by the local Git identity. |
-| Prepared by | r16 (5 December 2026) by Claude Code (Anthropic, Claude Opus 5.5) together with its implementation on PR #345; its checks are author verification, not independent acceptance. r15 (3 December 2026) prepared with OpenAI Codex assistance under the PR #340 instructions and consolidated by Claude Code (Anthropic, Claude Opus 5.5) during the PR reconstruction; its checks are author verification, not independent acceptance. r14 (1 December 2026) by Claude Code (Anthropic, Claude Opus 5.5) together with its implementation on PR #332, extended by OpenAI Codex on 3 December 2026 and corrected the same day by Claude Code (Anthropic, Claude Opus 5.5) under the independent review instruction; its rendered checks are developer evidence, not review or acceptance. r13 (21 November 2026) by Claude Code (Anthropic, Claude Opus 5.5) together with its implementation on PR #261; its rendered checks are developer evidence, not acceptance. r12 and r11 (19 November 2026), r10, r9 and r8 by Claude Code (Anthropic, Claude Opus 5.5) under the instructions named above; r10–r12 respond to independent reviews by Codex, which has not reviewed r12. r1–r7 by Claude Code with the installed Impeccable design skill; the 5 November 2026 baseline with OpenAI Codex. No reviewer approval, browser verification or acceptance is claimed for r8–r12. |
+| Current delivery baseline | PR #359 source baseline: `main` `b26d18317bc51d39b47aee57cb8048d646132333` (9 December 2026). Historical PR #343 source baseline: `main` `8b998ff50e427ee06c82915875a57bc6e5a74a7a` (7 December 2026). Navigation/Sitemap delivery labels retain their `55f0b19` snapshot of 3 December; earlier dated audits, screen delivery cells and handoff registers keep their stated baselines. Source presence and author verification do not establish independent acceptance, release or deployment. |
+| Revision | `DESIGN-2026-12-10-r33` — PR #359 distinguishes local segmented views from outlined page destinations and makes Course Path the Learner navigation hub (D33-1). Previous revision: `DESIGN-2026-12-09-r32` — PR #359 reconciles application-wide navigation semantics and sibling-route access (D32-1). Previous revision: `DESIGN-2026-12-09-r31` — PR #359 strengthens Selected skill section labels with existing typography and foreground roles (D31-1). Previous revision: `DESIGN-2026-12-09-r30` — PR #359 compacts Selected skill and groups each related Lesson with its status tags (D30-1). Previous revision: `DESIGN-2026-12-09-r29` — PR #359 clarifies retained-code uncertainty and attempt-limit guidance (D29-1). Previous revision: `DESIGN-2026-12-09-r28` — PR #359 restores the original Mastery Map geometry and resolves coincident edge paint only (D28-1). Previous revision: `DESIGN-2026-12-09-r27` — PR #359 aligns Theme/Account menu presentation and separates prerequisite edge routes (D27-1–D27-2). Previous revision: `DESIGN-2026-12-09-r26` — PR #359 purpose-based icon foregrounds (D26-1), with functional controls preserved. Previous revision: `DESIGN-2026-12-09-r25` — PR #359 F16–F26 reconciles foreground roles, compact verification, Theme grouping, unread glyphs, Course Marks, illustrative process nodes, AutoFill and shared feedback (D25-1–D25-7). Previous revision: `DESIGN-2026-12-09-r24` — PR #359 refines registration verification, feedback, Guidance hierarchy, notification read states, contextual geometry and Theme placement (D24-1–D24-6). Previous revision: `DESIGN-2026-12-07-r23` — PR #343 adds bounded adjacent-page Guidance prefetch with background revalidation and aligned S6 Course columns (D23-1–D23-2). Previous revision: `DESIGN-2026-12-07-r22` — PR #343 adds truthful global Guidance positions and consistent authentication feedback (D22-1–D22-2). Previous revision: `DESIGN-2026-12-07-r21` — PR #343 unifies Guidance navigation, adds native contextual scrolling and semantic text links, and refines S25 while preserving its original two-column Hero and compact, truthful “Mastery Map” illustration. Previous revision: `DESIGN-2026-12-06-r20` — r20 distinguishes compact local Item controls from explicit resource-page navigation (D20-1), within PR #344. Previous revision: `DESIGN-2026-12-06-r19` — r19 selects Lesson-only 80ch prose (D19-1) under the Leader's explicit follow-up; all unaffected r18 decisions remain. Previous revision: `DESIGN-2026-12-06-r18` — r18 adds PR #344 F–J: native lazy video, centred completion, continuous edge colouring, public process/capability presentation and a typed notification inbox (D18-1–D18-6). Previous revision: `DESIGN-2026-12-06-r17` — r17 records PR #344 password geometry, Reader width, explicit guidance groups, local syntax highlighting and the public footer (D17-1–D17-5). r17–r20 were integrated by PR #344 at `7f33068a`; their dated history remains below. Previous revision: `DESIGN-2026-12-05-r16` — r16 records the delegated PR #345 navigation decisions (D16-1–D16-5): contextual back links, in-app navigation without document loads, history restoration of scroll and presentation state, and in-place canvas reach rise and sink. r15 (`DESIGN-2026-12-03-r15`) records the delegated PR #340 refinements (D15-1–D15-19): navigation grouping, deterministic identity avatars, column budgets, Course Detail actions, layered Guidance Stack, concise Theme controls, resilient interaction feedback, bounded hover, authoritative notification links, existing-resource Up next, Teaching Needs attention and next-lesson titles. All unaffected r14 and earlier decisions remain effective. |
+| Repository state audited | r25: PR #359 F01–F15 head `7cc8733` and remote main `b26d1831`; foreground roles/consumers and scoped F16–F26 contracts. r24: remote `main` at `b26d1831`; production Auth, Guidance, notifications, Page and Theme consumers, OpenAPI and owning technical decisions re-read for PR #359. r21: `main` `8b998ff5`, incoming PR #343 `8fbebb8e`; affected production/preview Guidance, link, contextual-aside and public Landing consumers. r20: PR #344 incoming `a6d1b8e0da84f0ee355f64f3f7e0744bbdfdf693`, main/merge base `84651ff6101b52b1e1289cb2dd98eaed400012dc`; shared Guidance, Home recommendations and paged resource/teaching/notification consumers. r19: PR #344 `3ae6ac1d09ca13e9bcd0b35a4ab9e980057d8e8b` and its review-remediation delta; Lesson Reader, shared Markdown and assignment/authoring consumers. r18: PR #344 incoming `bdccd7a85564c98a449dbd7d26c3dc6013c5a07c`, remote main unchanged at `c42beb6cf0387902ef9ad6f743889804b00f22bb`; CT37.embed, CT11 typed destinations, S7/S8/S15/S25 and affected production/preview consumers. r17: remote `main` `c42beb6cf0387902ef9ad6f743889804b00f22bb` (6 December 2026), incoming PR #344 `f33198b874a1a36cd78d1cd598d664a54081f23e`; shared controls, production/preview consumers and CT16/CT37. r16: `main` `20dd044d8ccd9cdba02e8cd907ecbd738bca1a80` (5 December 2026) merged into PR #345; production routes, `PageHeader`, `AppHeader`, `DashboardLayout`, every production back-link and workflow-return consumer, the route registry and CT16.shell. r15: `main` `55f0b19321e956634708e403a551df486c6313b8` (3 December 2026); production routes, shared components, feature API consumers and the owning CT11/CT16/CT22 contracts. r14: `origin/main` at `a9ca68fc487593d73fad002e94d087514bf58b9f` (1 December 2026); the delivered production routes, `layouts/DashboardLayout.tsx`, `theme.ts`, the affected screens and the then-open frontend PRs #324, #325, #326 and #328 inspected; rendered against a disposable backend with the synthetic `final-v1` sample data; rebased on 2 December 2026 onto `main` `b2d2b7d` (PRs #326, #324, #333 and #298), with the Lesson reader reconciled with #326; synchronized on 3 December 2026 with `main` `11117d0`, preserving the S6 pagination amendment and the production Home, Administrator and Instructor route composition. r12: `origin/main` re-fetched on 19 November 2026, unchanged at `298b1de`; OpenAPI operations `b3StartAttempt`, `b3ReadAttempt`, `b3AttemptHistory`, `getOwnedSkillGraph`, `getOwnedCourse`, `deleteCourseSkill`, `b3ListOwnedQuizzes`, `b5ListOwnedAssignments` and schemas `B3Attempt`, `B3AttemptRead`, `B3AttemptResult`, `B3Question`, `B3QuizOwned`, `B5OwnedAssignment`, `SkillGraph`, `LessonSkillMapping`, `OwnedCourse`, `B6CurrentRecommendation`, `B6MasterySkill` re-read; ADR007 §§5–11, ADR010 §12, ADR011 §§5, 11 (CT25.binding), ADR012 §10.1, ADR014 §§6–7 and CT16.routes (`docs/setup.md`) re-read; Issues FE10 (#195), FE15 (#200) and FE16 (#201) checked for owner confirmations (none). r11: `origin/main` re-fetched on 19 November 2026, unchanged at `298b1de`; OpenAPI schemas `B3QuizSummary`, `B3AttemptSummary`, `B3AttemptResult`, `B3Attempt` and `B8RecommendedPractice`, ADR005 §§13, 15, 16.1, ADR007 §§9–11 and ADR011 §5 re-read. r10: `origin/main` at `298b1dea262727d0d7213bdd739875b3a6acee98` (18 November 2026), which adds PRs #248 (CT22 progress and resume, backend), #249 (CT13 Course-side metric reads) and #250 (Interaction discussion and report persistence); OpenAPI now marks 18 of its 108 operations implemented; no frontend file and no `DESIGN.md` change; review history of PRs #228–#246 read with the GitHub API; `frontend/src/app/providers/AuthProvider.tsx` re-read for preview isolation; ADR005 §15, ADR007 §§4–11, ADR010 §§9–13, ADR012 §§8–9 and §19.5, and CT16.shell (`docs/setup.md`) re-read for the findings. r9: `origin/main` re-fetched on 18 November 2026, unchanged at `65d14ca`; `DESIGN.md` on `main` still equals r7, so r8 applies without conflict. r9 additionally inspected the frontend API clients and view-model types (`features/assessment/api/quizApi.ts`, `assignmentApi.ts` and `features/instructor/grading/api/gradingApi.ts` are empty files; `assessmentTypes.ts` and `learningTypes.ts` hold preview view models) and ADR007 §7 (learner Quiz list semantics). r8: `origin/main` at `65d14ca54b1d9c517b0cc72f954ffe89d6a49377` (18 November 2026, Asia/Ho_Chi_Minh), fetched the same day; read from source: decision records ADR001–ADR014 and their index, OpenAPI (108 operations), `docs/setup.md`, `docs/data-model.md`, `docs/adaptive-learning.md`, `docs/testing.md`, `docs/deployment.md`, `docs/requirements.md`, `docs/architecture.md`, `docs/repository-structure.md`, `CONTRIBUTING.md`, and the frontend (`frontend/src/**`, `frontend/index.html`, `frontend/package.json`). The source of this revision is r7 at `5a83a00cd20d263ef0feee4be5618882aeaf3d09`, unchanged on `main` since 8 November 2026. Open PRs #248 (CT22 progress and resume, backend), #249 (CT13 metrics reads, backend) and #250 (Interaction repositories, backend) were not merged on that commit and are treated as unmerged. No browser check was run for r8. Earlier audits are recorded in the revision history. |
+| Design authority | r33: the Leader's explicit “Application-wide Navigation Design Reconciliation and UX/UI Consistency Audit (PR #359)” instruction of 10 December 2026 delegates the navigation presentation refinement, application-wide consistency remediation and owning documentation. D33-1 supersedes only D32-1's shared pill-track treatment of independent destinations and mandatory persistent Learner Course sibling links. Native links, contextual returns, history, guards, unrelated F01–F26 work, independent acceptance and protected integration remain. r30: the Leader's explicit continuation within PR #359 authorizes the Selected skill composition, relationship consolidation and Related lessons grouping, with equivalent Graph/List/mobile relationship access and existing states, evidence, destinations and graph geometry preserved. r29: the Leader's explicit PR #359 “Focused Independent Delta Review, Remediation and Final Closure” delegates confirmed in-scope corrections and necessary bounded documentation amendments. D29-1 changes explanatory resend copy only; D26-1, D27-1, D28-1, backend policy and protected acceptance remain effective. r28: the Leader's explicit PR #359 correction requires retaining the original Mastery Map and fixing only overlapping colours. This supersedes D27-2's routing/port changes; D27-1 Theme work and all other scope boundaries remain. r27: the Leader's explicit PR #359 Theme-menu consistency and Mastery Map edge-rendering continuation delegates these two refinements and owning documentation. It narrowly permits Theme menu item presentation changes; unrelated functional controls, graph relationships, node positions, selection, protected integration and release remain unchanged. r26: the Leader's explicit “Application-wide Icon Colour Consistency Audit, Design System Reconciliation and Implementation (PR #359)” instruction delegates icon-colour decisions, implementation and owning documentation only. Functional buttons and their icons remain unchanged, directly and indirectly; independent acceptance, protected integration and release remain separate. r25: the Leader explicitly delegates PR #359 F16–F26 System Design/Design System refinements, shared-component work and necessary bounded technical/documentation amendments. Independent acceptance, protected integration and deployment remain separate. r24: the Leader’s explicit “Comprehensive UI/UX Remediation, Design System Consistency and Focused Authentication Security Audit (PR #359)” instruction delegates necessary F01–F15 design, technical and structural refinements. Architecture, account-enumeration protection, independent acceptance and protected integration remain binding. r23: the Leader’s explicit PR #343 Guidance navigation / Your courses alignment follow-up of 7 December 2026 authorizes these two refinements and necessary design/technical-contract updates. All unaffected boundaries and independent acceptance remain binding. r22: the Leader’s explicit “Comprehensive UI/UX Audit, Root-Cause Remediation & Independent Final Diff and Code Hygiene Audit — PR #343” instruction of 7 December 2026 delegates evidence-based UI/UX remediation and bounded presentation-contract supersession. It preserves UI-02/UI-04 exclusions, domain/API/security/dependency boundaries and independent acceptance. r21: the Leader’s explicit “Comprehensive UI/UX Remediation, Premium Landing Page Refinement and Post-Implementation Audit — PR #343” instruction of 7 December 2026, amended by the same-day instruction to restore the original Hero, followed by the same-day instruction to refine the illustrative map. Delegated design/frontend decisions cover D21-1–D21-4 only; UI-02, UI-04, domain/API/security/dependency policy and independent acceptance remain unaffected. r20: the Leader's explicit “Focused Independent Delta Closure” follow-up of 6 December 2026 authorizes the Guidance navigation refinement and necessary bounded contract amendments on PR #344; no API, ordering, role, privacy or domain policy changes. r19: the Leader's explicit PR #344 Lesson prose follow-up of 6 December 2026 delegates the measure choice, supporting contracts and implementation; independent acceptance, protected integration and release remain separate. The Leader's explicit “Additional UI/UX Refinements & Self-Audit — PR #344” continuation of 6 December 2026 delegates F–J and bounded supporting amendments while preserving A–E. The Leader's explicit “Comprehensive UI/UX Refinement, Contract Reconciliation & Full-Scope Self-Audit — PR #344” instruction of 6 December 2026 delegates r17, necessary supporting files/dependency choices and bounded technical amendments on that PR; requirements, architecture, domain/security/API invariants, independent review and protected integration remain separate. The Leader's explicit PR #345 instruction of 5 December 2026 (system-wide navigation consistency, rendering stability and Canvas Reach remediation) delegates r16 and its supporting frontend slice, within the same boundaries. The Leader's explicit PR #340 instructions of 3 December 2026 (system-wide UI/UX refinement, full-frontend exploratory audit and the completion follow-ups) delegate r15 and its directly supporting technical amendments; canonical requirements, architecture, security and business invariants remain binding, and independent acceptance, protected integration and release remain separate. The Leader's instruction of 6 November 2026 delegated UI/UX and frontend-presentation decisions in this file (visual direction, design tokens, component specifications, layouts, interaction patterns and UX copy). The Leader's instruction of 18 November 2026, "CodeMastery — Final DESIGN.md Reconstruction, Full Contract Reconciliation & Three-Theme Design System", renewed that delegation for r8 and expressly authorized revising existing UI/UX decisions for consistency, accessibility, design quality or conformity with effective contracts. A further instruction of 18 November 2026, "CodeMastery — Final DESIGN.md Remediation, Completeness Audit & Dedicated Pull Request", explicitly overrode D8-3 (theme selection must be available to all users throughout the website) and authorized r9. The instruction of 19 November 2026 "CodeMastery — PR #252 \| Second Independent Review Remediation (N01–N04)" authorized r11, and the instruction of 19 November 2026 "CodeMastery — PR #252 \| Final Design Completeness Remediation (R11-01–R11-05)" authorized r12. The instruction of 21 November 2026 "CodeMastery PR #261 — Final UI Refinement, Theme Interaction Fixes & Comprehensive Playwright Verification" authorized r13 (D13-1–D13-5) within PR #261, and the instruction of the same day "CodeMastery PR #261 — Complete Remediation of Independent Codex & Claude Code Review Findings" authorized the amendment of the D13-5 wording recorded in the r13 revision entry. The instruction of 18 November 2026 "CodeMastery — PR #252 Independent Review Findings Verification & Complete Remediation" authorized r10 and decided that the Theme control must also be available during quiz and diagnostic attempts. The instruction of 1 December 2026 "CodeMastery — Comprehensive Responsive Layout, Spatial Balance & Design Fidelity Audit and Remediation" authorized r14, bounded to layout, spacing, alignment, spatial allocation and responsive presentation. The instruction of 3 December 2026 "CodeMastery — PR #332 Main Synchronization, Extended Spatial Audit & Responsive Layout Remediation" extends the same r14 layout scope; it and the instruction of the same day "CodeMastery — Full-Scope Independent Responsive Layout, Spatial Balance & Design Fidelity Review and Remediation — PR #332" authorize implementing that scope, with bounded corrections, on PR #332 only. Those historical authorizations do not extend beyond their named tasks; except for the explicitly bounded PR #344 authority above, none of these delegations approves API contracts, route paths, role or permission rules, dependencies, new repository files, business rules, storage policies or security policy, or authorizes implementation start for any other screen, Issue or contract. The session user is identified only by the local Git identity. |
+| Prepared by | r30 by OpenAI Codex with Impeccable under that bounded continuation; remediation review and protected acceptance remain separate. r25 by OpenAI Codex with Impeccable under the F16–F26 delegation; author verification is separate from independent acceptance. r21 by OpenAI Codex with Impeccable under that implementation delegation; author-side verification is separate from independent review and acceptance. r20 by OpenAI Codex with Impeccable under that focused closure instruction; remediation verification remains separate from independent acceptance. r19 by OpenAI Codex under the Leader's Lesson prose follow-up, with Impeccable; verification of this authored delta is separate from independent acceptance. r18 by OpenAI Codex under the same continuation; implementation remains unmerged on PR #344 and checks are author verification. r17 (6 December 2026) by OpenAI Codex with Impeccable, together with the unmerged implementation on PR #344; checks are author verification. r16 (5 December 2026) by Claude Code (Anthropic, Claude Opus 5.5) together with its implementation on PR #345; its checks are author verification, not independent acceptance. r15 (3 December 2026) prepared with OpenAI Codex assistance under the PR #340 instructions and consolidated by Claude Code (Anthropic, Claude Opus 5.5) during the PR reconstruction; its checks are author verification, not independent acceptance. r14 (1 December 2026) by Claude Code (Anthropic, Claude Opus 5.5) together with its implementation on PR #332, extended by OpenAI Codex on 3 December 2026 and corrected the same day by Claude Code (Anthropic, Claude Opus 5.5) under the independent review instruction; its rendered checks are developer evidence, not review or acceptance. r13 (21 November 2026) by Claude Code (Anthropic, Claude Opus 5.5) together with its implementation on PR #261; its rendered checks are developer evidence, not acceptance. r12 and r11 (19 November 2026), r10, r9 and r8 by Claude Code (Anthropic, Claude Opus 5.5) under the instructions named above; r10–r12 respond to independent reviews by Codex, which has not reviewed r12. r1–r7 by Claude Code with the installed Impeccable design skill; the 5 November 2026 baseline with OpenAI Codex. No reviewer approval, browser verification or acceptance is claimed for r8–r12. |
 | Version control | Tracked in Git at the repository root from r6; earlier revisions were a local file excluded from Git. |
 | Visual reference | "E-learning Platform — Learning Plan Dashboard" by Bogdan Nikitin for Nixtio, published on Dribbble (shot 23956256). Its visual language was studied. No logo, artwork, illustration, avatar, copy or screen composition from it is reused (see [Reference Analysis](#reference-analysis)). The reference has no dark scheme; the dark scheme of r8 is derived from CodeMastery's own tokens. |
 | Governs | Root `CLAUDE.md` § Impeccable: this file is the authoritative UI/UX specification. It is subordinate to mandatory requirements, approved architecture, repository structure, ADRs and API contracts. If those conflict with this file, they win and the Blocker Protocol applies. |
@@ -790,7 +795,7 @@ neutrals.
 
 | Group | Values | Lightness (CIE L\*) |
 | --- | --- | --- |
-| Graphite | `graphite-980` `#0E0F13` (code panel) · `graphite-900` `#15171C` (canvas) · `graphite-850` `#1D2025` (fill) · `graphite-800` `#23262D` (surface) · `graphite-750` `#2A2D35` (hover) · `graphite-700` `#2C3038` (raised) · `graphite-600` `#363A43` (hairline) · `graphite-400` `#7B818B` (strong line) | frame 3.1 → canvas 7.7 → fill 12.1 → surface 15.1 → hover 18.5 → raised 19.8 |
+| Graphite | `graphite-980` `#0E0F13` (retained raw value) · `graphite-900` `#15171C` (canvas) · `graphite-850` `#1D2025` (fill) · `graphite-800` `#23262D` (surface) · `graphite-750` `#2A2D35` (hover) · `graphite-700` `#2C3038` (raised) · `graphite-600` `#363A43` (hairline) · `graphite-400` `#7B818B` (strong line) | frame 3.1 → canvas 7.7 → fill 12.1 → surface 15.1 → hover 18.5 → raised 19.8 |
 | Mist | `mist-50` `#ECEDEF` (primary text) · `mist-100` `#E6E8EB` (inverse surface, code text) · `mist-200` `#B4B8C0` (secondary text) · `mist-300` `#9AA0AA` (tertiary text) · `mist-500` `#6E737C` (disabled) | — |
 | Brand | `brand-200` `#8DBDFF` (link hover) · `brand-300` `#6AA8FF` (links, selection, progress) · `brand-800` `#2A4A7F` (text selection) · `brand-900` `#1B2E4D` (selected wash) | — |
 | Families (strong / tint / soft) | sky `brand-300` / `sky-900` `#113445` / `sky-950` `#0D2230`; mint `mint-300` `#5DD283` / `mint-900` `#143A25` / `mint-950` `#0F2619`; butter `butter-300` `#EBBB4E` / `butter-900` `#3F310E` / `butter-950` `#2C230B`; lilac `lilac-300` `#C9A2F7` / `lilac-900` `#35244D` / `lilac-950` `#251A35`; rose `rose-300` `#FF8F85` / `rose-900` `#43201E` / `rose-950` `#2F1514`; destructive fill `rose-500` `#D23A2E` | — |
@@ -815,13 +820,13 @@ merges with the frame at the canvas edge.
 | `bg.hover` | `fill-150` (controls and rows) | `graphite-750` | Hover of secondary controls, icon buttons and table rows |
 | `bg.raised-hover` (r13) | `fill-150` | `graphite-600` | Hover and keyboard focus of items on a raised surface (menu items). Dark uses a lighter value than `bg.raised` because `graphite-750` is darker than `graphite-700` and would barely show (D13-4) |
 | `bg.field` / `bg.field-disabled` | `surface` / `fill-150` | `graphite-850` / `graphite-900` | Text fields, selects, quiz option rows |
-| `bg.selected` | `brand-100` | `brand-900` | Selected table row, selected (checked) menu item, drag-over drop zone. Never used for hover or focus alone (D13-4) |
+| `bg.selected` | `brand-100` | `brand-900` | Selected table row, selected (checked) general menu item (Theme excepted by D25-3), drag-over drop zone. Never used for hover or focus alone (D13-4) |
 | `bg.inverse` / `text.inverse` | `ink-950` / `surface` | `mist-100` / `ink-900` | Tooltips, toasts, the `ink` status-pill variant |
-| `bg.code` / `text.code` / `line.code` | `ink-950` / `fill-150` / none | `graphite-980` / `mist-100` / `graphite-600` | Code blocks |
+| `bg.code` / `text.code` / `line.code` | `code-background` / `code-foreground` / `code-border` | Same fixed dark roles | Code blocks (D17-4) |
 | `text.primary` | `ink-900` | `mist-50` | All primary text |
 | `text.strong-secondary` | `ink-700` | `mist-200` | Secondary text on tinted entries and tags |
 | `text.secondary` | `ink-600` | `mist-200` | Descriptions, metadata, table headers and secondary cells |
-| `text.tertiary` | `ink-500` | `mist-300` | Timestamps and helper text (light: only on `surface`/`canvas`) |
+| `text.tertiary` | `ink-500` | `mist-300` | Optional low-emphasis metadata only on `bg.surface`/`bg.canvas`; helper text and required timestamps use `text.secondary` |
 | `text.disabled` | `ink-500` | `mist-500` | Disabled labels (WCAG exempts inactive controls) |
 | `text.on-chrome` / `text.on-chrome-muted` | `surface` / `chrome-muted` | same | Labels on the frame |
 | `line.hairline` | `line-200` | `graphite-600` | Row separators, dividers, secondary-button and course-mark borders, outlines of floating surfaces (dark) |
@@ -840,6 +845,37 @@ merges with the frame at the canvas edge.
 | `skeleton` (base / highlight) | `fill-150` / `canvas-100` | `graphite-850` / `graphite-750` | Loading blocks |
 | `badge.count` | `brand-600` / white label | same (sits on the frame) | Notification count |
 | `identity.<slot>` / `identity.text` | Frontmatter identity aliases / `ink-900` | same | Deterministic person avatar; no domain meaning |
+
+### Foreground hierarchy
+
+D25-1 reconciles the foreground scope of earlier revisions without changing raw
+values. Typography size or weight never selects a colour by itself.
+
+- `text.primary`: headings, primary content, form labels, semantic feedback and
+  status/tag labels. Supporting text on family tints/soft layers uses
+  `text.strong-secondary`; ordinary neutral-ground descriptions, helper text,
+  timestamps and table metadata use `text.secondary`.
+- `text.tertiary` is optional metadata on surface/canvas only, never required
+  instructions, field help, a tint or selection. Disabled foregrounds apply only
+  to inactive controls; never lower active text contrast with opacity.
+- Ordinary links use `accent.link`; links on family tints, `bg.fill` or selected
+  grounds use `accent.link-on-tint`, with shared link-hover feedback. Shared aside, Alert, Guidance, hovered-row and selected-row surfaces supply this context to ordinary links/tertiary buttons; explicit control foregrounds and disabled states retain precedence. Navigation,
+  tile title links, control labels and muted on-chrome footer links keep their
+  documented roles. Visited links retain those roles.
+- Frame text uses `text.on-chrome` / `text.on-chrome-muted`, inverse surfaces
+  `text.inverse`, and controls their control foregrounds. Use these instead of
+  `common.white` or the redundant `chrome.muted` text alias. Hover, focus and
+  selection retain each component family's documented policy.
+- Family accents remain valid for explicit validation/error text and standalone
+  semantic glyphs. Syntax/code, language artwork, charts, mastery data and identity
+  colours keep their specialized systems. Alerts, ErrorView and
+  Guidance/attention headers retain D24-2 foreground inheritance; D26-1 defines
+  the application-wide [icon foreground policy](#iconography-and-imagery).
+
+Active normal text must meet 4.5:1 against its actual ground in both schemes.
+System uses the same roles; forced colours retain system foregrounds, boundaries
+and visible state shapes. Per-family rules select geometry and semantics without
+introducing another text palette.
 
 ### Person identity colours
 
@@ -861,9 +897,10 @@ course marks and semantic family meanings remain unchanged.
 
 ### Semantic families
 
-Each family has a strong colour (glyphs and small text), a tint (container) and
-a soft supporting layer. Glyphs inside status pills and tags are the exception: they take
-the label's colour (D13-1, [Status pills and tags](#status-pills-and-tags)). Text on a tint is `text.primary`; secondary text on a tint is
+Each family has a strong colour (standalone semantic indicators and explicit
+validation), a tint (container) and a soft supporting layer. A family tint does
+not assign every glyph its strong colour: [D26-1](#iconography-and-imagery) selects
+foregrounds by purpose and ownership. Text on a tint is `text.primary`; secondary text on a tint is
 `text.strong-secondary`. In the dark scheme the tint is a deep, low-chroma
 container and the soft layer is darker than the tint, so inner panels recede
 the same way they do in light.
@@ -965,19 +1002,24 @@ primary button is never blue and a link is never neutral. Person-avatar pastels 
 not interactive colours or semantic-family roles (D15-2).
 
 **The Never-Alone Rule.** No state is communicated by colour alone. Every tinted
-state carries a text label and a glyph (CT16-FINAL F2). This also makes every
-state readable in forced-colours modes.
+domain state carries a text label and a glyph (CT16-FINAL F2). D25-4 narrowly
+refines notification acknowledgement presentation: a visible solid dot denotes
+unread, its absence denotes read, category weight/surface reinforce the state,
+and explicit Read/Unread text remains programmatically available. The shape
+survives forced colours. This exception changes no authorization, error, mastery,
+progress, membership or other status label/glyph requirement.
 
 **The Role-Not-Value Rule (r8).** Themed components consume semantic roles, never
 raw hex values or the light `color.*` constants. A component that would render a
-light value in the dark scheme is a defect. The frame (`bg.frame`) and the
-identity colours are the only values shared by both schemes by design.
+light value in the dark scheme is a defect. Intentionally fixed frame/on-chrome, identity and code/syntax roles may share
+values across schemes; language artwork retains source colours. Components
+still consume the owning roles instead of raw palette aliases.
 
 ### Token name mapping
 
 | r7 name used in rules | Role in r8 | Note |
 | --- | --- | --- |
-| `ink-950` | `bg.frame`; in code and tooltips `bg.code`, `bg.inverse` | Frame is unchanged; code and tooltips change in dark |
+| `ink-950` | `bg.frame`; in tooltips `bg.inverse` | Frame is unchanged; tooltips change in dark; code uses the fixed D17-4 palette |
 | `ink-900` | `text.primary` | — |
 | `ink-700` | `text.strong-secondary` | — |
 | `ink-600` | `text.secondary` | — |
@@ -1044,9 +1086,9 @@ the drawer below 900 px) serves every role.
   `aria-haspopup="menu"` and `aria-expanded`. It renders identically in both
   schemes because it sits on the frame.
 - **Theme menu.** Opens below the button: a 240 px `bg.raised` menu (Raised
-  shadow; hairline outline in dark) with a non-focusable caption heading
+  shadow; hairline outline in dark), end-aligned with its trigger with an 8 px gap and 8 px viewport collision padding (D24-6). The body-portalled popup uses viewport-fixed, untransformed top/left coordinates; it stays attached to sticky headers during document or contextual scrolling and follows anchor changes in flowing shells. It has a non-focusable caption heading
   "Theme" (`text.secondary`) and three 44 px items in this order: **System**,
-  **Light**, **Dark**. Each item has its 20 px glyph, its label in body-sm and,
+  **Light**, **Dark**. Each item uses the Account/Profile menu's shared `MuiMenuItem` typography (Google Sans Flex, 15 px, normal weight), its 20 px leading glyph in the shared `ListItemIcon` slot and,
   when selected, a trailing check glyph and 600 weight. Labels have one line;
   System has an accessible description “Follows your device. Currently Dark.”
   (or Light), with no visible explanatory caption (D15-6). The items are `role="menuitemradio"` in a `role="group"`
@@ -1055,15 +1097,21 @@ the drawer below 900 px) serves every role.
   Shift+Tab also close it and return focus to the button first, so the tab
   sequence continues from the button; the popup container carries no `tooltip`
   role.
-- **Theme menu item states (D13-4).** Unselected at rest: no fill. Unselected
-  hover: `bg.raised-hover`. Selected (checked): `bg.selected`, 600 weight and the
-  check glyph. Selected + hover: `bg.selected` with a 1 px inset `line.strong`
-  ring. Keyboard focus: the 2 px `focus.ring` outline on top of the item's own
-  fill (`bg.raised-hover`, or `bg.selected` when selected). Disabled items (none
-  today) follow the MUI disabled rule. A hovered item never uses `bg.selected`, so
-  the selection stays recognizable while another item is hovered, in both
-  schemes. The drawer segmented control already separates them (white selected
-  pill, `chrome-hover` for a hovered segment).
+- **Theme menu item states (D25-3, narrowing D13-4 for Theme only).** All
+  items rest transparent with primary foreground; selection uses 600 weight
+  and a trailing check. D27-1 narrows leading-glyph inheritance: the leading
+  glyph uses the Account/Profile `ListItemIcon` foreground (`palette.action.active`);
+  the selected trailing check retains the label foreground. Labels inherit shared
+  menu typography without a screen-local font family or size. Caption, separator
+  and all interaction states retain their owners. Native forced colours preserve
+  semantic system roles: Profile remains a link, while Theme choices remain
+  radio menu items; their system foregrounds need not be identical.
+  Hover and keyboard focus use neutral `bg.raised-hover` even when selected;
+  keyboard focus also keeps its 2 px ring. Selection adds no blue wash or
+  inset hover ring. One non-focusable hairline separator with the Account
+  menu's 4 px vertical margins follows System; Light/Dark stay adjacent in
+  the same group. Arrows, Home/End and type-ahead skip the separator.
+  General menu selection and the drawer segmented control retain their policies.
 - **Theme tooltip lifecycle (D13-5).** The "Theme" tooltip appears after 400 ms
   on a genuine hover and at once on genuine keyboard focus (focus-visible), closes
   as soon as the menu opens and stays closed while it is open, including while
@@ -1199,13 +1247,13 @@ the drawer below 900 px) serves every role.
 | Canvas, tiles, aside | `graphite-900`, `graphite-800`, `graphite-850`; tiles stay borderless |
 | Floating surfaces (menus, popovers, dialogs, side sheets, sticky lesson bar) | `bg.raised` with a 1 px `line.hairline` outline and the dark shadow; the outline is the documented dark exception to the Flat-At-Rest Rule, because shadows are not perceivable on dark grounds |
 | Primary buttons | Mist pill with ink label (the same rule the frame already uses for its on-chrome primary) |
-| Tinted entries, alerts, tags | Deep family tints with `mist-50` text and the light family strong colour for glyphs |
+| Tinted entries, alerts, tags | Deep family tints with `text.primary` content and `text.strong-secondary` supporting text; content glyphs follow D26-1; controls/status labels and standalone semantic/data encodings retain their documented foregrounds |
 | Logo and wordmark | Unchanged artwork; it was designed for the ink frame and needs no dark variant |
 | Course marks | Container `bg.fill` with a `line.hairline` inset; official logos unchanged; the generic glyph uses `brand-300` |
 | Illustrations (auth brand path, landing example map) | Drawn from tokens, so they follow the scheme; no asset is redrawn |
-| Code | `graphite-980` panel with a hairline outline, so code stays a distinct, calm well for long reading |
+| Code | Fixed `bg.code` / `text.code` / `line.code` and syntax roles from D17-4 in both schemes |
 | Charts and the Mastery Map | `data-*-dark` fills, `bg.surface` gaps, `graphite-700` nodes, `line.strong` edges, `brand-300` selection |
-| Embedded video | Provider-controlled player; the pre-activation placeholder uses `bg.fill` |
+| Embedded video | Native privacy-enhanced YouTube player; the reserved lazy-loading surface uses `bg.fill` (D18-1) |
 | Scrollbars and native controls | Follow `color-scheme`; the page scrollbar keeps the frame palette in both schemes |
 
 ## Typography
@@ -1254,7 +1302,7 @@ used anywhere, so text does not thin out on graphite.
 | Item title | 24 px / 600 / 1.2 (20 px below 600 px) | Tile titles (lessons, courses), dialog titles, quiz question text |
 | Title | 18 px / 600 / 1.35 | List item titles, table emphasis, skill names, form section titles |
 | Stat | 40 px / 600 / 1, tabular lining figures | Stat trio, score on results |
-| Body reading | 17 px / 400 / 1.7, max 70ch | Lesson content, long descriptions, feedback text |
+| Body reading | 17 px / 400 / 1.7, max 70ch; Lesson prose 80ch (D19-1) | Lesson content, long descriptions, feedback text |
 | Body | 16 px / 400 / 1.55, max 65ch in prose | Descriptions, form text, dialog bodies |
 | Body small | 15 px / 400 / 1.5 | Table cells, dense lists, secondary panels, menu items |
 | Label | 15 px / 600 / 1.2 | Buttons, pills, tabs, nav, form labels |
@@ -1351,7 +1399,7 @@ link supplies the accessible name ("CodeMastery home").
   - **Technique (7 November 2026):** nothing is painted. The bell path is a CSS mask layer (`REACH_MASK`, 88 × 15) subtracted from the header with `mask-composite: exclude` (`-webkit-mask-composite: xor`), so the bar's own ink is cut and the opening is transparent. The canvas begins 14 px under the bar (`margin-top: -14px`, `padding-top: 14px`), and its outline is a `clip-path` (`canvasOutlinePath`) whose visible top corners start exactly at the bar's bottom edge; the opening therefore shows the canvas itself, continuous with the canvas below, with no seam, overlap line or fill colour to match. Because nothing is painted, the technique works unchanged in the dark scheme. When the page scrolls under the sticky bar, whatever passes underneath (a tile, text) shows through the opening.
   - It is decorative (no element, nothing focusable), re-centres when the window, the labels or the web fonts move the item (`ResizeObserver` on the header, the bar and its slots, plus font loading), and the active item also has `aria-current="page"` and a white label. The header exposes `data-canvas-reach`, `data-reach-for` and `data-reach-x` for tests.
 - **Main column.** Max content width 1440 px inside the canvas; horizontal padding 32 px (≥ 900), 24 px (600–899), 16 px (< 600). Page top padding 40 px (≥ 900), 24 px below.
-- **Aside panel.** On pages that have one, a right column inside the canvas, `bg.fill`, full canvas height, 320 px at 1200–1535 px and 360 px at ≥ 1536 px, with `rounded.xl` on its outer corners and no border. Below 1200 px the aside's content moves into the main column at the position each screen specifies. A stacked aside is as tall as its content and follows the content by the page's bottom padding: rows never stretch to fill a short page (D14-5). It spans the content column it follows, so a page whose content is a centred narrower column (the Reader) gives the stacked aside that column's width and edges.
+- **Aside panel.** On pages that have one, a right column inside the canvas, `bg.fill`, full canvas height, 320 px at 1200–1535 px and 360 px at ≥ 1536 px, with `rounded.xl` on its outer corners and no border. Below 1200 px the aside's content moves into the main column at the position each screen specifies. At ≥ 1200 px, its scroll viewport starts directly below the measured sticky header and ends 8 px above the viewport bottom (D24-5). The 40 px top/bottom content padding belongs inside that viewport and scrolls with its content; the outer column adds no desktop vertical gutter. This refines D21-3’s geometry while retaining native independent scrolling. Only genuinely overflowing content contains vertical overscroll and becomes a labelled keyboard focus target; short content lets wheel/trackpad input reach the document. When the header, 80 px content padding and 8 px bottom clearance leave less than two 44 px targets, the column uses natural document scrolling. Below 1200 px there is no nested height limit or scroll containment. Responsive reflow preserves the last saved per-entry aside offset for a return to bounded scrolling. A stacked aside is as tall as its content and follows the content by the page's bottom padding: rows never stretch to fill a short page (D14-5). It spans the content column it follows, so a page whose content is a centred narrower column (the Reader) gives the stacked aside that column's width and edges.
 
 ### Grid and spacing
 
@@ -1370,8 +1418,8 @@ The values are `presentationTokens` in `theme.ts`.
 | Workspace | max 1440 px (`contentMax`) | Full main column for grids, tables, paths and canvases; left-aligned with the page padding. A panel inside it may set its own width (the two-column adaptive settings panel, 860 px) | Plan, Browse, Manage and Canvas pages; the course editor shell and its Content, Skills, Assessments and Q&A tabs |
 | Narrow page column | max 960 px (`narrowWidth`) | One column for reading records and results; centred in the canvas | Quiz result, attempt history, notifications, the learner assignment, grade submission |
 | Form | max 720 px (`formWidth`) | One column of fields; centred in the canvas as a page, left-aligned with the tabs inside a tabbed workspace | Create course, course Settings tab, lesson, quiz and assignment editors, Profile, quiz and diagnostic introductions |
-| Reader column | max 800 px (`readingWidth`) | The Lesson's column, centred in the space between the outline (or the page padding) and the aside | Lesson (S8) |
-| Prose measure | 70ch (65ch for descriptions, 46–56ch for landing copy) | Line length of running text inside any of the widths above; the remaining space beside the text is intentional | Markdown, feedback, descriptions, the quiz result's Next step |
+| Reader column | max 1120 px (`readingWidth`, D17-2) | The Lesson's column, centred in the space between the outline (or the page padding) and the aside | Lesson (S8) |
+| Prose measure | 80ch for Lesson prose (`lessonProseMeasure`, D19-1); otherwise 70ch (65ch for descriptions, 46–56ch for landing copy) | Running text remains bounded by its available column; code, tables and video retain their rich-content width | Lesson body/text materials and Lesson preview; other Markdown, feedback and descriptions retain their measure |
 | Aside | 320 / 360 px | Contextual column from 1200 px; stacked below that (see Shell) | Plan pages, Lesson, Mastery Map |
 
 - A constrained page sets the width once, on the page column. The header and every section inside it fill that column, so header actions share the content's right edge and the column stays centred; sections do not add a second, different cap.
@@ -1398,7 +1446,7 @@ The MUI default breakpoints are kept: `xs 0`, `sm 600`, `md 900`, `lg 1200`,
 | **Plan** | Title row + optional search; main column of tiles or Path Spine; aside Guidance Stack | Learner home, course path |
 | **Browse** | Title row + search; filter bar; responsive tile grid; pagination | Catalogue, My courses, Teaching home |
 | **Detail** | Title block with primary action; two columns of sections (content + facts aside) when the page has facts to show, otherwise one narrow page column (960 px) | Course detail and learner detail (two columns); assignment and grade submission (one column) |
-| **Reader** | Collapsible outline left (240 px), reading column (max 800 px, centred in its track), lesson aside right | Lesson |
+| **Reader** | Collapsible outline left (240 px), reading column (max 1120 px, centred in its track, D17-2), lesson aside right | Lesson |
 | **Focus** | Reduced frame bar with task controls; single task column; navigator aside | Quiz attempt, diagnostic attempt |
 | **Canvas** | Full-width graph surface with View Rail left and detail aside right | Mastery Map, skill graph editor |
 | **Manage** | Title row + actions; tabs or segmented filters; one table surface; side sheet for detail | Admin and Instructor management |
@@ -1498,6 +1546,8 @@ reuse them instead of styling buttons locally.
 ### Inputs
 
 - **Text field / select:** label above the field (label type, `text.primary`), 52 px `bg.field` field, 1.5 px `line.strong` border, `rounded.md`, 16 px padding. Hover border `text.strong-secondary`. Focus border 2 px `accent.link`. Error border 2 px rose strong, error text below in caption rose strong with an alert glyph, linked by `aria-describedby`. Helper text in caption `text.secondary`. Disabled `bg.field-disabled`. Required fields are marked "(required)" in the label, not by an asterisk alone. Multi-line fields (feedback, Q&A, report reason, Markdown) use the same frame with `rows` and preserve line breaks.
+- **Password field (D17-1, presentation refined by D25-6):** native AutoFill/password-generation decorations remain inside the input; a separate 44 px Show/Hide button sits in the end adornment. Password-only trailing input padding is 4 px, adornment gap 0 and frame padding 6 px; other controls retain their geometry. Pointer activation retains input focus; keyboard activation retains button focus. Sign in uses `current-password`; creation/reset and confirmations use `new-password`. Both new-password fields share the form's visibility state. Native icon presence, dimensions and password-manager popovers remain browser-owned; no native decoration is hidden or repositioned.
+- **Auth AutoFill (D25-6):** where supported, an inset paint of `bg.field` with `text.primary` normalizes the native input to its existing frame/adornment. Scope it to Auth outlined inputs; preserve OTP, native manager decorations, password generation, autocomplete, validation, editing and focus release. No JavaScript credential handling, native-decoration suppression or delayed-transition workaround. Forced colours keep system paint/text. Browser-owned rendering may override this treatment; WebKit or simulated pseudo-states do not establish native Safari/OS acceptance.
 - **Search pill:** 52 px `bg.fill` pill, leading search icon, placeholder `text.secondary`; focus: `bg.field` background + 2 px `accent.link` border. With a clear action, Escape and the clear button (36 px visible circle, 44 px hit area) empty it and keep focus. Search submits on Enter or the Search button where the API contract defines explicit submission (catalogue: 100-character limit enforced by the field, no visible counter; Administrator users and courses: `query`); tables never filter client-side what the API paginates.
 - **Checkbox, radio, switch:** MUI controls: unchecked `line.strong` outline, checked `accent.link`, 44 px hit area; switch track unchecked `line.strong`, checked `accent.link`, thumb `surface` (light) or `mist-50` (dark).
 - **Quiz option row:** full-width `bg.field` row, `rounded.md`, min 64 px, 1.5 px `line.hairline` border; option letter in a 32 px `bg.fill` circle; selected: 2 px `accent.link` border, letter circle filled `accent.link` with a white (light) or `ink-900` (dark) letter, check glyph; keyboard via native radio/checkbox semantics. Option text is plain text in the UI face with line breaks preserved.
@@ -1505,12 +1555,18 @@ reuse them instead of styling buttons locally.
 - **Date and time entry:** native `input type="datetime-local"` styled as text fields, with the timezone shown in the helper text; values are converted to RFC 3339 instants for the API and sub-microsecond precision is never sent (CT10.deadline). MUI X date pickers would be a new dependency and are not used. Native pickers follow `color-scheme`.
 - **Date-time display:** deadlines show an absolute date and time with an explicit timezone label next to a relative phrase ("Due in 2 days · 20 Nov, 23:59 ICT"). Locale and timezone are supplied by the caller (FE01 caller-owned formatting); this file selects none.
 
+Ordinary text links use the shared MUI Link presentation: `accent.link` on
+neutral surfaces and `accent.link-on-tint` on tinted/aside grounds, with the shared
+hover, underline and focus-visible feedback. Visited links retain their semantic
+colour. Navigation, tile/action links and muted on-chrome footer links retain their
+own intentional roles; there is no global anchor colour override (D21-2).
+
 ### File upload and download
 
 The shared widget is `shared/components/FileUploadField.tsx` (CT37.widget,
 ADR010 §13).
 
-- **Upload:** one file. A dashed drop zone (`line.strong`, `rounded.lg`) with the upload glyph, "Choose a file or drop it here" and the requirement text from the contract: "PDF file" for lesson materials, "PDF or ZIP file" for assignment submissions. The size limit is **not** shown (the frontend receives no configuration). States: idle; drag-over (`bg.selected`); uploading (indeterminate linear progress, control disabled, cancellable through the request signal); accepted (mint row with the file name and the server time); rejected (rose message). Client checks (extension, non-empty) only improve feedback; the backend decides.
+- **Upload:** one file. A dashed drop zone (`line.strong`, `rounded.lg`) with the upload glyph, "Choose a file or drop it here" and the requirement text from the contract: "PDF file" for lesson materials, "PDF or ZIP file" for assignment submissions. The size limit is **not** shown (the frontend receives no configuration). States: idle; drag-over (`bg.selected`); uploading (indeterminate linear progress, control disabled, cancellable through the request signal); accepted (mint row with the file name and the server time); rejected (rose message). Accepted/rejected row glyphs share the primary message foreground (D26-1); upload/download controls retain their own policy. Client checks (extension, non-empty) only improve feedback; the backend decides.
 - **Unknown outcome:** after a network failure or a 500 the UI reloads the resource and shows its current file before offering another upload; there is no automatic retry.
 - **Replacing a submission** requires a confirmation dialog naming the current file and its time ("Replace file? Your current file *report.pdf*, submitted 20 Nov, 14:05, will be replaced.") with the confirm button "Replace file".
 - **Messages:** 400 field errors verbatim; 409 → "The deadline has passed." or "This submission has been graded and can no longer be replaced." (chosen from the reloaded state); 413 → "The file is larger than the allowed size."; other failures use the generic patterns.
@@ -1529,10 +1585,11 @@ ADR010 §13).
 - **Lesson tile:** `bg.surface`, `rounded.lg`, 24 px padding. Top: lesson title (item title) and position caption ("Lesson 4 · Loops"). Footer: status pill(s) left, actions right (the tile arrow: secondary, or primary for the resume lesson). Optional corner badge (40 px circle at top-right, overlapping by 12 px) for an adaptive marker: lilac route glyph for the current recommendation's target; butter alert glyph for a prerequisite gap. Its meaning is always repeated as a text tag in the footer.
 - **Course tile** (`CourseTile`): `bg.surface`, `rounded.lg`, 24 px padding. Course mark, title (item title, wraps), description (body `text.secondary`, clamped to 3 lines with the full text on the detail page), Instructor line (caption: "Instructor · Name" or "Instructor name unavailable"), footer with membership or publication pill (when known), optional overflow menu (secondary circle), and the secondary tile arrow. Used by the catalogue, My courses, the Teaching home and the design reference. Teaching tiles show no counts: the owned-course list returns none (CT21.authoring).
 - **Course mark** (`CourseMark`, decorative, `aria-hidden`; the title names the course). One neutral container for every course: `canvas-100` (light) or `graphite-850` (dark) with a 1 px inset `line.hairline` at `rounded.md`; 48 px on tiles, 32 px in Learner home rows:
-  - **Language logo:** when the course's own title, otherwise its description, names exactly one programming language that has an approved logo, its official full-colour logo, unchanged in both schemes. Logos keep their colours and proportions; each is sized optically from one registry (visible-artwork box and scale: Python 0.66, TypeScript 0.56 of the container) and centred on its visible artwork. Approved logos: Python (python.org `python-logo-only.svg`, with only a `viewBox` added) and TypeScript (`ts-logo-256.svg` from the TypeScript brand pack). Java, C++ and Go are not included because their trademark terms require permission; JavaScript has no official logo.
-  - **Generic mark:** otherwise a `code` glyph at half the container size, `brand-700` (light) or `brand-300` (dark), in the same container. Course initials, ink and gradients are not used.
-  - The course API has no language field, so no logo is inferred from anything but the course's own text.
-- **Stat tile:** `rounded.lg`, 20 px padding (16 px below 600 px), stat numeral + label in `text.secondary`, centred. Tints by meaning: sky (total), mint (completed), dashed outline (remaining). Max three in a row; only real counts, or arithmetic on returned counts (remaining = total − completed).
+  - **Language artwork (D25-5):** use approved artwork when the course's title, otherwise description, reliably names exactly one supported language. Preserve colours/proportions and visible-artwork centring through one registry: Python scale 0.66, TypeScript 0.56, C 0.66, C++ 0.66. Python (`python-logo-only.svg`, PSF terms; only a viewBox added) and TypeScript (`ts-logo-256.svg`, existing branding permission) remain.
+  - C uses the **blue hexagonal Devicon community mark, not an official logo**, from [Devicon d98a72c](https://github.com/devicons/devicon/blob/d98a72cb9a6d8e543ddbddc32bac231572349e96/icons/c/c-original.svg), replacing the earlier plain C artwork, MIT copyright (c) 2015 konpa; the full notice is inside its SVG. It identifies course content only; MIT grants no trademark rights. C++ is Jeremy Kratz's unchanged [Standard C++ Foundation artwork](https://github.com/isocpp/logos/blob/64ef037049f87ac74875dbe72695e59118b52186/cpp_logo.svg); [Foundation terms](https://isocpp.org/home/terms-of-use) expressly permit unaltered standardized-C++ educational identification without endorsement or incorporation into our brand. This narrowly supersedes the blanket C++ restriction. For C#, no applicable graphical-mark permission is established under [Microsoft's terms](https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks); retain fallback. Java and Go restrictions remain. The tracked seed catalogue supplies Python; previews alone justify no additional language.
+  - **Generic mark:** one original pair of rounded angle chevrons around a filled central diamond at 0.56 of the container size in the existing `brand.courseMark` foreground. It stays local to CourseMark without changing the shared `code` glyph or creating topic/per-course variants. Container surface, inset, dimensions and corners remain unchanged.
+  - No API language field is invented. Unsupported languages still count toward ambiguity. Punctuation-aware matching separates C, C++ and C# and Java/JavaScript; C requires the exact language name, a language label, a recognized standard edition or programming context (including topic-led titles such as “C Pointers and Memory Management”); these resolve through the same C artwork. Go/Golang remains unsupported; ordinary uses of the English verb “go” do not make a supported-language course ambiguous. Chapter letters, grades, larger identifiers and multi-language courses fall back. All Catalogue/My courses/Home/Instructor tiles, the 32 px Course detail header mark and previews consume this registry.
+- **Stat tile:** `rounded.lg`, 20 px padding (16 px below 600 px), stat numeral in `text.primary` and supporting label in `text.strong-secondary` on family tints (`text.secondary` on the neutral dashed variant), centred. Tints by meaning: sky (total), mint (completed), dashed outline (remaining). Max three in a row; only real counts, or arithmetic on returned counts (remaining = total − completed).
 - **Clickable tiles:** the whole tile is one link whose accessible name is the title; inner buttons are separate focus targets placed after it. Hover lift on pointer devices.
 
 ### Path Spine
@@ -1546,33 +1603,94 @@ complete) = 20 px mint strong with a check (white in light, `ink-900` in dark);
 current/resume = 20 px `accent.link` with a 4 px `bg.selected` ring; current
 recommendation target = 20 px `bg.surface` with a 4 px lilac strong ring; not
 completed = 14 px `bg.surface` with a 2 px `line.strong` border; static
-(syllabus, landing steps) = 10 px `line.strong`. A `rows` density (24/32 px
-gutter) serves compact lists such as the course detail syllabus and the landing
-steps. Chapters appear as section titles that interrupt the line (the line
+(syllabus) = 10 px `line.strong`. Landing process steps reuse rows density and the existing done/current/todo artwork as a fixed illustrative sequence (D25-5 follow-up), labelled “An example learning journey.”; they expose no learner progress or current-step semantics. A `rows` density (24/32 px
+gutter) serves compact lists such as the course detail syllabus. Chapters appear as section titles that interrupt the line (the line
 restarts below). The node state is decorative; the tile's status pill carries
 the text. When a lesson becomes completed, its node fills and the segment to the
 next node turns solid in 400 ms (instant with reduced motion). This is the
-product's one authored motion moment.
+product's one authored motion moment. The two halves of an edge use the starting node's completion state: the outgoing half and the following row's incoming half are both solid mint after a completed or mastery-skipped lesson, otherwise both use the blue 4/6 dash. The first item has no incoming half, the last has no outgoing half, and a singleton has no connector; chapter boundaries never connect (D18-3).
 
 ### Guidance Stack
 
 The aside list adapted from the reference's events column. Each entry:
 `rounded.lg`, 16 px padding, family-tint outer surface; header row with 20 px
-family-strong glyph, type label (label type) and meta (caption, right-aligned);
+glyph sharing the type label’s `text.primary` foreground, type label (label type) and event time (caption, right-aligned and wrapping below when needed; D24-2/D24-3);
 body on a family-soft inner layer (`rounded.md`, 16 px horizontal / 14 px vertical
-padding). Every entry keeps the same family `tint` outer and `soft` inner layers,
-including consecutive entries of one family (D15-5). Recommended practice and
-Remedial both use Lilac. Each entry may have a full-width action pill
-(`bg.surface` pill with `text.primary` label in light, `bg.raised` in dark).
+padding). The unchanged resource title leads at Title type (18 px / 600 / 1.35), then necessary Course context at caption type and supporting descriptions at body-small with 8 px separation. Scores use 16 px / 600 tabular figures. Omit only an exact duplicate of the resource title from the Course-context line. Teaching attention leads with its Course title and then its count or readiness problems. Header metadata carries the returned event time, with a semantic `time` element when an instant is available; deadlines prefix it with “Due”, while historical events do not. Recommended practice and readiness invent no timestamp. Task updates keep their complete plain-text message because the notification DTO supplies no separate resource title. Adjacent entries with the same explicit functional group and semantic
+family share one outer card, with one entry shown at a time (D17-3). Remedial and
+Recommended practice belong to Recommendations and both use Lilac. Resource
+Deadlines, Results, Replies and each Teaching attention kind stay independent;
+colour alone never groups entries. For multiple entries, one footer **below**
+the card or resource group centres one compact cluster: two 44 × 44 px secondary
+circle buttons using the shared secondary-control surface, hairline and hover
+tokens, separated from a polite, tabular-numeral status by 8 px gaps; the cluster
+is 12 px below the card viewport. It uses its content width, with wrapping status text on
+narrow screens (D21-1, superseding D20-1). “Previous entry” / “Next entry”
+are accessible labels only; the Leader’s PR #343 follow-up removes their hover tooltips. The primary card action
+stays separate. Local groups move only within their contiguous group. Resource
+sequences use the same controls within a page, then enter the adjacent page at the
+boundary; going back enters its last eligible item. D23-1 / CT16 Guidance r4 owns
+bounded prefetch, cache activation and background revalidation. Resource
+ordering, sizes, destination admission and independent retries remain unchanged.
+Task updates traverse their owner-ordered stream while each selected notice keeps
+its own semantic family and fields; no cross-resource grouping or ranking occurs.
+
+The position covers the complete functional group (D22-1): Deadlines, Results,
+Replies, Ungraded submissions and Unanswered questions use the decoded response’s
+`page × size + selected + 1` and `totalElements`, because every resource row has
+one eligible entry. Both values come from the same response; later reads may
+change the population. A filtered or nullable multi-page stream (Home
+Recommendations, Adaptive readiness, Task updates) says “Browse items” instead
+of inventing an eligible total or presenting a page-local count as global. A
+single complete page or local-only group can count its actual eligible entries.
+Filtered streams announce selected card content politely. Filtered-empty/null-
+recommendation pages say “No eligible items here. Keep browsing.” and retain
+available navigation. Only a successful foreground read warms its immediate
+previous/next pages; speculative completion never crawls onward. There is no
+eager page crawl, timed rotation or wrapping. Singletons on a single page omit
+navigation. Bounds stay focusable, guarded and `aria-disabled`. Pending reads
+prevent repeated forward activation but allow Previous to cancel and go back;
+failed reads retain explicit retry and the available Previous direction. Shrinking
+bounds recover to the last valid page, or page zero for an empty population, retaining
+the traversal direction. A successful boundary read resolves selection to an entry
+ID, which survives later reads while that entry remains eligible.
+
+Each navigable group reserves the larger of the current card's latest measured
+height and the maximum of previously displayed cards at its current width,
+including across resource loading/retry states (D23-1). Shorter adjacent cards keep
+the footer position; unseen taller content can expand naturally. Same-entry
+content updates or multi-frame reflow replace its current measurement rather than
+pinning an obsolete intermediate height. Width/typography changes, font loading or a new group instance
+reset the reservation; singletons without navigation need no reserved viewport. No
+card is clipped or duplicated offscreen. Each mounted resource owner keeps only
+the current and immediate adjacent decoded pages in memory. A cache hit displays
+immediately without a loading state while a foreground read revalidates it; an
+in-flight prefetch is reused. A cache miss keeps the selected card in place while
+announcing loading and guarding forward navigation. Previous can cancel that miss
+and resume a settled displayed snapshot without replaying its read; an interrupted
+activation must revalidate again. Fresh bounds that remove that snapshot prevent
+resuming it; Previous may read an earlier valid page during pending or failed
+bounds recovery. Speculative errors
+stay quiet; foreground errors retain explicit retry, and access refusals (403/404)
+clear cached/displayed data. Session, route, Course or reader replacement aborts
+and discards that owner’s pages. No persisted cache or immutable snapshot is
+assumed; counts and destinations always come from the displayed response.
+
+Focus stays on the activated navigation control across reads. Removing it or a
+retry control recovers to its group heading only while it still owns focus. Entry
+actions retain entry identity; surviving local groups retain their selection under
+CT16 Guidance. Session/route replacement, prior blur or outside interaction grants
+no later focus claim. Loading, errors and warnings remain visible outside the
+coloured entries. Each entry may
+have a full-width action pill (`bg.surface` in light, `bg.raised` in dark).
 On fine-pointer hover, the action uses the existing neutral secondary-control
 hover surface, staying distinct from both card layers, with the existing control
 shadow, a 1 px lift and a 2 px arrow advance over `motion.fast`. Reduced motion
 retains the colour/shadow feedback and suppresses transforms/transitions (D15-15).
 Entries are a `ul` with an `h2` for the panel. A dashed empty slot appears only when the list is empty
 ("Nothing else needs your attention"); a populated list has no filler.
-S6 retains its page-aware empty copy: its slot appears only when the successful recommendation
-page has no entries, with "No recommendations on this page." when multiple pages
-exist, otherwise "No current recommendations."
+S6 uses the same multi-page empty state and truthful position policy above;
+a complete empty population says "No current recommendations."
 
 | Entry type | Family | Content | Source | Final scope |
 | --- | --- | --- | --- | --- |
@@ -1606,26 +1724,50 @@ Pill segmented control (`SegmentedControl`): `bg.fill` track with 4 px padding
 (44 px tall); each item's hit area is the full 44 px height and its visible pill 36 px, active pill `bg.raised` with `text.primary` label and
 the Control shadow; inactive `text.secondary`, hover `bg.hover`; optional count
 in `text.secondary` tabular figures. It scrolls horizontally below 600 px instead
-of wrapping. Used for status filters and in-page views. Page-level tabs (course
-editor, learner detail) use the same control left-aligned under the page header;
-they map to the approved CT16 routes.
+of wrapping. Used for status filters and views that replace content within the
+same logical page: Path/Outline, Graph/List, assessment type, All/Unread, Skill
+editor and Learner detail sections. A query change, asynchronous read or replaced
+content region does not by itself make a separate page. These remain buttons
+with `aria-pressed`; use `aria-controls` when a stable region is replaced. They are not page destinations.
+
+Compact page-destination navigation (`RouteNavigation`, D33-1) uses the existing
+outlined secondary Button presentation from Course Path on `main`: individual
+`control.secondary` surfaces, `line.hairline` borders, `text.primary` labels and
+the shared typography, geometry, spacing and interaction states. It has no shared
+segmented track or raised selected pill. Retain native links with real hrefs,
+ordinary in-app routing, Tab/Enter, modified/middle clicks and new-tab behavior.
+Name a grouped navigation landmark; mark its current destination, when present,
+with `aria-current="page"` and a discernible current-page treatment. Do not use
+tablist/tabpanel or `aria-pressed` for page destinations. Preserve at least 44 px
+hit areas, visible focus, narrow-screen reflow and enlarged-text access. A plain
+click on the current destination adds no history entry.
+
+Course Path is the Learner Course hub: its outlined Mastery Map and Assessments
+links retain their established icon policy and availability checks, without a
+Path self-link. Mastery Map and Learner Assessments have no Course-section sibling
+group or replacement; their existing contextual back links provide return access.
+Instructor Course editor sections retain persistent outlined route links and
+existing unsaved-edit confirmation. A preview destination has its real `/preview`
+query URL; callback-only sample actions remain buttons. Global navigation,
+breadcrumbs, contextual back links, inline links, pagination, menus and primary
+workflow actions keep their established presentation.
 
 ### Feedback
 
-- **Inline alert:** `rounded.md`, family tint, 20 px glyph in the family strong colour, title (label) and body in `text.primary`, optional actions on the right. No coloured left border. Used for page-level and form-level messages.
+- **Inline alert:** `rounded.md`, family tint, 20 px glyph sharing the title/body `text.primary` foreground (D24-2), title (label) and body in `text.primary`, optional actions on the right. D25-7 aligns slots on the first text baseline: single-line text, including a 44 px inline link, aligns coherently; wrapping/titles keep leading-line alignment rather than centring the icon against the entire block. Keep icon and message together; optional wide actions wrap below instead of squeezing text into a narrow column. Built-in dismissal stays beside the leading line. Preserve action/link targets and wrapping. Built-in dismissal rests and hovers transparent, uses restrained foreground feedback and keeps its glyph/name/native tooltip, 44 px target, pressed/disabled behavior and keyboard/forced-colours focus. This policy is local to Alert dismissal, not other IconButtons. No coloured left border. Used for page-level and form-level messages.
 - **Tooltip:** `bg.inverse` with `text.inverse` caption, `rounded.sm`, 8 × 12 px padding, max 280 px, appears after 400 ms on hover and immediately on keyboard focus, dismissible with Escape. Tooltips repeat names; they never hold the only copy of information. A tooltip on a control that opens a popup closes when the popup opens and is not left behind when it closes (D13-5).
 - **Toast:** `bg.inverse` pill at bottom centre, `text.inverse` body text, optional text action (`focus-on-chrome` in light, `brand-700` in dark), 6 s, pausable on hover/focus, announced politely. Only for background confirmations that do not belong next to a control.
 - **Confirmation dialog:** see Dialogs. Destructive confirmations focus Cancel first (existing behavior).
 - **Loading:** a visible `role="status"` line naming what is loading ("Loading your courses…"), followed by `skeleton` blocks shaped like the content with a 1.2 s shimmer (static with reduced motion). No spinner accompanies content loading; busy submit buttons keep their own inline indicator.
 - **Empty state:** dashed slot with a 24 px glyph, a title that names the situation, one sentence that teaches the next step, and at most one action.
-- **Error state:** a rose-tint block at `rounded.lg` with an alert glyph, a title that names the problem, one sentence of recovery, and a small secondary "Try again" button when a retry is possible. Field and form errors use the rose inline alert.
+- **Error state:** a rose-tint block at `rounded.lg` with an alert glyph sharing its title’s foreground, a title that names the problem, one sentence of recovery, and a small secondary "Try again" button when a retry is possible. Field and form errors use the rose inline alert.
 - **System state** (Page not found, Access denied, Restoring your session): centred block inside the shell, 64 px `bg.surface` circle with the glyph, page title, one sentence, actions.
 
 ### Dialogs, side sheets and menus
 
 - **Dialog:** `bg.raised`, `rounded.xl`, 32 px padding, max 560 px, Overlay shadow, scrim. Title (item title), body, actions right-aligned (secondary then primary). Focus is trapped and returns to the trigger. Full-screen sheet below 600 px.
 - **Side sheet:** right-anchored 480 px `bg.raised` panel for record detail in Manage pages (report detail, user detail); full-screen below 900 px.
-- **Menu:** `bg.raised`, `rounded.lg`, Raised shadow, 44 px items. Item states (D13-4): hover and keyboard focus `bg.raised-hover` (focus adds the 2 px `focus.ring`); the selected item `bg.selected` with 600 weight; selected + hover adds a 1 px inset `line.strong` ring. `menuitemradio` items (Theme menu) show a trailing check when checked. Under forced colours, menus, popovers, dialogs and the drawer get a 1 px `CanvasText` outline because their shadow edge disappears.
+- **Menu:** `bg.raised`, `rounded.lg`, Raised shadow, 44 px items. Item states (D13-4): hover and keyboard focus `bg.raised-hover` (focus adds the 2 px `focus.ring`); the selected item `bg.selected` with 600 weight; selected + hover adds a 1 px inset `line.strong` ring. Theme alone follows D25-3: transparent resting selection, trailing check and one separator after System, with neutral hover/focus and the existing keyboard group. Under forced colours, menus, popovers, dialogs and the drawer get a 1 px `CanvasText` outline because their shadow edge disappears.
 
 ### Progress
 
@@ -1647,16 +1789,17 @@ thresholds, not quiz policy: admission is decided by the server (strictly before
 
 ### Code and Markdown content
 
-- **Code block** (`CodeBlock`): `bg.code` panel (dark adds the `line.code` hairline), `rounded.sm`, 20 px padding, JetBrains Mono 15 px in `text.code`, horizontal scroll, focusable; a 40 px copy button whose tooltip changes to "Copied" and politely announces "Code copied to clipboard." on success. Unsupported or refused clipboard access shows and politely announces "Couldn't copy the code. Select it and copy it manually, or try again." The code remains selectable and Copy code remains available. A late completion must not restore a dismissed indicator or announce a superseded code sample (D15-8); optional caption below in caption type. Monochrome: there is no syntax highlighting, because CT37.markdown renders fenced code with `CodeBlock` and no highlighting dependency. A highlighting palette would need a dependency decision first.
+- **Code block** (`CodeBlock`): `bg.code` panel with the `line.code` hairline in both schemes, `rounded.sm`, 20 px padding, JetBrains Mono 15 px in `text.code`, horizontal scroll, focusable; a 40 px copy button whose tooltip changes to "Copied" and politely announces "Code copied to clipboard." on success. Unsupported or refused clipboard access shows and politely announces "Couldn't copy the code. Select it and copy it manually, or try again." The code remains selectable and Copy code remains available. A late completion must not restore a dismissed indicator or announce a superseded code sample (D15-8); optional caption below in caption type. Syntax is highlighted locally from the declared fenced language under [CT37 Markdown r2](docs/decisions/frontend.md#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2) (D17-4). The fixed dark surface in all three preferences follows [VS Code Dark Modern](https://github.com/microsoft/vscode/blob/main/extensions/theme-defaults/themes/dark_modern.json): background `#1F1F1F`, foreground `#CCCCCC`, border `#3C3C3C`; inherited keyword `#569CD6`, string `#CE9178`, number `#B5CEA8`, function `#DCDCAA`, type `#4EC9B0`, variable `#9CDCFE`; comment `#6A9955` has 4.95:1 contrast on the code background. Grammar scopes approximate the editor palette; no editor semantic service is claimed. Missing/unsupported languages, tokenization failure or samples over 50,000 UTF-16 units render complete plain text. Copy always uses the untouched source; no network assets or code execution. Captions and language identifiers are independent. The local grammar engine is loaded as a same-origin lazy chunk only for supported, size-eligible blocks; until it resolves, or if import/initialization fails, the unchanged plain source remains visible. No remote syntax asset is loaded (D18-6). The local engine runs in a single cancellable same-origin Worker under CT37 Markdown r2; timeout or failure retains plain source without blocking Reader controls.
 - **Inline code:** `bg.fill` background, 4 px radius, `text.primary`.
-- **Markdown** (CT37.markdown, `CT37-MARKDOWN-2026-11-08-r1`, [`docs/setup.md`](docs/setup.md#ct37markdown--ct37-markdown-2026-11-08-r1--delegated_approved)) renders `lessons.content_markdown`, text materials and assignment instructions (ADR010 §12: "stored verbatim, rendered under CT37.markdown"): body-reading in `text.primary`, 70ch measure, headings from `h2` at section-title and title sizes, 1.5 em paragraph spacing, links `accent.link`, tables in the table style without toolbar, block quotes as an indented `bg.fill` panel at `rounded.sm` (no coloured left border). CommonMark with tables and fenced code rendered as React elements; raw HTML is shown as literal text, never interpreted; only `https`/`http` URLs, root-relative paths (not `//…`) and `#` fragments become links, checked after decoding, and every other target is plain text; images render as links, not inline. The renderer library is a separate dependency decision.
-- **External video** (CT37.embed, `CT37-EMBED-2026-11-09-r1`, ADR006 §6): only the canonical `https://www.youtube-nocookie.com/embed/{videoId}` is accepted and revalidated by the frontend. Before activation, a 16:9 `bg.fill` placeholder at `rounded.lg` shows the video material title, the play glyph and a keyboard-accessible secondary button "Load external video (YouTube)"; no iframe, thumbnail, script or request exists before activation. Activation creates the iframe (title = material title, no autoplay). Where the viewport cannot give the provider's 200 × 200 px minimum, the placeholder offers "Open video on YouTube" (external glyph, new tab, `noopener noreferrer`) instead. An unsupported stored URL renders "This video can't be shown." in `text.secondary`. Loading or playing a video never marks completion.
+- **Markdown** (CT37.markdown, `CT37-MARKDOWN-2026-11-08-r1`, [`docs/setup.md`](docs/setup.md#ct37markdown--ct37-markdown-2026-11-08-r1--delegated_approved)) renders `lessons.content_markdown`, text materials and assignment instructions (ADR010 §12: "stored verbatim, rendered under CT37.markdown"): body-reading in `text.primary`, default 70ch measure with the explicit Lesson-only 80ch opt-in (D19-1), headings from `h2` at section-title and title sizes, 1.5 em paragraph spacing, links use the contextual foreground (`accent.link` on ordinary surfaces and `accent.link-on-tint` within `bg.fill` block quotes, including nested quotes), tables in the table style without toolbar (bounded 8ch–70ch cell-content wrappers and internal horizontal scrolling for wide tables), block quotes as an indented `bg.fill` panel at `rounded.sm` (no coloured left border). CommonMark with tables and fenced code rendered as React elements; raw HTML is shown as literal text, never interpreted; only `https`/`http` URLs, root-relative paths (not `//…`) and `#` fragments become links, checked after decoding, and every other target is plain text; images render as links, not inline. The renderer library is a separate dependency decision.
+- **External video** (CT37.embed [r2](docs/decisions/frontend.md#native-lazy-player--ct37-embed-2026-12-06-r2), D18-1): only the exact canonical privacy-enhanced YouTube URL is accepted and revalidated. A native `loading="lazy"` iframe exposes the provider's real pre-play player, thumbnail and controls without a separate Load step. Reserve a 16:9 surface with a 200 px minimum height; a frame is emitted only at measured width/height ≥ 200 px. The browser chooses when a nearby lazy frame loads, which may precede visibility and playback. No autoplay, JS API, thumbnail simulation, preconnect or provider SDK. The iframe has a material title, fullscreen, `encrypted-media; fullscreen` permission and `strict-origin-when-cross-origin` referrer policy. The validated “Open video on YouTube” link is always available, including provider/network/embed failure; a too-small region shows the title and link without an iframe. Unsupported stored URLs show “This video can't be shown.” Loading/playback never changes completion or mastery. Provider content/captions and playback availability remain provider-owned.
+
 - **Plain-text content** (notification messages, Q&A posts, report reasons, assignment feedback, recommendation and practice reasons, quiz prompts and options): rendered as plain text with line breaks preserved; no Markdown, HTML or auto-linking.
 
 ### Mastery Map node and edge
 
 - **Node:** `rounded.lg` 220 × 72 px, `bg.surface` (light) or `bg.raised` (dark), flat at rest with a 1 px inset `line.hairline`, hover shadow without translation to preserve edge alignment (D15-16); left 40 px state glyph circle in the state tint (dashed for Unknown); skill name (title, 2 lines max); state word (caption) under it. Selected: 2 px `accent.link` ring + Raised shadow. Recently updated: 2 px mint or butter strong ring. Nodes carry no recommendation marker: the current recommendation names a target Lesson (`B6CurrentRecommendation.targetLessonId`, ADR011 §15), and a Lesson can relate to several skills or to none, so no single skill is "the target" (D12-4). Focusable, with accessible name "Loops, Weak, 2 prerequisites".
-- **Edge:** 2 px `line.strong`, dashed 4/6 (`pathLine`), from prerequisite to dependent skill, closed arrowhead at the dependent end (the API's `prerequisiteSkillIds` lists the prerequisites of each skill). Edges touching the selected node become solid `accent.link`.
+- **Edge:** 2 px `line.strong`, dashed 4/6 (`pathLine`), from prerequisite to dependent skill, closed arrowhead at the dependent end (the API's `prerequisiteSkillIds` lists the prerequisites of each skill). Edges touching the selected node retain their solid `accent.progress` stroke and `accent.link` marker. D28-1 preserves the original smoothstep geometry, central handles, node coordinates, viewport and node-based Fit. Where highlighted and inactive relationships occupy the same segment, the highlighted stroke owns that segment; omit only the coincident inactive paint, retaining its original dash phase elsewhere. An arrowhead uses the highlighted colour whenever its terminal run belongs to highlighted paint, including a highlighted through-path ending at a different node. Unique inactive terminal runs keep their grey arrowheads. Keep complete logical routes and default interaction paths; unselected maps retain their complete original strokes. No new curves, ports, external lanes, stacking-order workaround or paint mask.
 - **Legend:** always visible below the canvas or in the aside: the four tags with one-line meanings, "Arrow: from a prerequisite to the skill that builds on it", and the statement "Mastery states reflect the latest submitted quiz evidence for each skill." (ADR011 §9).
 - **Surface:** the React Flow pane is `bg.surface` with no dot grid; controls use the View Rail.
 
@@ -1678,9 +1821,20 @@ are snapshots (ADR012 §13.1).
 - Icons: original outline SVGs in the existing `PresentationIcon` component, 24 px grid, 1.75 px stroke, round caps and joins, `currentColor` (so they follow both schemes). Sizes 16, 20, 24. No icon font or package is added.
 - Implemented glyph set: home, book, catalogue, grid, my-courses, path, map, graph, quiz, assignment, file, text, video, bell, user, users, shield, flag, audit, chart, message, reply, send, code, layers, sliders, search, filter, plus, minus, edit, trash, eye, eye-off, upload, download, external, copy, refresh, more, menu, close, sign-out, lock (account lock only), unlock, play, arrow, arrow-right, arrow-left, chevron-down/up/right/left, move-up, move-down, clock, calendar, check, check-circle, half-circle, dashed-circle, alert-triangle, alert, alert-circle, info, route (recommendation), skip (test-out), star, zoom-in, zoom-out, fit, list, grip, spark, flame. `star`, `spark` and `flame` are defined but unused.
 - **Added in r8, delivered by FE34:** `sun`, `moon` and `device` (a monitor outline) for the Theme control, drawn to the same rules.
-- **Glyph colour (D13-1):** a glyph that belongs to a control or a label (buttons, icon buttons, status pills and tags) inherits that control's foreground through `currentColor`. Standalone semantic glyphs keep their family accent: the header glyph of guidance and attention entries (for example "Ungraded submissions", "Unanswered question" and "Adaptive mode not ready" in the Teaching home's "Needs attention" panel), inline-alert glyphs, Path Spine nodes, the lesson-tile corner badge, charts, the Mastery Map, course marks and illustrations.
+- **Glyph foreground policy (D26-1):** select the foreground by semantic purpose and interaction ownership, never shape or tint alone. `PresentationIcon` strokes use `currentColor`; the owning noninteractive glyph may use an existing text role when its sibling owns the text foreground. Do not change a compound component's parent foreground or nested SVG rules if that would recolour a functional control.
+
+  | Purpose | Foreground responsibility | Examples and constraints |
+  | --- | --- | --- |
+  | Noninteractive content on family tints | Match associated primary content with `text.primary`; retain tint, glyph and explicit message | Alert, ErrorView, Guidance/Needs attention headers, placement offers, accepted/rejected upload feedback and preview lesson notes. Contained actions keep their own policy. |
+  | Supporting or ordinary informational glyphs | Match the associated documented text role; information alone does not justify a link or semantic accent | Preview ContractNote uses `text.strong-secondary`; empty-state and material metadata glyphs retain `text.secondary`. |
+  | Dedicated semantic indicators | Retain the documented family accent against the indicator's own ground | Notification category circles, lesson corner badges and Mastery Map state circles. A circle alone does not make a glyph semantic; an indicator inside a clickable card/node does not authorize changing its control. |
+  | Direct state and validation | Retain the existing state foreground, including on tints where the changing state needs emphasis | Lesson completed/Counted as complete on neutral grounds; password checklist glyphs inherit their validation text. QuizTimer retains its Butter/Rose threshold accents with its numeric timer and threshold announcements. |
+  | Controls and labelled status elements | Preserve each family's existing foreground and state inheritance, with the later D27-1 Theme leading-icon refinement | Functional buttons, navigation/menu/search/filter controls, IconButtons and action affordances remain unchanged in every state. Status pills/tags retain label-colour glyphs under D13-1. |
+  | Specialized data, brand and identity | Preserve the independently defined encoding | Mastery states/edges, Path Spine, progress/charts, language artwork, generic Course Mark, Brand Logo, avatars and notification unread/count markers. |
+
+  Meaningful glyphs meet 3:1 against their actual ground in both schemes; accompanying normal text meets 4.5:1. Preserve recognizable shapes, explicit state/validation labels, Never-Alone cues and native forced-colours adjustment; introduce no fixed palette or `forced-color-adjust: none` for ordinary glyphs. System follows the same role mappings. This extends D24-2 and clarifies D13-1/D25-1 only within the noninteractive content scope above.
 - **KPI glyphs:** stat tiles (`StatTile`) carry no glyph today, and S22/S23 forbid KPI cards. If a genuine KPI or stat glyph is introduced, it keeps its semantic accent (not the text colour) with at least 3:1 contrast against its actual background in both schemes.
-- Imagery: no stock photos, no 3D avatars, no illustrations of people. The brand graphic is the logo's node-and-link geometry, redrawn as crisp vector shapes from tokens (auth brand panel, landing example map). Course marks are the official language logos or the generic code glyph (see [Tiles](#tiles)); they are the only third-party artwork in the UI.
+- Imagery: no stock photos, no 3D avatars, no illustrations of people. The brand graphic is the logo's node-and-link geometry, redrawn as crisp vector shapes from tokens (auth brand panel, landing example map). Course marks are approved official or attributed community language artwork, or the one generic programming glyph (see [Tiles](#tiles)); they are the only third-party artwork in the UI.
 
 ### Motion
 
@@ -1698,7 +1852,9 @@ Motion conveys state only. No page-load choreography, no scroll-triggered
 reveals, no parallax, no animated scheme switch. `prefers-reduced-motion: reduce`
 makes every transition instant and replaces shimmer with a static fill; the
 existing theme-level reduced-motion rules and `motion.reducedMotion: 'system'`
-remain.
+remain. S25’s explicitly authorized illustrative quiz journey is the only public
+automatic illustration; its Pause/Play, reduced-motion and visibility rules are
+owned by S25, without affecting application mastery updates.
 
 Hover feedback uses existing semantic roles and `motion.fast` for background,
 foreground, border and shadow changes across native links and shared controls.
@@ -1807,7 +1963,7 @@ Learner
 
 Instructor
 ├── Teaching home                          Approved · Live            /teach
-├── Course editor                          Approved · Live            /teach/courses/:courseId (tabs …/content default, …/settings)
+├── Course editor                          Approved · Live            /teach/courses/:courseId (sections …/content default, …/settings)
 │   ├── Lesson editor                      Approved · Live            /teach/courses/:courseId/lessons/:lessonId
 │   ├── Skills (graph, mapping, adaptive)  Approved · Live            /teach/courses/:courseId/skills
 │   ├── Assessments (bank, quizzes)        Approved · Live            /teach/courses/:courseId/assessments, …/quizzes/:quizId
@@ -1852,6 +2008,30 @@ its owning Issue (CT16.routes).
 
 Effective from r16 (D16-1–D16-3); the technical slice is
 [CT16-NAVIGATION r1](docs/decisions/frontend.md#pr-345-navigation--ct16-navigation-2026-12-05-r1).
+
+D33-1 refines D32-1: local view, filter and mode changes within one logical page
+use segmented controls or the established local View Rail; independently routed
+page destinations use outlined navigation buttons with native link semantics.
+Sharing a workspace shell does not make separate pages local views. Course Path
+is the Learner Course hub; Mastery Map and Assessments retain contextual returns
+without redundant sibling groups. The Instructor Course editor keeps persistent
+outlined section links for lateral access. Preserve the role shell and each
+control's purpose rather than applying one appearance mechanically.
+
+The existing scoped Course chooser is a labelled, paginated context picker with
+an announced destination change; retain that distinct purpose rather than
+mechanically converting it into sibling navigation.
+
+Use native links for explicit read-only destinations, including result/history,
+Attempt history's Resume links, grading and recovery destinations, with the owning
+router/leave guard on ordinary activation. Quiz introduction's Resume attempt
+remains its existing workflow button and opens the held attempt without starting
+another. Starting an attempt, saving, publishing, retrying or closing a dialog
+remains a button operation. A contextual back link and a sibling link may share a
+destination while serving different history operations; retain both when needed.
+Breadcrumbs express canonical ancestry when useful, not visit history; do not add
+them mechanically to every page. Avoid two focusable controls for the same
+destination within one compact row when one named destination suffices.
 
 - **Back links and breadcrumbs** name a canonical destination from the [Sitemap](#sitemap): the parent page, or
   the workflow's list ("Back to quizzes"). An in-app link navigates in the application, never with a document load.
@@ -1936,17 +2116,17 @@ user action, and an uncertain outcome is resolved by reading the resource first.
 ### F1 Create account, sign in and recover access
 
 *Contract:* Approved (CT01.core; ADR014; CT02 r1 and CT38-PASSWORD-RESET for
-recovery). *Delivery:* account creation and sign-in Live; recovery Preview only.
+recovery; AUTH-EMAIL-2026-12-07-r1). *Delivery:* production web adapters integrated; email activation and deployed-flow acceptance remain operational gates.
 
-1. Visitor → "Create account" → form (email, display name, password, confirm password) → submit.
+1. Visitor → “Create account” → details → “Send verification code” → “Verify your email”, identifying the canonical email without claiming delivery → one native six-position code field → explicit “Verify and create account”. D24-1 / S2 owns feedback and recovery. Account creation requires AUTH-EMAIL’s ownership proof; no account-existence lookup or inferred challenge status is exposed.
 2. Success: inline mint alert "Account created. Sign in to continue." with a "Sign in" button → Sign in (no auto-login). Nothing is passed to the sign-in page.
 3. Sign in → success → the one-use `/profile` return when one was captured (CT16-PROFILE P1); otherwise a Learner lands on `/home`, an Instructor on `/teach` and an Administrator on `/admin` once those screens are routed, and both on `/courses` until then (CT16.routes). The refresh cookie set by the server is invisible to the UI.
 4. **Recovery** (once FE06 is routed): the sign-in form shows the tertiary link "Forgot password?" → `/forgot-password`: one email field and "Send reset link" → the acknowledgement returned by the API, verbatim: "If an account matches, a password reset link will be sent." (identical for every input; no account enumeration), with "Back to sign in".
 5. The email link opens `/reset-password#token=…`. The page reads the capability from the fragment into memory and replaces the history entry with `/reset-password` before any request; the token never appears in the DOM, a field, a query, storage or logs. Form: new password (with the live checklist) and confirm → "Reset password" (disabled while pending) → success shows the API message verbatim, "Password reset. Sign in with your new password.", plus "Other signed-in sessions on your account have been signed out." (ADR014 §6 revokes every session of the account), and a primary "Sign in". No session is created.
 
 States: field errors on submit, then re-validated on blur for fields already in
-error (focus the first invalid field or the error summary); the conflict returned
-by the API for an existing email; the generic credential failure returned by the
+error (focus the first invalid field or the error summary); the uniqueness conflict returned
+by the API only after valid registration proof; the generic credential failure returned by the
 API for wrong credentials and locked accounts alike (no account enumeration);
 busy button; network failure with retry. Password rules appear as a checklist
 under the field that updates while typing, using the exact approved predicates
@@ -1955,6 +2135,19 @@ trimming). Recovery: an invalid, used or expired link (the API's generic 400) or
 a reloaded page without a capability → "This reset link is invalid or has
 expired." / "Request a new link from the sign-in page." / "Request a new link".
 The reset page loads no third-party resource.
+
+D22-2: empty required fields identify the missing value. Sign-in does not apply
+registration strength limits to a nonempty credential. Every credential refusal
+uses “Incorrect email address or password. Please try again.” equally for an
+unknown account, wrong password or locked account. Only an admitted registration
+409 identifies an email conflict; unchanged canonical email keeps that error on
+blur. Admitted validation codes select code-owned field messages; raw server
+text is never shown. Network and server failures explain how to retry without
+automatic replay. Busy submit controls retain focus with guarded `aria-disabled`;
+loading announcements live outside the busy form. A submission can recover focus
+to a field or summary only while it still owns focus: intervening focus, pointer
+or window changes relinquish that claim, even if focus later rests on the body.
+
 
 ### F2 Session lifecycle
 
@@ -2227,7 +2420,7 @@ grading, result, content and recommendation notifications). Report: a post's ove
 administrator will review this report." Notifications: the bell count → the
 Notifications page, where messages remain plain text. An authoritative structured
 `destination` adds a native link to the relevant authorized resource
-(CT11-DESTINATIONS-2026-12-03-r1); legacy rows have no link. Posts cannot be edited or deleted; a correction is a
+(CT11-DESTINATIONS-2026-12-03-r1); rows without an eligible descriptor have no link. S15/D18-5 places the contextual link beside the explicit read action; opening either the inbox or a destination does not mark read. Posts cannot be edited or deleted; a correction is a
 new reply.
 
 ### F11 Instructor builds and publishes
@@ -2337,7 +2530,7 @@ Theme control stays available.
 
 ### S2 Sign in, create account and recovery
 
-**Contract:** Approved (CT01.core, CT16-PROFILE P1, ADR014; recovery CT02 r1, CT38-PASSWORD-RESET, ADR006 §9.3). **Delivery:** Sign in, Create account and recovery production adapters implemented; recovery delivery still requires its deployment binding. **Fidelity:** S. **Data:** `registerLearner`, `login`; recovery `requestPasswordReset`, `confirmPasswordReset`.
+**Contract:** Approved (CT01.core, CT16-PROFILE P1, ADR014; recovery CT02 r1, CT38-PASSWORD-RESET, ADR006 §9.3). **Delivery:** Sign in, Create account and recovery production adapters integrated; email activation and deployed-flow acceptance remain operational gates. **Fidelity:** S. **Data:** `registerLearner`, `login`; recovery `requestPasswordReset`, `confirmPasswordReset`.
 
 ```text
 ┌──────────── bg.frame ────────────┬──────────────── bg.surface ──────────────┐
@@ -2355,11 +2548,84 @@ Theme control stays available.
 
 - Split 5/7 columns at ≥ 900 px; the brand panel is ink in both schemes with the 40 px lockup (linking to `/`), the 40 px headline "Learn programming at the pace of what you actually know.", a node-and-link vector (mint-strong done node, link-blue current node, `chrome-muted` next node on a dashed `brand-400` path) and one product sentence in `chrome-muted`. The form panel is `bg.surface` with a 32 px top-left and bottom-left radius. Below 900 px the brand panel collapses to a 120 px ink header with the lockup; the form takes the page with 24 px top corners.
 - Theme control: the Theme button in the top row of the brand panel, right-aligned opposite the lockup (≥ 900 px), or at the right end of the 120 px ink header (< 900 px). The same placement serves sign in, create account, forgot password, reset password and the expired-link state.
-- Form column max 440 px, vertically centred, page title 40 px, subtitle in `text.secondary`, an optional notice above the form (the F2 session-ended alert).
-- Password field has a show/hide icon button ("Show password" / "Hide password").
+- Form column max 440 px, vertically centred, page title 40 px, subtitle in `text.secondary`, an optional notice above the form (the F2 session-ended alert). Zero-minimum grid tracks keep enlarged text within its panel; Auth action labels wrap instead of widening it. When the brand row has less than 16rem of content width, use the existing compact mark with the wordmark still accessible; this rem-based fit rule also responds to enlarged text (D24-1).
+- Sign in ends with "New to CodeMastery? Create an account"; omit the redundant "Browse courses" row. Keep the shared form gap and vertical centering, with no empty row after removal. Registration and recovery retain their existing Auth navigation.
+- Password and confirmation fields use the shared password control from [Inputs](#inputs), including native AutoFill and separate Show/Hide targets (D17-1).
 - Create account adds display name, the live password checklist (check glyphs and text) and confirm password.
+- Registration verification (D24-1, refining the PR #360 handoff): keep S2’s layout, themes and 440 px width. D25-2 compacts the presentation: “Verify your email”, no redundant subtitle/context label, the canonical email and one conditional-delivery/same-browser/latest-code instruction as ordinary text. Six distinct `bg.field` positions have `rounded.sm` outlines, 24 px tabular UI numerals and one native text input (`inputmode="numeric"`, `autocomplete="one-time-code"`, six ASCII digits). The positions reflect its value and native selection/caret range, retaining paste, supported AutoFill, leading zeros, pointer/keyboard editing and explicit submission. One label and linked help/feedback name the sole input; decorative positions are hidden from accessibility APIs. Forced colours retain system selection/caret contrast. Enlarged text must not scroll a digit out of its position.
+- The primary “Verify and create account” precedes low-emphasis text actions “Resend code” and “Start again”. Expiry/replacement guidance is linked once to the OTP field: ten minutes from issue, the original thirty-minute registration cutoff, new codes replacing predecessors and resend never extending that cutoff. Feedback occupies space only when present: errors remain actionable Alerts, request acknowledgments concise polite text, and pending/unknown outcomes visible. A compact recovery group always offers address/spam/start-again guidance, request-limit context and sign-in/reset. No fixed empty feedback reservation or persistent informational Alert. Editing clears only code-owned feedback; creation makes the code read-only while resend permits editing. No competing acknowledgment beside an error.
+- Resend never clears the entered code. A 202 says “Request received. Delivery isn't confirmed. A new code may already have replaced this one. Incorrect codes count toward the attempt limit.” The API’s 60 seconds delays another deliberate request; it proves neither issuance, replacement nor delivery. The guarded, `aria-disabled` resend target retains keyboard focus while pending and during that delay. Failed requests do not restart it. A newly issued code replaces the previous code, but acknowledgment cannot establish whether that happened. Issue-based ten-minute expiry and the thirty-minute absolute cutoff are guidance only; no local timer declares authoritative expiry.
+- “Start again” is always available for invalid, expired, exhausted, unpersisted or undelivered challenges without claiming which condition occurred. It cancels pending work, clears password, confirmation, code and handle, and returns to details retaining email/name. It does not reset server limits or claim rollback. Always offer the same “Already registered? Sign in or reset your password.” recovery after every acknowledgment, including suppressed delivery; make no existence claim or automatic recovery-email request. An admitted registration 503 says “Account registration is temporarily unavailable. Try again later. You can still sign in to an existing account.” Never render infrastructure diagnostics. Reload loses browser proof; no automatic mutation retry, credential/proof storage, auto-login or change to F1’s success handoff.
 - Recovery pages use the same layout: "Forgot password" (email, "Send reset link", acknowledgement, "Back to sign in"), "Reset password" (new password + checklist, confirm, "Reset password", success with "Sign in"), and the invalid/expired state (F1). The reset page requests no third-party resource.
+- Unknown account-creation outcomes, including cancellation while creation is pending, explain that creation may have finished and offer sign-in before another submission. Cancellation discards browser state without claiming server rollback. Keep D22-2's guarded pending controls, external loading announcements and relinquishable focus ownership through both verification steps.
 - Keep the AutoFill focus-release behavior of the current `AuthLayout`.
+- Authentication feedback follows D22-2: actionable, operation-specific English errors, linked field corrections, focus ownership across pending work, and shared static-summary presentation.
+
+#### Transactional Auth emails
+
+The Leader's explicit “CodeMastery — Premium Transactional Auth Email Design”
+delegation of 8 December 2026 authorizes this email-only adaptation under
+[AUTH-EMAIL-PRESENTATION-2026-12-08-r1](docs/decisions/authentication.md#transactional-email-presentation--8-december-2026).
+It does not change the S2 web flows or their implementation gates.
+
+- The Leader's same-day critical-refinement follow-up replaces the initial
+  text-only header with the official logo and wordmark. One full-message-width ink
+  frame contains the brand header and a 4 px inset `bg.surface` canvas. The Leader's
+  subsequent Gmail composition/copy refinement places the 13/22 px security notice
+  inside that canvas, after a subtle divider (32 px separation/24 px top padding).
+  Use 48 px desktop content padding and 36 px vertical/28 px horizontal mobile
+  padding; the header uses 40/32 px top/bottom spacing (32/28 px mobile) and aligns
+  with the content column. This increases the frame's vertical proportions through
+  spacing and useful content, without a forced height. The outer surround matches
+  `bg.surface` in both schemes, with no separate grey mat or external footer.
+  The Leader's desktop gutter correction removes
+  the earlier 600 px clamp and fixed Outlook wrapper: keep 8 px outer side gutters,
+  16 px top/bottom padding (12 px mobile), fixed typography and fluid tables.
+- The packaged 654 × 120 PNG renders the unchanged `favicon.svg` and approved
+  Poppins 800 wordmark at 3× the canonical 40 px lockup proportions (12 px gap,
+  25 px wordmark, −0.035em tracking, 0.04em optical offset). It carries source/font
+  provenance and uses the existing [Poppins licence](frontend/public/poppins-OFL.txt).
+  CID delivery makes no remote image/font request; brand-blue `alt="CodeMastery"` retains
+  identity when images are unavailable. No third-party artwork is introduced.
+- System sans with Arial/Helvetica fallback adapts the product UI face to email;
+  sentence-case 32/39 px heading (28/35 px mobile), 16/26 px intro and 14/23 px
+  supporting copy. Registration leads with “Verify your email”, one contiguous,
+  selectable monospace code on the brand-blue wash (deep blue in dark), without
+  a redundant caption. The Leader's OTP refinement uses weight 600 and size/line
+  height/tracking of 44/56/2 px inline, 48/60/2 px mobile and 56/68/5 px desktop.
+  Keep 24 px vertical well padding (28 px desktop), 8 px horizontal padding,
+  and positive left padding equal to tracking to centre the visible digit run
+  without negative margins. No inserted spaces, split digits or fixed well height.
+  At enlarged text sizes, keep the code within a fixed-layout well and allow
+  horizontal scrolling in its labelled, keyboard-focusable region, with a visible
+  focus outline; never widen the message canvas or shrink the user's chosen text.
+  Then show the exact ten-minute code expiry and earlier thirty-minute registration
+  cutoff, same-browser instruction and private-code guidance.
+  The unsolicited-request note explicitly says no account has been created.
+- Recovery leads with “Reset your password”, one `control.primary` pill CTA
+  (“Reset password”, full-width on mobile), thirty-minute expiry and the complete, wrapping reset URL
+  in a 13/21 px fallback section; reserve the divider for the final security notice.
+  Copy is concise, direct English in both MIME alternatives: registration retains
+  its exact proof prefix; expiry runs from issue, never receipt, and the earlier
+  registration-window cutoff still applies. Keep same-browser/private-code guidance,
+  the no-account-created statement and purpose-specific unsolicited-request advice.
+  Neither email adds navigation, marketing, account claims or another Auth action.
+- Tables and inline critical CSS preserve hierarchy when media queries or rounded
+  corners are stripped. The client's light/dark preference enhances the inline
+  light baseline with the existing graphite/mist/blue roles; it cannot read the
+  website's stored Light/Dark/System preference. No email theme control or storage.
+  Client-forced recolouring remains a qualification limit. Check 320, 390 and
+  800 px widths, selectable code, wrapping URL, keyboard CTA, contrast, blocked
+  images and stripped CSS; browser previews alone do not qualify real email clients.
+  Public [React Email recreations](https://react.email/templates) informed hierarchy
+  and restraint; no reference template, copy or artwork is reused.
+- Gmail iOS can ignore the dark query and recolour the ink frame while leaving
+  its CID image unchanged. Keep the frame's inline solid-colour image paint
+  (`linear-gradient` with two identical `ink-950` stops), solid `bgcolor` and
+  CSS colour fallback matched to the PNG ground. This is a client-compatibility
+  paint layer, not a visible gradient. Do not freeze the content/CTA palette or
+  opt the message out of dark mode. Check forced recolouring separately from
+  the authored dark scheme; a browser model is not device acceptance.
 
 ### S3 Catalogue
 
@@ -2460,9 +2726,9 @@ Welcome back, Minh
 
 - **Live (6 November 2026):** title "Welcome back, *display name*", subtitle "Your active courses, one click from their syllabus.", then "Your courses": one surface with a row per active membership (32 px course mark, title link to course detail, "Instructor · Name"), "See all *N* active courses in My courses" when more exist, and "Browse the catalogue". Loading, error with retry and the empty state ("You haven't joined a course yet") follow Feedback.
 - **Final scope** (CT16.learner-home §§1–5), each element loading and failing on its own and never hiding "Your courses":
-  - **Your courses** rows add, from `listMyCourseProgress` (one request, joined by course ID), the progress line and a link to `nextLessonId`, labelled "Next: *nextLessonTitle*" (accessible name "Next lesson in *course title*: *nextLessonTitle*"); summaries without a title retain "Next lesson" / "Next lesson in *course title*" (D15-19). No per-row request. The subtitle becomes "Your active courses and where to continue."
+  - **Your courses** rows add, from `listMyCourseProgress` (one request, joined by course ID), the progress line and a link to `nextLessonId`, labelled "Next: *nextLessonTitle*" (accessible name "Next lesson in *course title*: *nextLessonTitle*"); summaries without a title retain "Next lesson" / "Next lesson in *course title*" (D15-19). No per-row request. At ≥900 px, all rows share six column budgets: Course mark, title, progress bar, completed/total Lessons, percentage and Next. Counts and percentages use tabular numerals and right alignment; content wraps within its column. Below 900 px, the bar spans the content column with count/percentage beneath it and Next on the following line. Missing progress retains its truthful detail state. The subtitle becomes "Your active courses and where to continue."
   - **Continue learning** appears only when `getMyResume` returns a position. The tile shows the lesson title and its course title, both taken from one `getPublishedCourse` read of the resumed course (the resume read names an accessible published Lesson at its own snapshot; the later syllabus may differ), then "Visited *relative time*" from `lastVisitedAt` and the primary circle "Resume" to `/courses/:courseId/lessons/:lessonId`. While that read loads, the tile shows "Pick up where you left off" with a title skeleton; if it fails or the Lesson is missing from the syllabus, the tile keeps "Pick up where you left off" without titles and retains the authoritative Resume link, with "Couldn't load lesson titles. Try the saved lesson link." Current access is checked at the destination. This is a single read for a single course, never a loop over rows, and the frontend never compares or ranks courses (CT16.learner-home §2). The learning feature calls the operation through its own API client (CT16-FINAL F1: no import from the catalogue feature).
-  - **Up next** lists, in the order returned, one lilac Recommendation entry per row of `b6ListMyRecommendations` whose `recommendation` is not null: course title, type tag, `targetLessonTitle`, reason verbatim, time; "Open lesson". Rows with `null` show nothing; no ranking, merging or filtering. If no row on the current page has a recommendation, the aside shows only the dashed slot "No recommendations on this page." when multiple pages exist, otherwise "No current recommendations." Paging stays available during loading and failure without losing keyboard focus; loading and failure labels describe the requested page rather than presenting last-known bounds as a fresh result.
+  - **Up next** lists, in the order returned, one lilac Recommendation entry per row of `b6ListMyRecommendations` whose `recommendation` is not null: course title, type tag, `targetLessonTitle`, reason verbatim, time; "Open lesson". Rows with `null` show nothing; no ranking, merging or filtering. If no row on the current page has a recommendation, the aside uses the shared empty slot "No eligible items here. Keep browsing." when multiple pages exist, otherwise "No current recommendations." Paging stays available during loading and failure without losing keyboard focus; loading and failure labels describe the requested page rather than presenting last-known bounds as a fresh result.
   - Three independently paged resource groups sit directly in Up next: Deadlines (Butter), Results (Mint) and Replies (Sky), under CT16-UP-NEXT-RESOURCES r1. Existing visible resources are included regardless of notification existence, age or read state. Each group has loading, empty, explicit retry and retained pager focus; native actions never acknowledge or mutate a resource.
 - Below 1200 px the Up next entries move to the top of the main column, above "Continue learning".
 - No search pill, no greeting avatar, no streaks, no cross-course stat trio, no time-spent charts.
@@ -2474,7 +2740,7 @@ Welcome back, Minh
 ```text
 ‹ My courses
 Introduction to Programming                                        [  Resume  ]
-[ Path | Mastery Map | Assessments ]          ← section switch (routes)
+[ Mastery Map ]  [ Assessments ]             ← outlined page destinations
 ┌ lilac banner: Take a short placement diagnostic …  [Start diagnostic] [Skip …] ┐  (when offered)
 ┌─rail─┐ [ 20 lessons ] [ 12 completed ] [┄ 8 remaining ┄]
 │ (◉)  │ Getting Started
@@ -2488,12 +2754,12 @@ Introduction to Programming                                        [  Resume  ]
                                           ┌ aside: Up next · Practice · Skills ┐
 ```
 
-- Section switch under the title: Path, Mastery Map, Assessments, each its own approved route.
+- Course Path is the Learner Course navigation hub (D33-1). Under the title, show outlined native links to Mastery Map (map glyph) and Assessments (label only), using the established Course Path Button presentation and availability checks. There is no Path self-destination. Preserve the existing contextual back link and all lesson, progress, resume, placement and guidance behavior.
 - View Rail: Path (tiles with spine) and Outline (compact rows: position, title, status) for long courses.
 - Title-row primary per F4: "Resume", "Continue course" or "Start course"; none when the course is complete and no next Lesson exists (a mint "Course completed" pill then sits in the title meta).
 - Stat trio from CT22.progress: total, completed, remaining (= total − completed); the percentage appears in the progress line on mobile.
 - Tiles follow the syllabus order (canonical order, never reordered). Tags: "Completed" (`completed` and not `masterySkipped`); "Mastered · Counted as complete" (`masterySkipped`, mint pill with the skip glyph); "Recommended" (the visible current recommendation's target, lilac badge); "Prerequisite gap" (guidance lists unmastered prerequisite skills for that Lesson, butter badge); "Resume" on the resume Lesson.
-- Placement banner per F5 when `placementOffered`.
+- Placement banner per F5 when `placementOffered`; its noninteractive glyph shares the title foreground (D26-1).
 - Aside (≥ 1200 px): the current recommendation entry (or "Adaptive guidance is off for this course." when `adaptiveEnabled` is false, or nothing when there is no visible recommendation); the Recommended practice entry; a skills summary (count of skills per state as four tags from the Mastery Map read, "Open Mastery Map"). Deadlines, Results and Replies follow as independently paged resource groups, filtered by this Course (D15-17).
 - Mobile: the stat trio becomes one line ("12 of 20 lessons completed") with the progress bar; the banner and guidance entries come first; the spine gutter shrinks to 28 px.
 - Access: a Learner without an Active or Completed membership (never joined or Left) gets the progress read's 403; the page shows "Join this course to see your path." with "View course details" (→ S4). A hidden or missing course shows the concealed-404 state.
@@ -2504,11 +2770,11 @@ Introduction to Programming                                        [  Resume  ]
 
 ```text
 ‹ Introduction to Programming
-┌ outline 240 ┐ ┌ reading column ≤ 800 ──────────────────────┐ ┌ aside 320/360 ─────┐
+┌ outline 240 ┐ ┌ reading column ≤ 1120 ──────────────────────┐ ┌ aside 320/360 ─────┐
 │ Getting     │ │ Lesson 4 · Loops                            │ │ Skills in lesson   │
 │ ✓ 1 What…   │ │ For Loops                                   │ │ [Loops · Learning] │
 │ ✓ 2 Break…  │ │ [butter alert: prerequisite gap … ]         │ │ Up next (lilac)    │
-│ ◉ 4 For…    │ │ Markdown content (body-reading, 70ch)       │ │ Recommended        │
+│ ◉ 4 For…    │ │ Markdown content (body-reading, 80ch)       │ │ Recommended        │
 │ ○ 5 Func…   │ │ ┌ code block ─────────────────────┐         │ │ practice (lilac)   │
 │             │ │ └──────────────────────────────────┘        │ │ Materials          │
 │             │ │ Materials: text · video placeholder · file  │ │ slides.pdf [down]  │
@@ -2517,12 +2783,12 @@ Introduction to Programming                                        [  Resume  ]
  sticky action bar:  [‹ Previous]          [ Mark as complete ]          [Next lesson ›]
 ```
 
-- Column budget: the outline shows as a 240 px sticky column (`presentationTokens.outlineWidth`) only at ≥ 1536 px; below that a secondary "Course outline" button in the title row opens it in a left drawer. The reading column (max 800 px, `presentationTokens.readingWidth`) is centred in the space between the outline, or the page padding, and the aside, so any space beside it is split evenly; the header, guidance banners, content and Q&A share its edges, and Markdown keeps its 70ch measure inside it. The aside is a `bg.fill` column from 1200 px and moves below the content under 1200 px, where it takes the reading column's width and edges (D14-2).
-- Content: `contentMarkdown` through the Markdown renderer, then materials in their returned order: text materials (Markdown), external video (CT37.embed placeholder and activation), file materials (download button with title and "PDF").
+- Column budget: the outline shows as a 240 px sticky column (`presentationTokens.outlineWidth`) only at ≥ 1536 px; below that a secondary "Course outline" button in the title row opens it in a left drawer. The reading column (max 1120 px, `presentationTokens.readingWidth`, D17-2) is centred in the space between the outline, or the page padding, and the aside, so any space beside it is split evenly; the header, guidance banners, content and Q&A share its edges, and Lesson Markdown paragraphs, lists and quotes use the bounded 80ch measure (D19-1) inside it; code, tables and video keep the reader width. The aside is a `bg.fill` column from 1200 px and moves below the content under 1200 px, where it takes the reading column's width and edges (D14-2).
+- Content: `contentMarkdown` through the Markdown renderer, then materials in their returned order: text materials (Markdown), external video (CT37.embed r2 native lazy player), file materials (download button with title and "PDF").
 - Visit: recorded once after the content has rendered (F4). Opening a Lesson never marks it complete.
-- Sticky bottom action bar: a `bg.raised` pill bar as wide as the reading column (Raised shadow, 16 px from the bottom, 8 px on phones). It is sticky inside the reading column: it floats over the reading while the reader scrolls and settles at the reader's end, after Q&A, so it never covers the stacked aside and needs no reserved clearance (D14-3); a keyboard-focused Q&A field or action is scrolled clear of it ([Accessibility](#accessibility)). It holds a previous-lesson circle, "Mark as complete" (primary) and "Next lesson" (secondary until completion, then primary; an icon button on phones). After completion "Mark as complete" is replaced by the mint status "Completed" (no undo) and "Completed" also appears under the title.
+- Sticky bottom action bar: a `bg.raised` pill bar as wide as the reading column (Raised shadow, 16 px from the bottom, 8 px on phones). It is sticky inside the reading column: it floats over the reading while the reader scrolls and settles at the reader's end, after Q&A, so it never covers the stacked aside and needs no reserved clearance (D14-3); a keyboard-focused Q&A field or action is scrolled clear of it ([Accessibility](#accessibility)). It holds a previous-lesson circle, "Mark as complete" (primary) and "Next lesson" (secondary until completion, then primary; an icon button below 900 px). Equal outer grid tracks flank an independently centred completion track (D18-2): Mark as complete, Saving…, Lesson completed and Counted as complete share the full bar's centre, irrespective of Previous/Next width or availability. Long/enlarged text wraps inside its track; controls retain their targets. After completion "Mark as complete" is replaced by the mint status "Lesson completed" (no undo) and "Completed" also appears under the title.
 - Guidance: Remedial "Recommended review" banner when this Lesson is the Remedial target; the prerequisite warning per F8; the aside's Up next and Recommended practice entries.
-- Skills in this lesson: the skills whose `relatedLessonIds` include this Lesson, as mastery tags linking to the Mastery Map. The section is omitted when the course has no skills.
+- Skills in this lesson (D25-6): the skills whose `relatedLessonIds` include this Lesson. Peer Skills, Up next, Recommended next and Materials headings use the same 18 px Title step (semantic h2; resource-group subheadings stay h3). Compact rows pair ordinary-weight body-small skill links with unchanged mastery glyphs/tags, align tags at the row end and wrap; links retain 44 px targets. A hairline separates Skills from guidance. Keep visibly: “Mastery states reflect the latest submitted quiz evidence for each skill.” Omit the redundant completion explanation and repeated Guidance-card disclosure when this statement is already visible in Skills; if Skills is absent, guidance retains its own disclosure. Preserve Mastery Map skill destinations, resource groups and contextual scrolling/restoration. Omit the section when the course has no skills.
 - Q&A section below the content (S8a).
 
 **S8a Lesson Q&A (learner view).** `h2` "Questions"; composer "Ask a question" (text area, "Post question" primary, disabled while posting); list of questions newest first, each with the author's 36 px deterministic identity monogram, display name or "Unknown user", role tag when Instructor, "You" when `mine`, relative time, content as plain text, then its replies oldest first (indented 48 px, no deeper nesting), a "Reply" tertiary button opening an inline composer, and an overflow "Report post". "Report lesson" sits in the aside. Report dialog: title "Report post" / "Report lesson", required "Reason" field, "Report" primary; receipt as a toast "Thanks. An administrator will review this report." Empty: "No questions yet" / "Ask the first question about this lesson." Load more with pagination ("Show more questions"). No edit or delete controls.
@@ -2551,7 +2817,9 @@ available for you in this course." with "Back to course".
 
 **Contract:** Approved (CT23 learner list, CT10.rest learner list). **Delivery:** Production adapter implemented; see the current delivery register below for integration/verification limits. **Fidelity:** A. **Data:** `b3ListLearnerQuizzes`, `b5ListLearnerAssignments`.
 
-Title "Assessments"; segmented switch **Quizzes | Assignments** (two separately
+Title "Assessments" and the existing contextual back link (canonical Course Path).
+No Course-section sibling navigation group or replacement (D33-1). Retain the
+local segmented switch **Quizzes | Assignments** (two separately
 paginated reads; no client-side filter of a page). Quizzes table: Name, Kind
 (Practice / Test / Placement diagnostic tag), Questions, Time limit, action
 "Open" → quiz intro (a diagnostic row links to S9). Assignments table: Name,
@@ -2634,24 +2902,29 @@ assignment." (records are kept, ADR010 §12).
 **Contract:** Approved (CT33.map, ADR011 §15). **Delivery:** Production adapter implemented; see the current delivery register below for integration/verification limits. **Fidelity:** H (Canvas). **Data:** `b6ReadMasteryMap`, `b6ReadAdaptiveGuidance`, `getPublishedCourse` (lesson titles), `getCourseProgress` (lesson status).
 
 ```text
+‹ Course path (contextual return)
 Introduction to Programming
-[ Path | Mastery Map | Assessments ]
 ┌rail────┐ ┌ bg.surface canvas (React Flow) ──────────────────────┐ ┌ aside ──────────────┐
 │(graph) │ │ [Variables·M]┄┄▶[Conditionals·L]┄┄▶[Loops·W]┄┄▶[Fn·U]│ │ Next recommended    │
 │(list)  │ │       ┆                          ▲                   │ │ (lilac entry)       │
-│        │ │ [Expressions·M]┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘                    │ │ Selected skill      │
+│        │ │ [Expressions·M]┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘                    │ │                     │
 │(+)     │ │                                                      │ │ Loops   [Weak]      │
 │(−)     │ │                                                      │ │ Latest score 40%    │
-│(fit)   │ └──────────────────────────────────────────────────────┘ │ Prerequisites       │
-└────┘ Legend: [Unknown] [Learning] [Mastered] [Weak]  ┄▶ prerequisite │ Related lessons  │
+│(fit)   │ └──────────────────────────────────────────────────────┘ │ Related lessons     │
+└────┘ Legend: [Unknown] [Learning] [Mastered] [Weak]  ┄▶ prerequisite │ ▸ Skill connections │
        Mastery states reflect the latest submitted quiz evidence for each skill.   └─────┘
 ```
 
+- Navigation (D33-1): retain the existing contextual back link (canonical Course Path); no Course-section sibling navigation group or replacement, and no reserved gap for the removed group. Graph/List, Zoom, Fit, selection and all map behavior remain.
 - Layout: deterministic left-to-right layering by prerequisite depth computed in `shared/utils/masteryGraphLayout.ts` (STRUCT-MASTERY-MAP) from the returned graph; no layout library is added. Ties ordered by skill name. This is presentation, not adaptive logic.
+- Read-only graph nodes declare their existing fixed 220 × 72 px dimensions so controlled state/selection updates never hide them while React Flow remeasures. D28-1 retains the original central handles, node dimensions and coordinates, selection and viewport behavior; selection changes paint only.
 - Initial graph viewport fits all nodes when readable; otherwise it preserves a readable zoom with padding and permits panning or manual Fit. The initial viewport brings a preselected node into view; later resizes preserve user-controlled pan/zoom. Space around a sparse graph is intentional.
 - Interactions: click or Enter selects a node; Tab moves between nodes in layer order; Escape clears selection; zoom and fit via rail buttons and standard gestures; minimap off.
 - List view (default below 900 px and always available): rows with Skill, State, Prerequisites (names with their state tags), Related lessons (the target Lesson tagged "Recommended", as in the aside), Latest score. It presents the same information as the graph.
-- Aside: Next recommended entry (visible current recommendation); selected-skill detail with state tag and its one-line meaning, description when present, latest score and `latestAssessedAt` ("Latest score 40% · 18 Nov"), prerequisites, related Lessons with their lesson status and "Open lesson"; a related Lesson that is the visible current recommendation's target carries the lilac "Recommended" tag, which is the page's only recommendation marker besides the Next recommended entry (D12-4). Empty selection: "Select a skill to see related lessons and your latest score."
+- Aside: Next recommended entry (visible current recommendation); selected-skill detail uses its skill name as the 18 px item heading, without a repeated Selected skill caption. Retain state/Updated tags, the mastery meaning, description when present, latest score and `latestAssessedAt` ("Latest score 40% · 18 Nov"), including zero and no-result states. Use 20 px panel padding and 16 px section gaps; the score label/value share a wrapping baseline row. The owning aside uses a zero-minimum grid track and its Next recommended heading wraps at enlarged text sizes, preserving the Guidance hierarchy without expanding sibling panels.
+- Selected-skill section labels (D31-1): "Latest score" and "Related lessons" use the existing Label role (`subtitle2`, 15 px / 600 / 1.2) in `text.primary`, below the 18 px skill title and distinct from body text and secondary metadata. Retain `dt`/`dd` semantics, the wrapping score baseline row, 16 px between sections and 8 px from the Related lessons label to its content. Nested relationship labels retain their secondary metadata styling.
+- Related Lessons (D30-1): each Lesson is one left-aligned group, with its full title above its own tags (6 px internal gap, 16 px between Lessons). Its existing native link or callback target owns the group and retains a 44 px minimum hit height; read-only consumers use the same grouping. Long titles and status labels wrap within the available width rather than clipping or separating from their Lesson. Preserve status colours/glyphs and the full "Mastered · Counted as complete" meaning. Only the visible current recommendation's target carries the lilac "Recommended" tag (D12-4).
+- Skill connections (D30-1): consolidate the secondary Prerequisites and Builds toward blocks into one native disclosure after the Lesson groups, initially collapsed. Its 44 px summary retains visible keyboard focus and native Enter/Space behavior. Expanded content preserves both directional labels, all returned skill names, state-labelled selection controls and empty-root guidance. Keep this same relationship access in Graph/List and stacked/mobile layouts; graph highlights alone do not replace it. Retain the native disclosure state while selecting a related skill. Empty selection keeps "Selected skill" and "Select a skill to see related lessons and your latest score."
 - Updates: after returning from a result, skills whose state changed since the previous read in this session show a 2 px mint or butter ring and an "Updated" tag until the page is left (static with reduced motion). Without a previous read in this session, nothing is marked.
 - Empty: course has no skills: "This course doesn't have a skill map yet." No data for the learner: all nodes Unknown plus the diagnostic offer when the guidance offers it.
 
@@ -2662,18 +2935,25 @@ Introduction to Programming
 Title "Notifications"; title-row secondary "Mark all as read" (disabled when the
 count is zero; on success a status line "Marked *N* notifications as read." from
 `markedCount`). Segmented filter **All | Unread** (maps to `unreadOnly`). List
-grouped by day (Today, Yesterday, date) inside one surface; each row: one neutral
-bell glyph, the message as plain text (title type when unread, body when read),
-time caption, an unread dot (`accent.link`) with "Unread" text for screen
-readers, and for unread rows a tertiary "Mark as read". Rows carry no category
-tint, category label or deletion. Only a validated server `destination` makes the
-primary content a native link: bell, plain-text message and time share one
-`rounded.sm` primary region, with a trailing `accent.link` directional glyph.
-The message retains `text.primary` without a paragraph-wide underline; hover uses
-the neutral row wash and keyboard focus an inset 2 px ring (D15-16). The read
-control and unread dot remain outside that link with separate hit regions. Modified clicks and new tabs stay native.
-Role-ineligible and legacy rows remain plain text. The UI never infers a type or link
-from message text; opening a destination does not mark the notification read. Messages name their subject in words (new published content,
+grouped by day (Today, Yesterday, date) inside one surface. Each row has a 40 px
+semantic icon circle, a concise category heading, a full plain-text message in
+regular body weight, a time caption and explicit read state (D18-5). Types use the
+same families as activity: CONTENT / New content (sky, book), DEADLINE / Deadline
+reminder (butter, clock), RESULT / Assessment result (mint, check), REPLY /
+Discussion reply (sky, reply), RECOMMENDATION / Learning recommendation (lilac,
+route), GRADING / Submission received (butter, assignment). Untyped rows use the
+neutral bell and “Notification”; never infer from message wording. D25-4 supersedes only D18-5/D24-4's badge/caption rule: unread uses neutral `bg.fill`, a 600-weight primary category heading and an 8 px solid `accent.link-on-tint` dot immediately beside it; read uses `bg.surface`, a 500-weight `text.strong-secondary` heading and no dot. Explicit Read/Unread text remains accessible with the category, without a visible pill or Read caption. The dot is a noninteractive glyph; presence/absence and weight do not depend on hue, and the solid circle survives forced colours using system foreground. This is the bounded Never-Alone acknowledgement exception, not a domain-state rule. Messages/category circles remain unchanged. Unread destination links use `accent.link-on-tint` for contrast on `bg.fill`. No selection semantics, paragraph bolding, animation or competing marker.
+
+Only a validated, role-eligible destination creates a contextual native link below
+the message (“Open course”, “Open lesson”, “Open assignment”, “Open quiz”, “View
+result”, “Open discussion” or “Open grading”). Its accessible name includes its
+action and message. A separate tertiary “Mark as read” stays explicit for unread
+rows; it never nests in that link. Both actions wrap at narrow widths. Messages
+stay fully visible; legacy/role-ineligible rows retain readable categories but no
+invented destination. Existing neutral hover/focus tokens and 44 px targets apply.
+Modified activation and new tabs remain native; opening or navigating never marks
+read. Preview categories use only their own explicit fixture kind and create no
+production destination. Messages name their subject in words (new published content,
 upcoming deadlines, graded assignments, quiz results, Q&A replies, remedial and
 test-out recommendations; ADR012 §§5, 6.4, 9). Opening the page does not mark
 anything read. Empty: "You're all caught up" / "New updates about your courses
@@ -2706,10 +2986,10 @@ lessons." with a secondary "Create course". Pagination below.
 
 **Contract:** Approved (CT21.authoring, CT09.rest file materials, CT37.embed, CT37.markdown, CT05.mapping). **Delivery:** Production adapter implemented; see the current delivery register below for integration/verification limits. **Fidelity:** S (Form, Manage). **Data:** `getOwnedCourse`, `updateOwnedCourse`, `setOwnedCoursePublication`, `createCourseChapter`, `updateCourseChapter`, `orderCourseChapters`, `createCourseLesson`, `getOwnedLesson`, `updateCourseLesson`, `orderChapterLessons`, `setCourseLessonPublication`, `createRelationalMaterial`, `updateRelationalMaterial`, `setRelationalMaterialPublication`, `b5CreateFileMaterial`, `b5UpdateFileMaterialTitle`, `b5ReplaceFileMaterialFile`, `b5SetFileMaterialPublication`, `mapCourseLessonSkill`, `unmapCourseLessonSkill`, `getOwnedSkillGraph`.
 
-- **Header:** course title, publication pill, primary "Publish course" or secondary "Hide course" (each with a confirmation naming the effect: "Learners will see published lessons and materials." / "Learners will no longer see this course."). Tabs (each an approved route): Content · Skills · Assessments · Learners · Q&A · Settings.
-- **Course context** (D12-3). Every course-editor route (the Content, Skills, Assessments, Learners, Q&A and Settings tabs, and the lesson, quiz and assignment editors) sits in one course editor shell that makes one `getOwnedCourse` read for the route's `courseId`: title, publication and the full chapter and lesson tree in canonical order, hidden ones included (CT21.authoring, ADR006). Child views use this tree for lesson titles, publication states and order instead of reading again, as long as the shell stays mounted; a direct link or reload loads it once through the shell. It is replaced by a fresh read after any successful chapter or lesson mutation, course publication change or Settings save, and discarded when the course or the session generation changes. While it loads, the header shows a skeleton and the child view waits; a failure shows "We couldn't load this course." with "Try again"; 403 and 404 show the F14 course states.
+- **Header:** course title, publication pill, primary "Publish course" or secondary "Hide course" (each with a confirmation naming the effect: "Learners will see published lessons and materials." / "Learners will no longer see this course."). Persistent outlined section links (each an approved route): Content · Skills · Assessments · Learners · Q&A · Settings (D33-1). Retain native destinations, current-page semantics and the existing unsaved-edit guards; these independent pages do not use segmented-toggle presentation.
+- **Course context** (D12-3). Every course-editor route (the Content, Skills, Assessments, Learners, Q&A and Settings sections, and the lesson, quiz and assignment editors) sits in one course editor shell that makes one `getOwnedCourse` read for the route's `courseId`: title, publication and the full chapter and lesson tree in canonical order, hidden ones included (CT21.authoring, ADR006). Child views use this tree for lesson titles, publication states and order instead of reading again, as long as the shell stays mounted; a direct link or reload loads it once through the shell. It is replaced by a fresh read after any successful chapter or lesson mutation, course publication change or Settings save, and discarded when the course or the session generation changes. While it loads, the header shows a skeleton and the child view waits; a failure shows "We couldn't load this course." with "Try again"; 403 and 404 show the F14 course states.
 - **Content:** chapter sections (chapters have no publication state) each with an ordered lesson list: position, title, publication pill, mapped-skill count, actions Edit / Move up / Move down / overflow (Publish or Hide lesson). "Add chapter", "Add lesson" (appended at the end). Move up/down sends the complete new sibling order and announces the result ("Moved For Loops to position 3"). There is no delete, move to another chapter or bulk import (CT21.authoring).
-- **Settings tab:** course title, description, prerequisites text; "Save changes". The same fields as Create course at the same Form width (720 px), left-aligned under the tabs (D14-4).
+- **Settings section:** course title, description, prerequisites text; "Save changes". The same fields as Create course at the same Form width (720 px), left-aligned under the section navigation (D14-4).
 - **Lesson editor** (Form archetype): Title; Content (Markdown text area with a "Preview" tab rendered under CT37.markdown once a renderer dependency is approved); Materials list in returned order, each with type, title, publication pill and actions: "Add text" (title + Markdown), "Add video link" (title + the YouTube privacy-enhanced embed address; the field helper reads "Use the embed address that starts with https://www.youtube-nocookie.com/embed/"), "Add PDF file" (title + file field "PDF file"; later "Replace file"); each material is published or hidden explicitly. Skills: chips of the course's skills (names and this Lesson's current mappings from `getOwnedSkillGraph`, shared with S19 and S20), toggled through the mapping operations, which return 204 without a body, so the graph is re-read after each change; with the helper "Map at least one skill so adaptive mode can use this lesson." Publication. Sticky action bar "Save changes" + status ("Saved", "Unsaved changes"). Saving replaces the whole lesson (last save wins); leaving with unsaved changes asks for confirmation; an unpublished lesson stays invisible to learners.
 
 **S18c Lesson Q&A (Instructor view)** at `/teach/courses/:courseId/qa` (r9; CT30, `getOwnedCourse`, `b7ListLessonDiscussion`, `b7CreateLessonDiscussionPost`, `b7ReportDiscussionPost`, `b7ReportLesson`). Discussions belong to Lessons, so the page opens with a "Lesson" select listing every Lesson of the owned course in canonical order, hidden Lessons marked "(hidden)" (the owner may read and answer them, CT30.access); the selected Lesson may be kept in a query parameter owned by FE13. Below it, the S8a thread list for that Lesson: questions newest first with replies oldest first, the Instructor's posts tagged "Instructor", "Reply" on each question (one level), "Report post" in the overflow. There is no "unanswered" filter, count or cross-lesson inbox: no read returns them. Empty: "No questions on this lesson yet."
@@ -2718,7 +2998,7 @@ lessons." with a secondary "Create course". Pagination below.
 
 **Contract:** Approved (CT23.questions/composition/publication/bindings, CT10.rest, CT05.representation for the skill graph read, CT21.authoring for the owner course read, CT16.routes). G7 resolved with limitations (D12-2; FE15 and FE16 owner confirmation pending). **Delivery:** Production adapter implemented; see the current delivery register below for integration/verification limits. **Fidelity:** S (Manage, Form). **Data:** `getOwnedCourse` (course context, S18), `getOwnedSkillGraph` (skill names and selector), `b3CreateQuestion`, `b3ListQuestions`, `b3ReadQuestion`, `b3ReplaceUnusedQuestion`, `b3DeleteUnusedQuestion`, `b3CreateQuiz`, `b3ListOwnedQuizzes`, `b3ReadOwnedQuiz`, `b3ReplaceUnusedHiddenQuiz`, `b3DeleteUnusedHiddenQuiz`, `b3SetQuizPublication`, `b5CreateAssignment`, `b5ListOwnedAssignments`, `b5ReadOwnedAssignment`, `b5ReplaceAssignment`, `b5SetAssignmentPublication`.
 
-- **Assessments page** (`/teach/courses/:courseId/assessments`, the course editor's Assessments tab; Manage archetype; D12-2). Title "Assessments" under the S18 header, and a segmented switch **Questions | Quizzes | Assignments**. Each view is its own paginated read, shown in the order the API returns (questions by UUID; quizzes and assignments by title, then UUID; ADR007 §7, ADR010 §12), with no client-side filtering or sorting of a page and no filter controls (no server filter exists). The selected view is kept in a query parameter, `?view=questions|quizzes|assignments` (recommended by this file; CT16.routes leaves query parameters to the owning Issue, FE15 [#200]; not confirmed, G7); a missing or unknown value opens Questions. Switching views replaces the URL instead of adding history entries; every view opens on its first page. The Assignments view is FE16's [#201] deliverable on FE15's route (G7).
+- **Assessments page** (`/teach/courses/:courseId/assessments`, the course editor's Assessments section; Manage archetype; D12-2). Title "Assessments" under the S18 header, and a segmented switch **Questions | Quizzes | Assignments**. Each view is its own paginated read, shown in the order the API returns (questions by UUID; quizzes and assignments by title, then UUID; ADR007 §7, ADR010 §12), with no client-side filtering or sorting of a page and no filter controls (no server filter exists). The selected view is kept in a query parameter, `?view=questions|quizzes|assignments` (recommended by this file; CT16.routes leaves query parameters to the owning Issue, FE15 [#200]; not confirmed, G7); a missing or unknown value opens Questions. Switching views replaces the URL instead of adding history entries; every view opens on its first page. The Assignments view is FE16's [#201] deliverable on FE15's route (G7).
 
   | View | Read | Columns (each from the read) | Row actions | Create |
   | --- | --- | --- | --- | --- |
@@ -2857,32 +3137,93 @@ Audit timestamps wrap at the date/time boundary while retaining the exact instan
 
 ### S25 Landing page
 
-**Contract:** Approved (activated 6 November 2026). **Delivery:** Live. **Fidelity:** A (Persuade).
+**Contract:** Approved (activated 6 November 2026). **Delivery:** Public route and PR #343 r21–r23 refinements integrated; r25 process presentation is on PR #359 awaiting protected integration. Independent acceptance remains separate. **Fidelity:** A (Persuade).
 
 A signed-in visitor is sent to their start page instead (after the session
 restore completes; during it the page shows "Restoring your session…"). Its own
-ink header (no canvas reach): lockup and Catalogue primary navigation grouped
-on the left, with Theme, Sign in and the white Create account small pill in a
-separate utility group on the right (D15-1). DOM, tab and reading order agree,
-the authentication actions stay adjacent, and Create account stays rightmost. Below 900 px Catalogue is hidden; below 600 px Create account is also hidden (the hero holds "Create account" and "Browse courses"), so
+ink header (no canvas reach): lockup on the left, with Theme, Sign in and the
+white Create account small pill in a utility group on the right. D21-4 supersedes
+only D15-1’s S25 Catalogue item: it duplicates the Hero’s “Browse courses” CTA to
+`/courses`, so the header omits it; footer and application navigation retain their
+Catalogue links. DOM, tab and reading order agree, authentication actions stay
+adjacent, and Create account stays rightmost. Below 600 px Create account is hidden
+(the Hero holds “Create account” and “Browse courses”), so
 the header keeps the lockup, the Theme button and "Sign in" and never scrolls at
 320 px. The wordmark is hidden below 360 px; enlarged text may wrap utility
 rows, preserving every control and its target. Ink hero:
 headline "Learn programming at the pace of what you actually know." (the `display`
-step: 56 px, 40 px below 600 px), one supporting sentence in `chrome-muted`, white "Browse courses"
-pill and a `chrome-raised` "Create account" pill; beside it from 1200 px (below
+step: 56 px, 40 px below 600 px), supporting copy in `chrome-muted`, one prominent white "Browse courses"
+pill. Registration remains in the header from 600 px and a quiet Hero action below
+600 px; beside it from 1200 px (below
 it otherwise) a `bg.canvas` `rounded.xl` card holding the example Mastery Map
-from fixed synthetic data, titled "Example map" and marked "Illustration · not
-learner data", with the four-state legend. It loads as its own chunk. Below, a
-canvas section with top corners: "How a course works" as a `rows` Path Spine
-(diagnostic, lessons and quizzes, map and recommendations) and "For instructors"
-with "Sign in to teach" (its button directly under its text). The section shares
-the hero's content edges (1440 px less the 32 px padding) and, from 1200 px, its
-5fr / 6fr columns: the steps under the headline, "For instructors" under the
-example map; below 1200 px the two stack in that order (D14-6). No testimonials,
-statistics or institution logos. In
-the dark scheme the header and hero are unchanged; the card and the section below
-take the dark canvas and surface roles.
+from fixed synthetic data, titled "Mastery Map", with the four-state legend.
+Accessible graph/list names identify the illustration. All six original skills,
+including Conditionals, remain. The latest Leader follow-up removes the visible
+“Illustration · not learner data” subtitle; accessible graph/list/caption names
+retain the synthetic context. Graph rendering,
+220 × 72 px nodes, positions, prerequisite paths, initial viewport and selection
+follow `main` (`8b998ff5`): no initial selection and `zoom={0.6}`. The original
+read-only list is automatic below 600 px; from 600 px Show list / Show map switches
+views without changing selection. A reserved list badge column keeps row heights
+stable; rows wrap at enlarged text. A removed focused view or toggle recovers to
+the map heading without stealing outside focus. Shared graph geometry, layout and
+viewport stay unchanged from `main`; fixed-size node measurements are retained
+during updates to prevent flicker.
+
+The latest refinement supersedes the independent uniform-state snapshots with
+seven steps of a scripted quiz journey. Starting from the original mixed snapshot,
+Loops is Weak, then later submitted quizzes move only Loops to Learning and
+Mastered; another quiz moves Conditionals from Learning to Mastered. Functions
+remains Unknown until assessed, then moves to Learning and Mastered on subsequent
+submitted quizzes. Variables, Expressions and Output remain Mastered throughout.
+This follows the existing acyclic prerequisites without treating them as locks.
+No Lesson completion, elapsed time or unrelated quiz changes a skill. The loop
+prefixes the first caption with “Replay:” on returning to the initial snapshot;
+that reset
+is a replay of the illustration, not evidence-backed regression or automatic decay.
+No scores, thresholds, learner reads/writes or recommendations are fabricated.
+
+Below the legend, the current skill and state tag accompany a short explanation
+of its quiz evidence and prerequisite. New copy slides from right to centre while
+the old copy exits left over `motion.signature` (400 ms), using `motion.easeIn`.
+All caption frames share a grid cell to reserve the tallest text at the current
+width/font size. Text/focus never blinks; nodes, paths and viewport never move.
+Only changed state glyphs receive the same bounded pulse. Each step lasts five
+seconds, including its transition. Caption, graph and step position share one
+clock: Pause/Play freezes/resumes both the transition and remaining dwell time.
+Offscreen/hidden pauses preserve that time; unmount cancels observation/timers.
+Reduced motion starts static; explicit Play changes steps instantly. The latest
+copy follow-up omits the general mastery footnote and the visible journey counter;
+the state explanation remains directly below the legend.
+The illustration remains a lazy chunk (D21-4). Below, a
+canvas section with top corners: “How a course works” is a noninteractive ordered
+process labelled “An example learning journey.” and reusing PathSpine rows density: a checked mint node, a blue node with the selected-ground ring and an outlined unstarted node. The first connector is solid mint; the second uses the blue 4/6 dash. Its first step makes diagnostic availability and
+learner eligibility conditional; the third scopes quiz-derived mastery and
+explained guidance to adaptive-enabled courses. The Leader’s image-directed PR #359 follow-up replaces D25-5’s static dots with this fixed illustration; it adds no learner state, progress query, interaction or second icon beside the title. Beside it, “For instructors” uses one neutral surface: “Design your course”
+leads at full width, followed by two quieter assessment/progress columns separated
+from the lead by a hairline, stacking below 600 px. It groups the implemented
+capabilities into “Design your course” (chapters, lessons, materials,
+skills and prerequisites), “Assess understanding” (quizzes, assignments and
+feedback), and “Follow learner progress” (completion, mastery and recommendation
+history). “Already an instructor? Sign in” is a low-emphasis native application
+link for existing accounts, not an Instructor registration offer.
+
+The lower section retains the hero's content edges, 5fr / 6fr columns from
+1200 px and stacked order below (D14-6); capability content balances the process
+without a decorative filler panel. Hero, example map, header and compact footer
+remain as specified. No testimonials, statistics or institution logos. The dark
+scheme uses the same semantic surface roles.
+
+The public page ends with a compact ink semantic footer (D17-5), aligned with
+the hero container: the wordmark, a short mastery-based learning description and
+its Software Engineering/HCMUT academic origin; Platform links to Catalogue,
+Sign in and Create account; Project links to the actual GitHub repository,
+`main/docs` and `main/LICENSE`. Below 900 px the brand spans the two navigation
+columns; below 600 px all three stack. The bottom line credits “© 2026 CodeMastery
+contributors. Source code: MIT.” and states that learning materials and third-party
+assets retain their own licenses. No sponsorship or learning-effectiveness claim,
+new route, About page or authenticated/auth-screen footer is introduced. The
+session-restoring view retains its existing waiting behavior without public links.
 
 ### S26 Design preview
 
@@ -2960,7 +3301,7 @@ keyboard, zoom and screen-reader verification of the built UI.
 | Area | Requirement |
 | --- | --- |
 | Structure | `header`, `nav` (labelled), `main#main-content`, `aside` (labelled) landmarks; one `h1`; heading levels without gaps; lists for Path Spine, Guidance Stack, Q&A threads and the quiz navigator. |
-| Focus | Visible 2 px ring with 2 px offset: `focus.ring` on canvas grounds (`brand-600` light, `focus-on-chrome` dark), `focus-on-chrome` on the frame; ≥ 3:1 against every adjacent ground in both schemes. Never removed. Route change focuses the `h1` (existing); async updates never steal focus; dialog focus is trapped and returned; the theme menu keeps focus on the chosen item. Sticky bars never hide the focused control (WCAG 2.4.11): the document reserves the mounted sticky top bar's measured height plus 8 px (including wrapped Focus navigation), with no reservation in headerless or non-sticky shells, and a keyboard-focused control under a sticky bottom bar (the Form save bar, the Lesson actions) is scrolled clear when it receives focus, when the bar grows and when the window resizes; a control taller than the room keeps its top in view. |
+| Focus | Visible 2 px ring with 2 px offset: `focus.ring` on canvas grounds (`brand-600` light, `focus-on-chrome` dark), `focus-on-chrome` on the frame; ≥ 3:1 against every adjacent ground in both schemes. Interactive indicators are never removed. Programmatically focused static alert summaries and route headings retain their semantic presentation without a control ring; nested actions keep their own indicators. Route change focuses the `h1` (existing); async updates never steal focus; dialog focus is trapped and returned; the theme menu keeps focus on the chosen item. Sticky bars never hide the focused control (WCAG 2.4.11): the document reserves the mounted sticky top bar's measured height plus 8 px (including wrapped Focus navigation), with no reservation in headerless or non-sticky shells, and a keyboard-focused control under a sticky bottom bar (the Form save bar, the Lesson actions) is scrolled clear when it receives focus, when the bar grows and when the window resizes; a control taller than the room keeps its top in view. |
 | Keyboard | Every action reachable by Tab; menus, radio groups and segmented controls use arrow keys; Escape closes overlays; the graph supports Tab/Enter/Escape and has the List view equivalent. |
 | Targets | **Project standard:** every interactive element has a hit area of at least 44 × 44 px. Its visible shape may be smaller (36 px segments and clear buttons, 40 px small buttons, 20 px glyphs); the hit area is then extended with padding or an invisible extension centred on the visible shape, never overlapping a neighbouring target and never extending under text it does not own. Where layout cannot fit 44 px (none is specified in this file), WCAG 2.2 SC 2.5.8 (AA) still requires at least 24 × 24 px or equivalent spacing. The 44 px figure follows SC 2.5.5 (AAA) and is a project rule, not the AA minimum. Keyboard focus rings follow the visible shape. |
 | Colour | Never the only cue (state words + glyphs + dashed/hatched patterns). Text ≥ 4.5:1, large text and UI graphics ≥ 3:1, per the computed pairs in [Contrast verification](#contrast-verification) for **both** schemes. Forced-colours and increased-contrast modes per [Fallbacks and special modes](#fallbacks-and-special-modes). |
@@ -2969,7 +3310,7 @@ keyboard, zoom and screen-reader verification of the built UI.
 | Live regions | Loading and status messages `role="status"`; errors `role="alert"` only for blocking failures; the quiz timer announces only its two threshold changes, never every second; quiz save status is polite. |
 | Reflow and zoom | Usable at 320 px width and 200% zoom without horizontal page scroll (tables scroll inside their surface). |
 | Motion | Respect `prefers-reduced-motion`; no flashing; scheme switches are instantaneous. |
-| Media | External video embeds have titles and load only on explicit activation; captions depend on the provider and are not claimed. |
+| Media | External video embeds have titles and native lazy loading without autoplay under CT37.embed r2; captions depend on the provider and are not claimed. |
 | Language | `lang="en"` on the document; English copy everywhere. |
 
 Verification each release: keyboard-only pass of every implemented flow;
@@ -3027,7 +3368,7 @@ course · Hide course · New question · Save question · Save as a new question
 New quiz · Create quiz · Publish quiz · Hide quiz · Delete quiz · New assignment ·
 Create assignment · Publish assignment · Hide assignment · Save settings · Save grade ·
 Update grade · Change role · Lock account · Unlock account · Hide content ·
-Dismiss report · Send reset link · Reset password · Load external video
+Dismiss report · Send reset link · Reset password · Open video on YouTube
 (YouTube) · Try again · Browse courses.
 
 A button names its action with a verb. A confirmation dialog repeats that verb
@@ -3093,15 +3434,16 @@ current frontend scope. Consume only effective contracts and decoded real data.
 | `tones` | Per scheme: `{ tint, soft, strong, text }` for neutral, sky, mint, butter, lilac, rose, from [Semantic families](#semantic-families). Dark neutral: `tint graphite-850`, `soft graphite-800`, `strong mist-200`, `text mist-50` |
 | `palette.background`, `text`, `divider`, `action` | light: `default canvas-100`, `paper surface`, `text ink-900/ink-600/ink-500`, `divider line-200`, `action.hover fill-150`, `selected brand-100`; dark: `default graphite-900`, `paper graphite-800`, `text mist-50/mist-200/mist-500`, `divider graphite-600`, `action.hover graphite-750`, `selected brand-900`, `disabledBackground graphite-850` |
 | Raised surfaces | MUI `Paper` for menus, popovers and dialogs uses `bg.raised` (`graphite-700` in dark) with the dark hairline outline; the light scheme keeps white with no outline |
-| Menu item states (r13) | `MuiMenuItem`: hover and `.Mui-focusVisible` `bg.raisedHover` (CSS variable `--mui-palette-roles-bg-raisedHover`); `.Mui-selected` `bg.selected` with 600 weight; `.Mui-selected:hover` adds `inset 0 0 0 1px line.strong`; `@media (hover: none)` drops the hover fill (D13-4) |
+| Menu item states (r13, Theme exception r25) | `MuiMenuItem`: hover and `.Mui-focusVisible` `bg.raisedHover` (CSS variable `--mui-palette-roles-bg-raisedHover`); `.Mui-selected` `bg.selected` with 600 weight; `.Mui-selected:hover` adds `inset 0 0 0 1px line.strong`; `@media (hover: none)` drops the hover fill (D13-4). Theme alone follows the transparent-resting, neutral-hover D25-3 policy |
 | `shadow`, `scrim` | Per-scheme values from [Shadow vocabulary](#shadow-vocabulary) |
 | Global CSS (`MuiCssBaseline`) | `body` `bg.frame` in both schemes; `color-scheme` set from the effective scheme; `html` scroll padding supplied by the mounted sticky header's measured height plus 8 px, cleared on unmount (r14, [Accessibility](#accessibility)); `::selection` and `caret-color` per scheme; page scrollbar keeps the frame palette; `@media (forced-colors: active)` and `(prefers-contrast: more)` rules per [Fallbacks](#fallbacks-and-special-modes); existing reduced-motion rules kept |
 | Existing tokens | `radius`, `pathLine`, `motion`, typography, `focusRing` (per scheme) and `focusRingOnChrome` retain their roles; r15 column values and identity aliases follow the current Width policy and Person identity colours; r14 adds `presentationTokens.formWidth` (720) and `narrowWidth` (960) beside `readingWidth` and `contentMax` ([Width policy](#width-policy)) |
+| Syntax roles (r17) | `roles.syntax` CSS variables use the fixed Dark Modern keyword, string, comment, number, function, type and variable palette in both schemes; raw values stay in `theme.ts` |
 | `typography` | Unchanged: Google Sans Flex stack (`fontStack`), `codeFontStack`, `brandFontStack`; variants as today |
 | Component overrides | Every themed override (`MuiButton`, `MuiIconButton`, `MuiInputLabel`, `MuiOutlinedInput`, `MuiFormHelperText`, `MuiSelect`, `MuiMenuItem`, `MuiTooltip`, `MuiTableCell`, `MuiTableRow`, `MuiLinearProgress`, `MuiSkeleton`, `MuiAlert`, `MuiSnackbarContent`, `MuiToggleButton*`, `MuiChip`, `MuiPaginationItem`, `MuiBreadcrumbs`, `MuiLink`, checkbox, radio, switch, `MuiDivider`) must use roles. `MuiDrawer` keeps the ink frame values |
 | Preference | Stored under `codemastery.theme` (`system` default); the first-paint script in `index.html` applies the effective scheme before the bundle; one preference state above the router feeds every Theme control; the preview uses an in-memory override that never writes storage |
 | Migration scope | Historical FE34 baseline: 47 non-test source files imported the light `color` constants on `65d14ca`. The current theme exposes per-scheme roles, themed components consume those roles and `MasteryDistributionChart.tsx` uses `data` roles. The role-only rule remains binding for further changes. |
-| Header comment | Names the implemented revision (`DESIGN-2026-12-03-r15`) |
+| Header comment | Names the implemented revision (`DESIGN-2026-12-06-r18`) |
 
 ### Shared component plan (existing files first)
 
@@ -3121,7 +3463,7 @@ current frontend scope. Consume only effective contracts and decoded real data.
 | `shared/components/StatusPill.tsx` | Status pill, tag, mastery tag, recommendation tag, difficulty tag, mastery legend and statement |
 | `shared/components/Tile.tsx` | Tile, title link, corner badge, circle action and affordance, stat tile and group, progress line, course tile, fact list, section heading |
 | `shared/components/CourseMark.tsx` + `course-logo-*.svg` | Course mark: logo registry, language resolution, optical sizing, generic mark |
-| `shared/components/PathSpine.tsx`, `GuidanceStack.tsx`, `ViewRail.tsx`, `DataTable.tsx`, `CodeBlock.tsx` | Path Spine, Guidance Stack, segmented control and View Rail, table with toolbar and pagination, code block |
+| `shared/components/PathSpine.tsx`, `GuidanceStack.tsx`, `ViewRail.tsx`, `DataTable.tsx`, `CodeBlock.tsx` | Path Spine, Guidance Stack, local segmented control and View Rail, outlined route navigation, table with toolbar and pagination, code block |
 | `shared/components/MarkdownRenderer.tsx` | Lesson Markdown under CT37.markdown; the CommonMark parser and URL emission follow the [approved dependency record](docs/decisions/frontend.md#parser-selection-and-dependency-review) |
 | `shared/components/MasteryGraph.tsx`, `shared/utils/masteryGraphLayout.ts` | Read-only Mastery Map graph and layout (`STRUCT-MASTERY-MAP-2026-11-08-r1`), moved by FE12 / PR #308; reused by production FE19 / PR #324 |
 | `features/learning/components/CourseOutline.tsx`, `LessonContent.tsx` | Path Spine and outline list; lesson content, video embed control |
@@ -3243,6 +3585,8 @@ separately from unit results.
 | List view equivalent for every graph | Accessibility and narrow screens | Two views to maintain |
 | Charts without a chart library | Dependency policy; small metric set | Hand-built bars need careful a11y work |
 
+D17-4 supersedes D8-10's monochrome code surface only; the historical record is retained.
+
 ### Leader decisions (7 November 2026)
 
 D15-2 supersedes only the fixed account-avatar colour below; the dated record is retained.
@@ -3253,7 +3597,7 @@ D15-2 supersedes only the fixed account-avatar colour below; the dated record is
 | Logo palette tuned for the ink frame; one artwork for dark and light grounds | Brand and logo |
 | Canvas reach redrawn as the traced concave bell (88 × 14 px) | Layout › Shell |
 | Larger header lockup: 40 px mark from 600 px, fluid 32–36 px on phones (the fluid sizing was replaced the same day by fixed 36/32 px steps, C6) | Brand and logo |
-| Course marks: official full-colour language logos with optical sizing, otherwise a Deep Logo Blue code glyph, all in one neutral container; never ink, initials or gradients | Tiles |
+| Course marks (artwork refined by D25-5): approved official or attributed community language artwork with optical sizing, otherwise one Deep Logo Blue programming glyph, all in one neutral container; never ink, initials or gradients | Tiles |
 | Account avatar in solid identity blue (`brand-700`) | Colors › Semantic role tokens (`avatar.identity`; r7: Colors › Identity blue), Top bar |
 | A Learner signs in to Learner home; the one-use `/profile` return and other roles' `/courses` are unchanged | F1, Workspaces, `docs/setup.md` (CT16-PROFILE P1 amendment) |
 | Consistency fixes C1–C14 | Design consistency review |
@@ -3350,10 +3694,10 @@ Leader-approved refinements for FE34 on PR #261 (instruction of 21 November 2026
 
 | ID | Decision | Rationale |
 | --- | --- | --- |
-| D13-1 | Glyphs inside buttons and status pills or tags inherit their label's colour through `currentColor`; standalone semantic glyphs (guidance and attention entries, alerts, Path Spine, charts, the Mastery Map, course marks) keep their family accents; KPI glyphs, if any are added, keep semantic accents at 3:1 or more | One foreground per control keeps icon and text visibly together in every state and scheme; the semantic glyphs carry meaning on their own |
+| D13-1 | **Content exceptions narrowly superseded by D24-2/D26-1.** Glyphs inside buttons and status pills or tags inherit their label's colour through `currentColor`; standalone semantic glyphs (guidance and attention entries, alerts, Path Spine, charts, the Mastery Map, course marks) keep their family accents; KPI glyphs, if any are added, keep semantic accents at 3:1 or more | One foreground per control keeps icon and text visibly together in every state and scheme; the semantic glyphs carry meaning on their own |
 | D13-2 | The landing header order is Catalogue → Theme → Sign in → Create account (DOM, tab and reading order); below 600 px Theme → Sign in | Navigation, then the presentation utility, then the two related account actions kept together, with the primary call to action rightmost |
 | D13-3 | The workspace top bar reads brand → primary navigation → page utilities (notification button) → Theme → account button, or → Theme → Sign in → Create account for visitors; below 900 px the Theme control stays in the drawer footer | The Theme utility sits next to the account actions it groups with, and never separates navigation-like page utilities from it |
-| D13-4 | Menu items: hover and keyboard focus use `bg.raised-hover`; only the selected item uses `bg.selected`; selected + hover adds a hairline ring; keyboard focus adds the focus ring | r12 used `bg.selected` for hover, focus and selection, so a hovered item looked selected (Leader-reported defect) |
+| D13-4 | **Theme exception superseded by D25-3; general rules retained.** Menu items: hover and keyboard focus use `bg.raised-hover`; only the selected item uses `bg.selected`; selected + hover adds a hairline ring; keyboard focus adds the focus ring | r12 used `bg.selected` for hover, focus and selection, so a hovered item looked selected (Leader-reported defect) |
 | D13-5 | The Theme tooltip appears on genuine hover (after 400 ms) or at once on genuine keyboard focus, closes when the menu opens, and is never stranded or re-opened by a stale hover or by focus restored on close; a choice in the menu does not dismiss it (*wording amended after independent review, see the r13 revision entry*) | A controlled tooltip kept its open state while the menu held it closed, and it reappeared stuck after dismissal (Leader-reported defect) |
 
 ### Design decisions of r14 (1 December 2026)
@@ -3390,7 +3734,7 @@ integration or release. Unaffected earlier decisions remain effective.
 | D15-4 | Course Detail has one primary course/enrolment action, secondary My courses and a Course actions overflow (Assessments, confirmed Leave) | Supersedes S4's spread action cluster and the learner-only alert for other roles; states, mutations, feedback and recovery unchanged |
 | D15-5 | Every Guidance entry uses its family `tint` outer surface and `soft` inner layer, including consecutive entries of one family. Remedial, placement and Recommended practice use Lilac. A dashed slot appears only for an empty list | Supersedes the fewer-than-three filler rule; semantic families, glyphs, reasons and actions unchanged |
 | D15-6 | No visible device caption in Theme; the System item and radio carry the effective-scheme accessible description | Supersedes only the caption requirement; preference, OS following, persistence, first paint and announcements unchanged |
-| D15-7 | Adjacent Lesson mastery explanations become one caption with the exact evidence statement and completion/mastery distinction | Removes repeated helper blocks; warnings and disclosures remain |
+| D15-7 | **Lesson repetition/completion caption refined by D25-6; evidence disclosure retained.** Adjacent Lesson mastery explanations become one caption with the exact evidence statement and completion/mastery distinction | Removes repeated helper blocks; warnings and disclosures remain |
 | D15-8 | Code copying reports clipboard refusal with visible, polite manual-copy guidance; feedback belongs to the current sample and interaction | Every CodeBlock consumer; late success never revives dismissed feedback; nothing is persisted |
 | D15-9 | Question-sheet skill recovery spans the field grid and wraps its actions; dirty drafts use the existing confirmation for in-app exits and the browser prompt for unload | S19; native link, session, save and refusal rules unchanged |
 | D15-10 | Lesson-mapping titles, skill chips and Add skill items wrap inside their width; the trigger and menu expose their association and Lesson context | S20; admission, mutations and focus recovery unchanged |
@@ -3418,6 +3762,229 @@ Unaffected earlier decisions remain effective.
 | D16-3 | New pages start at the top; Back and Forward restore scroll position and presentation state (view modes, tabs, submitted search, filters, page numbers) | Server reads still run; no storage, URL or history-state persistence; heading route focus kept (CT16) without scrolling |
 | D16-4 | Canvas reach rises in place, sinks in place and slides between items in 240 ms, attached to the bar edge at every frame; no motion on first paint, resize, fonts or breakpoints | Supersedes "the shape itself never deforms": rise and sink scale the bell's height only; reduced motion stays instant; the mobile drawer remains the indicator below 900 px |
 | D16-5 | The canvas outline updates in the same frame as a page-height change | Rendering fix: no frame paints the previous outline (a dark band of the frame colour); geometry unchanged |
+
+### Design decisions of r17 (6 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's explicit PR #344 instruction, sections
+4 and 6. Implementation remains **Unmerged** on [PR #344](https://github.com/chi-thanh-nguyen/codemastery/pull/344).
+This is author work, not independent acceptance, formal review, release or protected integration.
+
+| ID | Effective decision | Scope and preserved boundary |
+| --- | --- | --- |
+| D17-1 | One auth-owned password field with a separate 44 px Show/Hide target and reduced local trailing space | Native decorations/AutoFill remain enabled; labels, autocomplete, validation, focus-release and authentication policy unchanged |
+| D17-2 | Reader cap 1120 px; prose retains 70ch; rich content, headers, discussion and sticky actions fill the reader | Supersedes only D15-3's 800 px cap; D14-2 centring, outline/aside breakpoints, internal code/table scrolling and sticky/focus protections remain |
+| D17-3 | Explicit contiguous functional/family groups with manual Previous/Next entry navigation and a position count | Supersedes D15-5's repeated outer cards only; family layers, D15-15 feedback, server order and independent D15-17/D15-18 resource paging remain |
+| D17-4 | Local grammar-based syntax spans on a fixed Dark Modern surface in Light, Dark and System | CT37 Markdown r2 replaces only the no-highlighter restriction; source, Copy recovery, URL/HTML/image policy, CSP and privacy stay intact |
+| D17-5 | Compact landing-only footer with real platform/project links, academic origin and accurate source/material licensing | Supplements S25; no new page, API, sponsorship or operating-status claim |
+
+### Design decisions of r18 (6 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's explicit PR #344 F–J continuation.
+Implementation is **Unmerged** on the same PR. All unaffected A–E decisions,
+requirements, architecture, API/role/domain invariants and protected gates remain.
+
+| ID | Effective decision | Scope and preserved boundary |
+| --- | --- | --- |
+| D18-1 | Native lazy privacy-enhanced YouTube iframe without the Load step | CT37.embed r2 supersedes explicit activation only; canonical provider/URL, no autoplay, minimum dimensions, referrer, fallback and no completion side effect remain |
+| D18-2 | Equal outer tracks flank the independently centred completion region | S8, including wrapped/enlarged text; Previous/Next admission, sticky focus clearance, saving, completion and recovery semantics unchanged |
+| D18-3 | Both halves of each connector take the starting node's completion state | Clarifies the existing solid-after-completion rule; no canonical-order, mastery or chapter-boundary change |
+| D18-4 | **Process artwork superseded by D25-5; Instructor treatment retained.** Functional-icon process nodes and three concise Instructor capability groups; a low-emphasis sign-in link | Supersedes S25's illustrative progress states and large Instructor CTA only; D14-6 edges/columns, hero, example map and D17-5 footer retained |
+| D18-5 | **Read-state surfaces/weight refined by D24-4; badge/caption superseded by D25-4; other constraints retained.** Typed inbox categories, normal-weight complete messages, explicit read badge/text and separate contextual navigation/read actions | Supersedes S15/D15-16's neutral-bell, bold-unread and whole-message-link presentation only; CT11 metadata, role admission, explicit read, grouping, paging and session rules unchanged |
+| D18-6 | Same-origin lazy highlighting chunk, with intact source while pending or on import failure | Refines D17-4's delivery, not grammars/security; guidance groups retain surviving selections after first-row removal, and table content wrappers enforce the existing 70ch bound |
+
+### Design decisions of r19 (6 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's explicit PR #344 Lesson prose follow-up.
+Implementation remains **Unmerged** on that PR; authored verification does not
+establish independent acceptance, protected integration or release.
+
+| ID | Effective decision | Scope and preserved boundary |
+| --- | --- | --- |
+| D19-1 | Lesson body/text-material prose and the Lesson preview use `min(available width, 80ch)` for paragraphs, lists and quotes | Supersedes only the Lesson's retained 70ch cap in D17-2. The 1120 px Reader, 17 px/1.7 reading type, rich-content width and sticky/aside geometry remain. Shared Markdown defaults, assignment/authoring previews and 8ch–70ch table cells stay unchanged. |
+
+80ch reduces the text/rich-content width difference while keeping a more restrained
+line than 85–90ch. It is a font-relative cap, not an 80-character guarantee. The
+Lesson owner opts in explicitly; no global Markdown or typography measure changes.
+
+### Design decisions of r20 (6 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's explicit PR #344 Focused Independent
+Delta Closure instruction. Implementation remains **Unmerged**; authored delta
+verification does not establish independent acceptance or protected integration.
+
+| ID | Effective decision | Scope and preserved boundary |
+| --- | --- | --- |
+| D20-1 (navigation superseded by D21-1) | A compact Item toolbar above Guidance content uses named chevrons; a separate footer names Previous page / Next page below its page status | Refines D17-3's duplicated text-button presentation only. Applies to local groups, Home recommendations, Up next resources, Teaching attention and task updates. CT16 Guidance r1 retains native actions, incoming order, independent owner reads/paging/retry, identity, focus and session/cancellation rules; local navigation never crosses a server page. |
+
+### Design decisions of r21 (7 December 2026)
+
+**Authority:** the Leader’s PR #343 implementation/remediation instruction and its
+same-day Hero-restoration, illustrative-map refinement, review remediation and
+Guidance-tooltip/compact-navigation, Landing-header, main-baseline map-restoration and quiz-journey/caption follow-ups. These are delegated design/frontend
+selections, not independent review, personal Leader acceptance or release.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D21-1 | One compact centred Previous/Next footer traverses eligible entries and resource-page boundaries | Supersedes D20-1 and only D17-3’s separate pagination presentation. Preserves owner reads/order/sizes, independent groups, semantic families, native actions, identity, focus, retry and cancellation; CT16 Guidance r2 owns lifecycle details. |
+| D21-2 | Ordinary text links consume shared semantic Link styling, including links on tinted asides | Corrects unstyled Lesson skill links; leaves navigation, tile/action and on-chrome roles distinct. No routing or security change. |
+| D21-3 | **Viewport geometry refined by D24-5; scrolling/restoration ownership retained.** Desktop contextual content scrolls independently beneath the measured sticky header | Shared Page behavior for overflowing asides; document scrolling and the Course Outline remain independent. Below 1200 px or without a usable viewport gap, content returns to natural document flow. Offsets use existing session/history memory only. Aside surfaces and palettes are unchanged. |
+| D21-4 | Keep the two-column S25 Hero and original Map rendering, with a synchronized illustrative quiz journey | The latest follow-ups retain six skills and Show list, omit the visible illustration subtitle, and replace uniform snapshots with gradual per-skill quiz updates and sliding state explanations. S25 owns timing, replay disclosure, pause/resume and reduced-motion behavior. Graph/layout and viewport follow `main` (`8b998ff5`); the Mastery Map title remains. The separate header follow-up omits only the duplicate S25 Catalogue item. Headline, disclosures, lazy loading and authentication stay unchanged. |
+
+### Design decisions of r22 (7 December 2026)
+
+**DELEGATED_APPROVED** under the Leader’s comprehensive PR #343 audit/remediation
+instruction. These presentation decisions do not establish independent acceptance,
+protected integration or release.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D22-1 | Global Guidance position where eligible totals are authoritative; “Browse items” where they are unavailable | Supersedes only D21-1’s current-page counter policy and CT16 Guidance r2’s matching clause. CT16 Guidance r3 preserves lazy adjacent reads, independent groups, sizes/order, destinations, selection, focus and cancellation. |
+| D22-2 | Shared static-alert styling, actionable authentication feedback and submission-owned focus | S2/F1 keep CT01/CT02/ADR014 security and session behavior. No account lookup, credential-field disclosure, raw diagnostics or registration limits on nonempty sign-in passwords. Interactive focus remains visible. |
+
+### Design decisions of r23 (7 December 2026)
+
+**DELEGATED_APPROVED** under the Leader’s explicit PR #343 Guidance navigation /
+Your courses alignment follow-up. These bounded presentation refinements preserve
+all unaffected r22 decisions and do not establish independent acceptance or release.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D23-1 | Prefetch only adjacent Guidance pages; display cache hits immediately and revalidate in the background; retain the selected card on a miss | CT16 Guidance r4 supersedes the former boundary-only/no-extra-read policy and card-replacement loading presentation. Height reservation uses current-entry latest geometry plus the prior-card maximum, refining D21-1's observed-height rule so transient reflow is not pinned. Same-response counts, ordering, sizes, independent groups, native actions, retry, session isolation and focus ownership remain binding. Local-only stacks do not gain server reads. |
+| D23-2 | S6 Course rows share bar, completed/total, percentage and Next columns, with stacked mobile reflow | Uses existing decoded progress and Next fields. No per-row enrichment, invented values, hidden overflow or dependency change. |
+
+### Design decisions of r24 (9 December 2026)
+
+**DELEGATED_APPROVED** under the Leader’s explicit F01–F15 PR #359 instruction.
+The [Auth verification amendment](docs/decisions/authentication.md#registration-verification-work--9-december-2026)
+and [CT16 consistency amendment](docs/decisions/frontend.md#pr-359-consistency--ct16-ui-consistency-2026-12-09-r1)
+retain their technical scope. Author verification, independent acceptance, protected
+integration and release remain separate.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D24-1 | **Density refined by D25-2; state/security rules retained.** One native segmented OTP field, truthful request feedback and universal S2 recovery | Refines D22-2’s registration presentation only. Preserve proof, server expiry/limits, generic responses, session ownership and no automatic mutation replay. |
+| D24-2 | **Extended to equivalent noninteractive content by D26-1.** Alert, ErrorView and Guidance/attention glyphs share their text foreground | Supersedes D13-1’s exceptions for those families only. Preserve semantic surfaces, standalone/data encodings, control states and the Never-Alone Rule. |
+| D24-3 | Guidance leads with resource title and Course context; event time belongs in the header | Refines D15-17/D15-18 presentation only. Preserve authoritative titles, timestamps, ordering, groups, destinations and height reservation; omit exact duplicate context only. |
+| D24-4 | **Visible badge/caption superseded by D25-4; surface/weight retained.** Neutral unread wash and category emphasis, with explicit state text | Refines D18-5 presentation only. Preserve regular-weight complete messages, semantic circles, grouping, pagination, filtering and explicit mutations. |
+| D24-5 | Contextual viewport reaches from the header to 8 px above the viewport bottom; 40 px content padding scrolls inside it | Refines D21-3’s external gutters only. Preserve native scrolling, usable-gap fallback, responsive flow, reachability and history restoration. |
+| D24-6 | Theme menu end-aligns using body-portalled fixed top/left coordinates | Preserve collision/flip handling, non-modal behavior, focus, keyboard/dismissal, persistence and quiz state. |
+
+### Design decisions of r25 (9 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's explicit PR #359 F16–F26 instruction,
+including task-scoped design, technical, shared-component and documentation
+decisions. [CT11 presentation r2](docs/decisions/interaction-and-administration.md#notification-inbox-presentation--ct11-presentation-2026-12-06-r1)
+narrows acknowledgement disclosure only. The r25 implementation remains on PR #359 pending protected integration. No backend, public API, role, schema,
+dependency or security policy changes. F01–F15 ownership guarantees and
+independent review, protected integration and release gates remain.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D25-1 | One purpose-based foreground hierarchy using existing roles; consolidate chrome aliases | Reconciles helper/tertiary ambiguity and the Unknown-tag token; preserves validation, inverse, syntax, artwork and data exceptions. |
+| D25-2 | Compact verification instructions and conditional feedback | Refines D24-1 presentation only; preserve OTP, proof, recovery, focus, server expiry/limits and unknown outcomes. |
+| D25-3 | **Leading-glyph/typography ownership refined by D27-1.** Transparent Theme selection, inherited glyphs and one separator after System | Narrows D13-4 for Theme only; preserve selected focus, radio group, persistence, collision handling and scrolling. |
+| D25-4 | Visible unread dot and accessible state; no redundant Read caption | Narrows D18-5/D24-4 and the acknowledgement-only Never-Alone rule; explicit read mutations and all CT11 behavior remain. |
+| D25-5 | One Course Mark fallback, permitted C/C++ artwork and illustrative Landing PathSpine | Preserve containers, conservative resolution, artwork rights and truthful process semantics; D18-4 Instructor composition remains. |
+| D25-6 | Auth-only supported AutoFill paint and compact Lesson peer hierarchy | Preserve native managers/focus/authentication behavior, visible ADR011 disclosure and contextual scrolling. |
+| D25-7 | Baseline-aligned Alert slots and transparent dismiss hover | Preserve leading-line alignment, targets, severity/live regions, focus restoration and unrelated IconButtons. |
+
+### Design decisions of r26 (9 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's explicit “Application-wide Icon Colour
+Consistency Audit, Design System Reconciliation and Implementation (PR #359)”
+instruction. The [icon foreground policy](#iconography-and-imagery) owns the
+classification. This revision remains on PR #359 pending protected integration;
+author verification is separate from independent acceptance and release.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D26-1 | Purpose and foreground ownership determine icon colour across production and previews | Extends D24-2 to equivalent tinted content and clarifies D13-1/D25-1. Preserve standalone semantic, direct state/validation, specialized brand/data encodings and every functional control's presentation, behavior and state inheritance. No API, route, schema, dependency, security or theme-persistence change. |
+
+### Design decisions of r27 (9 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's explicit PR #359 continuation for
+Theme-menu consistency and Mastery Map edge rendering. These are presentation
+refinements only; author verification, independent acceptance, protected
+integration and release remain separate.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D27-1 | Theme leading icons and label typography use the Account/Profile menu's shared component roles | Narrowly supersedes D25-3's leading-glyph inheritance and D26-1's Theme-menu preservation only. Keep 600-weight selection, the label-colour trailing check, separator, geometry, placement and all interaction behavior. Other functional controls remain unchanged. |
+| D27-2 | **Superseded by D28-1 at the Leader's request to preserve the original map.** Every Mastery Map prerequisite owns stable side ports and an independent route | Replaces shared smoothstep trunks in the shared Learner/Instructor-insights/illustration map. Adjacent curves and separate skip-layer channels avoid coincident segments and unrelated nodes. Preserve relationships, active/dashed semantics, arrowheads, node positions and selection; Fit includes route bounds. No graph data, API, dependency or layout library change. |
+
+### Design decisions of r28 (9 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's explicit correction to retain the
+original Mastery Map and fix overlapping colour only. D27-1 Theme-menu work and
+all unaffected decisions remain effective; protected integration and release
+remain separate.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D28-1 | Preserve original smoothstep routes; resolve shared paint ownership only | Supersedes D27-2's separate ports, curves, external channels and routed Fit bounds. Highlighted relationships own coincident strokes and terminal arrowheads, including through-paths with different targets; inactive unique segments retain their colour, dash rhythm and phase. Preserve original central handles, logical relationships, complete routes, interaction paths, nodes, viewport, Fit and selection. |
+
+### Design decisions of r29 (9 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's PR #359 focused-review remediation
+instruction. All unaffected decisions and independent acceptance gates remain.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D29-1 | Resend acknowledgment explains retained-code uncertainty and incorrect-attempt cost | A new code may already have replaced the entered code, and incorrect submissions count toward the attempt limit. Preserve the entered value, conditional delivery, generic responses, challenge ownership, expiry, limits and explicit submission. No backend or security-policy change. |
+
+### Design decisions of r30 (9 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's PR #359 Selected skill continuation.
+This presentation slice preserves all effective API, mastery, recommendation,
+selection and D28-1 geometry contracts.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D30-1 | Compact selected evidence, consolidate skill connections and group each Lesson with its tags | Remove the repeated selected caption; retain evidence and descriptions. One native disclosure preserves both relationship directions and skill navigation in Graph/List/mobile. Each Lesson's existing destination owns its title/status group; wrap full labels locally without changing shared status colours, graph geometry or unrelated controls. |
+
+### Design decisions of r31 (9 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's PR #359 instruction to refine the two
+Selected skill section headings using existing Design System roles and tokens.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D31-1 | Distinguish Latest score and Related lessons with the compact Label role and primary foreground | Reuse `subtitle2` and `text.primary` for these two definition terms. Preserve D30-1's compact spacing, Lesson/status groups, disclosure, controls and responsive behavior; no shared typography, API or domain change. |
+
+### Design decisions of r32 (9 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's PR #359 application-wide navigation
+audit and remediation instruction. Existing routes, authorization, contextual
+returns, history restoration and unrelated UI decisions remain effective.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D32-1 (presentation and Learner sibling persistence superseded by D33-1) | Distinguish sibling routes from local views, contextual returns and workflow operations | Native links, accessible current-page semantics, local segmented controls, contextual returns, workflow actions, activation gates and owning leave guards remain effective. D33-1 replaces only the shared pill-track presentation and mandatory Path / Mastery Map / Assessments links on all three Learner pages; no route, API, router or persistence-policy change. |
+
+Historical r32 rationale (its presentation and Learner persistence choices are
+superseded by D33-1):
+
+> The existing information architecture makes Path, Mastery Map and Assessments
+> independently addressable peers within a Course. Persistent route links preserve
+> lateral access and current location. Hub-only navigation would require an extra
+> Path visit; scattered outlined actions do not provide a consistent peer/current
+> set. Outlined links and hub returns remain useful in their own contexts.
+
+Independent page identity and native-navigation corrections remain effective.
+Local views retain their owning state-restoration contracts rather than
+manufacturing page destinations.
+Attempt history and authoring pagination, the Skill editor section and Learner
+detail/embedded map views use the existing session-scoped entry memory. Reads
+stay fresh and restored pages reconcile against the current server bounds.
+
+### Design decisions of r33 (10 December 2026)
+
+**DELEGATED_APPROVED** under the Leader's explicit PR #359 “Application-wide
+Navigation Design Reconciliation and UX/UI Consistency Audit” instruction.
+
+| ID | Decision | Scope and retained constraints |
+| --- | --- | --- |
+| D33-1 | Local segmented views, outlined page destinations and a Course Path hub | Supersedes only D32-1's shared pill-track presentation for independently routed destinations and mandatory persistent Learner Course sibling group. Course Path keeps Mastery Map and Assessments outlined links; Mastery Map and Learner Assessments keep contextual returns without a sibling replacement. Instructor Course editor keeps six outlined section links. Native hrefs, in-app routing, modified clicks, current-page semantics, guards, route availability and D16 history/restoration remain; no API, domain, route, dependency or persistence change. |
 
 ### Contract reconciliation record (r8)
 
@@ -3635,7 +4202,7 @@ Verified by unit tests, the browser harness (Chromium and WebKit) and E2E.
 
 | # | Where | Issue found | Status and resolution |
 | --- | --- | --- | --- |
-| C1 | Course tiles mixing a logo and the generic mark | Neutral logo container next to a saturated gradient mark | **Resolved.** One neutral container for every mark; the generic mark is a `brand-700` code glyph |
+| C1 | Course tiles mixing a logo and the generic mark | Neutral logo container next to a saturated gradient mark | **Resolved.** One neutral container for every mark; the generic mark uses `brand.courseMark`; D25-5 refines only its programming artwork |
 | C2 | Preview fixtures | Same course showed Python in one workspace and the generic mark in another | **Resolved.** One shared description per sample course (`COURSE_DESCRIPTIONS`); "Introduction to Programming" shows Python everywhere |
 | C3 | Gradient fill vs Colors rules | Gradient on avatar and course mark | **Resolved.** Gradient removed; avatar solid `brand-700`; no gradient remains |
 | C4 | Sign-in destination | Learner signed in to `/courses` while `/`, logo and Home led to `/home` | **Resolved.** Learner fallback is `/home`; `/profile` return and other roles unchanged (CT16-PROFILE P1 amendment recorded) |
@@ -3661,11 +4228,34 @@ Verified by unit tests, the browser harness (Chromium and WebKit) and E2E.
 
 | Revision | Date | Change |
 | --- | --- | --- |
+| DESIGN-2026-12-10-r33 | 2026-12-10 | Leader-authorized PR #359 navigation reconciliation: D33-1 separates local segmented views from outlined page destinations and establishes Course Path as the Learner hub. Supersedes only D32-1's destination track and mandatory Learner sibling persistence; preserves native links, contextual returns, guards, history and D26–D31. OpenAI Codex with Impeccable; independent acceptance, protected integration and release remain separate. |
+| DESIGN-2026-12-09-r32 | 2026-12-09 | Leader-authorized PR #359 navigation audit: D32-1 distinguishes native sibling-route navigation, local controls, contextual returns and workflow actions across production and preview. Existing routes, admission, leave guards and history semantics retained. The focused review clarifies the existing Quiz introduction Resume workflow button versus Attempt history's destination links. OpenAI Codex with Impeccable; independent/protected acceptance remains separate. |
+| DESIGN-2026-12-09-r31 | 2026-12-09 | Leader-authorized PR #359 heading refinement: D31-1 applies the existing compact Label role and primary foreground to Latest score and Related lessons. D30-1 layout, semantics, groups and controls retained. OpenAI Codex with Impeccable; independent/protected acceptance remains separate. |
+| DESIGN-2026-12-09-r30 | 2026-12-09 | Leader-authorized PR #359 Selected skill continuation: D30-1 compacts evidence, consolidates accessible relationship navigation and groups each Lesson with its tags. Existing state colours, destinations, selection and D28-1 graph geometry retained. OpenAI Codex with Impeccable; independent/protected acceptance remains separate. |
+| DESIGN-2026-12-09-r29 | 2026-12-09 | Leader-authorized PR #359 focused-review remediation: D29-1 clarifies retained-code uncertainty and attempt-limit guidance. D26-1/D27-1/D28-1 and backend semantics retained. OpenAI Codex; independent acceptance and protected integration remain separate. |
+| DESIGN-2026-12-09-r28 | 2026-12-09 | Leader-directed PR #359 correction: D28-1 supersedes D27-2 to restore original map geometry and resolve shared colour paint only. Theme-menu refinement retained. OpenAI Codex with Impeccable; protected acceptance remains separate. |
+| DESIGN-2026-12-09-r27 | 2026-12-09 | Leader-delegated PR #359 continuation: D27-1 aligns Theme leading icons and inherited typography with Account/Profile; D27-2 separates prerequisite routes without moving nodes or changing graph semantics. OpenAI Codex with Impeccable; independent acceptance, protected integration and release remain separate. |
+| DESIGN-2026-12-09-r26 | 2026-12-09 | Leader-delegated PR #359 icon-colour refinement: D26-1 reconciles owning semantic-family and iconography clauses, placement and upload feedback. Functional controls and specialized encodings remain unchanged. OpenAI Codex with Impeccable; independent acceptance, protected integration and release remain separate. |
+| DESIGN-2026-12-09-r25 | 2026-12-09 | Leader-delegated PR #359 F16–F26: D25-1–D25-7 reconcile owning foreground, Theme, S2/S8/S15/S25, Course Mark, Inputs and Feedback clauses. C/C++ provenance retained; C# permission and native Safari/OS AutoFill remain bounded limitations. Author verification remains separate from independent acceptance/integration/release. |
+| DESIGN-2026-12-09-r24 | 2026-12-09 | Leader-delegated PR #359 F01–F15: D24-1–D24-6 synchronize S2, feedback/iconography, Guidance hierarchy/metadata, S15, contextual geometry and Theme placement. OpenAI Codex with Impeccable; unaffected decisions and independent acceptance remain. |
+| Transactional Auth composition and copy | 2026-12-08 | Leader's explicit Gmail-based refinement moves security guidance into the frame, removes the grey surround, increases vertical spacing and refines both MIME alternatives. Preserves branding, fluid width, client-colour protection, proof conventions and authentication semantics. |
+| Transactional Auth Gmail/client corrections | 2026-12-08 | Leader's screenshots and explicit dark-mode and desktop-gutter correction requests authorize S2 inline frame paint, image-alt fallback and a full-message-width canvas. Preserves the canonical asset, typography, dark preference and Auth behavior; browser evidence remains separate from real-client acceptance. |
+| Transactional Auth email refinement | 2026-12-08 | Leader's explicit critical-refinement follow-up authorizes the S2 composition replacement, official logo/Poppins CID asset, typography, code/CTA and footer refinement. OpenAI Codex with Impeccable; original artwork geometry, technical invariants and protected acceptance gates remain unchanged. |
+| Transactional Auth email presentation | 2026-12-08 | OpenAI Codex with Impeccable under the Leader's explicit “Premium Transactional Auth Email Design” delegation (§§1, 3, 6, 10): S2 email-only layout, copy and client-compatible typography/theme adaptations, under AUTH-EMAIL-PRESENTATION r1. Author verification, independent acceptance, protected integration and deployment remain separate. No third-party artwork or template is reused. |
+| PR #360 sign-in navigation amendment | 2026-12-07 | Leader's explicit request removes the redundant "Browse courses" link from Sign in and authorizes the necessary S2 clarification. Shared spacing, other Auth navigation and authentication behavior remain unchanged. |
+| PR #360 Auth verification amendment | 2026-12-07 | OpenAI Codex, with Impeccable, under the Project Leader's explicit "Complete Transactional Email Implementation and Focused Audit (PR #360)" instruction: section 1 authorizes necessary contract/documentation changes; section 3 expressly delegates UI/UX decisions; section 7 names affected design documentation. This is the explicit delegation required by Change control above. Changes only F1/S2 registration interaction to match the owning AUTH-EMAIL-2026-12-07-r1 contract, preserving visual tokens/layouts and unrelated design decisions. Unmerged implementation and author verification do not assert independent acceptance or deployment. |
 | PR #338 delivery-baseline reconciliation | 2026-12-03 | Under the Leader's continuation instruction, "Deep Rendered UI/UX Audit, Comprehensive Frontend Remediation & Final Self-Review — PR #338", OpenAI Codex reconciles CR01: current delivery uses `main` `33babb4`; r12 snapshots and handoff registers retain their dates; current theme and Markdown handoff follows delivered source and owning decisions. Specification, implementation, author verification, independent acceptance and deployment remain separate. No r13/r14 decision or technical contract changes. |
 | PR #338 integration reconciliation | 2026-12-03 | Under the Leader's full-scope frontend instruction, OpenAI Codex reconciles the current navigation, theme, API-consumer handoff, S26 isolation/sample notes and G3/G4/G6/G7 coordination with delivered production source and the owning records. Records the PR-specific implementation/design delegation and integration of r13/r14; preserves their decisions and historical audit snapshots. This is author-side reconciliation, not independent review, QA acceptance, protected integration or release authorization. |
 | Baseline | 2026-11-05 | Inventory and constraints; all visual decisions pending (OpenAI Codex) |
 | DESIGN-2026-11-06-r1 | 2026-11-06 | Full redesign specification under Leader delegation: visual system, IA, flows, screens, handoff (Claude Code with Impeccable) |
 | r1 amendments | 2026-11-07 | Typography (Google Sans Flex, JetBrains Mono, Poppins wordmark), logo palette, Brand and logo section, traced canvas reach (Leader instruction for PR #209) |
+| DESIGN-2026-12-07-r23 | 2026-12-07 | Leader-authorized PR #343 follow-up: D23-1 bounded adjacent Guidance prefetch, cache activation/background revalidation and retained pending cards; D23-2 shared S6 Course columns and responsive reflow. Resource/API/security boundaries and independent acceptance remain separate. |
+| DESIGN-2026-12-07-r22 | 2026-12-07 | Leader-delegated PR #343 root-cause remediation: D22-1 global Guidance positions and truthful unknown totals; D22-2 authentication messages, static-summary focus styling and submission focus ownership. Unaffected r21 choices and exclusions remain effective. |
+| DESIGN-2026-12-07-r21 | 2026-12-07 | Leader-delegated PR #343 UI remediation and Landing refinement, with the same-day Hero-restoration and subsequent illustrative-map refinement follow-ups; D21-1–D21-4. UI-02, UI-04 and the exact headline are preserved. Implementation on PR #343 remains separate from independent review, protected integration and release. |
+| DESIGN-2026-12-06-r20 | 2026-12-06 | Leader-authorized PR #344 focused delta closure: D20-1 distinguishes local Item navigation and resource pages, retaining CT16 ownership and lifecycle. Unmerged; remediation verification is separate from independent acceptance. |
+| DESIGN-2026-12-06-r19 | 2026-12-06 | Leader-authorized PR #344 Lesson prose follow-up: D19-1 and the explicit 80ch Lesson opt-in; standard Markdown and table-cell measures retained. Unmerged; author verification is separate from independent acceptance and protected integration. |
+| DESIGN-2026-12-06-r18 | 2026-12-06 | Amended under the Leader's PR #344 independent-review/remediation delegation for surviving-group focus/identity and cancellable local syntax work; no visual or domain redesign. Leader-delegated PR #344 F–J continuation: D18-1–D18-6, CT37.embed r2 and notification presentation. Native lazy video, stable completion centre, edge-owned connectors, functional landing process/capabilities, typed inbox, and bounded A–E consistency fixes. Implementation remains unmerged; author verification is not acceptance or protected integration. |
+| DESIGN-2026-12-06-r17 | 2026-12-06 | Leader-delegated PR #344 D17-1–D17-5 and CT37 Markdown r2: password geometry, 1120 px Reader, explicit guidance groups, local syntax spans and compact public footer. Implementation is unmerged; author verification is not independent acceptance or protected integration. |
 | DESIGN-2026-12-05-r16 | 2026-12-05 | Leader-delegated PR #345 navigation remediation by Claude Code: D16-1–D16-5 with CT16-NAVIGATION r1; in-app back links with history steps, contextual return, history restoration of scroll and presentation state, in-place canvas reach rise and sink, same-frame canvas outline. Amended during the PR #345 independent review: contextual Course details return, guarded link activations, native non-route Markdown links and an in-place sink after an interrupted slide. Author verification only; independent acceptance and protected integration remain separate. |
 | DESIGN-2026-12-03-r15 | 2026-12-03 | Leader-delegated PR #340 refinement, prepared with OpenAI Codex assistance and consolidated by Claude Code: D15-1–D15-19 with CT16-UI-REFINEMENT r1, CT11 destinations and typed activity, CT16-UP-NEXT-RESOURCES, CT16-TEACHING-ATTENTION and CT22-NEXT-TITLE; navigation grouping, identity avatars, column budgets, Course Detail actions, layered Guidance Stack, Theme accessibility, interaction feedback, bounded hover, notification links, existing-resource Up next, Teaching Needs attention and next-lesson titles; delivery labels reconciled to the `main` `55f0b19` baseline with dated snapshots retained. Author verification only; independent acceptance and protected integration remain separate. |
 | DESIGN-2026-12-01-r14 | 2026-12-01 | Layout and spatial-balance remediation under the Leader's delegation of 1 December 2026 (Claude Code, together with its implementation on PR #332): [Width policy](#width-policy) and D14-1–D14-7; Shell aside stacking; Detail, Reader and Form archetypes; S8 column budget and action bar; S17 and S18 form widths; S25 lower section; theme token row and visual QA item. Rendered evidence is developer evidence (Chromium, WebKit and Linux Firefox), not review or acceptance. Extended on 3 December 2026 under the PR #332 synchronization instruction without a new revision; preserves the S6 pagination amendment and reconciles Home and Administrator delivery notes, editor header spacing and the Quiz save bar. Corrected the same day under the independent review instruction, still r14: the Form save bar's sticky range starts at the header (D14-4), sticky bars, top and bottom, keep keyboard focus clear (Accessibility, global scroll padding), the sitemap records production route registration, and the Design authority row states the PR-scoped implementation authorization. The Implementation status table keeps its r12 date and baseline. Further clarified the same day under the focused delta-review instruction: header clearance follows the mounted shell, tall fields permit either scroll direction within document bounds, and failed or superseded Lesson refreshes discard focus-restoration intent. |

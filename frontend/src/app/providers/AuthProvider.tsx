@@ -3,9 +3,9 @@ import type { ReactNode } from 'react';
 import { roleStartPath } from '../../routes/routePaths';
 import type { RoleStartPath } from '../../routes/routePaths';
 import { bindAuthSession } from '../../shared/api/httpClient';
-import { ApiError, cancelled } from '../../shared/types/apiTypes';
+import { ApiError, cancelled, protocolError } from '../../shared/types/apiTypes';
 import { endSession, login as apiLogin, refreshSession, registerLearner } from '../../features/auth/api/authApi';
-import { accessSessionId, loginExpiresAt } from '../../features/auth/types/authTypes';
+import { accessSessionId, loginDeadline } from '../../features/auth/types/authTypes';
 import type { LoginRequest, LoginResponse, PublicUser, RegisterRequest } from '../../features/auth/types/authTypes';
 
 interface Session { user: PublicUser; accessToken: string; expiresAt: number; generation: number; controller: AbortController; signal: AbortSignal; sid: string | null }
@@ -39,7 +39,7 @@ export const AuthContext = createContext<AuthContextValue | undefined>(undefined
 
 /** Renew the access token this long before its expiry; transient failures retry at RETRY_MS. */
 export const RENEW_LEAD_MS = 60_000;
-/** Floor between renewals, so a browser clock running ahead of the server cannot loop refreshes. */
+/** Floor between proactive renewals for responses with a nearly exhausted budget. */
 const MIN_RENEW_DELAY_MS = 30_000;
 const RETRY_MS = 10_000;
 const REFRESH_TIMEOUT_MS = 15_000;
@@ -53,15 +53,42 @@ const PENDING_SIGN_OUT = 'codemastery.auth.pendingSignOut';
  * time under a Web Lock, so a tab always sends the newest rotated cookie and a late response can
  * never overwrite a newer one. Without Web Locks only this document is serialized.
  */
+let documentSessionQueue: Promise<unknown> = Promise.resolve();
 function withSessionLock<T>(work: () => Promise<T>): Promise<T> {
     const locks = (globalThis.navigator as Navigator | undefined)?.locks;
-    return locks?.request ? locks.request(LOCK, work) as Promise<T> : work();
+    if (locks?.request) return locks.request(LOCK, work) as Promise<T>;
+    const operation = documentSessionQueue.then(work, work);
+    // A refusal must release the queue without turning into an unhandled rejection.
+    documentSessionQueue = operation.catch(() => undefined);
+    return operation;
+}
+let wakeEpoch = 0;
+/** A response crossing a known wake may have spent OS sleep outside performance.now. */
+async function revalidateAfterWake(work: () => Promise<LoginResponse>, current = () => true, confirmationSignal?: AbortSignal, bindSession = false) {
+    const epoch = wakeEpoch;
+    const response = await work();
+    if (!current()) throw cancelled();
+    if (epoch === wakeEpoch) return response;
+    // The caller still holds the cookie-operation lock. Confirm once using the
+    // newly stored cookie; credentials and business mutations are never replayed.
+    const confirmationEpoch = wakeEpoch;
+    const confirmed = await refreshSession(confirmationSignal ?? AbortSignal.timeout(REFRESH_TIMEOUT_MS));
+    if (!current()) throw cancelled();
+    if (confirmationEpoch !== wakeEpoch || bindSession &&
+        (response.user.id.toLowerCase() !== confirmed.user.id.toLowerCase() ||
+            accessSessionId(response.accessToken) !== accessSessionId(confirmed.accessToken))) throw protocolError();
+    return confirmed;
 }
 let sharedRefresh: Promise<LoginResponse> | null = null;
 /** Single flight per document: React StrictMode and concurrent callers share one rotation. */
 function coordinatedRefresh() {
-    sharedRefresh ??= withSessionLock(() => refreshSession(AbortSignal.timeout(REFRESH_TIMEOUT_MS)))
-        .finally(() => { sharedRefresh = null; });
+    if (!sharedRefresh) {
+        const flight: Promise<LoginResponse> = withSessionLock(() => {
+            const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
+            return revalidateAfterWake(() => refreshSession(signal), () => sharedRefresh === flight, signal);
+        }).finally(() => { if (sharedRefresh === flight) sharedRefresh = null; });
+        sharedRefresh = flight;
+    }
     return sharedRefresh;
 }
 function pendingSignOut(value?: boolean) {
@@ -108,11 +135,12 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
     const explicitLogout = useRef(false);
     const alive = useRef(true), returnPath = useRef<'/profile' | null>(null);
     const pending = useRef(new Set<AbortController>()), lastLogin = useRef<AbortController | null>(null);
-    const restoreRun = useRef(0), retryTimer = useRef<number | undefined>(undefined), lastWake = useRef(0);
+    const restoreRun = useRef(0), retryTimer = useRef<number | undefined>(undefined), lastWake = useRef(-Infinity);
+    const wakePending = useRef<{ generation: number } | null>(null);
     /** Settles when the latest explicit sign-in has finished, whatever its outcome (ADR014 §17, A01). */
     const loginSettled = useRef<Promise<void>>(Promise.resolve());
     const channel = useRef<BroadcastChannel | null>(null);
-    const eligible = useCallback(() => session.current && Date.now() < session.current.expiresAt ? session.current : null, []);
+    const eligible = useCallback(() => session.current && performance.now() < session.current.expiresAt ? session.current : null, []);
     const broadcast = useCallback((type: 'signed-in' | 'signed-out') => { try { channel.current?.postMessage({ type }); } catch { /* closed */ } }, []);
     /**
      * Ends the installed session. `endsIntent` (sign-out here or in another tab, unmount) also cancels
@@ -137,7 +165,8 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
      * the generation, so mounted pages and their requests stay current; anything else is a replacement.
      */
     const install = useCallback((response: LoginResponse, replace: boolean, keep?: AbortController) => {
-        const expiresAt = loginExpiresAt(response, Date.now()), sid = accessSessionId(response.accessToken);
+        // Preserve the request's monotonic coordinate; wall-clock changes cannot alter it.
+        const expiresAt = loginDeadline(response), sid = accessSessionId(response.accessToken);
         const current = session.current;
         if (!replace && current && current.user.id === response.user.id && current.sid === sid) {
             const next = { ...current, user: response.user, accessToken: response.accessToken, expiresAt };
@@ -199,15 +228,15 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         } catch (error) {
             if (!alive.current || value !== generation.current || !session.current) return;
             if (refused(error)) { clear(); return; }
-            if (Date.now() + RETRY_MS < session.current.expiresAt) retryTimer.current = window.setTimeout(() => { void renew(value); }, RETRY_MS);
+            if (performance.now() + RETRY_MS < session.current.expiresAt) retryTimer.current = window.setTimeout(() => { void renew(value); }, RETRY_MS);
         }
     }, [clear, install]);
     const expire = useCallback(() => {
         if (!session.current || eligible()) return;
         clear();
         // A sleeping device can wake after expiry: the refresh cookie may still restore the session.
-        // Rate-limited, so a badly skewed browser clock cannot turn expiry into a refresh loop.
-        if (refreshSessions && Date.now() - lastWake.current >= MIN_RENEW_DELAY_MS) { lastWake.current = Date.now(); void restore(); }
+        // Rate-limited so repeated expiry signals cannot loop cookie restoration.
+        if (refreshSessions && performance.now() - lastWake.current >= MIN_RENEW_DELAY_MS) { lastWake.current = performance.now(); void restore(); }
     }, [clear, eligible, refreshSessions, restore]);
     const isCurrent = useCallback((value: number) => !!eligible() && generation.current === value, [eligible]);
     useLayoutEffect(() => {
@@ -215,14 +244,20 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         const unbind = bindAuthSession({
             capture: () => { expire(); return eligible(); }, isCurrent,
             invalidate: (value, accessToken) => {
-                if (isCurrent(value) && session.current?.accessToken === accessToken) clear();
+                if (isCurrent(value) && session.current?.accessToken === accessToken) {
+                    const recoveringWake = refreshSessions && wakePending.current?.generation === value;
+                    clear();
+                    // The server confirmed expiry while wake validation was in flight.
+                    // Adopt that same flight as restoration; never replay the refused request.
+                    if (recoveringWake) void restore();
+                }
             },
         });
         return () => {
             unbind(); alive.current = false;
             clear(true);
         };
-    }, [clear, eligible, expire, isCurrent]);
+    }, [clear, eligible, expire, isCurrent, refreshSessions, restore]);
     useEffect(() => {
         if (!refreshSessions) return;
         // StrictMode re-runs share the in-flight rotation through coordinatedRefresh.
@@ -246,20 +281,32 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         return () => { tabs.close(); if (channel.current === tabs) channel.current = null; };
     }, [clear, refreshSessions, restoresOnLoad, restore]);
     useEffect(() => {
-        window.addEventListener('focus', expire);
-        window.addEventListener('pageshow', expire);
-        document.addEventListener('visibilitychange', expire);
-        const timer = snapshot ? window.setTimeout(expire, Math.max(0, snapshot.expiresAt - Date.now())) : undefined;
+        const wake = () => {
+            if (document.visibilityState === 'hidden') return;
+            wakeEpoch++;
+            expire();
+            // Some platforms pause performance.now during OS sleep. Ask the server on
+            // resume even when the local budget remains; overlapping wake signals share work.
+            const current = eligible();
+            if (!refreshSessions || !current || wakePending.current?.generation === current.generation) return;
+            const wake = { generation: current.generation };
+            wakePending.current = wake;
+            void renew(current.generation).finally(() => { if (wakePending.current === wake) wakePending.current = null; });
+        };
+        window.addEventListener('focus', wake);
+        window.addEventListener('pageshow', wake);
+        document.addEventListener('visibilitychange', wake);
+        const timer = snapshot ? window.setTimeout(expire, Math.max(0, snapshot.expiresAt - performance.now())) : undefined;
         const renewal = snapshot && refreshSessions
-            ? window.setTimeout(() => { void renew(snapshot.generation); }, Math.max(MIN_RENEW_DELAY_MS, snapshot.expiresAt - RENEW_LEAD_MS - Date.now()))
+            ? window.setTimeout(() => { void renew(snapshot.generation); }, Math.max(MIN_RENEW_DELAY_MS, snapshot.expiresAt - RENEW_LEAD_MS - performance.now()))
             : undefined;
         return () => {
-            window.removeEventListener('focus', expire);
-            window.removeEventListener('pageshow', expire);
-            document.removeEventListener('visibilitychange', expire);
+            window.removeEventListener('focus', wake);
+            window.removeEventListener('pageshow', wake);
+            document.removeEventListener('visibilitychange', wake);
             window.clearTimeout(timer); window.clearTimeout(renewal);
         };
-    }, [snapshot, expire, refreshSessions, renew]);
+    }, [snapshot, eligible, expire, refreshSessions, renew]);
     const operation = useCallback((signal?: AbortSignal) => {
         const controller = new AbortController();
         const abort = () => controller.abort();
@@ -282,13 +329,22 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         let settle!: () => void;
         loginSettled.current = new Promise<void>((done) => { settle = done; });
         if (refreshSessions) { restoreRun.current++; if (alive.current) setRestoring(false); }
-        const current = () => alive.current && !controller.signal.aborted && id === attempt.current;
+        const ownsAttempt = () => alive.current && id === attempt.current;
+        const current = () => ownsAttempt() && !controller.signal.aborted;
+        let credentialsAccepted = false;
+        const exchange = async () => {
+            const response = await apiLogin(payload, controller.signal, current);
+            credentialsAccepted = true;
+            return response;
+        };
         try {
             const response = await (refreshSessions
-                ? withSessionLock(() => apiLogin(payload, controller.signal, current))
+                ? withSessionLock(() => revalidateAfterWake(exchange, current, undefined, true))
                 : apiLogin(payload, controller.signal, current));
             expire();
             if (!current()) throw cancelled();
+            // A refresh started before this accepted sign-in cannot serve the new session.
+            if (refreshSessions) { sharedRefresh = null; wakePending.current = null; }
             const installed = install(response, true, controller);
             // An explicit sign-in in this document ends the preview isolation: it now owns a session.
             isolated.current = false;
@@ -299,15 +355,20 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
             }
             return installed;
         } catch (error) {
-            // A failed sign-in leaves the browser as it was: the restore it superseded runs again. A
-            // renewal it superseded resumes by itself once this sign-in has settled (see renew).
-            if (refreshSessions && current() && !(error instanceof ApiError && error.kind === 'cancelled')) {
+            // A successful exchange may already have replaced the cookie. If confirmation
+            // fails or is cancelled, do not turn that refusal into background sign-in.
+            if (refreshSessions && credentialsAccepted && ownsAttempt()) {
+                sharedRefresh = null; wakePending.current = null;
+                clear(false, false);
+            }
+            // A failed credential exchange retains the established restoration precedence.
+            else if (refreshSessions && current() && !(error instanceof ApiError && error.kind === 'cancelled')) {
                 lastLogin.current = null;
                 if (!session.current) void restore();
             }
             throw error;
         } finally { finish(); if (lastLogin.current === controller) lastLogin.current = null; settle(); }
-    }, [broadcast, expire, install, operation, refreshSessions, restore]);
+    }, [broadcast, clear, expire, install, operation, refreshSessions, restore]);
     const register = useCallback(async (payload: RegisterRequest, signal?: AbortSignal) => {
         expire();
         const captured = generation.current, { controller, finish } = operation(signal);

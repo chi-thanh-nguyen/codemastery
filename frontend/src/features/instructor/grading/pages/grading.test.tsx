@@ -73,14 +73,16 @@ it('accepts only a current-document context with matching session and three iden
 });
 it('SEC02 opens an admitted list row with the existing session-bound context', async () => {
     await mount(gradingPath(c,a));
-    await act(async () => (document.querySelector('button[aria-label="Grade Student\'s submission"]') as HTMLButtonElement).click());
+    const open = document.querySelector('a[aria-label="Grade Student\'s submission"]') as HTMLAnchorElement;
+    expect(open.getAttribute('href')).toBe(gradingPath(c,a,s));
+    await act(async () => open.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })));
     expect(document.querySelector('form')).not.toBeNull(); expect(api.findSubmission).not.toHaveBeenCalled();
 });
 it('SEC02 refuses a retained list action after its session is no longer current', async () => {
     await mount(gradingPath(c,a));
-    const open = document.querySelector('button[aria-label="Grade Student\'s submission"]') as HTMLButtonElement;
+    const open = document.querySelector('a[aria-label="Grade Student\'s submission"]') as HTMLAnchorElement;
     auth.isCurrent = () => false;
-    await act(async () => open.click());
+    await act(async () => open.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })));
     expect(currentPath).toBe('/teach/grading'); expect(document.querySelector('form')).toBeNull(); expect(api.findSubmission).not.toHaveBeenCalled();
 });
 it('ignores retained or foreign navigation state and scans instead', async () => { await mount(gradingPath(c,a,s), { row, generation:1, gradingContext:'old-document' }); expect(api.findSubmission).toHaveBeenCalledOnce(); });
@@ -117,7 +119,7 @@ it.each([false, true])('FE16-R-A02 keeps a boundary Assignment selected through 
     const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('owned-assignments?') ? responsePage : boundary),
         { status: 200, headers: { 'Content-Type': 'application/json' } }));
     vi.stubGlobal('fetch', fetcher);
-    const unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-boundary-token', expiresAt: Date.now() + 60000 }),
+    const unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-boundary-token', expiresAt: performance.now() + 60000 }),
         isCurrent: g => g === auth.generation, invalidate: vi.fn() });
     try {
         vi.mocked(listOwnedAssignments).mockImplementation(actual.listOwnedAssignments);

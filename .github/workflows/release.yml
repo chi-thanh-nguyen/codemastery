@@ -84,6 +84,7 @@ on:
       - 'infrastructure/vm/**'
       - 'infrastructure/minio/**'
       - 'infrastructure/postgres/**'
+      - 'infrastructure/testing/auth-email/**'
       - 'infrastructure/docker-compose.yml'
       - 'backend/Dockerfile'
       - 'frontend/Dockerfile'

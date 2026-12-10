@@ -1,3 +1,4 @@
+import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Autocomplete, Box, Button, Chip, IconButton, Menu, MenuItem, TextField, Typography } from '@mui/material';
@@ -39,7 +40,7 @@ function CourseSkillsEditor() {
     const { courseId, course, skillGraph, notifySkillsChanged, graphMutations, writesBlocked,
         skillSaveResult, recordSkillSaveResult } = useCourseEditorContext()!;
     const mutations = useSkillGraphMutations(courseId, graphMutations, writesBlocked);
-    const [tab, setTab] = useState<ProductionSkillTab>('graph');
+    const [tab, setTab] = useEntryState<ProductionSkillTab>('course-skills.tab', 'graph');
     const [settingsDirty, setSettingsDirty] = useState(false);
     const settingsDirtyChanged = useCallback((dirty: boolean) => setSettingsDirty(dirty), []);
     const [leaveTab, setLeaveTab] = useState<ProductionSkillTab | null>(null);

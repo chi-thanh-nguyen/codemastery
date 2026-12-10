@@ -13,6 +13,13 @@ following this document's maintenance history.
 
 ## Prerequisites and authorization boundaries
 
+V014 adds transactional Auth email state and mandatory registration proof.
+Pre-V014 binaries are not approved rollback targets; additive migration
+compatibility does not preserve that security requirement. The package must use
+matching migration, runtime-matrix and Auth-consumer fixtures. Follow
+[Recovery](recovery.md#prerequisites-and-authorization-boundaries) before reopening
+admission after restore; release qualification does not activate Resend.
+
 - Use the reviewed `main` workflow/tooling and a full source SHA on `main`.
   The latest authenticated evaluation of every live required check must be
   completed and successful. Newer failed/unfinished evaluations refuse; older

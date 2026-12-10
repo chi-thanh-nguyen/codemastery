@@ -12,7 +12,7 @@ import type { LearnerRow } from '../types/learnerInsightsTypes';
 import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
 
 /** S22 Learner insights: enrolled learners in owned courses with progress, states and recommendations. */
-export function LearnerInsightsPage({ rows, courses, onOpen }: { rows: LearnerRow[]; courses: string[]; onOpen: (id: string) => void }) {
+export function LearnerInsightsPage({ rows, courses, onOpen, learnerHref }: { rows: LearnerRow[]; courses: string[]; onOpen: (id: string) => void; learnerHref?: (id: string) => string }) {
     const [course, setCourse] = useState(courses[0] ?? ''), [query, setQuery] = useState('');
     const [sort, setSort] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' });
     const value = (row: LearnerRow) => sort.key === 'progress' ? row.progress.percent : row.name.toLowerCase();
@@ -25,7 +25,7 @@ export function LearnerInsightsPage({ rows, courses, onOpen }: { rows: LearnerRo
             <TextField select label="Course" value={course} onChange={(event) => setCourse(event.target.value)} sx={{ minWidth: 240 }}>{courses.map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}</TextField>
             <Box sx={{ flex: '1 1 220px', maxWidth: 340, alignSelf: 'flex-end' }}><SearchPill label="Search learners" value={query} onChange={setQuery} onClear={() => setQuery('')} /></Box>
         </TableToolbar>
-        <LearnerTable rows={visible} onOpen={onOpen} sort={{ ...sort, onChange: (key) => setSort((current) => ({ key, direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc' })) }} />
+        <LearnerTable rows={visible} onOpen={onOpen} learnerHref={learnerHref} sort={{ ...sort, onChange: (key) => setSort((current) => ({ key, direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc' })) }} />
     </Page>;
 }
 

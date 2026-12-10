@@ -2363,6 +2363,71 @@ class IngressQualificationTests(unittest.TestCase):
                 with open(env["TOOLING_MARKER"]) as handle:
                     self.assertEqual("20971520|codemastery-candidate/frontend:" + REV[:12], handle.read())
 
+    def test_source_feature_expectation_is_independent_of_image_output(self):
+        release_sh = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "release.sh"))
+        relative = "infrastructure/vm/tests/test-ingress-stub-backend.sh"
+        with tempfile.TemporaryDirectory() as directory:
+            source, tooling = (os.path.join(directory, x) for x in ("source", "tooling"))
+            for root in (source, tooling):
+                os.makedirs(os.path.join(root, "infrastructure/vm/tests"))
+            put(os.path.join(tooling, relative), '#!/bin/bash\nprintf "%s" "$EXPECTED_HOMEPAGE_WEBSITE_METADATA"\nexit "$GATE_STATUS"\n')
+            for declaration, expected in (("", "0"), ("readonly HOMEPAGE_WEBSITE_METADATA=1\n", "1"),
+                                          ("readonly HOMEPAGE_WEBSITE_METADATA=1\n"
+                                           'homepage_website_count="${EXPECTED_HOMEPAGE_WEBSITE_METADATA:-$HOMEPAGE_WEBSITE_METADATA}"\n', "1")):
+                put(os.path.join(source, relative), "#!/bin/bash\n" + declaration)
+                for status in (0, 63):
+                    with self.subTest(declaration=declaration, status=status):
+                        env = dict(os.environ, MAX_UPLOAD_SIZE="20971520", GATE_STATUS=str(status),
+                                   EXPECTED_HOMEPAGE_WEBSITE_METADATA="1" if expected == "0" else "0")
+                        result = subprocess.run(["bash", "-c", 'source "$1"; quiet_build() { :; }; ingress_contract "$2" "$3" "$4" "$5"',
+                                                 "_", release_sh, source, tooling, REV, "https://codemastery.app"],
+                                                env=env, capture_output=True, text=True)
+                        self.assertEqual(status, result.returncode, result.stderr)
+                        self.assertEqual(expected, result.stdout)
+            for declaration in ("readonly HOMEPAGE_WEBSITE_METADATA=0\n", "readonly HOMEPAGE_WEBSITE_METADATA=unknown\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA=1\n" * 2,
+                                " readonly HOMEPAGE_WEBSITE_METADATA=1\n",
+                                "readonly\tHOMEPAGE_WEBSITE_METADATA=1\n",
+                                "HOMEPAGE_WEBSITE_METADATA=1\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA =1\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA=1\nHOMEPAGE_WEBSITE_METADATA=0\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA=1; HOMEPAGE_WEBSITE_METADATA=0\n",
+                                "readonly HOMEPAGE_WEBSITE_METADATA=1\nunset HOMEPAGE_WEBSITE_METADATA\n",
+                                "homepage_website_count=\"$HOMEPAGE_WEBSITE_METADATA\"\n", None):
+                if declaration is None:
+                    os.unlink(os.path.join(source, relative))
+                else:
+                    put(os.path.join(source, relative), declaration)
+                result = subprocess.run(["bash", "-c", 'source "$1"; quiet_build() { exit 98; }; ingress_contract "$2" "$3" "$4" "$5"',
+                                         "_", release_sh, source, tooling, REV, "https://codemastery.app"],
+                                        capture_output=True, text=True)
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn("Cannot read the source homepage WebSite contract", result.stderr)
+
+    def test_website_parser_rejects_missing_malformed_duplicate_and_stale_entities(self):
+        script = os.path.join(os.path.dirname(__file__), "..", "..", "vm", "tests", "test-ingress-stub-backend.sh")
+        with open(script) as handle:
+            validator = handle.read().split("website_metadata() {", 1)[1].split('\necho "== search artifacts', 1)[0]
+        shell = 'set -euo pipefail\nfail() { echo "$*" >&2; exit 1; }; pass() { :; }; host=codemastery.app\nwebsite_metadata() {' + validator
+        entity = {"@context": "https://schema.org", "@type": "WebSite", "name": "CodeMastery", "url": "https://codemastery.app/"}
+        def markup(value):
+            return '<script data-search-metadata type="application/ld+json">' + json.dumps(value) + '</script>'
+        valid = markup(entity)
+        cases = [("new source", valid, 1, True), ("historical source", "<html></html>", 0, True),
+                 ("missing on new source", "", 1, False), ("unexpected on old source", valid, 0, False),
+                 ("duplicate", valid * 2, 1, False), ("wrong origin", markup(dict(entity, url="https://other.test/")), 1, False),
+                 ("wrong name", markup(dict(entity, name="Other")), 1, False),
+                 ("malformed", valid.replace('"WebSite"', 'undefined'), 1, False),
+                 ("unclosed", valid.replace('</script>', ''), 1, False),
+                 ("unowned", valid.replace('data-search-metadata', ''), 1, False),
+                 ("raw text breakout", markup(dict(entity, name="</script><script>alert(1)</script>")), 1, False)]
+        for label, html, count, success in cases:
+            with self.subTest(label=label):
+                result = subprocess.run(["bash", "-c", shell + '\nwebsite_metadata "$1" "$2"', "_", html, str(count)],
+                                        capture_output=True, text=True)
+                self.assertEqual(success, result.returncode == 0, result.stderr)
+
     def test_legacy_and_mismatched_images_refuse_before_creating_fixture_resources(self):
         script = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "vm", "tests", "test-ingress-stub-backend.sh"))
         with tempfile.TemporaryDirectory() as directory:

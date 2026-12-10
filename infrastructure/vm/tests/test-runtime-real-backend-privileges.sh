@@ -38,7 +38,7 @@ suffix="${GITHUB_RUN_ID:-local}-$$"
 network="codemastery-runtime-test-${suffix}"
 container="${network}-postgres"
 cleanup() {
-  docker rm -f "${container}-backend" "$container" >/dev/null 2>&1 || true
+  docker rm -f "${container}-backend" "${container}-smtp" "$container" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -61,6 +61,9 @@ EOF
 chmod 600 "$work/env/.env"
 # Not --internal: the backend API is published to the runner's loopback only.
 docker network create "$network" >/dev/null
+source infrastructure/testing/auth-email/fixture.sh
+auth_email_fixture_start "$container" "$network" "$work"
+export AUTH_EMAIL_FIXTURE_ENV="$work/smtp.env"
 start_postgres() {  # a fresh, empty cluster under the same name and network alias
   docker rm -f "$container" >/dev/null 2>&1 || true
   docker run --detach --name "$container" --network "$network" --network-alias postgres \
@@ -77,6 +80,7 @@ start_postgres
 cat > "$work/exercise-runtime.sh" <<'BASH'
 set -Eeuo pipefail
 source "$1"
+source infrastructure/testing/auth-email/fixture.sh
 ENV_FILE="$2"; work="$3"
 pgcompose() {
   [[ "$1" == exec ]] || return 97; shift
@@ -92,6 +96,7 @@ cleanup_backend() { docker rm -f "$backend" >/dev/null 2>&1 || true; }
 [[ "${KEEP_BACKEND:-no}" == yes ]] || trap cleanup_backend EXIT
 check() { [[ "$2" == "$3" ]] || { echo "CHECK FAILED: $1 (expected $3, got $2)" >&2; docker logs "$backend" 2>&1 | tail -20 >&2; exit 1; }; printf '  ok: %-64s %s\n' "$1" "$2"; }
 call() {  # method path token body -> sets STATUS and BODY
+  if [[ "$2" == /api/auth/register ]]; then set -- "$1" "$2" "$3" "$(auth_email_fixture_proof "$backend" "$4")"; fi
   local args=(-s -o "$work/body" -D "$work/headers" -w '%{http_code}' -X "$1" "$api$2" -H 'Accept: application/json')
   [[ -z "$3" ]] || args+=(-H "Authorization: Bearer $3")
   [[ -z "${4:-}" ]] || args+=(-H 'Content-Type: application/json' --data-binary "$4")
@@ -107,6 +112,7 @@ umask 077
   printf 'SPRING_FLYWAY_URL=%s\nSPRING_FLYWAY_USER=%s\nSPRING_FLYWAY_PASSWORD=%s\n' "$(env_get SPRING_FLYWAY_URL)" "$(env_get SPRING_FLYWAY_USER)" "$(env_get SPRING_FLYWAY_PASSWORD)"
   printf 'JWT_SECRET=%s\nCORS_ALLOWED_ORIGINS=https://codemastery.example.test\nSTORAGE_ACCESS_KEY=unused-in-this-test\nSTORAGE_SECRET_KEY=unused-in-this-test\nSPRING_PROFILES_ACTIVE=prod\nAPP_QUIZ_AUTO_SUBMIT_ENABLED=false\nAPP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000\nAPP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2\nAPP_DEADLINE_REMINDER_ENABLED=false\nAPP_DEADLINE_REMINDER_DELAY_MS=1000\nAPP_DEADLINE_REMINDER_LEAD_MINUTES=90\nAPP_DEADLINE_REMINDER_BATCH_SIZE=2\n' "$(openssl rand -hex 32)"
 } > "$work/backend.env"
+auth_email_fixture_config "$work/backend.env" "$AUTH_EMAIL_FIXTURE_ENV"
 # Read the whole log before matching: `docker logs | grep -q` fails under pipefail
 # (docker logs gets SIGPIPE, status 141) once the log outgrows the pipe buffer.
 backend_started() { local logs; logs="$(docker logs "$backend" 2>&1)" && [[ "$logs" == *'Started CodeMasteryApplication'* ]]; }
@@ -117,7 +123,8 @@ backend_failed() {
   exit 1
 }
 start_backend() {  # env-file
-  docker run -d --name "$backend" --network "$PGTEST_NETWORK" -p "127.0.0.1:${port}:8080" --env-file "$1" "$BACKEND_IMAGE" >/dev/null
+  docker run -d --name "$backend" --network "$PGTEST_NETWORK" -p "127.0.0.1:${port}:8080" --env-file "$1" --entrypoint sh "$BACKEND_IMAGE" -ec "$AUTH_EMAIL_TEST_JAVA" >/dev/null
+  auth_email_fixture_trust "$backend"
   local started=no
   for _ in $(seq 1 180); do
     if backend_started; then started=yes; break; fi
@@ -149,12 +156,13 @@ course=20000000-0000-0000-0000-0000000000c1; hidden=20000000-0000-0000-0000-0000
 password='Correct-Horse-Battery-2026'
 
 echo "== Auth (users: SELECT, INSERT)"
+auth_email_fixture_capacity "$backend"
 for who in learner.a learner.b learner.c; do
   call POST /api/auth/register "" "{\"email\":\"$who@example.test\",\"password\":\"$password\",\"displayName\":\"$who\"}"
   check "register $who" "$STATUS" 201
 done
 call POST /api/auth/register "" "{\"email\":\"learner.a@example.test\",\"password\":\"$password\",\"displayName\":\"dup\"}"
-check "duplicate canonical email" "$STATUS" 409
+check "duplicate registration without ownership proof is generic" "$STATUS" 400
 check "self-registration stores role learner/active" "$(psql_admin <<<"SELECT role || '/' || account_status FROM public.users WHERE email='learner.a@example.test';")" "learner/active"
 call POST /api/auth/login "" "{\"email\":\"learner.a@example.test\",\"password\":\"wrong-password-value\"}"
 check "login with a wrong password" "$STATUS" 401
@@ -167,6 +175,7 @@ done
 echo "== ADR014 refresh sessions (refresh_sessions/refresh_tokens SELECT, INSERT, DELETE; UPDATE(revoked_at), UPDATE(consumed_at))"
 origin=https://codemastery.example.test
 auth_call() {  # path cookie [json] -> STATUS BODY COOKIE (the rotated __Host-cm_refresh value, if any)
+  if [[ "$2" == /api/auth/register ]]; then set -- "$1" "$2" "$3" "$(auth_email_fixture_proof "$backend" "$4")"; fi
   local args=(-s -o "$work/body" -D "$work/headers" -w '%{http_code}' -X POST "$api$1" -H "Origin: $origin" -H 'Accept: application/json')
   [[ -z "$2" ]] || args+=(-H "Cookie: __Host-cm_refresh=$2")
   [[ -z "${3:-}" ]] || args+=(-H 'Content-Type: application/json' --data-binary "$3")
@@ -696,12 +705,9 @@ call POST /api/auth/login "" "{\"email\":\"learner.c@example.test\",\"password\"
 
 echo "== AU07 recovery under the runtime role (users UPDATE(password_hash) + row lock; tokens SELECT/INSERT/DELETE)"
 call POST /api/auth/password-reset-requests "" '{"email":"learner.b@example.test"}'
-check "unconfigured recovery still acknowledges with the generic 202" "$STATUS" 202
-check "unconfigured recovery issues no capability" "$(psql_admin <<<"SELECT count(*) FROM public.password_reset_tokens;")" 0
-# The bootstrap administrator stands in for the (inactive) request worker; the capability
-# is generated here, and only its SHA-256 digest is stored, exactly as the worker does.
-read -r capability digest < <(python3 -c 'import base64,hashlib,os; b=os.urandom(32); print(base64.urlsafe_b64encode(b).rstrip(b"=").decode(), hashlib.sha256(b).hexdigest())')
-psql_admin >/dev/null <<<"INSERT INTO public.password_reset_tokens SELECT gen_random_uuid(), id, decode('$digest','hex'), now() - interval '1 minute', now() + interval '29 minutes' FROM public.users WHERE email='learner.b@example.test';"
+check "configured recovery acknowledges with the generic 202" "$STATUS" 202
+capability="$(auth_email_fixture_reset learner.b@example.test)"
+check "actual TLS/AUTH mailbox send follows capability commit" "$(psql_admin <<<"SELECT count(*) FROM public.password_reset_tokens;")" 1
 new_password='Reset-Horse-Battery-2026'
 call POST /api/auth/password-resets "" "{\"token\":\"$capability\",\"password\":\"$new_password\"}"
 check "reset confirmation commits under the runtime role" "$STATUS" 200
@@ -853,6 +859,7 @@ PGTEST_CONTAINER="$container" PGTEST_NETWORK="$network" \
 cat > "$work/exercise-upgrade.sh" <<'BASH'
 set -Eeuo pipefail
 source "$1"
+source infrastructure/testing/auth-email/fixture.sh
 ENV_FILE="$2"; work="$3"
 pgcompose() {
   [[ "$1" == exec ]] || return 97; shift
@@ -867,6 +874,7 @@ api="http://127.0.0.1:${port}"
 trap 'docker rm -f "$backend" >/dev/null 2>&1 || true' EXIT
 check() { [[ "$2" == "$3" ]] || { echo "CHECK FAILED: $1 (expected $3, got $2)" >&2; docker logs "$backend" 2>&1 | tail -20 >&2; exit 1; }; printf '  ok: %-64s %s\n' "$1" "$2"; }
 call() {  # method path token body -> sets STATUS and BODY
+  if [[ "$2" == /api/auth/register ]]; then set -- "$1" "$2" "$3" "$(auth_email_fixture_proof "$backend" "$4")"; fi
   local args=(-s -o "$work/body" -D "$work/headers" -w '%{http_code}' -X "$1" "$api$2" -H 'Accept: application/json')
   [[ -z "$3" ]] || args+=(-H "Authorization: Bearer $3")
   [[ -z "${4:-}" ]] || args+=(-H 'Content-Type: application/json' --data-binary "$4")
@@ -883,6 +891,7 @@ umask 077
   printf 'SPRING_FLYWAY_URL=%s\nSPRING_FLYWAY_USER=%s\nSPRING_FLYWAY_PASSWORD=%s\n' "$(env_get SPRING_FLYWAY_URL)" "$(env_get SPRING_FLYWAY_USER)" "$(env_get SPRING_FLYWAY_PASSWORD)"
   printf 'JWT_SECRET=%s\nCORS_ALLOWED_ORIGINS=https://codemastery.example.test\nSTORAGE_ACCESS_KEY=unused-in-this-test\nSTORAGE_SECRET_KEY=unused-in-this-test\nSPRING_PROFILES_ACTIVE=prod\nAPP_QUIZ_AUTO_SUBMIT_ENABLED=false\nAPP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000\nAPP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2\nAPP_DEADLINE_REMINDER_ENABLED=false\nAPP_DEADLINE_REMINDER_DELAY_MS=1000\nAPP_DEADLINE_REMINDER_LEAD_MINUTES=90\nAPP_DEADLINE_REMINDER_BATCH_SIZE=2\n' "$(openssl rand -hex 32)"
 } > "$work/upgrade.env"
+auth_email_fixture_config "$work/upgrade.env" "$AUTH_EMAIL_FIXTURE_ENV"
 { cat "$work/upgrade.env"; printf 'SPRING_FLYWAY_TARGET=8\n'; } > "$work/upgrade-v008.env"
 # This build's entities require the current schema, so validation stops it once Flyway has
 # committed V001-V008; only the migrated schema is used.
@@ -937,7 +946,8 @@ expect_provision_refuses() {  # invalid history cannot defer absent notification
 expect_backend_refuses() {  # label: the real backend must stop before 'Started', leaving history unchanged
   local label="$1" before after logs started=no
   before="$(psql_admin <<<"SELECT coalesce(string_agg(version || ':' || success, ',' ORDER BY installed_rank), 'none') FROM public.flyway_schema_history;" 2>/dev/null || echo no-history)"
-  docker run -d --name "$backend" --network "$PGTEST_NETWORK" --env-file "$work/upgrade.env" "$BACKEND_IMAGE" >/dev/null
+  docker run -d --name "$backend" --network "$PGTEST_NETWORK" --env-file "$work/upgrade.env" --entrypoint sh "$BACKEND_IMAGE" -ec "$AUTH_EMAIL_TEST_JAVA" >/dev/null
+  auth_email_fixture_trust "$backend"
   for _ in $(seq 1 180); do
     [[ "$(docker inspect -f '{{.State.Running}}' "$backend")" == true ]] || break
     logs="$(docker logs "$backend" 2>&1)"; [[ "$logs" != *'Started CodeMasteryApplication'* ]] || { started=yes; break; }
@@ -976,7 +986,8 @@ check "exact V008 predecessor with r3 grants restored" "$(history)/$(has_column)
 echo "== deploy path: pre-migration provisioning, real Flyway through current, exact hardening"
 provision_db_roles >/dev/null
 check "pre-migration verification on the V008 predecessor" "$(verify_runtime_privileges present >/dev/null && echo exact)" exact
-docker run -d --name "$backend" --network "$PGTEST_NETWORK" -p "127.0.0.1:${port}:8080" --env-file "$work/upgrade.env" "$BACKEND_IMAGE" >/dev/null
+docker run -d --name "$backend" --network "$PGTEST_NETWORK" -p "127.0.0.1:${port}:8080" --env-file "$work/upgrade.env" --entrypoint sh "$BACKEND_IMAGE" -ec "$AUTH_EMAIL_TEST_JAVA" >/dev/null
+  auth_email_fixture_trust "$backend"
 started=no
 for _ in $(seq 1 180); do
   logs="$(docker logs "$backend" 2>&1)" && [[ "$logs" == *'Started CodeMasteryApplication'* ]] && { started=yes; break; }

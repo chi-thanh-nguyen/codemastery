@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Accordion, AccordionDetails, AccordionSummary, Box, Button, Typography } from '@mui/material';
-import { PageHeader } from '../../../shared/components/PageHeader';
+import { PageHeader, PageSearchMetadata, useCrumbLink } from '../../../shared/components/PageHeader';
 import { LoadingView, ErrorView } from '../../../shared/components/StatusViews';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { PathSpine } from '../../../shared/components/PathSpine';
+import { CourseMark } from '../../../shared/components/CourseMark';
 import { FactList, Tile } from '../../../shared/components/Tile';
 import { Page } from '../../../layouts/DashboardLayout';
 import { getPublishedCourseById } from '../api/catalogueApi';
 import { ApiError } from '../../../shared/types/apiTypes';
 import type { CourseDetail, SyllabusChapter } from '../types/catalogueTypes';
 import { instructorLabel } from '../components/CourseCard';
+import { ROUTE_PATHS } from '../../../routes/routePaths';
 import { radius, roles } from '../../../app/theme/theme';
 
 export interface CourseDetailPageProps {
@@ -27,6 +29,7 @@ const back = { label: 'Catalogue', href: '/courses', contextual: true };
 
 /** S4 Course detail: published description, Instructor, prerequisites and syllabus headings (FE07). */
 export function CourseDetailPage({ courseId, onBack, membershipActions }: CourseDetailPageProps) {
+    const catalogueLink = useCrumbLink({ label: 'Catalogue', href: '/courses', onClick: onBack })!;
     const [course, setCourse] = useState<CourseDetail | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<ApiError | string | null>(null);
@@ -43,20 +46,22 @@ export function CourseDetailPage({ courseId, onBack, membershipActions }: Course
         return () => { current = false; controller.abort(); };
     }, [courseId, revision]);
 
-    if (loading) return <Page><PageHeader title="Course details" back={back} /><LoadingView message="Loading course syllabus..." variant="block" /></Page>;
+    if (loading) return <Page><PageSearchMetadata title="Course details | CodeMastery" indexable /><PageHeader title="Course details" back={back} /><LoadingView message="Loading course syllabus..." variant="block" /></Page>;
     if (error || !course) {
         const missing = error instanceof ApiError && error.status === 404;
-        return <Page><PageHeader title={missing ? 'Course not available' : 'Course details'} back={back} />
+        return <Page><PageSearchMetadata title={missing ? 'Course not available | CodeMastery' : 'Course details | CodeMastery'} /><PageHeader title={missing ? 'Course not available' : 'Course details'} back={back} />
             <ErrorView title={missing ? 'Course not available' : "Couldn't load this course"}
                 message={missing ? "This course doesn't exist or isn't published." : error instanceof ApiError ? error.message : error ?? 'Failed to load course details.'}
-                onRetry={() => retry((value) => value + 1)} action={<Button variant="outlined" size="small" onClick={onBack}>Back to catalogue</Button>} />
+                onRetry={() => retry((value) => value + 1)} action={<Button component="a" href={catalogueLink.href} variant="outlined" size="small" onClick={catalogueLink.onClick}>Back to catalogue</Button>} />
         </Page>;
     }
     const lessonCount = course.syllabus.reduce((total, chapter) => total + chapter.lessons.length, 0);
     // Keep the PageHeader at the same tree position in every state so route focus stays on the h1.
     return <Page>
+            <PageSearchMetadata title={`${course.title} | CodeMastery`} description={course.description}
+                path={ROUTE_PATHS.COURSE_DETAIL.replace(':courseId', encodeURIComponent(course.id))} indexable />
             <PageHeader title={course.title} back={back}
-                meta={<Typography sx={{ color: 'text.secondary' }}>Instructor · {instructorLabel(course.instructorDisplayName)}</Typography>}
+                meta={<><CourseMark title={course.title} description={course.description} size={32} /><Typography sx={{ color: 'text.secondary' }}>Instructor · {instructorLabel(course.instructorDisplayName)}</Typography></>}
                 actions={membershipActions} />
             <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 2fr) minmax(260px, 1fr)' }, alignItems: 'start', overflowWrap: 'anywhere' }}>
                 <Box sx={{ minWidth: 0, display: 'grid', gap: 3 }}>

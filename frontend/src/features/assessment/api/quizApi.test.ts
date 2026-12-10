@@ -10,7 +10,7 @@ const payload={answers:[{questionId:x,selectedOptions:[false,false]}]};
 const page=(content:unknown[])=>({content,page:0,size:20,totalElements:content.length,totalPages:content.length?1:0});
 const json=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json'}});
 let fetcher:ReturnType<typeof vi.fn>,unbind:()=>void;
-beforeEach(()=>{vi.stubEnv('VITE_API_BASE_URL','https://api.test');fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);unbind=bindAuthSession({capture:()=>({generation:1,accessToken:'synthetic',expiresAt:Date.now()+60000}),isCurrent:()=>true,invalidate:vi.fn()});});
+beforeEach(()=>{vi.stubEnv('VITE_API_BASE_URL','https://api.test');fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);unbind=bindAuthSession({capture:()=>({generation:1,accessToken:'synthetic',expiresAt:performance.now()+60000}),isCurrent:()=>true,invalidate:vi.fn()});});
 afterEach(()=>{unbind();vi.unstubAllEnvs();vi.unstubAllGlobals();});
 it.each([200,201])('start returns actual status %s and preserves server deadline',async status=>{fetcher.mockResolvedValue(json(attempt,status));expect(await startQuizAttempt(c,q)).toEqual({...attempt,startStatus:status});expect(fetcher).toHaveBeenCalledOnce();expect(fetcher.mock.calls[0][1].body).toBeUndefined();expect(fetcher.mock.calls[0][1].credentials).toBe('omit');});
 it.each([202,204])('unexpected start success %s is not accepted or replayed',async status=>{fetcher.mockResolvedValue(status===204?new Response(null,{status}):json(attempt,status));await expect(startQuizAttempt(c,q)).rejects.toMatchObject({kind:'protocol'});expect(fetcher).toHaveBeenCalledOnce();});

@@ -1515,8 +1515,15 @@ Original record: [ADR013 §10 clauses](https://github.com/chi-thanh-nguyen/codem
 `AdaptiveProfileScenarioTest` (existing) holds the rule-level P, G and M cases; the
 existing `AdaptiveLearningFlowIntegrationTest` holds the integrated P1–P3, G10/G14/G24
 and M cases on real PostgreSQL; `ScenarioLoader`, `CourseFixtures` and
-`SkillGraphFixtures` (existing) build the `final-v1` graph for tests. No new file,
-dependency or result is claimed; all cases are specified, NOT_RUN.
+`SkillGraphFixtures` (existing) build the `final-v1` graph for tests. The Leader's
+5 December 2026 [PR #351](https://github.com/chi-thanh-nguyen/codemastery/pull/351)
+focused QA05 review/remediation instruction explicitly authorizes this
+bounded placement: retain P2-R, G′10/G′14/G′24, simulated learning gain and their
+seed-lifecycle regressions in `AdaptiveLearningFlowIntegrationTest`, alongside
+P1–P3, G10/G14/G24 and M01–M11. This reconciles QA05's historical five-file scope
+for these cases only; mandatory real-PostgreSQL execution and substantive CT36
+oracles/measures are unchanged. No new file, dependency, acceptance or execution
+result is claimed by this placement decision.
 
 <a id="adr013-ct20f--final-coverage-allocation-u33u34"></a>
 
@@ -3163,6 +3170,12 @@ no-content approval. These operations return their JSON representation after com
 The following are **specified deterministic oracles, NOT_RUN against implementation**.
 They are downstream requirements, not execution evidence or new CT14 placement approval.
 
+**CT37.embed r2 amendment — 6 December 2026.** The Leader's PR #344 delegation
+supersedes only B2-O10's explicit activation/no-pre-play-request clause under the
+[owning embed decision](frontend.md#native-lazy-player--ct37-embed-2026-12-06-r2).
+Other B2 oracles and retained URL, accessibility, viewport, fallback and Markdown
+security checks remain effective.
+
 | Oracle | Input / required outcome |
 | --- | --- |
 | B2-O01 | Published Lessons A/B/C and hidden D; A completed, B mastery-skipped+completed → C=2,total=3,66%,next=C; D never counted. Zero published → 0/0,0%,false,null. All three → 100%,true,null. |
@@ -3174,7 +3187,7 @@ They are downstream requirements, not execution evidence or new CT14 placement a
 | B2-O07 | Owner creates hidden Course/Chapter/Lesson/text/video; published non-owner 403, hidden non-owner 404, Administrator 403, locked 401. Foreign child 404 without foreign IDs. Learner sees only published Lesson/material, never file payload. |
 | B2-O08 | Full reorder swaps occupied positions atomically; duplicate/missing UUID 400, foreign child 404; append overflow 409; failure restores original order. Identity/parents and CT40 projection shape remain unchanged. |
 | B2-O09 | Publishing unmapped Lesson shares B1 guard, can invalidate effective readiness and cannot change stored settings/history/mastery. Settings NOWAIT versus authoring respects B1 409/no-partial-write semantics. |
-| B2-O10 | Accepted canonical nocookie URL; reject subdomain suffix/userinfo/ports/%/backslashes/query/fragment/script/raw iframe. No third-party request before activation; accessible control, minimum viewport, provider-error fallback; Markdown raw HTML stays literal. |
+| B2-O10 | Accepted canonical nocookie URL; reject subdomain suffix/userinfo/ports/%/backslashes/query/fragment/script/raw iframe. Under CT37.embed r2, a native lazy iframe may make necessary pre-play provider requests, without autoplay or protected application data. Accessible native controls, minimum viewport and provider-error/watch-link fallback remain; Markdown raw HTML stays literal. |
 | B2-O11 | Global resume filters/ranks only recorded valid ACTIVE visits under §7.2; time/pointer rollback is atomic. CT02 oracles B2-O12–O16 below remain separate from existing Auth tests. |
 
 Tests belong in already approved inventories only: Course service/progress unit

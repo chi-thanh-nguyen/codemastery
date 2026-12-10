@@ -55,6 +55,7 @@ else if (args[0] === 'volume' && args[1] === 'inspect') console.log(JSON.stringi
 else if ((args[0] === 'network' || args[0] === 'volume') && args[1] === 'rm') { live(id).present = false; save(); console.log(id); }
 else if (args[0] === 'ps') list('container');
 else if (args[0] === 'rm') { live(id).present = false; save(); console.log(id); }
+else if (args[0] === 'port') console.log('127.0.0.1:8025');
 else if (args[0] === 'exec') { /* pg_isready and psql succeed */ }
 else if (args[0] === 'build') {
     // Plain progress goes to stderr, as with BuildKit. 'build-fails' imitates the wrapper's download failing after a long log.
@@ -74,7 +75,7 @@ else if (args[0] === 'build') {
 }
 else if (args[0] === 'run') {
     if (process.env.JWT_SECRET) fs.writeFileSync(path.join(dir, 'secret'), process.env.JWT_SECRET);
-    const generated = Object.fromEntries(['POSTGRES_PASSWORD', 'JWT_SECRET', 'MINIO_ROOT_USER', 'MINIO_ROOT_PASSWORD', 'STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY']
+    const generated = Object.fromEntries(['POSTGRES_PASSWORD', 'JWT_SECRET', 'MINIO_ROOT_USER', 'MINIO_ROOT_PASSWORD', 'STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY', 'REGISTRATION_OTP_SECRET', 'SMTP_PASSWORD']
         .filter(key => process.env[key]).map(key => [key, process.env[key]]));
     const secretFile = path.join(dir, 'generated-secrets');
     fs.writeFileSync(secretFile, JSON.stringify({ ...(fs.existsSync(secretFile) ? JSON.parse(fs.readFileSync(secretFile, 'utf8')) : {}), ...generated }));
@@ -86,7 +87,7 @@ else if (args[0] === 'run') {
     if (postgres) db['${ANON}'] = { kind: 'volume', labels: { 'com.docker.volume.anonymous': '' }, present: true };
     save(); console.log('ctr-' + name);
 } else if (args[0] === 'inspect' && args.includes('{{json .Mounts}}')) {
-    if (mode === 'mounts-fail') fail('Error response from daemon: i/o timeout');
+    if (mode === 'mounts-fail' && id.endsWith('-postgres')) fail('Error response from daemon: i/o timeout');
     console.log(JSON.stringify(live(id).mounts));
 }
 else if (args[0] === 'inspect' && args.includes('{{json .State}}')) {
@@ -144,6 +145,7 @@ before(() => {
     process.env.PATH = `${stub}:${saved.PATH}`; process.env.STUB_DIR = stub;
 });
 beforeEach(() => {
+    process.env.E2E_EMAIL_HTTPS = 'false'; // This lifecycle stub serves HTTP; real email E2E owns HTTPS.
     // Inherited operator values cannot hide an omitted synthetic fixture input.
     for (const key of ['APP_QUIZ_AUTO_SUBMIT_ENABLED', 'APP_QUIZ_AUTO_SUBMIT_DELAY_MS', 'APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE',
         'APP_DEADLINE_REMINDER_ENABLED', 'APP_DEADLINE_REMINDER_DELAY_MS', 'APP_DEADLINE_REMINDER_LEAD_MINUTES', 'APP_DEADLINE_REMINDER_BATCH_SIZE']) delete process.env[key];
@@ -293,7 +295,7 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         const host = hostIdentity(), inventory = join(stub, 'run.json');
         writeInventory(inventory, {
             schema: 'codemastery-e2e-inventory/1', contract: 'CT34-FIXTURES-2026-11-10-r2', runId: 'cm-e2e-ls', state: 'active',
-            ownerUid: process.getuid(), lockKey: 'stub', fence: 1, revision: 1, host: { hostname: host.hostname, boot: host.boot, pidNamespace: host.pidNamespace, system: host.system },
+            ownerUid: process.getuid(), lockKey: '1-2', fence: 1, revision: 1, host: { hostname: host.hostname, boot: host.boot, pidNamespace: host.pidNamespace, system: host.system },
             // The coordinator is this runner's parent, exactly as when lifecycle.py starts Playwright, and it
             // has already recorded this process as the runner (intent before the spawn, identity after it).
             processes: {
@@ -304,7 +306,7 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         });
         Object.assign(process.env, {
             CODEMASTERY_E2E_INVENTORY: inventory, CODEMASTERY_E2E_RUN_ID: 'cm-e2e-ls', CODEMASTERY_E2E_SOCKETS: stub,
-            CODEMASTERY_E2E_LOCK_KEY: 'stub', CODEMASTERY_E2E_SUPERVISOR: String(process.ppid), CODEMASTERY_E2E_FENCE: '1', E2E_VITE_BIN: join(stub, 'vite.cjs'), E2E_VITE_MODULE: join(stub, 'vite-preview.mjs'),
+            CODEMASTERY_E2E_LOCK_KEY: '1-2', CODEMASTERY_E2E_SUPERVISOR: String(process.ppid), CODEMASTERY_E2E_FENCE: '1', E2E_VITE_BIN: join(stub, 'vite.cjs'), E2E_VITE_MODULE: join(stub, 'vite-preview.mjs'),
         });
         delete process.env.CODEMASTERY_E2E_REGISTRY;
         return inventory;
@@ -336,7 +338,7 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         assert.ok(secret.length === 64 && !error.message.includes(secret), 'the JWT secret is redacted');
         assert.match(error.message, /jwt secret in a log line: \[redacted\]/);
         const generated = JSON.parse(readFileSync(join(stub, 'generated-secrets'), 'utf8'));
-        assert.equal(Object.keys(generated).length, 6, 'all generated credential kinds reached the adversarial log');
+        assert.equal(Object.keys(generated).length, 8, 'all generated credential kinds reached the adversarial log');
         for (const [key, value] of Object.entries(generated)) {
             assert.ok(!error.message.includes(value) && !String(error.cause).includes(value), `${key} is redacted from diagnostics and cause`);
             assert.ok(!JSON.stringify(record).includes(value), `${key} is absent from inventory`);
@@ -354,7 +356,7 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         assert.equal(record.state, 'cleaning', 'resources are gone but the run is not complete while its runner lives');
         assert.equal(record.processes.runner.state, 'reconciling-self');
         assert.deepEqual(record.intents.map((intent) => `${intent.kind}:${intent.state}`),
-            ['network:removed', 'container:removed', 'volume:removed', 'container:removed', 'container:removed', 'container:removed']);
+            ['network:removed', 'container:removed', 'container:removed', 'volume:removed', 'container:removed', 'container:removed', 'container:removed']);
         assert.equal(record.processes.preview.state, 'exited');
         assert.equal(record.processes.builder.state, 'exited');
         assert.ok(record.processes.preview.birth, 'the preview was recorded with its OS birth identity');
@@ -426,7 +428,7 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
     test('container volume associations are intents written before creation and resolved from the container\'s mounts', async () => {
         const { record } = await setupFailure('exited');
         const containers = record.intents.filter((intent) => intent.kind === 'container');
-        assert.deepEqual(containers.map((intent) => intent.volumes), ['recorded', 'recorded', 'recorded', 'recorded']);
+        assert.deepEqual(containers.map((intent) => intent.volumes), ['recorded', 'recorded', 'recorded', 'recorded', 'recorded']);
         assert.equal(record.processes.builder.state, 'exited');
         assert.ok(record.processes.preview.pid > 0 && record.processes.preview.control.endsWith('cm-e2e-ls.sock'));
     });
@@ -515,4 +517,28 @@ test('phase timings preserve return values and failures without logging private 
     assert.match(lines[0], /^\[e2e-timing\] backend-build: \d+ms$/);
     assert.match(lines[1], /^\[e2e-timing\] postgres-build: \d+ms$/);
     assert.ok(!lines.join('').includes('PRIVATE'));
+});
+
+// Admission must precede any side-effecting registration request.
+test('registration proof refuses missing or external mailboxes before contacting the target', async () => {
+    const { registrationProof } = await import('./mailbox.ts');
+    const fetchBefore = globalThis.fetch, envBefore = process.env.E2E_MAILBOX_URL;
+    let calls = 0; globalThis.fetch = async () => { calls++; throw new Error('Target contacted'); };
+    delete process.env.E2E_MAILBOX_URL;
+    try {
+        for (const mailboxUrl of [undefined, '', 'https://external.invalid', 'http://external.invalid:8025'])
+            await assert.rejects(() => registrationProof('https://external.invalid', 'synthetic@example.test', mailboxUrl));
+        assert.equal(calls, 0);
+    } finally { globalThis.fetch = fetchBefore; if (envBefore === undefined) delete process.env.E2E_MAILBOX_URL; else process.env.E2E_MAILBOX_URL = envBefore; }
+});
+test('registration proof ignores retained mail older than its pre-dispatch snapshot', async () => {
+    const { registrationProof } = await import('./mailbox.ts');
+    const fetchBefore = globalThis.fetch; let sent = false;
+    globalThis.fetch = async url => {
+        if (new URL(url).pathname === '/api/auth/registration-email-requests') { sent = true; return new Response(JSON.stringify({ challenge: 'A'.repeat(43) }), { status: 202 }); }
+        return new Response(JSON.stringify([{ id: 1, subject: 'Verify your CodeMastery email', text: 'code is: 111111' },
+            ...(sent ? [{ id: 2, subject: 'Verify your CodeMastery email', text: 'code is: 222222' }] : [])]), { status: 200 });
+    };
+    try { assert.deepEqual(await registrationProof('http://127.0.0.1:8080', 'synthetic@example.test', 'http://127.0.0.1:8025'), { challenge: 'A'.repeat(43), code: '222222' }); }
+    finally { globalThis.fetch = fetchBefore; }
 });

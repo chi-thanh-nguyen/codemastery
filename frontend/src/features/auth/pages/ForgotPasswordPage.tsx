@@ -46,6 +46,40 @@ export function pendingSubmitProps(pending: boolean) {
         onClick: (event: { preventDefault(): void }) => event.preventDefault(),
     } : {};
 }
+/** One focus claim per submission; an intervening focus/pointer/window change relinquishes it permanently. */
+export function useSubmissionFocus() {
+    const claim = useRef<(() => boolean) | null>(null);
+    const finish = useCallback(() => {
+        const current = claim.current; claim.current = null;
+        return current?.() ?? false;
+    }, []);
+    useEffect(() => () => { finish(); }, [finish]);
+    const start = useCallback(() => {
+        finish();
+        const origin = document.activeElement;
+        let owned = true, originBlurred = false;
+        const relinquish = (event: Event) => { if (event.target !== origin) owned = false; };
+        const relinquishBlur = (event: FocusEvent) => {
+            if (event.target !== origin) return;
+            originBlurred = true;
+            // Chromium blurs a still-connected input during React removal. Check after the commit.
+            queueMicrotask(() => { if (origin?.isConnected) owned = false; originBlurred = false; });
+        };
+        const blur = () => { owned = false; };
+        document.addEventListener('focusin', relinquish);
+        document.addEventListener('focusout', relinquishBlur, true);
+        document.addEventListener('pointerdown', relinquish, true);
+        window.addEventListener('blur', blur);
+        claim.current = () => {
+            document.removeEventListener('focusin', relinquish);
+            document.removeEventListener('focusout', relinquishBlur, true);
+            document.removeEventListener('pointerdown', relinquish, true);
+            window.removeEventListener('blur', blur);
+            return owned && (!originBlurred || !origin?.isConnected) && (document.activeElement === origin || document.activeElement === document.body);
+        };
+    }, [finish]);
+    return { start, finish };
+}
 /** A press: focus moves only as the default action of one of these, so every pointer-caused blur happens during one. */
 const pressEvents = ['pointerdown', 'mousedown', 'touchstart'] as const;
 /** The end of a press (or its abandonment); the click that a release completes is dispatched in the same task. */
@@ -112,7 +146,7 @@ export function PendingStatus({ message }: { message?: string }) {
 }
 const invalidEmail = 'Enter a valid ASCII email address.';
 /** The CT01 canonical-email check the API client applies; nothing invalid is sent. */
-const emailProblem = (value: string) => { try { canonicalEmail(value); return null; } catch { return invalidEmail; } };
+const emailProblem = (value: string) => { try { canonicalEmail(value); return null; } catch (error) { return error instanceof ApiError ? error.fields.email ?? invalidEmail : invalidEmail; } };
 /**
  * Text link of the recovery flow (DESIGN.md › Accessibility › Targets): the visible shape stays inline and
  * unchanged; an invisible 44 px tall extension centred on it makes the hit area at least 44 × 44 px
@@ -142,12 +176,14 @@ export function ForgotPasswordPage({ onSubmit, state, signInLink, notice, acknow
     /** Set when a later submit fails the local check: the F14 alert then describes an earlier attempt and is hidden. */
     const [failureSuperseded, setFailureSuperseded] = useState(false);
     const input = useRef<HTMLInputElement>(null), alert = useRef<HTMLDivElement>(null), sent = useRef<HTMLDivElement>(null), submit = useRef<HTMLButtonElement>(null);
-    const pending = state === 'submitting', afterBlur = useBlurRevalidation();
-    useEffect(() => { if (emailError) { setError(emailError); input.current?.focus(); } }, [emailError]);
+    const pending = state === 'submitting', afterBlur = useBlurRevalidation(), { start, finish } = useSubmissionFocus();
+    useEffect(() => { if (emailError) { setError(emailError); if (finish()) input.current?.focus(); } }, [emailError, finish]);
     useEffect(() => {
-        if (state === 'error') alert.current?.focus();
-        if (state === 'sent') sent.current?.focus();
-    }, [state]);
+        if (state !== 'submitting' && finish()) {
+            if (state === 'error') alert.current?.focus();
+            if (state === 'sent') sent.current?.focus();
+        }
+    }, [state, finish]);
     return <AuthLayout title="Forgot password" subtitle="Enter the email address you use for CodeMastery. We'll send a link that lets you set a new password." notice={notice}>
         {state === 'sent' ? <Box sx={{ display: 'grid', gap: 3 }}>
             <Alert ref={sent} tabIndex={-1} severity="success" role="status">{acknowledgement ?? passwordResetRequestedMessage}</Alert>
@@ -161,6 +197,7 @@ export function ForgotPasswordPage({ onSubmit, state, signInLink, notice, acknow
             if (problem) { input.current?.focus(); return; }
             // "Try again" leaves with its alert: keep keyboard focus on the (busy) submit button instead.
             if (document.activeElement !== input.current) submit.current?.focus();
+            start();
             onSubmit(email);
         }} sx={{ display: 'grid', gap: 2.5 }}>
             {state === 'error' && !failureSuperseded && <RecoveryFailureAlert failure={failure} alertRef={alert} />}

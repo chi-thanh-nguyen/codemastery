@@ -41,7 +41,7 @@ beforeEach(() => {
     vi.stubGlobal('matchMedia', (media: string) => ({ matches: false, media, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }));
     auth = { user: { id: id(10), displayName: 'Instructor', role: 'Instructor' }, generation: 1, isAuthenticated: true, restoring: false,
         isCurrent: g => auth.isAuthenticated && auth.generation === g, login: vi.fn(), register: vi.fn(), logout: vi.fn(), rememberProfile: vi.fn(), startPath: '/teach', consumeReturn: () => '/teach' };
-    unbind = bindAuthSession({ capture: () => auth.isAuthenticated ? { generation: auth.generation, accessToken: 'synthetic', expiresAt: Date.now() + 60000 } : null, isCurrent: g => auth.isCurrent(g), invalidate: vi.fn() });
+    unbind = bindAuthSession({ capture: () => auth.isAuthenticated ? { generation: auth.generation, accessToken: 'synthetic', expiresAt: performance.now() + 60000 } : null, isCurrent: g => auth.isCurrent(g), invalidate: vi.fn() });
     fetcher = vi.fn(async (value: string) => {
         const url = new URL(value), path = url.pathname, p = Number(url.searchParams.get('page') ?? 0), size = Number(url.searchParams.get('size') ?? 20);
         const custom = overrides(url); if (custom) return custom;
@@ -141,10 +141,11 @@ it.each(['Learner', 'Administrator'] as const)('guards every FE19 route before p
 it('course Learners section retains the course while primary Learners intentionally opens the global selector', async () => {
     await render(`/teach/courses/${c}`);
     const sections = document.querySelector('[aria-label="Course editor sections"]')!;
-    await click('Learners', sections);
+    const learners = sections.querySelector<HTMLAnchorElement>('a[href="/teach/courses/'+c+'/learners"]')!;
+    await act(async () => learners.click()); await settle();
     expect(location.pathname).toBe(`/teach/courses/${c}/learners`);
     expect(document.querySelector('main h1')?.textContent).toBe(owned.title);
-    expect(button('Learners', sections).getAttribute('aria-pressed')).toBe('true');
+    expect(learners.getAttribute('aria-current')).toBe('page');
     expect(text()).not.toContain('Choose one of your courses');
     expect(paths().filter(p => p.includes('/learners'))).toEqual([`/api/instructor/courses/${c}/learners`]);
     const global = document.querySelector<HTMLAnchorElement>('header a[href="/teach/learners"]')!;

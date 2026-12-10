@@ -43,7 +43,7 @@ beforeEach(()=>{
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();document.body.innerHTML='';vi.restoreAllMocks();vi.resetAllMocks();vi.unstubAllGlobals();});
 function Destination(){return <output data-testid="destination">{useLocation().pathname}</output>;}
 async function mount(element=<LiveLessonPage courseId={c} lessonId={a} readers={readers}/>){await act(async()=>root.render(<StrictMode><ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter>{element}<Destination/></MemoryRouter></AuthContext.Provider></ThemeProvider></StrictMode>));}
-const button=(name:string)=>[...document.querySelectorAll<HTMLButtonElement>('button, a')].find(x=>x.textContent===name)!;
+const button=(name:string)=>[...document.querySelectorAll<HTMLButtonElement>('button, a')].find(x=>(x.getAttribute('aria-label') ?? x.textContent)===name)!;
 async function click(name:string){await act(async()=>button(name).dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})));}
 function Hook(){hook=useCourseLearning(c,readers);return <span>{hook.progress?.completedLessons}</span>;}
 it('renders real Markdown/text in order, skill states and advisory prerequisites; visits only committed content once in StrictMode',async()=>{
@@ -66,7 +66,7 @@ it('missing syllabus identity does not invent Lesson position or visit',async()=
 it.each(['Start course','Continue course','Resume'])('F4 exact primary %s derives from server facts',async label=>{if(label==='Continue course'){vi.mocked(api.getCourseProgress).mockResolvedValue(done);vi.mocked(api.getCourseResume).mockResolvedValue({courseId:c,resumeLessonId:null,nextLessonId:b});}if(label==='Resume')vi.mocked(api.getCourseResume).mockResolvedValue({courseId:c,resumeLessonId:a,nextLessonId:a});await mount(<LiveCourseLearningPage courseId={c} readers={readers}/>);expect(button(label)).toBeTruthy();});
 it('completed course offers no primary destination even when the stored resume remains',async()=>{vi.mocked(api.getCourseProgress).mockResolvedValue({...done,completedLessons:2,progressPercentage:100,isComplete:true,nextLessonId:null,lessons:done.lessons.map(l=>({...l,completed:true}))});vi.mocked(api.getCourseResume).mockResolvedValue({courseId:c,resumeLessonId:a,nextLessonId:null});await mount(<LiveCourseLearningPage courseId={c} readers={readers}/>);expect(host.textContent).toContain("You've completed every lesson");expect(button('Resume')).toBeUndefined();expect(button('Start course')).toBeUndefined();});
 it.each(['https://www.youtube.com/watch?v=id','https://www.youtube-nocookie.com/embed/id?autoplay=1','https://www.youtube-nocookie.com/embed/id#x','https://www.youtube-nocookie.com:443/embed/id','https://www.youtube-nocookie.com/embed/%61','https://www.youtube-nocookie.com/embed/id\n'])('rejects noncanonical video URL %s',url=>expect(videoTarget(url)).toBeNull());
-it('video makes no iframe before deliberate keyboard-capable activation and uses exact attributes',async()=>{vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue({width:640,height:360} as DOMRect);await mount(<ExternalVideo title="Lecture" url="https://www.youtube-nocookie.com/embed/id"/>);expect(host.querySelector('iframe')).toBeNull();await click('Load external video (YouTube)');const frame=host.querySelector('iframe')!;expect(frame.src).toBe('https://www.youtube-nocookie.com/embed/id');expect(frame.getAttribute('allow')).toBe('encrypted-media; fullscreen');expect(frame.getAttribute('referrerpolicy')).toBe('strict-origin-when-cross-origin');expect(frame.title).toBe('Lecture');expect(api.completeCourseLesson).not.toHaveBeenCalled();});
+it('video exposes a native lazy player without a load step and preserves exact safe attributes',async()=>{vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue({width:640,height:360} as DOMRect);await mount(<ExternalVideo title="Lecture" url="https://www.youtube-nocookie.com/embed/id"/>);expect(button('Load external video (YouTube)')).toBeUndefined();const frame=host.querySelector('iframe')!;expect(frame.getAttribute('loading')).toBe('lazy');expect(frame.src).not.toContain('autoplay');expect(frame.src).toBe('https://www.youtube-nocookie.com/embed/id');expect(frame.getAttribute('allow')).toBe('encrypted-media; fullscreen');expect(frame.getAttribute('referrerpolicy')).toBe('strict-origin-when-cross-origin');expect(frame.title).toBe('Lecture');expect(api.completeCourseLesson).not.toHaveBeenCalled();});
 it('small video keeps safe watch fallback without an undersized iframe',async()=>{vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue({width:300,height:169} as DOMRect);await mount(<ExternalVideo title="Lecture" url="https://www.youtube-nocookie.com/embed/id"/>);expect(host.querySelector('iframe')).toBeNull();expect(button('Load external video (YouTube)')).toBeUndefined();expect(host.querySelector('a')?.href).toBe('https://www.youtube.com/watch?v=id');});
 
 it('refresh revokes mutation eligibility synchronously before React commits',async()=>{await mount(<Hook/>);const old=hook;await act(async()=>{old.refresh();await old.markComplete(a);});expect(api.completeCourseLesson).not.toHaveBeenCalled();});
@@ -243,10 +243,11 @@ it.each(['course','lesson'])('FE09 %s uses the server target, title, reason, neu
     vi.mocked(readers.readProjection).mockResolvedValue(advice());enablePractice();
     await mount(page==='course'?<LiveCourseLearningPage courseId={c} readers={readers}/>:<LiveLessonPage courseId={c} lessonId={a} readers={readers}/>);
     expect(api.b8ReadPracticeRecommendation).toHaveBeenLastCalledWith(c,page==='course'?b:a,expect.objectContaining({isCurrent:expect.any(Function)}));
+    expect(host.textContent).toContain('Second');expect(host.textContent).toContain(advice().recommendation!.reason);
+    await click('Next entry');
     const link=host.querySelector<HTMLAnchorElement>('a[href$="/quizzes/'+c+'"]');expect(link?.textContent).toContain('Start practice');
     expect(host.textContent).toContain('Server-selected Quiz');expect(host.textContent).toContain(practiceRec.reason);expect(host.querySelector('[data-tone="neutral"]')?.textContent).toBe('Medium');
-    expect(host.textContent).toContain('Mastery states reflect the latest submitted quiz evidence for each skill.');expect(host.textContent).toContain('Second');
-    expect(host.textContent).toContain(advice().recommendation!.reason);expect(host.querySelector('reason')).toBeNull();expect(api.completeCourseLesson).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Mastery states reflect the latest submitted quiz evidence for each skill.');expect(host.querySelector('reason')).toBeNull();expect(api.completeCourseLesson).not.toHaveBeenCalled();
     await act(async()=>link!.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})));expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/quizzes/${c}`);
 });
 it('FE09 practice fallback uses progress.nextLessonId rather than independent resume.nextLessonId',async()=>{
@@ -277,7 +278,7 @@ it.each(['course','lesson'])('FE09 %s guidance read failure is non-blocking and 
 it('FE09 practice error differs from null and retries only the advisory GET',async()=>{
     vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockRejectedValue(new ApiError('http','unavailable',404));await mount();
     expect(host.textContent).toContain("Couldn't load recommended practice.");const projections=vi.mocked(readers.readProjection).mock.calls.length;
-    enablePractice();await click('Retry practice');expect(host.textContent).toContain('Server-selected Quiz');expect(readers.readProjection).toHaveBeenCalledTimes(projections);
+    enablePractice();await click('Retry practice');await click('Next entry');expect(host.textContent).toContain('Server-selected Quiz');expect(readers.readProjection).toHaveBeenCalledTimes(projections);
     expect(api.completeCourseLesson).not.toHaveBeenCalled();
 });
 it('FE09 successful null omits practice but preserves guidance mastery explanation',async()=>{
@@ -297,7 +298,7 @@ it.each(['mode','unknown-skill','wrong-lesson-skill','state','name'])('FE09 mism
     await click('Retry practice');expect(host.querySelector('article')).toBe(content);expect(host.textContent).toContain('Actual text');expect(api.recordCourseVisit).toHaveBeenCalledOnce();
     expect(host.textContent).toContain('Loading adaptive guidance');expect(host.textContent).not.toContain(r.quizTitle);
     await act(async()=>pending.resolve(progress));
-    expect(host.textContent).not.toContain('Retry practice');expect(host.textContent).toContain(bad==='mode'?'Adaptive guidance is off for this course.':r.quizTitle);
+    expect(host.textContent).not.toContain('Retry practice');if(bad!=='mode')await click('Next entry');expect(host.textContent).toContain(bad==='mode'?'Adaptive guidance is off for this course.':r.quizTitle);
     expect(api.completeCourseLesson).not.toHaveBeenCalled();
 });
 it.each(['course','lesson'])('FE09 CR08 %s retry refreshes authoritative snapshots and converges after concurrent mastery changes',async page=>{
@@ -348,6 +349,9 @@ it('FE09 prerequisite links preserve API order, target exact skills and dismiss 
     vi.mocked(readers.readProjection).mockResolvedValue(advice({lessons:[{lessonId:a,unmasteredPrerequisiteSkillIds:[b,c]},{lessonId:b,unmasteredPrerequisiteSkillIds:[]}]}));await mount();
     const alert=[...host.querySelectorAll('[role="alert"]')].find(el=>el.textContent?.startsWith("You haven't mastered"))!;
     expect([...alert.querySelectorAll('a')].map(a=>[a.textContent,a.getAttribute('href')])).toEqual([['Basics',`/courses/${c}/mastery?skill=${b}`],['Loops',`/courses/${c}/mastery?skill=${c}`]]);
+    const statement='Mastery states reflect the latest submitted quiz evidence for each skill.';
+    expect(host.querySelector('[aria-labelledby="lesson-skills"]')?.textContent).toContain(statement);
+    expect(host.textContent?.split(statement)).toHaveLength(2); // One visible contextual disclosure, without repetition in Guidance.
     const close=alert.querySelector<HTMLButtonElement>('button[title="Close"]')!;close.focus();
     await act(async()=>close.click());expect(alert.isConnected).toBe(false);expect(document.activeElement).toBe(host.querySelector('h1'));expect(button('Mark as complete').disabled).toBe(false);
     await mount(<LiveLessonPage key="new-visit" courseId={c} lessonId={a} readers={readers}/>);
@@ -387,7 +391,7 @@ import {GuidanceStack} from '../../../shared/components/GuidanceStack';
 it('FE09 unavailable destinations leave advice readable and expose no navigational action',async()=>{
     vi.spyOn(destinationPolicy,'isDestinationLive').mockReturnValue(false);const entries=createLearningGuidance(c,course,advice(),practiceRec,vi.fn());
     expect(entries).toHaveLength(2);expect(entries.every(entry=>entry.action===undefined)).toBe(true);await mount(<GuidanceStack entries={entries}/>);
-    expect(host.textContent).toContain(advice().recommendation!.reason);expect(host.textContent).toContain(practiceRec.reason);expect(host.textContent).toContain('Practice is not available yet.');expect(host.querySelector('a')).toBeNull();
+    expect(host.textContent).toContain(advice().recommendation!.reason);await click('Next entry');expect(host.textContent).toContain(practiceRec.reason);expect(host.textContent).toContain('Practice is not available yet.');expect(host.querySelector('a')).toBeNull();
 });
 
 
@@ -527,7 +531,7 @@ it.each([403,404])('FE09 post-completion late canonical %s survives a transient 
     const download=deferred<Awaited<ReturnType<typeof api.b5DownloadMaterialFile>>>();vi.mocked(api.b5DownloadMaterialFile).mockReturnValue(download.promise);await click('Download Slides');
     const late=deferred<Response>();vi.stubGlobal('fetch',vi.fn().mockReturnValue(late.promise));
     const send=transport.createHttpClient('https://api.test',{
-        capture:()=>({generation:1,accessToken:'synthetic-session',expiresAt:Date.now()+10000}),isCurrent:g=>g===generation,invalidate:vi.fn(),
+        capture:()=>({generation:1,accessToken:'synthetic-session',expiresAt:performance.now()+10000}),isCurrent:g=>g===generation,invalidate:vi.fn(),
     });
     vi.spyOn(transport,'request').mockImplementation(send);
     const real=await vi.importActual<typeof api>('../api/learningApi');let delivered:unknown;
@@ -640,4 +644,17 @@ it('FE08 content-mismatch recovery consumes intent before retry even without ano
     vi.mocked(api.getCourseProgress).mockResolvedValue(done);await click('Try again');
     expect(host.textContent).toContain('Counted as complete');expect(document.activeElement).toBe(document.body);
     expect(api.completeCourseLesson).toHaveBeenCalledOnce();
+});
+
+it('Course Path retains outlined hub destinations with the established icon policy',async()=>{
+    await mount(<LiveCourseLearningPage courseId={c} readers={readers}/>);
+    const nav=host.querySelector('nav[aria-label="Course sections"]')!;
+    const links=[...nav.querySelectorAll('a')];
+    expect(links.map(link=>[link.textContent,link.getAttribute('href')])).toEqual([
+        ['Mastery Map',`/courses/${c}/mastery`],['Assessments',`/courses/${c}/assessments`],
+    ]);
+    expect(links.every(link=>link.classList.contains('MuiButton-outlined'))).toBe(true);
+    expect(links.map(link=>link.querySelectorAll('svg').length)).toEqual([1,0]);
+    expect(nav.querySelector('[aria-current],button')).toBeNull();
+    expect(button('Path')).toBeDefined();expect(button('Outline')).toBeDefined();
 });

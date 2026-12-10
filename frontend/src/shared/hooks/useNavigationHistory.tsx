@@ -70,9 +70,9 @@ const RESTORE_LIMIT_MS = 10_000, RESTORE_SETTLE_MS = 600;
  * as the document is tall enough and again on each resize until it settles. The reader's own scrolling, keys or
  * pointer cancel it, and it gives up after a bound.
  */
-function restoreScroll(target: number, done: () => void): () => void {
+function restoreScroll(target: number, done: () => void, element?: HTMLElement, isCurrent = () => true): () => void {
     let settle = 0, active = true;
-    const scroller = document.scrollingElement ?? document.documentElement;
+    const scroller = element ?? document.scrollingElement ?? document.documentElement;
     const cancel = () => {
         if (!active) return;
         active = false;
@@ -81,12 +81,16 @@ function restoreScroll(target: number, done: () => void): () => void {
         done();
     };
     const apply = () => {
-        if (!active || scroller.scrollHeight - window.innerHeight < target - 1) return;
-        if (Math.abs(window.scrollY - target) > 0.5) window.scrollTo({ top: target, behavior: 'instant' });
+        if (!isCurrent()) { cancel(); return; }
+        if (!active || scroller.scrollHeight - (element ? element.clientHeight : window.innerHeight) < target - 1) return;
+        if (Math.abs((element ? element.scrollTop : window.scrollY) - target) > 0.5) {
+            if (element) element.scrollTop = target; else window.scrollTo({ top: target, behavior: 'instant' });
+        }
         window.clearTimeout(settle); settle = window.setTimeout(cancel, RESTORE_SETTLE_MS);
     };
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(apply);
-    observer?.observe(document.body);
+    observer?.observe(element?.firstElementChild ?? document.body);
+    if (element) observer?.observe(element);
     for (const event of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) window.addEventListener(event, cancel, { capture: true, passive: true });
     const limit = window.setTimeout(cancel, RESTORE_LIMIT_MS);
     apply();
@@ -315,6 +319,28 @@ export function useEntryState<T>(name: string, initial: T | (() => T)): [T, (nex
         return { ...previous, value: typeof next === 'function' ? (next as (previous: T) => T)(previous.value) : next };
     }), [store, scope, memory]);
     return [value, set];
+}
+
+/** Native nested scrolling uses the same session/history memory and bounded restoration as the document. */
+export function useEntryScroll(name: string, enabled: boolean) {
+    const routed = useRouterNavigation(), memory = routed?.memory;
+    const store = memory?.entry(routed!.location.key).state;
+    const ref = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const element = ref.current;
+        if (!element) return;
+        element.scrollTop = 0;
+        if (!enabled || !store || !memory?.active()) return;
+        let restoring = false;
+        const target = store.get(name);
+        const cancel = typeof target === 'number' && target > 0
+            ? (restoring = true, restoreScroll(target, () => { restoring = false; }, element, memory.active)) : undefined;
+        const save = () => { if (!restoring && memory.active()) store.set(name, element.scrollTop); };
+        element.addEventListener('scroll', save, { passive: true });
+        // Layout reflow may already have clamped the DOM offset; retain the last scroll event's value.
+        return () => { cancel?.(); element.removeEventListener('scroll', save); };
+    }, [store, memory, name, enabled]);
+    return ref;
 }
 
 /**

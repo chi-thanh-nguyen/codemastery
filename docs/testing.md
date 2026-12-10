@@ -11,6 +11,30 @@ Implementation facts were reviewed at
 `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; dated execution records below retain their
 own revisions.
 
+## Password, Reader and guidance presentation
+
+In `frontend/`, run the focused component/security regressions:
+
+```bash
+npm test -- src/shared/components/refinements.test.tsx src/shared/components/MarkdownRenderer.test.tsx src/shared/components/presentation.test.tsx
+```
+
+They cover split/merge/reorder identity and focus, including incoming-order merge
+ties and removal of a focused selected-entry action; nested syntax source/keys; worker queue cancellation,
+timeout/failure fallback, source/clipboard fidelity, Markdown security and the
+Lesson-only 80ch opt-in versus the shared 70ch default. `npm run test:browser -- --pr344 --engine all` uses the existing pinned
+Playwright installation for public/auth, production Lesson and Instructor consumers,
+responsive edges and Light/Dark/System. `--case "guidance navigation"` checks
+entry versus page controls on Home, Course, Lesson and Teaching, including
+44 px targets, source order, singletons, page resets and enlarged text. `--case "FJ surfaces"` selects native-frame composition, full-bar completion centring, connector continuity, landing hierarchy and typed inbox checks with controlled provider responses. Actual YouTube playback and its third-party network behavior require a separate live-provider check. `--playwright` selects an existing module;
+`--out` keeps captures outside the source tree. The existing `--layout` selection
+checks sticky clearance and aligned Reader/aside edges.
+
+These controlled-response browser checks do not establish native Safari Password
+AutoFill/password-generation integration, real backend persistence, assistive
+technology output or independent acceptance. Verify native Safari with its actual
+password-manager decoration; Playwright WebKit is not a substitute for that check.
+
 ## Manual deployment regressions
 
 CI VM and Release qualify upload/image/environment binding, conditional headers,
@@ -95,7 +119,7 @@ A Docker Engine able to build that Dockerfile is required; no host database,
 Compose stack, fixed database port or real `.env` is required.
 
 The base uses the `test` profile and a MOCK web environment. Flyway applies the
-current V001–V013 migrations and Hibernate validates the schema. The
+current V001–V014 migrations and Hibernate validates the schema. The
 [test profile](../backend/src/test/resources/application-test.yml) disables the
 general scheduler and supplies explicit disabled reminder (`false/1000/90/2`)
 and quiz-auto-submit (`false/1000/2`) inputs, plus synthetic
@@ -260,6 +284,10 @@ DOM/history/global state. Assertions should exercise requests, visible states,
 navigation and denied effects rather than freeze incidental implementation details.
 Guidance focus regressions distinguish owned committed removal from explicit blur and
 document departure; the completion harness includes Chromium Tab out of desktop Home.
+The PR340 context/destination E2E journey traverses local Guidance entries and
+independent server pages by authoritative href. Earlier-title ungraded Courses
+place its target beyond the first Teaching page; prior-project notices remain
+valid. Keep the exact Course/count, destination, role and read-state assertions.
 
 ### FE23 reporting verification
 
@@ -339,6 +367,30 @@ animation frame, a paused mid-rise frame checked by pixels in Light and Dark, ju
 first paint, resize and breakpoints, and reduced motion. It supports `--engine` and
 `--case <substring>`; like the other modes it is presentation evidence, not backend,
 screen-reader or physical-device acceptance.
+
+`npm run test:browser -- --navigation --case 'PR359 navigation' --engine chromium,webkit`
+checks native sibling-route links separately from local segmented views, current
+location, exact destinations, 44 px targets, narrow-track focus, native modified
+activation and unchanged history/presentation restoration, across Light/Dark/System,
+320–1440 px and enlarged text. Instructor cases retain
+unsaved-edit confirmation; contextual returns remain a separate operation.
+`fe14Authoring.test.tsx` also checks that direct-entry aliases accepted by the
+router select the correct Course editor section, keep Content reachable and
+retain all six canonical native destinations.
+
+Authoring pagination regressions in `assessmentAuthoring.test.tsx` restore each
+Questions, Quizzes and Assignments entry against fresh page envelopes. Cover valid
+pages, a removed final-page record, several removed pages, zero remaining records,
+course/session changes and aborted late responses. An out-of-range success reads
+the last valid page once, keeps loading until that read settles and never flashes
+a false empty state; a failed correction requires explicit retry.
+Attempt history's held-read regressions in `quiz.test.tsx` likewise require loading
+through a page correction, including zero remaining records; the superseded
+read's completion must not announce an empty history.
+
+`npm run test:browser -- --fe22-targeted --case 'segmented shared caller' --engine chromium,webkit`
+exercises FE21 filters, FE22 filters and horizontal ViewRail as local button
+controls, including exclusive keyboard selection, exact read counts and targets.
 
 `--layout` runs only the DESIGN.md width-policy geometry checks (Lesson reader and
 stacked aside, stacked row height, Form columns, landing section edges) on preview
@@ -656,6 +708,11 @@ admission and opposite-order account/session races. Use actual User/session lock
 and independent committed reads for concurrency claims.
 
 Frontend tests must distinguish old/public/current 401s and session generations.
+Auth timing regressions hold server JWT timestamps fixed while changing device
+clocks, exercise login/bootstrap/renewal, and deduct request/coordination delay
+without extending the issued lifetime. The real-backend mailbox suite uses the
+same newly registered account with normal, slow and fast browser clocks; backend
+future-iat/expired-token rejection remains a separate unchanged oracle.
 Cross-tab sign-out wins over a pending restore; an explicit sign-in wins over an
 older restore/renewal. A failed superseding sign-in must still recover from the
 cookie rather than abandon renewal. Assert later requests and scheduled renewal,
@@ -670,6 +727,131 @@ SMTP diagnostics require actual encoded-credential and ordinary-log positive
 controls; supported STARTTLS/trust/hostname/authentication failures must submit no
 message. Provider configuration and arbitrary replacement transports retain their
 recorded trust limits.
+
+Auth timing regressions independently control wall and monotonic clocks: post-login
+clock changes must preserve the original deadline, transport ownership, renewal and
+retry schedule. OTP resend countdowns retain their full duration across clock changes.
+Wake checks cover paused monotonic clocks, overlapping signals,
+refusal and sign-out; login/refresh responses require a canonical session UUID.
+
+#### Transactional Auth email fixtures
+
+[AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026)
+requires real PostgreSQL transaction/lock tests for proof consumption, persisted
+wrong guesses, cumulative limits, concurrent creation/reservations, quota denial
+without replacement, restart, rollback and disabled configuration. Use
+`AuthEmailIntegrationTest`, the registration cases in `AuthorizationIntegrationTest`
+and `AuthEmailSettingsTest`; these fixtures never activate a production bypass.
+`AuthEmailIntegrationTest` owns a unique database inside the shared PostgreSQL
+container. It verifies that database identity before its whole-ledger quota resets;
+other classes keep their original database. Teardown settles every registration
+worker after prior queued tasks, or quarantines and proves termination before any
+fixture deletion, including when mailbox waiting fails.
+
+PR #359 verification regressions retain those isolation boundaries. Exercise
+unknown, foreign, expired, exhausted and wrong proofs without allocating arbitrary
+counter rows or spending another challenge’s allowance. Compare public request,
+resend, invalid-proof and login responses across synthetic account populations;
+hold recovery work in a test-owned queue before any delivery. Bounded timing
+samples are diagnostics without pass/fail latency thresholds: interleave cases,
+exclude fixture setup, retain generic responses and report environment limits.
+They do not establish production exploitability or constant latency.
+
+From `frontend/`, `npm run test:browser -- --pr344 --case PR359 --engine chromium,webkit`
+selects the focused verification-field, Guidance, inbox and Theme regressions in
+the existing harness. Check native value/selection and explicit submission,
+retained OTP on resend, three themes, narrow widths/enlarged text, header event
+times, unchanged resource titles, neutral unread hierarchy and popup geometry
+during actual scroll events. The existing `--case 'PR343 aside'` scenarios cover
+bounded scrolling and history restoration. Inspect captures as well as geometry;
+WebKit is not direct Safari, OS AutoFill, assistive-technology or device acceptance.
+The CT19 L-N3/L-N4 notification journeys require the persisted event-derived row,
+its accessible Unread heading, visible unread dot and explicit Mark as read action;
+they do not require a separate visible Unread pill.
+
+`npm run test:browser -- --pr344 --case 'PR359 Selected skill' --engine chromium,webkit`
+checks the shared Graph/List panel at 320–1440 px in all three themes: native
+relationship disclosure/navigation, preserved evidence, full Lesson/status groups,
+wrapping, alignment, spacing and keyboard focus without extra API requests.
+The real-backend FE12 journey opens Skill connections before measuring and
+following its controls, retaining computed CSS and rendered 44 px checks. CT35
+A-1/A-3 verify each related Lesson's exact title, native destination and complete
+accessible name, including its own progress and recommendation tags.
+After a cold Mastery Map entry, FE12 follows the canonical contextual return to
+Course Path, its outlined Assessments link and the Quizzes segmented view before
+opening the exact practice Quiz. Both transitions must retain the same document;
+Mastery Map and Assessments must not regain Course-section sibling groups (D33-1).
+
+`npm run test:browser -- --theme --case 'Theme menu:' --engine chromium,webkit`
+selects the shared Theme menu state checks: transparent 600-weight selection with
+a trailing check, neutral hover/focus, keyboard outline and trigger-focus restoration.
+Case selection precedes each scenario's browser setup; excluded scenarios perform
+no context creation, navigation or capture. Runtime and console-error checks still
+apply to every executed page, and an unmatched filter fails the run.
+Omit `--case` to exercise the complete shared Theme matrix, including persistence,
+live System changes, compact controls, popup placement and forced colours.
+
+`infrastructure/testing/auth-email/` supplies a lifecycle-owned SMTP sink that
+requires STARTTLS and AUTH, with per-run synthetic credentials and certificates.
+Its mailbox decodes the actual `text/plain` MIME body (including charset and
+transfer encoding), retaining single-part compatibility and envelope-recipient
+ownership. `capacity.py --transport-only`, run inside the owned sink, also checks
+single-part/alternative messages, UTF-8, quoted-printable/base64, subject, proof
+extraction, sequence and freshness; HTML and attachments cannot supply the proof.
+`AuthServiceTest.PasswordRecovery` covers serialized MIME for both fixed templates,
+sender identity, exact code/fragment preservation, escaping, equivalent guidance,
+the HTML-related MIME part, exact packaged PNG/constant CID, base64 transfer
+and the existing sink DATA-size bound
+under the [format amendment](decisions/authentication.md#transactional-email-presentation--8-december-2026).
+The frame-paint regression compares its inline image/solid fallbacks with the
+packaged PNG ground. Render a separate forced-recolour case with dark media
+queries removed and CID pixels preserved; retain the failing old-frame control.
+This models the reported Gmail iOS failure, not the client's full rendering engine.
+The fluid-canvas regression rejects the old desktop/Outlook width clamp; check
+message-pane widths beyond 600 px as well as the mobile widths in DESIGN.md.
+Check that each unsolicited-request notice remains inside the content/frame after
+its divider, including with stripped CSS. Refined plain/HTML copy must retain the
+registration proof prefix, issue-based expiry, earlier registration cutoff,
+same-browser/private-code guidance, no-account-created statement and exact reset URL.
+For OTP typography, verify exact six-digit selection and balanced centring at
+mobile/desktop widths and with the stylesheet removed; retain a single text node.
+Repeat at 200% text size: the message must not overflow, and the labelled OTP
+region must remain keyboard-scrollable without splitting or shrinking the code.
+Recipient refusal includes MIME groups (even empty or single-member groups);
+one address object alone does not establish one SMTP mailbox. Missing/unreadable
+brand assets must submit nothing for either purpose, without retry.
+It runs as non-root. Its transport probes require remote rejection of TLS 1.0/1.1,
+verified TLS 1.2/1.3, and refusal of plaintext/unauthenticated/wrong-key submission.
+Runtime-role/ingress tests and managed sample-data use the same fixture. The
+runtime-role test also exercises 50 concurrent synthetic requests; that isolated
+capacity check does not establish provider throughput or a production SLA.
+Deploy configuration rejection tests run with Python optimization both disabled
+and enabled; quota, TTL and secret-independence checks must not rely on `assert`.
+
+The disposable E2E stack defaults to owned loopback HTTPS, with a temporary
+frontend certificate, same-origin API proxy and verified backend-to-SMTP trust.
+Browser request observers and cookie-based API clients use that proxy origin;
+bearer-only fixture clients may use the separately bound loopback backend. The
+private preview identity reports its actual HTTP/HTTPS listener and target admission
+retains the exact scheme, port, process, daemon and resource-ownership checks.
+`E2E_EMAIL_HTTPS=false` retains HTTP for lifecycle stubs; external targets keep
+normal TLS verification. External targets skip Learner/proof-dependent cases;
+no registration email may be requested before an owned loopback mailbox is validated
+and snapshotted. Proof clients ignore retained messages predating that snapshot.
+The SMTP certificate/key remain private in the owned container across restart;
+container removal retires them. To run the mailbox-to-form flows:
+
+```bash
+cd e2e
+E2E_EMAIL_HTTPS=true npm test -- auth-email.spec.ts --project=chromium-desktop --project=chromium-mobile
+```
+
+The focused suite reads OTP/reset proofs through Node, disables automatic
+trace/failure screenshots and captures theme layouts before entering a code.
+It checks actual signup/sign-in, fragment erasure, reset and replay rejection.
+Do not attach mailbox contents or proof-bearing artifacts. Local sink submission
+proves neither Resend authentication nor real mailbox delivery; independent QA,
+protected integration and deployment acceptance remain separate.
 
 ### Course structure, progress and transaction participation
 
@@ -1008,6 +1190,39 @@ syntax-before-role, role-before-lookup, current-session refusal, exact nullable
 wire fields, safe provider failures and no-store; retain IN10 regression coverage.
 Reporting transaction-setup failure must not preempt malformed-query or role refusal.
 Mocks alone do not establish this integration or whole-QA06 acceptance.
+
+QA06 uses `InteractionAdminIntegrationTest.SeededDatasetMetricsOracle` for focused
+synthetic populations and an independent SQL oracle over committed rows. Keep
+hand-computed checks for status versus actual completion (including explicit
+incomplete progress rows), zero-Lesson Courses, empty populations with existing
+Skills, latest eligible quiz pairs, midpoint rounding, exclusions and paging.
+Make submission time win against both later start time and larger attempt number,
+so neither production nor the SQL oracle can omit that leading sort key silently.
+Preserve zero-count Skill rows with an outer join;
+count only real joined Enrollments. Sort Skill names by CT07's UTF-16 order in the
+test, independently of production helpers and database collation. The same oracle
+checks actual `final-v1` rows in `SampleDataSeedIntegrationTest`, through its existing
+attested psql loader and owned consumer lifecycle. Synthetic fixtures are not actual
+seed execution.
+
+The role/status catalogue test checks each mutation's exact audit delta, actor,
+action, target and microsecond timestamp before checking its no-op separately;
+cumulative totals alone can conceal a missing row paired with a duplicate. Real
+INSERT corruption controls must fail on their intended audit check, with mutation
+outcomes asserted outside the expected-failure block. Existing Course/moderation
+integration tests retain their catalogue, rollback and concurrency responsibilities.
+`SampleDataSeedIntegrationTest` additionally exercises the CT11 Assessment activity
+subscription through actual publication and file-submission/replacement producers,
+with real MinIO, rollback silence and after-commit INSERT-failure isolation. Observe
+actual events through the unchanged publisher, independently derive notification
+IDs and verify that explicit redelivery preserves committed rows. Quiz-result checks
+compare the complete notification row set, including only recommendations derived
+independently from committed history; type filters must not conceal extra or untyped
+rows. Submission-task checks retain the exact message. Rollback controls
+must reach their intended boundary: pending publication plus the exact injected
+exception, or a deferred-trigger sequence witness after the replacement and event
+publication. An arbitrary earlier failure is not rollback evidence. These checks
+extend QA06 evidence; independent acceptance remains separate.
 
 Admin Course list tests use literal case-insensitive substring matching (including
 `%`/`_`), title/UUID order, count/page and page-only distinct instructor-name reads

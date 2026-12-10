@@ -136,17 +136,22 @@ export function StatTile({ value, label, tone = 'white' }: StatTileProps) {
     return <Box component="li" data-card="stat" data-tone={tone} sx={{ ...cardHoverSx(false, motionPolicy), flex: '1 1 0', minWidth: 112, bgcolor: bg, borderRadius: `${radius.lg}px`, p: { xs: 2, sm: 2.5 }, textAlign: 'center',
         border: tone === 'dashed' ? `1.5px dashed ${roles.line.strong}` : 0, boxSizing: 'border-box', listStyle: 'none' }}>
         <Typography component="span" variant="stat" sx={{ display: 'block' }}>{value}</Typography>
-        <Typography component="span" sx={{ display: 'block', mt: 1, color: 'text.secondary', fontWeight: 500 }}>{label}</Typography>
+        <Typography component="span" sx={{ display: 'block', mt: 1, color: tone === 'dashed' ? roles.text.secondary : roles.text.strongSecondary, fontWeight: 500 }}>{label}</Typography>
     </Box>;
 }
 export function StatGroup({ children, label }: { children: ReactNode; label: string }) {
     return <Box component="ul" aria-label={label} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, m: 0, p: 0 }}>{children}</Box>;
 }
 
-export interface ProgressLineProps { completed: number; total: number; percent: number; unit?: string; label?: string }
+export interface ProgressLineProps { completed: number; total: number; percent: number; unit?: string; label?: string; layout?: 'inline' | 'columns' }
 /** Linear progress with its value in text ("12 of 20 lessons · 60%"). Values come from the owning contract. */
-export function ProgressLine({ completed, total, percent, unit = 'lessons', label = 'Course progress' }: ProgressLineProps) {
+export function ProgressLine({ completed, total, percent, unit = 'lessons', label = 'Course progress', layout = 'inline' }: ProgressLineProps) {
     const text = `${completed} of ${total} ${unit} · ${percent}%`;
+    if (layout === 'columns') return <Box sx={{ display: { xs: 'grid', md: 'contents' }, gridColumn: { xs: '2', md: 'auto' }, gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 1, alignItems: 'center', minWidth: 0 }}>
+        <LinearProgress variant="determinate" value={Math.max(0, Math.min(100, percent))} aria-label={label} aria-valuetext={text} sx={{ gridColumn: { xs: '1 / -1', md: 'auto' }, width: '100%', minWidth: 0 }} />
+        <Typography component="span" data-progress-count className="cm-tabular" sx={{ fontSize: '0.9375rem', fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', textAlign: { md: 'right' } }}>{completed} of {total} {unit}</Typography>
+        <Typography component="span" data-progress-percent className="cm-tabular" sx={{ fontSize: '0.9375rem', fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', textAlign: 'right' }}>{percent}%</Typography>
+    </Box>;
     return <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, rowGap: 1, minWidth: 0 }}>
         <LinearProgress variant="determinate" value={Math.max(0, Math.min(100, percent))} aria-label={label} aria-valuetext={text} sx={{ flex: '1 1 120px', minWidth: 80 }} />
         <Typography component="span" className="cm-tabular" sx={{ fontSize: '0.9375rem', fontWeight: 600, maxWidth: '100%', overflowWrap: 'anywhere' }}>{text}</Typography>

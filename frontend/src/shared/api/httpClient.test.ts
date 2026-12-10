@@ -11,9 +11,9 @@ let fetcher: ReturnType<typeof vi.fn>;
 beforeEach(() => { fetcher = vi.fn().mockImplementation(async () => json(user)); vi.stubGlobal('fetch', fetcher); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 function sessionAccess() {
-    let session: HttpSession | null = { generation: 1, accessToken: 'synthetic-session', expiresAt: Date.now() + 10000 };
+    let session: HttpSession | null = { generation: 1, accessToken: 'synthetic-session', expiresAt: performance.now() + 10000 };
     const access: AuthSessionAccess = { capture: () => session, isCurrent: (id) => session?.generation === id, invalidate: vi.fn(() => { session = null; }) };
-    return { access, replace: () => { session = { generation: 2, accessToken: 'synthetic-next', expiresAt: Date.now() + 10000 }; }, logout: () => { session = null; } };
+    return { access, replace: () => { session = { generation: 2, accessToken: 'synthetic-next', expiresAt: performance.now() + 10000 }; }, logout: () => { session = null; } };
 }
 describe('CT16 HTTP boundary', () => {
     it.each(['before dispatch', 'after dispatch'] as const)('handles caller abort %s without inventing an undelivered refusal', async stage => {
@@ -49,7 +49,7 @@ describe('CT16 HTTP boundary', () => {
         let finish!: (response: Response) => void; fetcher.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
         const pending = createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated', onForbidden })).catch(error => error);
         expect(fetcher).toHaveBeenCalledOnce();
-        if (boundary === 'logout') logout(); else if (boundary === 'replacement') replace(); else vi.setSystemTime(Date.now() + 10001);
+        if (boundary === 'logout') logout(); else if (boundary === 'replacement') replace(); else vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 10001);
         finish(json({}, 403)); expect(await pending).toMatchObject({ kind: 'cancelled' }); expect(onForbidden).not.toHaveBeenCalled();
     });
     it.each(['', ' ', '//outside.test', 'https://api.test/api', 'https://a:b@api.test', 'https://api.test?x=1', 'https://api.test/#x', 'http://outside.test', '/other', 'https://api.test/../', 'https://api.test\\evil'])('rejects invalid API configuration %s before fetch', (base) => {
@@ -139,7 +139,7 @@ describe('CT16 HTTP boundary', () => {
         replace(); resolve(json(user, status)); expect(await promise).toMatchObject({ kind: 'cancelled' }); expect(access.invalidate).not.toHaveBeenCalled();
     });
     it.each(['response', 'body'] as const)('keeps a renewed session current across captured token expiry during %s', async stage => {
-        vi.useFakeTimers(); const now = Date.now(), lifetime = new AbortController();
+        vi.useFakeTimers(); const now = performance.now(), lifetime = new AbortController();
         let session: HttpSession = { generation: 1, accessToken: 'synthetic-old', expiresAt: now + 1000, signal: lifetime.signal };
         const access: AuthSessionAccess = { capture: () => session, isCurrent: g => g === session.generation, invalidate: vi.fn() };
         let finishResponse!: (value: Response) => void, finishBody!: (value: unknown) => void;
@@ -152,7 +152,7 @@ describe('CT16 HTTP boundary', () => {
         const pending = createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated', decode }));
         await Promise.resolve();
         session = { ...session, accessToken: 'synthetic-renewed', expiresAt: now + 60000 };
-        vi.setSystemTime(now + 2000);
+        vi.spyOn(performance, 'now').mockReturnValue(now + 2000);
         if (stage === 'response') finishResponse(response); else finishBody(user);
         await expect(pending).resolves.toEqual(user);
         expect(decode).toHaveBeenCalledOnce(); expect(access.invalidate).not.toHaveBeenCalled();
@@ -160,17 +160,17 @@ describe('CT16 HTTP boundary', () => {
     });
     it.each(['logout', 'replacement', 'expiry', 'session abort', 'feature abort', 'superseded'] as const)(
         'rejects a renewed response after %s, including transports that ignore abort', async boundary => {
-            vi.useFakeTimers(); const now = Date.now(), lifetime = new AbortController(), feature = new AbortController();
+            vi.useFakeTimers(); const now = performance.now(), lifetime = new AbortController(), feature = new AbortController();
             let session: HttpSession | null = { generation: 1, accessToken: 'synthetic-old', expiresAt: now + 1000, signal: lifetime.signal }, featureCurrent = true;
             const access: AuthSessionAccess = { capture: () => session, isCurrent: g => session?.generation === g, invalidate: vi.fn() };
             let finish!: (value: Response) => void; fetcher.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
             const decode = vi.fn(decodePublicUser);
             const pending = createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated', decode, signal: feature.signal, isCurrent: () => featureCurrent }));
             session = { ...session, accessToken: 'synthetic-renewed', expiresAt: now + 60000 };
-            vi.setSystemTime(now + 2000);
+            vi.spyOn(performance, 'now').mockReturnValue(now + 2000);
             if (boundary === 'logout') session = null;
             else if (boundary === 'replacement') session = { ...session, generation: 2 };
-            else if (boundary === 'expiry') vi.setSystemTime(session.expiresAt);
+            else if (boundary === 'expiry') vi.spyOn(performance, 'now').mockReturnValue(session.expiresAt);
             else if (boundary === 'session abort') lifetime.abort();
             else if (boundary === 'feature abort') feature.abort();
             else featureCurrent = false;

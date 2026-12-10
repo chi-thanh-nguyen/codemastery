@@ -126,6 +126,17 @@ RUN javac -d /truststore-verifier /truststore-verifier/VerifyTrustStore.java
 # security remediation"). The build stage does not ship and keeps its pin.
 FROM eclipse-temurin:25.0.5_8-jre-noble@sha256:23481dc33a759b79d62814ceb1ec27a0d1a84da9d7aab0609577427176fbb1b7 AS runtime
 
+# Same-ABI Noble security revisions only; apt verifies the configured signed
+# repositories and refuses unavailable exact versions. No unbounded upgrade.
+RUN apt-get update -o APT::Update::Error-Mode=any \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        libexpat1=2.6.1-2ubuntu0.9 libssl3t64=3.0.13-0ubuntu3.18 \
+        openssl=3.0.13-0ubuntu3.18 bsdutils=1:2.39.3-9ubuntu6.7 \
+        libblkid1=2.39.3-9ubuntu6.7 libmount1=2.39.3-9ubuntu6.7 \
+        libsmartcols1=2.39.3-9ubuntu6.7 libuuid1=2.39.3-9ubuntu6.7 \
+        mount=2.39.3-9ubuntu6.7 util-linux=2.39.3-9ubuntu6.7 \
+    && rm -rf /var/lib/apt/lists/*
+
 # The non-root runtime needs no setuid/setgid program, so the base's su, mount,
 # passwd and similar binaries lose those bits.
 # The Java trust store must hold none of the four roots OpenJDK lists for the

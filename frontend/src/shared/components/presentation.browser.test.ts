@@ -43,6 +43,76 @@ function child(code = 'setInterval(() => {}, 1000)') {
 }
 
 describe('browser harness readiness', () => {
+    it.each(['Theme menu:', 'first paint:', 'exactly one 44 px Theme control', 'A13:', '__NO_MATCH__', ''])
+    ('filters complete Theme scenarios before browser work, reports failures and closes resources (%s)', caseFilter => {
+        const temp = mkdtempSync(join(tmpdir(), 'codemastery-theme-gates-'));
+        cleanups.push(() => rmSync(temp, { recursive: true, force: true }));
+        const modulePath = join(temp, 'playwright.cjs'), evidence = join(temp, 'evidence'), lifecycle = join(temp, 'lifecycle');
+        // Run the real entry point and complete themeChecks orchestration. Only browser operations are
+        // controlled: navigation fails after emitting errors, so no scenario function is replaced.
+        writeFileSync(modulePath, `const fs = require('node:fs'), { EventEmitter } = require('node:events');
+const log = ${JSON.stringify(lifecycle)}, note = value => fs.appendFileSync(log, value + '\\n');
+let pages = 0;
+module.exports = { chromium: { launch: async () => { note('launch'); return {
+    version: () => 'theme-stub', close: async () => note('browser close'),
+    newContext: async () => {
+        note('context'); const context = new EventEmitter();
+        Object.assign(context, { route: async () => {}, addInitScript: async () => {}, close: async () => note('context close'),
+            newPage: async () => {
+                note('page'); const page = new EventEmitter(), index = ++pages;
+                Object.assign(page, { setViewportSize: async () => {}, locator: () => ({ first: () => ({ waitFor: async () => {} }) }), evaluate: async () => {},
+                    screenshot: async () => { note('screenshot'); throw new Error('Excluded screenshot'); },
+                    goto: async url => {
+                        note('goto ' + new URL(url).pathname);
+                        if (${JSON.stringify(caseFilter)} === 'A13:' && index === 1) return;
+                        page.emit('pageerror', new Error('Synthetic Theme runtime error'));
+                        page.emit('console', { type: () => 'error', location: () => ({ url: '' }), text: () => 'Synthetic Theme console error' });
+                        throw new Error('Synthetic selected navigation failure');
+                    } });
+                context.emit('page', page); return page;
+            } });
+        return context;
+    } }; } } };`);
+        const result = spawnSync(process.execPath, [harnessPath, '--theme', ...(caseFilter ? ['--case', caseFilter] : []), '--engine', 'chromium',
+            '--url', 'http://127.0.0.1/', '--playwright', modulePath, '--out', evidence], { encoding: 'utf8', timeout: 10_000 });
+        expect(result.status, result.stderr).toBe(1);
+        const report = JSON.parse(readFileSync(join(evidence, 'browser-report.json'), 'utf8')).engines[0];
+        const operations = readFileSync(lifecycle, 'utf8').trim().split('\n');
+        expect(report.launchError).toBeUndefined(); expect(report.passed).toEqual([]);
+        expect(operations.at(-1)).toBe('browser close'); expect(operations).not.toContain('screenshot');
+        const contextCount = operations.filter((entry: string) => entry === 'context').length;
+        expect(operations.filter((entry: string) => entry === 'context close')).toHaveLength(contextCount);
+        if (caseFilter === '__NO_MATCH__') {
+            expect(report.failed).toEqual([{ name: 'case selection', error: `No scenarios matched --case ${JSON.stringify(caseFilter)}.` }]);
+            expect(operations).toEqual(['launch', 'browser close']);
+        } else {
+            expect(report.failed).toEqual(expect.arrayContaining([
+                { name: 'no unexpected console errors', error: expect.stringContaining('Synthetic Theme console error') },
+                { name: 'uncaught page errors', error: expect.stringContaining('Synthetic Theme runtime error') },
+            ]));
+            const scenarios = report.failed.filter((failure: { error: string }) => failure.error === 'Synthetic selected navigation failure');
+            if (caseFilter) {
+                expect(scenarios).toHaveLength(1);
+                expect(scenarios[0].name).toContain(caseFilter);
+                expect(contextCount).toBe(1);
+                expect(operations.filter((entry: string) => entry === 'page')).toHaveLength(caseFilter === 'A13:' ? 2 : 1);
+                expect(report.failed).toHaveLength(3);
+            } else {
+                // No filter keeps the complete matrix, including the previously eager first-paint,
+                // shell, live-system, cross-tab, focus-bar, preview, landing and special-mode paths.
+                for (const prefix of ['first paint:', 'System follows', 'the Theme button', 'Tab and Shift+Tab', 'the "Theme" tooltip',
+                    'a choice in one tab', 'Theme menu:', 'the drawer Theme', 'G-02:', 'StatusPill', 'header order:',
+                    'exactly one 44 px', 'below 600 px', '/preview loads', 'A13:',
+                    'dark surfaces:', 'prefers-contrast:', 'forced colours:']) {
+                    expect(scenarios.some((scenario: { name: string }) => scenario.name.startsWith(prefix)), prefix).toBe(true);
+                }
+                expect(scenarios.filter((scenario: { name: string }) => scenario.name.startsWith('the landing page'))).toHaveLength(3);
+                expect(scenarios.filter((scenario: { name: string }) => scenario.name.startsWith('the Theme tooltip closes'))).toHaveLength(2);
+                expect(scenarios).toHaveLength(23);
+                expect(contextCount).toBe(scenarios.length);
+            }
+        }
+    });
     it('bounds a missing pagination acknowledgement and clears the timer on every outcome', async () => {
         vi.useFakeTimers();
         try {

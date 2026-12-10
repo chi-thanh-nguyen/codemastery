@@ -4,7 +4,7 @@ import type { QuizRequestOptions } from '../api/quizApi';
 import type { ReactNode } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
-import { PageHeader } from '../../../shared/components/PageHeader';
+import { PageHeader, useCrumbLink } from '../../../shared/components/PageHeader';
 import type { Crumb } from '../../../shared/components/PageHeader';
 import { StatGroup, StatTile, Tile } from '../../../shared/components/Tile';
 import { MasteryTag, StatusPill } from '../../../shared/components/StatusPill';
@@ -37,15 +37,22 @@ export interface QuizResultPageProps {
     onBack: () => void;
     onHistory?: () => void;
     onOpenMap?: () => void;
+    courseHref?: string;
+    historyHref?: string;
+    mapHref?: string;
     back?: Crumb;
     notice?: ReactNode;
 }
 
 /** S12 Quiz result: score, per-question correctness, skill changes and the next step (US-05/US-07). */
-export function QuizResultPage({ quizTitle, kindLabel, score, correct, total, attemptNumber, submittedAtLabel, review, skillChanges, recommendation, onBack, onHistory, onOpenMap, back, notice }: QuizResultPageProps) {
+export function QuizResultPage({ quizTitle, kindLabel, score, correct, total, attemptNumber, submittedAtLabel, review, skillChanges, recommendation, onBack, onHistory, onOpenMap, courseHref, historyHref, mapHref, back, notice }: QuizResultPageProps) {
+    const courseLink = useCrumbLink(courseHref ? { label: 'Back to course', href: courseHref, onClick: onBack } : undefined);
+    const historyLink = useCrumbLink(historyHref ? { label: 'Attempt history', href: historyHref, onClick: onHistory } : undefined);
+    const mapLink = useCrumbLink(mapHref ? { label: 'Open Mastery Map', href: mapHref, onClick: onOpenMap } : undefined);
     return <Page width="reading">
         <PageHeader title={quizTitle} subtitle={`${kindLabel} · Submitted ${submittedAtLabel}`} back={back}
-            actions={<>{onHistory && <Button variant="outlined" onClick={onHistory}>Attempt history</Button>}<Button variant="contained" onClick={onBack}>Back to course</Button></>} />
+            actions={<>{onHistory && (historyLink ? <Button component="a" variant="outlined" href={historyLink.href} onClick={historyLink.onClick}>Attempt history</Button> : <Button variant="outlined" onClick={onHistory}>Attempt history</Button>)}
+                {courseLink ? <Button component="a" variant="contained" href={courseLink.href} onClick={courseLink.onClick}>Back to course</Button> : <Button variant="contained" onClick={onBack}>Back to course</Button>}</>} />
         {notice}
         <Box sx={{ mb: 5 }}><StatGroup label="Result">
             <StatTile value={<>{score}<Box component="span" sx={{ fontSize: '1.5rem' }}>%</Box></>} label="Score" tone="sky" />
@@ -60,7 +67,8 @@ export function QuizResultPage({ quizTitle, kindLabel, score, correct, total, at
                     <MasteryTag state={change.before} /><PresentationIcon name="arrow-right" aria-label="changed to" sx={{ fontSize: 18, color: 'text.secondary' }} /><MasteryTag state={change.after} />
                 </Box>)}
             </Box>
-            {onOpenMap && <Button variant="text" sx={{ mt: 1.5 }} onClick={onOpenMap} endIcon={<PresentationIcon name="arrow-right" />}>Open Mastery Map</Button>}
+            {onOpenMap && (mapLink ? <Button component="a" variant="text" sx={{ mt: 1.5 }} href={mapLink.href} onClick={mapLink.onClick} endIcon={<PresentationIcon name="arrow-right" />}>Open Mastery Map</Button>
+                : <Button variant="text" sx={{ mt: 1.5 }} onClick={onOpenMap} endIcon={<PresentationIcon name="arrow-right" />}>Open Mastery Map</Button>)}
         </Box>}
         {recommendation && <Box component="section" aria-labelledby="result-next" sx={{ mb: 5, maxWidth: 560 }}>
             <Typography id="result-next" variant="h2" sx={{ mb: 2 }}>Next step</Typography>{recommendation}
@@ -299,6 +307,8 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResult
             submittedAtLabel={new Date(result.submittedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}
             review={reviewItems}
             notice={notice}
+            courseHref={`/courses/${encodeURIComponent(courseId)}/learn`}
+            historyHref={`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(validQuizId)}/history`}
             onBack={() => navigate(`/courses/${encodeURIComponent(courseId)}/learn`)}
             onHistory={() => navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(validQuizId)}/history`)}
             back={{ label: 'Assessments', href: `/courses/${encodeURIComponent(courseId)}/assessments`, contextual: true }}
