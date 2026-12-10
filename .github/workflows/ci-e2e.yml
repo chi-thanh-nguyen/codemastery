@@ -107,7 +107,7 @@ jobs:
         id: install-frontend
         working-directory: frontend
         timeout-minutes: 5
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Install E2E dependencies
         id: install-e2e
         timeout-minutes: 3
