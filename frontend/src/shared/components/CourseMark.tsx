@@ -89,9 +89,9 @@ const LANGUAGE_NAMES: { pattern: RegExp; id: CourseLanguage | null }[] = [
     { pattern: /(?<![\w+#-])c\+\+(?:\d[\w.]*|\+)(?![\w+])/i, id: null },
     { pattern: /(?<![\w+#-])c#(?![\w#])|\bc\s*sharp\b/i, id: 'csharp' },
     { pattern: /(?<![\w+#-])c#\d[\w.]*(?![\w#])/i, id: null },
-    { pattern: /(?<![\w/#-])sql(?![\w#+-])/i, id: 'sql' },
+    { pattern: /(?<![\w#-])sql(?![\w#+-])/i, id: 'sql' },
     // Product names and dialects are authoritative unsupported evidence, never inferred as standard SQL.
-    { pattern: /\b(?:mysql|postgresql|sqlite|nosql|mssql|pl\/sql|t-sql|sql\s+server)\b|(?<!\w)sql-\d[\w.-]*/i, id: null },
+    { pattern: /\b(?:mysql|postgresql|sqlite|nosql|mssql|pl(?:\s*\/\s*|\s+)sql|t-sql|sql\s+server)\b|(?<!\w)sql-\d[\w.-]*/i, id: null },
     { pattern: /(?<![\w+#-])c(?:89|90|95|99|11|17|18|23)?(?![\w+#-]|\s+sharp\b)/i, id: 'c' },
     { pattern: /\bobjective[ -]c(?:\+\+)?\b/i, id: null },
     { pattern: /\b(?:kotlin|swift|ruby|php|rust|golang|scala|haskell|dart|perl|lua|matlab|fortran|cobol)\b/i, id: null },

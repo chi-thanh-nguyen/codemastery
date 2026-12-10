@@ -1028,3 +1028,19 @@ describe('PR366 CourseMark enhancement', () => {
         expect(sql).not.toMatch(/<(?:script|text|image|foreignObject)\b|(?:href|filter)=/);
     });
 });
+
+
+describe('PR366 SQL language evidence', () => {
+    it.each(['Python', 'C', 'C++', 'C#', 'Java', 'JavaScript', 'TypeScript'])
+        ('keeps slash-separated %s/SQL ambiguous in either order', language => {
+            for (const title of [`${language}/SQL Fundamentals`, `SQL/${language} Fundamentals`]) {
+                expect(courseLanguage({ title, description: 'Python examples.' })).toBeNull();
+                expect(courseLanguage({ title: 'Programming', description: title })).toBeNull();
+            }
+        });
+    it.each(['PL SQL Programming', 'PL    SQL', 'PL\tSQL', 'PL / SQL', 'PL/ SQL', 'PL /SQL'])
+        ('retains unsupported dialect evidence in %s', title => {
+            expect(courseLanguage({ title, description: 'Python examples.' })).toBeNull();
+            expect(courseLanguage({ title: 'Programming', description: title })).toBeNull();
+        });
+});

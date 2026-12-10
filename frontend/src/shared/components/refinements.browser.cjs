@@ -834,7 +834,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
         });
         for (const preference of ['light', 'dark', 'system']) await run('PR359 supplementary Course Marks ' + preference, 1440, preference, null, async ({ page, api, open }) => {
             const titles = ['Python Fundamentals','TypeScript Basics','C Pointers and Memory Management','C++ Fundamentals','C# Fundamentals','Algorithms',
-                'Go Web Development','Python and Go Web Development','Go HTTP APIs','Python on the go','Python and go deeper into loops','C++17 Fundamentals'];
+                'Go Web Development','Python and Go Web Development','Go HTTP APIs','Python on the go','Python and go deeper into loops','C++17 Fundamentals',
+                'Java/SQL Fundamentals','SQL/Java Fundamentals','PL SQL Programming','PL / SQL','PL/ SQL','PL /SQL'];
             await page.route(url => url.pathname === '/api/courses', route => api.handle({
                 request: () => route.request(), fulfill: response => {
                     const value = JSON.parse(response.body), template = value.content[0];
@@ -845,7 +846,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             }));
             await open('/courses'); await page.locator('[data-course-mark="cpp"]').waitFor();
             assert.deepEqual(await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => node.dataset.courseMark)), ['python','typescript','c','cpp','csharp','generic',
-                'generic','generic','generic','python','python','generic']);
+                'generic','generic','generic','python','python','generic','generic','generic','generic','generic','generic','generic']);
             await page.waitForFunction(() => [...document.querySelectorAll('[data-course-mark] img')].every(img => img.complete && img.naturalWidth > 0));
             const optical = await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => {
                 const r = node.getBoundingClientRect(), img = node.querySelector('img'), art = img?.getBoundingClientRect();
