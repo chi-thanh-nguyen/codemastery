@@ -267,5 +267,6 @@ export function returnPlace(pathname: string, role?: UserRole, routes: RouteObje
     if (!match || !id || !place) return null;
     const lineage: string[] = [];
     for (let step: string | undefined = id; step && !lineage.includes(step); step = RETURN_PLACES[step]?.parent) lineage.push(step);
-    return { label: place.label, lineage, scope: match.params.courseId };
+    // UUID spelling does not change Course identity; keep the actual route/history pathname intact.
+    return { label: place.label, lineage, scope: match.params.courseId?.toLowerCase() };
 }

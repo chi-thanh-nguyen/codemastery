@@ -1763,6 +1763,36 @@ describe('PR #345 navigation semantics: returns, history memory and restoration'
         expect(returnPlace('/teach/grading', 'Learner')).toBeNull();
         expect(returnPlace('/nowhere', 'Learner')).toBeNull();
     });
+    it.each([
+        ['Learner', '/courses/COURSE/mastery'],
+        ['Instructor', '/teach/learners/COURSE'],
+        ['Instructor', '/teach/learners/COURSE/00000000-0000-4000-8000-000000000001'],
+        ['Instructor', '/teach/courses/COURSE/learners'],
+    ] as const)('normalizes only the Course resource scope for %s %s', (role, pattern) => {
+        const id = c.split('/')[2], lower = pattern.replace('COURSE', id), upper = pattern.replace('COURSE', id.toUpperCase());
+        expect(upper).not.toBe(lower);
+        expect(returnPlace(upper, role)).toEqual(returnPlace(lower, role));
+        expect(returnPlace(upper, role)?.scope).toBe(id);
+        const encoded = upper.replace(id.toUpperCase(), id.toUpperCase().replace(/A/g, '%41'));
+        expect(returnPlace(encoded, role)).toEqual(returnPlace(lower, role));
+        expect(returnPlace(pattern.replace('COURSE', other.split('/')[2]), role)?.scope).not.toBe(id);
+    });
+    it('restores the exact uppercase-origin entry, query, fragment and local view without folding route paths', async () => {
+        const origin = `${c.slice(0, -2)}AA/mastery?selection=KeepCase#SkillAA`;
+        await start(origin); const originKey = at.key;
+        await press(host.querySelector('button')!); expect(host.querySelector('output')?.textContent).toBe('list');
+        await go(`${c}/assessments`);
+        expect(backLink().getAttribute('href')).toBe(origin);
+        const modified = await press(backLink(), { ctrlKey: true }); expect(modified.defaultPrevented).toBe(false);
+        await press(backLink());
+        expect(at.key).toBe(originKey); expect(at.pathname + at.search + at.hash).toBe(origin);
+        expect(host.querySelector('output')?.textContent).toBe('list');
+        await act(async () => navigate(1)); expect(at.pathname).toBe(`${c}/assessments`);
+        await act(async () => navigate(-1)); expect(at.key).toBe(originKey);
+        await start(`${other.slice(0, -2)}BB/mastery`); await go(`${c}/assessments`);
+        expect(backLink().getAttribute('href')).toBe(`${c}/learn`);
+        expect(backLink().textContent).toBe('Course path');
+    });
     it('returns to the page it came from with a history step that adds no entry', async () => {
         await start(`${c}/learn`); await go(`${c}/assessments`);
         expect(backLink().textContent).toBe('Course path'); expect(backLink().getAttribute('href')).toBe(`${c}/learn`);

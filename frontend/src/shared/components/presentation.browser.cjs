@@ -3721,6 +3721,37 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
             return measurements;
         });
     }
+    const assertNoAuthoringGraphReads = api => assert(!api.requests.some(request => request.path.endsWith('/skill-graph')), 'global inspection has no authoring graph reads');
+    for (const scale of [1, 2]) await run(`PR366 uppercase-origin native history ${scale * 100}%`,
+        { role: 'Instructor', reducedMotion: 'reduce', options: { courseId: 'aabbccdd-1234-4def-8abc-1234567890ab' } }, async (page, { api }) => {
+            const origin = `/teach/learners/${api.ids.course.toUpperCase()}`, detail = `/teach/learners/${api.ids.course}/${api.ids.learner}`;
+            await page.goto(new URL(origin, baseUrl).href);
+            await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+            if (scale === 2) await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+            const documentId = await mark(page), originState = await page.evaluate(() => ({ key: history.state.key, index: history.state.idx }));
+            await page.getByRole('link', { name: `Open ${api.learner.displayName}`, exact: true }).click(); await heading(page, api.learner.displayName);
+            const entries = await length(page); assert.equal((await backState(page)).href, origin);
+            await back(page).click(); await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+            assert.equal(routePath(page), origin); assert.equal(await length(page), entries, 'contextual return adds no history entry');
+            assert.deepEqual(await page.evaluate(() => ({ key: history.state.key, index: history.state.idx })), originState, 'the original native entry is reused');
+            await page.goForward(); await heading(page, api.learner.displayName); assert.equal(routePath(page), detail);
+            await page.goBack(); await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor(); assert.equal(routePath(page), origin);
+            assert(await sameDocument(page, documentId)); assertNoAuthoringGraphReads(api);
+            return { origin, detail, originState, entries };
+        });
+    await run('PR366 graph-read oracle negative control', { role: 'Instructor', reducedMotion: 'reduce' }, async (page, { api }) => {
+        await page.goto(new URL(`/teach/learners/${api.ids.course}/${api.ids.learner}`, baseUrl).href); await heading(page, api.learner.displayName);
+        // Detail loads its evidence eagerly; wait for the view's actual rendered completion.
+        await page.getByRole('button', { name: 'Mastery Map', exact: true }).click();
+        await page.getByRole('group', { name: 'Mastery Map views', exact: true }).waitFor();
+        assert(api.requests.some(request => request.path === `/api/instructor/courses/${api.ids.course}/learners/${api.ids.learner}/mastery-map`), 'legitimate learner read occurred');
+        assertNoAuthoringGraphReads(api);
+        const endpoint = `/api/courses/${api.ids.course}/skill-graph`;
+        await page.evaluate(async endpoint => { const response = await fetch(endpoint); if (!response.ok) throw new Error('Negative-control graph read was not fulfilled'); await response.json(); }, endpoint);
+        assert(api.requests.some(request => request.path === endpoint), 'the supported fixture really received the injected graph read');
+        assert.throws(() => assertNoAuthoringGraphReads(api), /global inspection has no authoring graph reads/);
+        return { endpoint, permitted: api.requests.filter(request => request.path.endsWith('/mastery-map')), rejected: api.requests.filter(request => request.path === endpoint) };
+    });
     for (const scale of [1, 2]) await run(`PR366 global Learners history and native links ${scale * 100}%`, { role: 'Instructor', reducedMotion: 'reduce' }, async (page, { api, context }) => {
         const list = `/teach/learners/${api.ids.course}`, detail = `${list}/${api.ids.learner}`;
         let courseReads = 0;
@@ -3751,7 +3782,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         await back(page).click(); await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
         await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
         assert.equal(routePath(page), list); assert.equal((await chooser.innerText()).trim(), title);
-        assert(!api.requests.some(request => request.path.endsWith('/skills')), 'global inspection has no authoring graph reads');
+        assertNoAuthoringGraphReads(api);
         return { list, detail, scale, courseReads };
     });
     // rAF samples of the header mask; each frame records the bell's x, height and its offset below the bar edge.
@@ -5008,7 +5039,7 @@ function assertExploratoryScenarios(routes, scenarios) {
 function createExploratoryApi(role, options = {}) {
     const base = createApi(); Object.assign(base.state, { restore: !!role, role: role || 'Learner', displayName: `Synthetic ${role || 'visitor'}` });
     const id = n => `00000000-0000-4000-8011-${String(n).padStart(12, '0')}`;
-    const ids = { course: primaryId, chapter: '00000000-0000-4000-8002-000000000001', lesson: '00000000-0000-4000-8003-000000000001', learner: id(9), skill: id(5), question: id(6), quiz: id(7), assignment: id(8), attempt: id(10), submission: id(11) };
+    const ids = { course: options.courseId ?? primaryId, chapter: '00000000-0000-4000-8002-000000000001', lesson: '00000000-0000-4000-8003-000000000001', learner: id(9), skill: id(5), question: id(6), quiz: id(7), assignment: id(8), attempt: id(10), submission: id(11) };
     const title = 'Introduction to Programming';
     const lesson = { id: ids.lesson, chapterId: ids.chapter, title: 'What a Program Is', contentMarkdown: '# Reading a program\n\nTrace each step before predicting the output.\n\n```js\nconst ready = true;\n```', position: 1, publicationStatus: 'published', materials: [{ id: id(21), title: 'Worked examples', publicationStatus: 'published', materialType: 'text', textContent: '## Worked example\n\nTrace the program step by step.' }] };
     const course = { id: ids.course, title, description: 'Build confidence writing small programs through examples, practice and feedback.', publicationStatus: 'hidden', prerequisiteDescription: 'Comfortable with basic arithmetic.', chapters: [{ id: ids.chapter, title: 'Getting Started', position: 1, lessons: [lesson] }] };

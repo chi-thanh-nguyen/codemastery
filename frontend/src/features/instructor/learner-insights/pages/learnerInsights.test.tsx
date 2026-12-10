@@ -8,12 +8,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { appTheme } from '../../../../app/theme/theme';
 import { AuthContext } from '../../../../app/providers/AuthProvider';
 import type { AuthContextValue } from '../../../../app/providers/AuthProvider';
+import { getOwnedSkillGraph } from '../../skill-graph-editor/api/skillGraphApi';
 import { bindAuthSession } from '../../../../shared/api/httpClient';
 import { AppRouter } from '../../../../routes';
 import { isDestinationLive, currentSection, roleNavigation, returnPlace } from '../../../../routes/routePaths';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const c = id(1), l = id(2), chapter = id(3), lesson = id(4), q = id(5), a = id(6), skill = id(7);
+const c = id(1).replace('00000000', 'aabbccdd'), l = id(2), chapter = id(3), lesson = id(4), q = id(5), a = id(6), skill = id(7);
 const at = '2026-11-30T10:00:00.123456Z';
 const owned = { id: c, title: 'Real owner course', description: 'Description', publicationStatus: 'published', prerequisiteDescription: null,
     chapters: [{ id: chapter, title: 'Chapter', position: 1, lessons: [{ id: lesson, chapterId: chapter, title: 'Loops lesson', position: 1, publicationStatus: 'published', contentMarkdown: null, materials: [] }] }] };
@@ -35,6 +36,7 @@ const text = () => document.body.textContent ?? '';
 const button = (label: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find(b => b.getAttribute('aria-label') === label || b.textContent === label)!;
 const click = async (label: string, scope: ParentNode = document) => { expect(button(label, scope)).toBeTruthy(); await act(async () => button(label, scope).click()); await settle(); };
 const paths = () => fetcher.mock.calls.map(([url]) => new URL(url).pathname);
+const assertNoAuthoringGraphReads = () => expect(paths().filter(path => path.endsWith('/skill-graph'))).toEqual([]);
 beforeEach(() => {
     vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080'); overrides = () => undefined;
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }); vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
@@ -48,7 +50,7 @@ beforeEach(() => {
         if (path === '/api/me/notifications/unread-count') return json({ unreadCount: 0 });
         if (path === '/api/instructor/courses') return json(page([{ id: c, title: owned.title, description: owned.description, publicationStatus: 'published' }], p, size));
         if (path === `/api/instructor/courses/${c}`) return json(owned);
-        if (path === `/api/courses/${c}/skills`) return json({ courseId: c, skills: [{ id: skill, name: 'Loops', description: null }], prerequisites: [], mappings: [{ lessonId: lesson, skillId: skill }] });
+        if (path === `/api/courses/${c}/skill-graph`) return json({ courseId: c, skills: [{ id: skill, name: 'Loops', description: null }], prerequisites: [], mappings: [{ lessonId: lesson, skillId: skill }] });
         if (path === `/api/instructor/courses/${c}/learners`) return json(page([learner], p, size));
         if (path === `/api/instructor/courses/${c}/learners/${l}`) return json(learner);
         if (path.endsWith('/mastery-map')) return json(map);
@@ -193,8 +195,31 @@ it('keeps global selection, list, detail and contextual return in Learners with 
     await go(1); expect(location.pathname).toBe(`/teach/learners/${c}/${l}`);
     await go(-1); expect(document.querySelector('[role="combobox"]')?.textContent).toBe(owned.title);
     expect(paths().filter(path => path === `/api/instructor/courses/${c}`)).toHaveLength(1);
-    expect(paths().some(path => path.endsWith('/skills'))).toBe(false);
+    assertNoAuthoringGraphReads();
     expect(returnPlace(`/teach/learners/${c}/${l}`, 'Instructor')).toMatchObject({ scope: c, lineage: ['insight-learner', 'insight-course', 'insight-entry'] });
+});
+it('returns to the uppercase-origin global list entry and preserves native forward/back history', async () => {
+    const origin = `/teach/learners/${c.toUpperCase()}`;
+    await render(origin); const originKey = location.key;
+    const link = document.querySelector<HTMLAnchorElement>(`a[href="/teach/learners/${c}/${l}"]`)!;
+    expect(link).toBeTruthy(); await act(async () => link.click()); await settle();
+    const detail = location.pathname;
+    const back = document.querySelector<HTMLAnchorElement>('main header a')!;
+    expect(back.getAttribute('href')).toBe(origin);
+    await act(async () => back.click()); await settle();
+    expect(location.pathname).toBe(origin); expect(location.key).toBe(originKey);
+    expect(document.querySelector('[role="combobox"]')?.textContent).toBe(owned.title);
+    await go(1); expect(location.pathname).toBe(detail);
+    await go(-1); expect(location.key).toBe(originKey);
+    expect(paths().filter(path => path === `/api/instructor/courses/${c}`)).toHaveLength(1);
+});
+it('graph-read oracle permits learner mastery but rejects the actual authoring graph client', async () => {
+    await render(`/teach/learners/${c}/${l}`); await click('Mastery Map');
+    expect(paths()).toContain(`/api/instructor/courses/${c}/learners/${l}/mastery-map`);
+    assertNoAuthoringGraphReads();
+    await getOwnedSkillGraph(c);
+    expect(paths()).toContain(`/api/courses/${c}/skill-graph`);
+    expect(assertNoAuthoringGraphReads).toThrow();
 });
 it('direct global detail uses its global canonical return and the existing result/map capabilities', async () => {
     await render(`/teach/learners/${c}/${l}`);
