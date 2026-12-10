@@ -234,6 +234,26 @@ it('mounts real learner My Courses with authenticated transport and removes it a
 
 const membershipPage = (status: 'active' | 'left' = 'active') => ({ ...page, content: [{ ...course, title: 'Active course', status }] });
 class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
+it('retains header observation while the same-role workspace changes only its query', async () => {
+    const observers: { targets: Element[]; disconnected: boolean }[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+        record = { targets: [] as Element[], disconnected: false };
+        constructor() { observers.push(this.record); }
+        observe(target: Element) { this.record.targets.push(target); }
+        unobserve() {}
+        disconnect() { this.record.disconnected = true; }
+    });
+    await mount('/courses'); await login('Instructor', 'Instructor'); await go('/teach/grading');
+    const header = host.querySelector('header[data-sticky-header]')!;
+    const headerObservers = () => observers.filter(observer => observer.targets.includes(header));
+    const original = headerObservers().filter(observer => !observer.disconnected), count = headerObservers().length;
+    expect(original.length).toBeGreaterThan(0);
+    await go(`/teach/grading?courseId=${id}`); await go('/teach/grading');
+    expect(host.querySelector('header[data-sticky-header]')).toBe(header);
+    expect(headerObservers()).toHaveLength(count);
+    expect(original.every(observer => !observer.disconnected)).toBe(true);
+    expect(host.querySelector('header a[aria-current="page"]')?.getAttribute('href')).toBe('/teach/grading');
+});
 it('serves the public landing page at / with public navigation and no request', async () => {
     vi.stubGlobal('ResizeObserver', ResizeObserverStub); vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
     await mount('/');

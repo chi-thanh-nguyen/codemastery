@@ -39,6 +39,15 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             }).map(el => el.tagName) }));
         assert(m.scroll <= m.width + 1, JSON.stringify(m)); assert.deepEqual(m.clipped, [], 'no clipped controls'); return m;
     };
+    const applyTextScale = async (page, scale, samples) => {
+        if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+        // Chromium can acknowledge the stylesheet before the requested root size takes effect.
+        await page.waitForFunction(({ scale, samples }) => getComputedStyle(document.documentElement).fontSize === `${16 * scale}px`
+            && samples.every(([selector, size]) => {
+                const node = document.querySelector(selector);
+                return node && getComputedStyle(node).fontSize === `${size * scale}px`;
+            }), { scale, samples });
+    };
     try {
         // PR366 F05/F06: production components, controlled sessions, actual text and state geometry.
         for (const role of ['Learner', 'Instructor', 'Administrator']) for (const preference of ['light', 'dark', 'system']) {
@@ -49,7 +58,10 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     for (const name of names) {
                         api.base.state.displayName = name;
                         await open(role === 'Learner' ? '/home' : role === 'Instructor' ? '/teach' : '/admin');
-                        if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+                        await applyTextScale(page, scale, [
+                            ['[data-account-menu] > :nth-child(2) > :first-child', 15],
+                            ['[data-account-menu] > :nth-child(2) > :last-child', 13],
+                        ]);
                         const account = page.getByRole('button', { name: `Account menu, ${name}, ${role}`, exact: true });
                         const geometry = await account.evaluate(button => {
                             const [avatar, identity, chevron] = button.children, [name, role] = identity.children;
@@ -63,10 +75,14 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                                 if (Math.min(a.right,b.right)-Math.max(a.left,b.left) > .5 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top) > .5) collisions.push([controls[i].getAttribute('aria-label'),controls[j].getAttribute('aria-label')]);
                             }
                             return { button: rect(button), avatar: rect(avatar), identity: rect(identity), chevron: rect(chevron), role: rect(role), roleText: textWidth(role), nameText: textWidth(name), visible,
+                                rootFont: getComputedStyle(document.documentElement).fontSize, nameFont: getComputedStyle(name).fontSize, roleFont: getComputedStyle(role).fontSize,
                                 nameOverflow: getComputedStyle(name).textOverflow, nameScroll: name.scrollWidth, nameClient: name.clientWidth,
                                 chevronSize: getComputedStyle(chevron).fontSize, chevronColor: getComputedStyle(chevron).color, roleColor: getComputedStyle(role).color,
                                 collisions, pageWidth: document.documentElement.scrollWidth, expanded: button.getAttribute('aria-expanded') };
                         });
+                        assert.equal(geometry.rootFont, `${16 * scale}px`, 'requested text scale is applied before header geometry is sampled');
+                        assert.equal(geometry.nameFont, `${15 * scale}px`, 'the actual Account name is enlarged');
+                        assert.equal(geometry.roleFont, `${13 * scale}px`, 'the actual Account role is enlarged');
                         assert.equal(geometry.expanded, 'false');
                         assert(geometry.button.width >= 52 && geometry.button.height >= 52 && geometry.avatar.width === 40, 'unified account target and avatar retained');
                         assert(geometry.button.left >= 0 && geometry.button.right <= width + 1 && geometry.pageWidth <= width + 1, 'header contained');
@@ -87,7 +103,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     }
                     const account = page.locator('[data-account-menu]');
                     await page.keyboard.press('Tab'); await account.focus();
-                    assert(await account.evaluate(n => { const css = getComputedStyle(n); return css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2; }), 'account keyboard focus');
+                    assert(await account.evaluate(n => { const css = getComputedStyle(n); return css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2; }), 'account keyboard focus');
                     await page.keyboard.press('Enter');
                     const menu = page.getByRole('menu'); await menu.waitFor();
                     assert.equal(await account.getAttribute('aria-expanded'), 'true');
@@ -152,7 +168,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             await run(`PR366 Route selection ${consumer} ${width}px ${preference} ${scale * 100}%`, width, preference, 'Instructor', async ({ page, api, open }) => {
                 const preview = consumer === 'preview';
                 await open(preview ? '/preview?screen=course-editor&tab=settings' : `/teach/courses/${api.ids.course}/settings`);
-                if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+                await applyTextScale(page, scale, [['[data-route-presentation="pill-track"] a', 15]]);
                 const nav = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
                 assert.equal(await nav.getAttribute('data-route-presentation'), 'pill-track');
                 assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Content', 'Skills', 'Assessments', 'Learners', 'Q&A', 'Settings']);
@@ -179,7 +195,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 const metrics = n => n.evaluate(link => {
                     const css = getComputedStyle(link), pill = getComputedStyle(link, '::before'), r = link.getBoundingClientRect();
                     return { border: pill.borderTopWidth, background: pill.backgroundColor, text: css.color, shadow: pill.boxShadow, underline: css.textDecorationLine,
-                        height: r.height, pillHeight: parseFloat(pill.height), left: r.left, right: r.right, outline: pill.outlineStyle, outlineWidth: pill.outlineWidth };
+                        height: r.height, pillHeight: Number.parseFloat(pill.height), left: r.left, right: r.right, outline: pill.outlineStyle, outlineWidth: pill.outlineWidth };
                 });
                 const selected = await metrics(current), idle = await metrics(other);
                 assert.equal(selected.underline, 'none'); assert.equal(selected.border, '0px');
@@ -196,7 +212,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 for (const link of await nav.getByRole('link').all()) {
                     await link.focus();
                     assert(await link.evaluate(n => { const r = n.getBoundingClientRect(), t = n.parentElement.getBoundingClientRect(), css = getComputedStyle(n, '::before');
-                        return r.width >= 44 && r.height >= 44 && r.left >= t.left + 3 && r.right <= t.right - 3 && css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2
+                        return r.width >= 44 && r.height >= 44 && r.left >= t.left + 3 && r.right <= t.right - 3 && css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2
                             && n.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }), 'every link and its focus ring can be exposed and activated inside the track');
                 }
                 await current.focus(); const focused = await metrics(current);
@@ -205,7 +221,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                     await page.emulateMedia({ forcedColors: 'active' });
                     const forced = await metrics(current), normal = await metrics(other);
                     assert.equal(forced.border, '2px'); assert.equal(normal.border, '0px');
-                    assert(forced.outline !== 'none' && parseFloat(forced.outlineWidth) >= 2, 'forced-colours focus remains separate from the current-pill border');
+                    assert(forced.outline !== 'none' && Number.parseFloat(forced.outlineWidth) >= 2, 'forced-colours focus remains separate from the current-pill border');
                     await nav.screenshot({ path: path.join(dir, `pr366-pill-forced-${consumer}-${width}-${scale}.png`) });
                     await page.emulateMedia({ forcedColors: 'none' });
                 }
@@ -226,13 +242,16 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 const local = page.getByRole('group', { name: preview ? 'Assessment authoring' : 'Assessment views', exact: true }); await local.waitFor();
                 assert.equal(await local.locator('a').count(), 0); assert.equal(await local.locator('[aria-pressed="true"]').count(), 1);
                 const visual = n => n.evaluate(async node => {
-                    // Flush the new route's paint, then await its actual transitions, including the pseudo-element.
-                    getComputedStyle(node).color; getComputedStyle(node, '::before').boxShadow;
+                    const snapshot = () => {
+                        const css = getComputedStyle(node), pill = getComputedStyle(node, '::before'), track = getComputedStyle(node.parentElement);
+                        return { height: node.getBoundingClientRect().height, font: css.fontFamily, fontSize: css.fontSize, weight: css.fontWeight, lineHeight: css.lineHeight,
+                            letterSpacing: css.letterSpacing, padding: css.padding, color: css.color, pill: { top: pill.top, bottom: pill.bottom, height: pill.height, background: pill.backgroundColor, shadow: pill.boxShadow, radius: pill.borderRadius },
+                            track: { background: track.backgroundColor, padding: track.padding, gap: track.gap, wrap: track.flexWrap, radius: track.borderRadius } };
+                    };
+                    // Reading a full snapshot flushes styles before taking the actual transition inventory.
+                    snapshot();
                     await Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished));
-                    const css = getComputedStyle(node), pill = getComputedStyle(node, '::before'), track = getComputedStyle(node.parentElement);
-                    return { height: node.getBoundingClientRect().height, font: css.fontFamily, fontSize: css.fontSize, weight: css.fontWeight, lineHeight: css.lineHeight,
-                        letterSpacing: css.letterSpacing, padding: css.padding, color: css.color, pill: { top: pill.top, bottom: pill.bottom, height: pill.height, background: pill.backgroundColor, shadow: pill.boxShadow, radius: pill.borderRadius },
-                        track: { background: track.backgroundColor, padding: track.padding, gap: track.gap, wrap: track.flexWrap, radius: track.borderRadius } };
+                    return snapshot();
                 });
                 const currentLink = nav.locator('[aria-current="page"]'), reference = await visual(local.locator('[aria-pressed="true"]'));
                 // Theme/route commits can schedule paint after the animation inventory was read.

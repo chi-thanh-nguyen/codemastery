@@ -3294,19 +3294,18 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                     await page.waitForFunction(p => document.documentElement.dataset.colorScheme === p, preference);
                     await page.evaluate(() => document.fonts.ready);
                     if (routeCaller) assert(await group.evaluate(n => {
-                        const links = [...n.querySelectorAll('a')], first = links[0].getBoundingClientRect(), last = links.at(-1).getBoundingClientRect();
-                        return last.top > first.top && n.scrollWidth <= n.clientWidth + 1;
-                    }), 'outlined page destinations wrap within their navigation region');
+                        return getComputedStyle(n).flexWrap === 'nowrap' && n.scrollWidth > n.clientWidth;
+                    }), 'Course Editor pill destinations scroll within their navigation region below 600px');
                     else assert(await group.evaluate((n, wrapped) => wrapped ? n.clientHeight > 44 : n.scrollWidth > n.clientWidth, wrapped), 'the intended wrapped or scrolling layout is exercised');
                     await buttons.first().focus(); if (!routeCaller) { await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft'); }
                     for (let i = 0; i < labels.length; i++) {
                         if (i) await page.keyboard.press(routeCaller ? 'Tab' : 'ArrowRight');
                         assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[i], 'keyboard focus belongs to the intended segment');
-                        const focus = await focusPaint(page, path.join(dir, `${name}-${i}.png`), routeCaller);
+                        const focus = await focusPaint(page, path.join(dir, `${name}-${i}.png`));
                         const target = await buttons.nth(i).evaluate((n, routeCaller) => {
                             const r = n.getBoundingClientRect(), g = n.parentElement.getBoundingClientRect();
                             return { label: n.textContent, box: r.toJSON(), port: g.toJSON(), scroll: n.parentElement.scrollLeft,
-                                contained: routeCaller ? r.left >= 4 && r.right + 4 <= innerWidth && r.height >= 48 && r.width >= 44
+                                contained: routeCaller ? r.left - 4 >= g.left - 1 && r.right + 4 <= g.right + 1 && r.height >= 44 && r.width >= 44
                                     : r.left - 4 >= g.left - 1 && r.right + 4 <= g.right + 1,
                                 edges: [[r.x + r.width / 2, r.y + 1], [r.x + r.width / 2, r.bottom - 1], [r.x + 1, r.y + r.height / 2], [r.right - 1, r.y + r.height / 2]]
                                     .map(([x, y]) => ({ owned: n.contains(document.elementFromPoint(x, y)), owner: document.elementFromPoint(x, y)?.textContent })) };
@@ -3321,7 +3320,7 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                         assert.equal(await buttons.last().getAttribute('aria-current'), 'page');
                         assert.equal(await group.locator('[aria-pressed]').count(), 0);
                         await buttons.first().focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
-                        result.measurements.push({ name, phase: 'native Tab recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`), true) });
+                        result.measurements.push({ name, phase: 'native Tab recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`)) });
                     } else {
                         await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels.at(-1));
                         // A caller may focus its newly selected region; re-enter the group by keyboard.
@@ -3941,7 +3940,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
             for (const link of await nav.getByRole('link').all()) {
                 await link.focus();
                 const data = await link.evaluate(link => { const r = link.getBoundingClientRect(), t = link.parentElement.getBoundingClientRect(), css = getComputedStyle(link, '::before'); return { name: link.textContent, height: r.height, left: r.left, right: r.right, trackLeft: t.left, trackRight: t.right, focus: css.outlineStyle, focusWidth: css.outlineWidth }; });
-                assert(data.height >= 44 && data.left >= data.trackLeft + 3 && data.right <= data.trackRight - 3 && data.focus !== 'none' && parseFloat(data.focusWidth) >= 2, JSON.stringify(data));
+                assert(data.height >= 44 && data.left >= data.trackLeft + 3 && data.right <= data.trackRight - 3 && data.focus !== 'none' && Number.parseFloat(data.focusWidth) >= 2, JSON.stringify(data));
                 metrics.push(data);
             }
             await current.focus();

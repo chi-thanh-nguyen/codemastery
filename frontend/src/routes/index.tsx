@@ -140,7 +140,8 @@ export function SessionNavigation() {
 function Workspace() {
     const auth = useAuth(), navigate = useNavigate(), location = useLocation();
     const role = auth.isAuthenticated ? auth.user?.role : undefined;
-    const navItems = roleNavigation(role).map((item) => ({ ...item, icon: <PresentationIcon name={item.icon} /> }));
+    // Keep the header's measurements subscribed across child/query updates in the same role.
+    const navItems = useMemo(() => roleNavigation(role).map((item) => ({ ...item, icon: <PresentationIcon name={item.icon} /> })), [role]);
     const focus = matchRoutes(WORKSPACE_ROUTES, location.pathname)?.some(m => m.route.id === 'learner-quiz-attempt') && (role === 'Learner' || auth.restoring);
     const notifications = useNotifications({ enabled: !focus && notificationsAvailable(role), open: currentSection(location.pathname, role) === ROUTE_PATHS.NOTIFICATIONS, routeKey: location.key });
     const brand = auth.isAuthenticated ? auth.startPath : ROUTE_PATHS.HOME;
