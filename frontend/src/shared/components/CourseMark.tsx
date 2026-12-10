@@ -4,9 +4,13 @@ import pythonLogo from './course-logo-python.svg';
 import typescriptLogo from './course-logo-typescript.svg';
 import cLogo from './course-logo-c.svg';
 import cppLogo from './course-logo-cpp.svg';
+import csharpLogo from './course-logo-csharp.svg';
+import javaLogo from './course-logo-java.svg';
+import javascriptLogo from './course-logo-javascript.svg';
+import sqlLogo from './course-logo-sql.svg';
 
 /**
- * Course marks (DESIGN r25): approved official or explicitly attributed community artwork for the language a
+ * Course marks (DESIGN r37): approved official or explicitly attributed community artwork for the language a
  * course teaches, in one neutral container, sized optically rather than by the file's box.
  *
  * Artwork sources (unaltered geometry and source colours):
@@ -22,8 +26,21 @@ import cppLogo from './course-logo-cpp.svg';
  *   https://github.com/isocpp/logos/blob/64ef037049f87ac74875dbe72695e59118b52186/cpp_logo.svg
  *   https://isocpp.org/home/terms-of-use permits unaltered educational identification,
  *   without endorsement or incorporation into our brand.
- * - C#: no applicable graphical-mark permission established under Microsoft
- *   https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks; keep fallback.
+ * - C#: unchanged large-C purple Microsoft mark, sourced from the 21 November 2022 SVG:
+ *   https://commons.wikimedia.org/wiki/File:Logo_C_sharp.svg (permalink oldid=1265010073).
+ *   The file page attributes Microsoft and identifies PD-textlogo copyright status; trademark rights
+ *   remain separate. This is the Leader's specified academic-demo reference, not the different .NET icon.
+ * - Java: classic red/blue coffee-cup artwork supplied by Devicon, with its MIT notice in the SVG:
+ *   https://github.com/devicons/devicon/blob/d98a72cb9a6d8e543ddbddc32bac231572349e96/icons/java/java-original.svg
+ *   Java and the coffee-cup mark are Oracle trademarks. Oracle's Java Branding and Licensing
+ *   Guidelines v21 require a separate trademark license; none was established here. The Leader
+ *   explicitly instructed academic-demo use of this reference; no academic exemption or vendor
+ *   permission is claimed. Duke was evaluated but does not match the selected reference.
+ * - JavaScript: byte-identical community js.svg by Christopher Williams and Manuel Strehl:
+ *   https://github.com/voodootikigod/logo.js/blob/1544bdeed6d618a6cfe4f0650d04ab8d9cfa76d9/js.svg
+ *   MIT; full copyright and permission notice retained inside the SVG. Not an official language logo.
+ * - SQL: original SQL lettering/relational-table identifier created for CodeMastery with OpenAI Codex,
+ *   under the repository MIT license. Not an official SQL logo or a database vendor's trademark.
  * - TypeScript: ts-logo-256.svg from the asset pack at https://www.typescriptlang.org/branding/
  *   (byte-identical). TypeScript is a trademark of Microsoft Corporation.
  *
@@ -32,7 +49,7 @@ import cppLogo from './course-logo-cpp.svg';
  * that names no language, several languages, or one without an approved logo here gets the generic
  * course mark instead (one Deep Logo Blue programming glyph in the same neutral container); no logo is ever guessed.
  */
-export type CourseLanguage = 'python' | 'typescript' | 'c' | 'cpp';
+export type CourseLanguage = 'python' | 'typescript' | 'c' | 'cpp' | 'csharp' | 'java' | 'javascript' | 'sql';
 
 interface LogoSpec {
     name: string;
@@ -54,6 +71,11 @@ export const COURSE_LOGOS: Record<CourseLanguage, LogoSpec> = {
     typescript: { name: 'TypeScript', src: typescriptLogo, aspect: 1, art: { x: 0, y: 0, w: 1, h: 1 }, scale: 0.56 },
     c: { name: 'C (Devicon community mark)', src: cLogo, aspect: 1, art: { x: 10 / 128, y: 2.2 / 128, w: 107.9 / 128, h: 123.6 / 128 }, scale: 0.66 },
     cpp: { name: 'C++', src: cppLogo, aspect: 306 / 344.35, art: { x: 0, y: 0, w: 1, h: 1 }, scale: 0.66 },
+    csharp: { name: 'C#', src: csharpLogo, aspect: 256 / 288, art: { x: 0, y: 0, w: 255.582 / 256, h: 287.252625 / 288 }, scale: 0.66 },
+    java: { name: 'Java (coffee-cup mark)', src: javaLogo, aspect: 1,
+        art: { x: 17.969322 / 128, y: 1.587 / 128, w: 92.061684 / 128, h: 124.825562 / 128 }, scale: 0.66 },
+    javascript: { name: 'JavaScript (community mark)', src: javascriptLogo, aspect: 1, art: { x: 0, y: 0, w: 1, h: 1 }, scale: 0.56 },
+    sql: { name: 'SQL (original language identifier)', src: sqlLogo, aspect: 1, art: { x: 7 / 72, y: 16 / 72, w: 60 / 72, h: 48 / 72 }, scale: 0.66 },
 };
 
 // Recognized language names in a course title or description. Only names with an entry in
@@ -62,11 +84,15 @@ const PROGRAMMING_TOPIC = '(?:pointers?|memory(?:\\s+management)?|arrays?|string
 const LANGUAGE_NAMES: { pattern: RegExp; id: CourseLanguage | null }[] = [
     { pattern: /\bpython\b/i, id: 'python' },
     { pattern: /\btypescript\b/i, id: 'typescript' },
-    { pattern: /\bjavascript\b/i, id: null }, { pattern: /\bjava\b/i, id: null }, { pattern: /(?<![\w+#-])c\+\+(?![\w+])/i, id: 'cpp' },
+    { pattern: /\bjavascript\b/i, id: 'javascript' }, { pattern: /\bjava\b/i, id: 'java' }, { pattern: /(?<![\w+#-])c\+\+(?![\w+])/i, id: 'cpp' },
     // Unrecognized C++ suffixes still constitute title evidence; never substitute a description's logo.
     { pattern: /(?<![\w+#-])c\+\+(?:\d[\w.]*|\+)(?![\w+])/i, id: null },
-    { pattern: /(?<![\w+#-])c#(?![\w#])|\bc\s*sharp\b/i, id: null },
-    { pattern: /(?<![\w+#-])c(?:89|90|95|99|11|17|18|23)?(?![\w+#-])/i, id: 'c' },
+    { pattern: /(?<![\w+#-])c#(?![\w#])|\bc\s*sharp\b/i, id: 'csharp' },
+    { pattern: /(?<![\w+#-])c#\d[\w.]*(?![\w#])/i, id: null },
+    { pattern: /(?<![\w/#-])sql(?![\w#+-])/i, id: 'sql' },
+    // Product names and dialects are authoritative unsupported evidence, never inferred as standard SQL.
+    { pattern: /\b(?:mysql|postgresql|sqlite|nosql|mssql|pl\/sql|t-sql|sql\s+server)\b|(?<!\w)sql-\d[\w.-]*/i, id: null },
+    { pattern: /(?<![\w+#-])c(?:89|90|95|99|11|17|18|23)?(?![\w+#-]|\s+sharp\b)/i, id: 'c' },
     { pattern: /\bobjective[ -]c(?:\+\+)?\b/i, id: null },
     { pattern: /\b(?:kotlin|swift|ruby|php|rust|golang|scala|haskell|dart|perl|lua|matlab|fortran|cobol)\b/i, id: null },
 ];

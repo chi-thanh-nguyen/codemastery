@@ -754,6 +754,84 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             assert.equal(paint.actual,paint.expected,'table-row hover supplies the same readable link role as selected/tinted grounds');
             return paint;
         });
+        // Real shared consumers with controlled, decoded responses; never change the sample datasets.
+        const courseKinds = ['python', 'typescript', 'c', 'cpp', 'csharp', 'java', 'javascript', 'sql'];
+        const courseTitles = ['Python Fundamentals', 'TypeScript Basics', 'C Programming', 'C++ Fundamentals', 'C# Fundamentals', 'Java Fundamentals', 'JavaScript Fundamentals', 'SQL Fundamentals'];
+        const inspectCourseMarks = async (locator, expected, size) => {
+            assert.deepEqual(await locator.evaluateAll(nodes => nodes.map(node => node.dataset.courseMark)), expected);
+            await locator.locator('img').evaluateAll(images => Promise.all(images.map(image => image.decode())));
+            const measurements = await locator.evaluateAll(async nodes => Promise.all(nodes.map(async node => {
+                const image = node.querySelector('img'), box = node.getBoundingClientRect(), rendered = image.getBoundingClientRect();
+                const source = new DOMParser().parseFromString(await (await fetch(image.src)).text(), 'image/svg+xml').documentElement;
+                source.style.cssText = 'position:absolute;opacity:0;pointer-events:none'; document.body.append(source);
+                const art = source.getBBox(), view = source.viewBox.baseVal;
+                const visible = { x: rendered.x - box.x + (art.x - view.x) / view.width * rendered.width,
+                    y: rendered.y - box.y + (art.y - view.y) / view.height * rendered.height,
+                    width: art.width / view.width * rendered.width, height: art.height / view.height * rendered.height };
+                const aspect = view.width / view.height; source.remove();
+                return { kind: node.dataset.courseMark, size: box.width, height: box.height, visible, aspect,
+                    imageAspect: rendered.width / rendered.height, background: getComputedStyle(node).backgroundColor,
+                    radius: getComputedStyle(node).borderRadius, filter: getComputedStyle(image).filter,
+                    hidden: node.getAttribute('aria-hidden'), alt: image.getAttribute('alt') };
+            })));
+            assert.equal(new Set(measurements.map(mark => mark.background)).size, 1, 'one shared neutral container');
+            for (const mark of measurements) {
+                near(mark.size, size, 'container width'); near(mark.height, size, 'container height');
+                assert.equal(mark.hidden, 'true'); assert.equal(mark.alt, ''); assert.equal(mark.filter, 'none');
+                assert(Math.abs(mark.imageAspect - mark.aspect) < .001, 'original artwork proportions');
+                // Python's existing registry deliberately excludes its soft shadow from optical bounds.
+                if (mark.kind === 'python') continue;
+                const art = mark.visible, scale = ['typescript', 'javascript'].includes(mark.kind) ? .56 : .66;
+                assert(Math.abs(art.x + art.width / 2 - size / 2) < .05, `${mark.kind}: visible horizontal centring`);
+                assert(Math.abs(art.y + art.height / 2 - size / 2) < .05, `${mark.kind}: visible vertical centring`);
+                assert(Math.abs(Math.max(art.width, art.height) - size * scale) < .05, `${mark.kind}: optical size`);
+                assert(art.x >= 0 && art.y >= 0 && art.x + art.width <= size && art.y + art.height <= size, 'visible artwork stays unclipped');
+            }
+            return measurements;
+        };
+        for (const preference of ['light', 'dark', 'system']) for (const width of [320, 1440]) for (const role of [null, 'Learner', 'Instructor']) {
+            await run(`PR366 CourseMark consumers ${role ?? 'public'} ${width}px ${preference}`, width, preference, role, async ({ page, api, open }) => {
+                let detailTitle = courseTitles[0];
+                await page.route(url => ['/api/courses', '/api/me/courses', '/api/instructor/courses', '/api/courses/' + api.ids.course].includes(url.pathname), route => api.handle({
+                    request: () => route.request(), fulfill: response => {
+                        const value = JSON.parse(response.body);
+                        if (Array.isArray(value.content)) {
+                            const template = value.content[0]; assert(template, 'fixture must supply the real response shape');
+                            value.content = courseTitles.map((title, index) => ({ ...template, title, description: 'Programming practice.',
+                                id: index === 0 ? api.ids.course : '00000000-0000-4000-8097-' + String(index).padStart(12, '0') }));
+                            value.totalElements = courseTitles.length; value.totalPages = 1;
+                        } else value.title = detailTitle;
+                        return route.fulfill({ ...response, body: JSON.stringify(value) });
+                    },
+                }));
+                const measurements = [];
+                await open(role === 'Instructor' ? '/teach' : role === 'Learner' ? '/my-courses' : '/courses');
+                await page.locator('main [data-course-mark="sql"]').waitFor();
+                measurements.push(await inspectCourseMarks(page.locator('main [data-course-mark]'), courseKinds, 48));
+                if (role === 'Learner') {
+                    await open('/home'); await page.locator('[aria-label="Your active courses"] [data-course-mark="sql"]').waitFor();
+                    measurements.push(await inspectCourseMarks(page.locator('[aria-label="Your active courses"] [data-course-mark]'), courseKinds, 32));
+                } else if (role === null) {
+                    for (const kind of ['csharp', 'java', 'javascript', 'sql']) {
+                        detailTitle = courseTitles[courseKinds.indexOf(kind)]; await open('/courses/' + api.ids.course);
+                        await page.locator(`main [data-course-mark="${kind}"]`).waitFor();
+                        measurements.push(await inspectCourseMarks(page.locator('main [data-course-mark]'), [kind], 32));
+                    }
+                }
+                await noOverflow(page);
+                await page.screenshot({ path: path.join(dir, `pr366-coursemark-${role ?? 'public'}-${width}-${preference}.png`), fullPage: true });
+                return measurements;
+            });
+        }
+        for (const preference of ['light', 'dark', 'system']) await run(`PR366 CourseMark preview ${preference}`, 1440, preference, null, async ({ page, open }) => {
+            await open('/preview'); const samples = page.locator('[aria-label="Course mark samples"]'); await samples.waitFor();
+            for (const [index, size] of [[0, 48], [1, 32]]) {
+                const selector = `li > [data-course-mark]:nth-child(${index + 1}):has(img)`;
+                await inspectCourseMarks(samples.locator(selector), ['python', 'typescript', 'c', 'cpp', 'csharp'], size);
+            }
+            await samples.screenshot({ path: path.join(dir, `pr366-coursemark-preview-${preference}.png`) });
+            return noOverflow(page);
+        });
         for (const preference of ['light', 'dark', 'system']) await run('PR359 supplementary Course Marks ' + preference, 1440, preference, null, async ({ page, api, open }) => {
             const titles = ['Python Fundamentals','TypeScript Basics','C Pointers and Memory Management','C++ Fundamentals','C# Fundamentals','Algorithms',
                 'Go Web Development','Python and Go Web Development','Go HTTP APIs','Python on the go','Python and go deeper into loops','C++17 Fundamentals'];
@@ -766,7 +844,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 },
             }));
             await open('/courses'); await page.locator('[data-course-mark="cpp"]').waitFor();
-            assert.deepEqual(await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => node.dataset.courseMark)), ['python','typescript','c','cpp','generic','generic',
+            assert.deepEqual(await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => node.dataset.courseMark)), ['python','typescript','c','cpp','csharp','generic',
                 'generic','generic','generic','python','python','generic']);
             await page.waitForFunction(() => [...document.querySelectorAll('[data-course-mark] img')].every(img => img.complete && img.naturalWidth > 0));
             const optical = await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => {

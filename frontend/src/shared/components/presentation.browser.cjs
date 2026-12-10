@@ -1604,7 +1604,7 @@ async function runEngine(playwright, engine, baseUrl) {
                 const avatar = await page.locator('header [data-monogram]').evaluate((el) => { const st = getComputedStyle(el); return { tone: el.dataset.monogram, bg: st.backgroundColor, image: st.backgroundImage, color: st.color, text: el.textContent }; });
                 assert(['blue', 'aqua', 'green', 'sand', 'violet', 'coral'].includes(avatar.tone)); assert.equal(avatar.image, 'none'); assert.equal(avatar.color, 'rgb(21, 23, 28)'); assert(contrast(avatar.color.match(/[\d.]+/g).slice(0, 3).map(Number), avatar.bg.match(/[\d.]+/g).slice(0, 3).map(Number)) >= 4.5); assert.equal(avatar.text, 'L');
             });
-            await check('course marks: one neutral container; official full-colour logos optically sized, otherwise a Deep Logo Blue code glyph; never letters, ink or gradients', async () => {
+            await check('course marks: one neutral container; selected artwork optically sized, otherwise a Deep Logo Blue code glyph; no per-course initials or gradient fallback', async () => {
                 const marks = () => page.evaluate(() => [...document.querySelectorAll('[data-course-mark]')].map((el) => {
                     const c = el.getBoundingClientRect(), img = el.querySelector('img'), s = getComputedStyle(el);
                     return { kind: el.dataset.courseMark, bg: s.backgroundColor, image: s.backgroundImage, color: s.color, text: el.textContent, radius: s.borderRadius, w: c.width, h: c.height,
@@ -1613,7 +1613,7 @@ async function runEngine(playwright, engine, baseUrl) {
                 }));
                 await page.goto(url('/preview?screen=overview')); await ready(page);
                 const sample = await marks();
-                assert.deepEqual(new Set(sample.map((m) => m.kind)), new Set(['c', 'cpp', 'generic', 'python', 'typescript']));
+                assert.deepEqual(new Set(sample.map((m) => m.kind)), new Set(['c', 'cpp', 'csharp', 'generic', 'python', 'typescript']));
                 const neutral = (m) => m.bg === 'rgb(246, 246, 247)' && m.image === 'none';
                 const generic = (m) => m.kind === 'generic' && neutral(m) && m.color === 'rgb(6, 82, 196)' && m.text === '';
                 for (const m of sample) {
