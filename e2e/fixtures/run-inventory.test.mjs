@@ -2,17 +2,38 @@
 // (Section 10.3): durable atomic replacement, the non-secret field bound, rejection of corrupted,
 // oversized, foreign or unknown-schema records, and creation intents that stay pending — never
 // "assumed absent" — when a crash lands between creating a resource and persisting its identity.
-// No Docker, Vite or browser is touched. The coordinated-write case owns one unique
-// account-registry record and removes only that record and its lock afterwards.
+// No Docker, Vite or browser is touched. Coordinated-write cases own unique account-registry
+// records and remove only their individually reserved records and locks afterwards.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import {
     MAX_INTENTS, MAX_OBSERVATIONS, MAX_RECORD_BYTES, OwnershipLost, SCHEMA, UntrustedInventory,
     addIntent, admissionProblem, ownershipProblem, markerFile, observe, readInventory, readMarker, setIntent, updateInventory, writeInventory,
 } from './run-inventory.mjs';
+
+/** Reserve only this held directory's device/inode key; never replace another test's state. */
+function reserveRegistryRecord(checkout) {
+    const { dev, ino } = lstatSync(checkout), key = `${dev}-${ino}`;
+    const registry = join(realpathSync(userInfo().homedir), '.codemastery-e2e'), runs = join(registry, 'runs');
+    for (const directory of [registry, runs]) {
+        try { mkdirSync(directory, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+        const info = lstatSync(directory);
+        assert.ok(info.isDirectory() && !info.isSymbolicLink() && info.uid === process.getuid()
+            && (info.mode & 0o777) === 0o700, 'the account registry must already be private and owned');
+    }
+    const file = join(runs, `${key}.json`), lock = join(runs, `.${key}.json.lock`), owned = [];
+    const dispose = () => { for (const path of owned.splice(0).reverse()) rmSync(path, { force: true }); };
+    try {
+        for (const path of [file, lock]) {
+            writeFileSync(path, '', { flag: 'wx', mode: 0o600 });
+            owned.push(path);
+        }
+    } catch (error) { dispose(); throw error; }
+    return { file, lock, key, dev, ino, dispose };
+}
 
 const scratch = (body) => {
     const dir = mkdtempSync(join(tmpdir(), 'codemastery-inventory-test-'));
@@ -24,6 +45,34 @@ const scratch = (body) => {
 };
 const base = () => ({ schema: SCHEMA, contract: 'CT34-FIXTURES-2026-11-10-r2', runId: 'cm-e2e-test', state: 'active', ownerUid: process.getuid(), intents: [], processes: {}, observations: [],
     checkout: { path: '/nonexistent/checkout', dev: 1, ino: 2 }, outputs: [] });
+
+describe('coordinated fixture allocation owns only its individually reserved paths', () => {
+    test('a record collision preserves both owners and cleanup leaves the other record and lock untouched', () => scratch((dir) => {
+        const own = reserveRegistryRecord(dir);
+        let other;
+        try {
+            other = reserveRegistryRecord(mkdtempSync(join(dir, 'other-')));
+            writeFileSync(own.file, 'own record'); writeFileSync(own.lock, 'own lock');
+            writeFileSync(other.file, 'other record'); writeFileSync(other.lock, 'other lock');
+            assert.throws(() => reserveRegistryRecord(dir), { code: 'EEXIST' });
+            assert.equal(readFileSync(own.file, 'utf8'), 'own record');
+            assert.equal(readFileSync(own.lock, 'utf8'), 'own lock');
+            own.dispose();
+            assert.ok(!existsSync(own.file) && !existsSync(own.lock));
+            assert.equal(readFileSync(other.file, 'utf8'), 'other record');
+            assert.equal(readFileSync(other.lock, 'utf8'), 'other lock');
+        } finally { own.dispose(); other?.dispose(); }
+    }));
+    test('a lock collision removes only the newly reserved record', () => scratch((dir) => {
+        const own = reserveRegistryRecord(dir);
+        try {
+            rmSync(own.file); writeFileSync(own.lock, 'pre-existing lock');
+            assert.throws(() => reserveRegistryRecord(dir), { code: 'EEXIST' });
+            assert.ok(!existsSync(own.file), 'failed reservation cleans up its own new record');
+            assert.equal(readFileSync(own.lock, 'utf8'), 'pre-existing lock');
+        } finally { own.dispose(); }
+    }));
+});
 
 describe('the run inventory is durable, bounded and non-secret', () => {
     test('writes a 0600 single-link record and reads it back', () => scratch((dir, file) => {
@@ -178,19 +227,14 @@ describe('only the coordinator\'s current hand-down admits a process', () => {
 describe('inventory mutations come only from a process acting for the lock holder\'s run', () => {
     const handDown = { CODEMASTERY_E2E_RUN_ID: 'cm-e2e-test', CODEMASTERY_E2E_LOCK_KEY: 'k1', CODEMASTERY_E2E_SUPERVISOR: '4242', CODEMASTERY_E2E_FENCE: '1' };
     test('the coordinator\'s child changes its own run\'s record', () => scratch((dir) => {
-        const info = lstatSync(dir), key = `${info.dev}-${info.ino}`;
-        const runs = join(realpathSync(homedir()), '.codemastery-e2e', 'runs');
-        mkdirSync(runs, { recursive: true, mode: 0o700 });
-        const file = join(runs, `${key}.json`), lock = join(runs, `.${key}.json.lock`);
-        assert.ok(!existsSync(file) && !existsSync(lock), 'the fixture must not replace an existing registry record');
+        const fixture = reserveRegistryRecord(dir), { file, key } = fixture;
         try {
             writeInventory(file, { ...base(), lockKey: key, fence: 1, revision: 1 });
             updateInventory(file, (record) => observe(record, 'allowed'),
                 { env: { ...handDown, CODEMASTERY_E2E_LOCK_KEY: key }, ppid: 4242 });
             assert.match(readInventory(file).observations.at(-1), /allowed/);
         } finally {
-            rmSync(file, { force: true });
-            rmSync(lock, { force: true });
+            fixture.dispose();
         }
     }));
     test('an orphan whose coordinator died changes nothing', () => scratch((dir, file) => {
