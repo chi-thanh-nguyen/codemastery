@@ -451,6 +451,25 @@ npm run stack:down
 npm run report
 ```
 
+Coordinated infrastructure tests share `fixtures/registry-test-helper.mjs`. It
+uses the effective OS account home, preserving the coordinator's path spelling
+and ignoring `HOME`. Each reservation holds a `fixture-owner-*` directory in the
+private account registry until its own record and lock are removed. After a hard
+stop, retain that directory. Its private `reservation.json` records the original
+key and owner-directory name and is flushed, with its parent directories, before
+either registry entry is created. The initial record and stable record lock carry
+the same test-only proof; a seeded inventory records the fixture checkout identity.
+For manual reconciliation, first establish that the fixture process and its
+children have exited and no resources remain. Validate the same-account private,
+ordinary marker and use its original key for `runs/<dev>-<ino>.json` and
+`runs/.<dev>-<ino>.json.lock`; do not recompute the key from a device number that
+may have changed after reboot. Require matching fixture proof in the lock and
+either matching placeholder proof or the fixture checkout identity in the record.
+Remove only positively identified fixture entries, marker next and directory last.
+Preserve missing, corrupt or mismatching evidence; the marker is not permission to
+delete another reservation. Never bulk-delete registry state or reclaim a genuine
+incomplete run this way.
+
 The [configuration](../e2e/playwright.config.ts) defines desktop Chromium, Firefox
 and WebKit plus Pixel 7 Chromium and iPhone 14 WebKit, with no retries. Defaults
 are a per-run disposable backend/PostgreSQL/MinIO, exact built image IDs, a private
@@ -577,7 +596,7 @@ memberships/content: never target production.
 
 [CI Backend](../.github/workflows/ci-backend.yml) runs the offline Maven Wrapper
 pin regressions and `./mvnw verify` on Java 25. [CI Frontend](../.github/workflows/ci-frontend.yml)
-uses Node 22 and runs `npm ci`, `npm test`, `npm run build`.
+uses Node 22 and runs `npm ci --ignore-scripts`, `npm test`, `npm run build`.
 [CI E2E](../.github/workflows/ci-e2e.yml) uses Node 24 and the
 [CT34.ci r3 execution model](decisions/verification-and-evaluation.md#adr008-ct34ci).
 A planner runs infrastructure regressions once and discovers the complete current
@@ -585,10 +604,11 @@ inventory through lifecycle ownership. Four partitions cover all five configured
 projects: Chromium desktop/mobile together, Firefox desktop, WebKit desktop and
 WebKit mobile. Each additional WebKit project also gets its own partition.
 At most four independent hosted jobs run concurrently, with one worker
-per disposable stack. E2E dependencies are installed with lifecycle scripts
-disabled; each job installs its pinned engine and OS dependencies through the
-locked local Playwright CLI. The CI planner/qualifier uses `/usr/bin/git` and
-`/usr/bin/python3` on the qualified macOS/Ubuntu hosts. External target/image/account
+per disposable stack. Frontend and E2E dependencies are installed with lifecycle
+scripts disabled, as in the frontend image build; each job installs its pinned
+engine and OS dependencies through the locked local Playwright CLI. The CI
+planner/qualifier uses `/usr/bin/git` and `/usr/bin/python3` on the qualified
+macOS/Ubuntu hosts. External target/image/account
 overrides are cleared. Every partition rediscovers
 the full inventory, matches the plan digest, admits its engine/project selector and verifies exact test identities,
 parameterizations, authored skips, substantive project execution and completed

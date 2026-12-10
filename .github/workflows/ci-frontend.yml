@@ -28,7 +28,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install frontend dependencies
         id: install
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Run frontend regression tests
         id: test
         run: npm test

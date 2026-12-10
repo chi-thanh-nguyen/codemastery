@@ -1139,6 +1139,14 @@ reinterpretation of its original inventory.
 [The testing record](testing.md#fe24-ct34-r2-lifecycle-implementation--13-november-2026)
 holds the design mapping and the verification actually performed.
 
+On 11 December 2026, the Project Leader's explicit instruction “CodeMastery —
+Independent Security and Code Quality Review, Remediation and Closure of PR #364”
+authorizes one additional module, `e2e/fixtures/registry-test-helper.mjs`, to share
+coordinated-registry reservation and cleanup support among the existing fixture
+tests. It is test-only; production registry, locking and recovery remain owned by
+the existing lifecycle implementation. No directory hierarchy, dependency or
+production interface is added.
+
 <a id="bounded-fe15-instructor-authoring-test-inventory-addition--25-november-2026"></a>
 
 ### Bounded FE15 Instructor authoring test inventory addition — 25 November 2026
