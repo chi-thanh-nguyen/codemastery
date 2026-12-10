@@ -17,6 +17,7 @@ import inspect
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import ssl
@@ -2634,6 +2635,88 @@ class Crypto(unittest.TestCase):
 
     def p(self, name):
         return os.path.join(self.dir, name)
+
+    def test_trust_producer_installs_only_the_bytes_whose_fingerprint_was_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = os.path.join(d, 'input.pem')
+            trusted = Path(self.p('producer.pub')).read_bytes()
+            replacement = Path(self.p('intruder.pub')).read_bytes()
+            Path(source).write_bytes(trusted)
+            expected = recovery.public_key_fingerprint(source)
+            real_run = recovery._run
+
+            def replace_after_validation(*args, **kwargs):
+                result = real_run(*args, **kwargs)
+                if kwargs.get('what') == 'public key fingerprint':
+                    Path(source).write_bytes(replacement)
+                return result
+
+            with mock.patch.object(recovery, '_run', side_effect=replace_after_validation):
+                target = recovery.trust_producer(os.path.join(d, 'workstation'), source, expected)
+            self.assertEqual(Path(source).read_bytes(), replacement, 'the input changed at the validation boundary')
+            self.assertEqual(Path(target).read_bytes(), trusted)
+            self.assertEqual(recovery.public_key_fingerprint(target), expected)
+
+    def test_trust_producer_rejects_a_wrong_pin_and_preserves_an_existing_different_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = os.path.join(d, 'workstation')
+            target = os.path.join(home, 'trust', 'producer.pub.pem')
+            expected = recovery.public_key_fingerprint(self.p('producer.pub'))
+            with self.assertRaisesRegex(recovery.RecoveryError, 'fingerprint you confirmed'):
+                recovery.trust_producer(home, self.p('intruder.pub'), expected)
+            self.assertFalse(os.path.exists(target))
+            recovery.write_private(target, Path(self.p('intruder.pub')).read_bytes(), 0o644)
+            with self.assertRaisesRegex(recovery.RecoveryError, 'another producer key'):
+                recovery.trust_producer(home, self.p('producer.pub'), expected)
+            self.assertEqual(Path(target).read_bytes(), Path(self.p('intruder.pub')).read_bytes())
+
+    def test_public_certificate_download_accepts_https_and_refuses_a_cleartext_redirect(self):
+        with tempfile.TemporaryDirectory() as d:
+            requests = []
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *args):
+                    pass
+
+                def do_GET(self):
+                    requests.append(self.path)
+                    if self.path == '/downgrade':
+                        self.send_response(302)
+                        self.send_header('Location', 'http://127.0.0.1:%d/plaintext' % plain.server_port)
+                        self.end_headers()
+                    else:
+                        self.send_response(200)
+                        self.end_headers()
+                        self.wfile.write(b'public certificate fixture')
+
+            plain = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+            thread = threading.Thread(target=plain.serve_forever, daemon=True)
+            thread.start()
+            secure = FakeBlobServer(d)
+            secure.httpd.RequestHandlerClass = Handler
+            try:
+                script = Path(ROOT, 'infrastructure/vm/tests/test-java-truststore.sh').read_text()
+                command = shlex.split(next(line.strip() for line in script.splitlines()
+                                          if line.strip().startswith('curl ')))
+                url_index = next(i for i, arg in enumerate(command) if arg.startswith('https://'))
+                command[1:1] = ['-q', '--noproxy', '*', '--cacert', secure.cert]
+                url_index += 5
+                command[-1] = os.path.join(d, 'downloaded')
+                for path in ('/secure', '/downgrade'):
+                    command[url_index] = 'https://127.0.0.1:%d%s' % (secure.httpd.server_port, path)
+                    result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+                    if path == '/secure':
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(Path(command[-1]).read_bytes(), b'public certificate fixture')
+                    else:
+                        self.assertNotEqual(result.returncode, 0, 'the HTTPS-to-HTTP downgrade must fail')
+                self.assertEqual(requests, ['/secure', '/downgrade'], 'no request reaches the HTTP target')
+            finally:
+                secure.stop()
+                secure.thread.join(timeout=5)
+                plain.shutdown()
+                plain.server_close()
+                thread.join(timeout=5)
 
     def test_pg_only_restore_cannot_be_acknowledged_as_full_restore(self):
         with tempfile.TemporaryDirectory() as d:

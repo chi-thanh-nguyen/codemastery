@@ -2,11 +2,12 @@
 // (Section 10.3): durable atomic replacement, the non-secret field bound, rejection of corrupted,
 // oversized, foreign or unknown-schema records, and creation intents that stay pending — never
 // "assumed absent" — when a crash lands between creating a resource and persisting its identity.
-// Nothing here touches Docker, Vite, a browser or the real registry.
+// No Docker, Vite or browser is touched. The coordinated-write case owns one unique
+// account-registry record and removes only that record and its lock afterwards.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, linkSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
     MAX_INTENTS, MAX_OBSERVATIONS, MAX_RECORD_BYTES, OwnershipLost, SCHEMA, UntrustedInventory,
@@ -176,10 +177,21 @@ describe('only the coordinator\'s current hand-down admits a process', () => {
 
 describe('inventory mutations come only from a process acting for the lock holder\'s run', () => {
     const handDown = { CODEMASTERY_E2E_RUN_ID: 'cm-e2e-test', CODEMASTERY_E2E_LOCK_KEY: 'k1', CODEMASTERY_E2E_SUPERVISOR: '4242', CODEMASTERY_E2E_FENCE: '1' };
-    test('the coordinator\'s child changes its own run\'s record', () => scratch((dir, file) => {
-        writeInventory(file, { ...base(), lockKey: 'k1', fence: 1, revision: 1 });
-        updateInventory(file, (record) => observe(record, 'allowed'), { env: handDown, ppid: 4242 });
-        assert.match(readInventory(file).observations.at(-1), /allowed/);
+    test('the coordinator\'s child changes its own run\'s record', () => scratch((dir) => {
+        const info = lstatSync(dir), key = `${info.dev}-${info.ino}`;
+        const runs = join(realpathSync(homedir()), '.codemastery-e2e', 'runs');
+        mkdirSync(runs, { recursive: true, mode: 0o700 });
+        const file = join(runs, `${key}.json`), lock = join(runs, `.${key}.json.lock`);
+        assert.ok(!existsSync(file) && !existsSync(lock), 'the fixture must not replace an existing registry record');
+        try {
+            writeInventory(file, { ...base(), lockKey: key, fence: 1, revision: 1 });
+            updateInventory(file, (record) => observe(record, 'allowed'),
+                { env: { ...handDown, CODEMASTERY_E2E_LOCK_KEY: key }, ppid: 4242 });
+            assert.match(readInventory(file).observations.at(-1), /allowed/);
+        } finally {
+            rmSync(file, { force: true });
+            rmSync(lock, { force: true });
+        }
     }));
     test('an orphan whose coordinator died changes nothing', () => scratch((dir, file) => {
         writeInventory(file, { ...base(), lockKey: 'k1', fence: 1, revision: 1 });

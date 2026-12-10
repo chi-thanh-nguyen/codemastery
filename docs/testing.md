@@ -577,7 +577,7 @@ memberships/content: never target production.
 
 [CI Backend](../.github/workflows/ci-backend.yml) runs the offline Maven Wrapper
 pin regressions and `./mvnw verify` on Java 25. [CI Frontend](../.github/workflows/ci-frontend.yml)
-uses Node 22 and runs `npm ci`, `npm test`, `npm run build`.
+uses Node 22 and runs `npm ci --ignore-scripts`, `npm test`, `npm run build`.
 [CI E2E](../.github/workflows/ci-e2e.yml) uses Node 24 and the
 [CT34.ci r3 execution model](decisions/verification-and-evaluation.md#adr008-ct34ci).
 A planner runs infrastructure regressions once and discovers the complete current
@@ -585,10 +585,11 @@ inventory through lifecycle ownership. Four partitions cover all five configured
 projects: Chromium desktop/mobile together, Firefox desktop, WebKit desktop and
 WebKit mobile. Each additional WebKit project also gets its own partition.
 At most four independent hosted jobs run concurrently, with one worker
-per disposable stack. E2E dependencies are installed with lifecycle scripts
-disabled; each job installs its pinned engine and OS dependencies through the
-locked local Playwright CLI. The CI planner/qualifier uses `/usr/bin/git` and
-`/usr/bin/python3` on the qualified macOS/Ubuntu hosts. External target/image/account
+per disposable stack. Frontend and E2E dependencies are installed with lifecycle
+scripts disabled, as in the frontend image build; each job installs its pinned
+engine and OS dependencies through the locked local Playwright CLI. The CI
+planner/qualifier uses `/usr/bin/git` and `/usr/bin/python3` on the qualified
+macOS/Ubuntu hosts. External target/image/account
 overrides are cleared. Every partition rediscovers
 the full inventory, matches the plan digest, admits its engine/project selector and verifies exact test identities,
 parameterizations, authored skips, substantive project execution and completed

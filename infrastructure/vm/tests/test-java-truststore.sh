@@ -35,7 +35,7 @@ for row in \
   emsignrootcag1:40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367 \
   emsignrootcag2:1aa0c2709e831bd6e3b5129a00ba41f7eeef020872f1e6504bf0f6c3f24f3af3; do
   cert="${row%%:*}"; sha="${row#*:}"
-  curl -fsSL "https://raw.githubusercontent.com/openjdk/jdk25u/jdk-25.0.4.1%2B1/src/java.base/share/data/cacerts/${cert}" -o "${WORK}/${cert}"
+  curl --proto '=https' --proto-redir '=https' -fsSL "https://raw.githubusercontent.com/openjdk/jdk25u/jdk-25.0.4.1%2B1/src/java.base/share/data/cacerts/${cert}" -o "${WORK}/${cert}"
   actual="$(openssl x509 -in "${WORK}/${cert}" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f')"
   [[ "${actual}" == "${sha}" ]] || { echo "Wrong public certificate fixture: ${cert}" >&2; exit 1; }
 done

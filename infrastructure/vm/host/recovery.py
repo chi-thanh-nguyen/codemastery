@@ -198,13 +198,13 @@ def _diagnostic(stderr):
     return re.sub(r"[^\x20-\x7e]", "?", lines[-1])[-200:] if lines else "no diagnostic"
 
 
-def public_key_fingerprint(path, private=False):
+def public_key_fingerprint(path, private=False, *, data=None):
     """SHA-256 of the DER SubjectPublicKeyInfo: the identity pinned in trust records."""
     binary, _ = openssl_bin()
     argv = [binary, "pkey", "-in", path, "-pubout", "-outform", "DER"]
     if not private:
         argv[2:2] = ["-pubin"]
-    return hashlib.sha256(_run(argv, what="public key fingerprint")).hexdigest()
+    return hashlib.sha256(_run(argv, data=data, what="public key fingerprint")).hexdigest()
 
 
 def certificate_key_fingerprint(path):
@@ -1105,13 +1105,15 @@ def init_workstation(home, log=print):
 def trust_producer(home, pem, fingerprint):
     ws = Workstation(home)
     private_dir(ws.path("trust"))
-    if public_key_fingerprint(pem) != fingerprint:
+    with open(pem, "rb") as f:
+        key = f.read()
+    # Fingerprint and install one snapshot; the input pathname may change after validation.
+    if public_key_fingerprint("/dev/stdin", data=key) != fingerprint:
         refuse("the producer key does not have the fingerprint you confirmed")
     target = ws.path("trust", "producer.pub.pem")
     if os.path.exists(target) and public_key_fingerprint(target) != fingerprint:
         refuse("another producer key is already trusted; rotate it out of band (ADR009 section 9.5)")
-    with open(pem, "rb") as f:
-        write_private(target, f.read(), 0o644)
+    write_private(target, key, 0o644)
     return target
 
 

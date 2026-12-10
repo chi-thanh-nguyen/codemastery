@@ -35,6 +35,7 @@ import os
 import re
 import sys
 import tarfile
+import tempfile
 
 SERVICES = ("postgres", "minio", "minio-init", "backend", "frontend")
 RELEASE_REFS = {s: "codemastery.invalid/%s:release" % s for s in SERVICES}
@@ -109,11 +110,18 @@ def _no_duplicate_keys(pairs):
 
 
 def write_json(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, sort_keys=True)
-        f.write("\n")
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(prefix=".%s." % os.path.basename(path), suffix=".tmp",
+                               dir=os.path.dirname(os.path.abspath(path)))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp, path)
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
 
 
 def utc_now():
