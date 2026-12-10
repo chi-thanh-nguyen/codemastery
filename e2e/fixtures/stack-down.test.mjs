@@ -5,12 +5,13 @@
 // without the coordinator's exclusivity, reports a complete recovery with exit 0, an incomplete one
 // with exit 1, and no longer removes resources on the strength of a dead-PID label.
 // Run from e2e/: node --test fixtures/*.test.mjs
+import { reserveRegistryRecord } from './registry-test-helper.mjs';
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir, userInfo } from 'node:os';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hostIdentity, processIdentity } from './host-identity.mjs';
@@ -43,27 +44,6 @@ else if (args[0] === 'ps' || (args[1] === 'ls')) {
 } else fail('unexpected docker ' + args.join(' '));
 `;
 
-/** Reserve only this held directory's device/inode key; never replace another test's state. */
-function reserveRegistryRecord(checkout) {
-    const { dev, ino } = lstatSync(checkout), key = `${dev}-${ino}`;
-    const registry = join(realpathSync(userInfo().homedir), '.codemastery-e2e'), runs = join(registry, 'runs');
-    for (const directory of [registry, runs]) {
-        try { mkdirSync(directory, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
-        const info = lstatSync(directory);
-        assert.ok(info.isDirectory() && !info.isSymbolicLink() && info.uid === process.getuid()
-            && (info.mode & 0o777) === 0o700, 'the account registry must already be private and owned');
-    }
-    const file = join(runs, `${key}.json`), lock = join(runs, `.${key}.json.lock`), owned = [];
-    const dispose = () => { for (const path of owned.splice(0).reverse()) rmSync(path, { force: true }); };
-    try {
-        for (const path of [file, lock]) {
-            writeFileSync(path, '', { flag: 'wx', mode: 0o600 });
-            owned.push(path);
-        }
-    } catch (error) { dispose(); throw error; }
-    return { file, lock, key, dev, ino, dispose };
-}
-
 let dir = '';
 const registryRecords = [];
 before(() => {
@@ -83,7 +63,7 @@ const goneRunner = spawnSync(process.execPath, ['-e', '']).pid;
  * PID and birth identity are recorded right after it; stack-down waits for that before writing.
  */
 async function stackDown({ resources = {}, intents = [], daemonId = 'D1', recorded = true, inventory = true, supervisor = String(process.pid) }) {
-    const owner = realpathSync(mkdtempSync(join(dir, 'record-owner-'))), fixture = reserveRegistryRecord(owner);
+    const fixture = reserveRegistryRecord();
     registryRecords.push(fixture);
     const stateFile = join(dir, 'state.json'), calls = join(dir, 'calls.log'), record = fixture.file;
     writeFileSync(stateFile, JSON.stringify({ daemonId, resources }));
@@ -98,7 +78,7 @@ async function stackDown({ resources = {}, intents = [], daemonId = 'D1', record
                 runner: { pid: goneRunner, birth: 'x-starttime:1', role: 'playwright-runner', state: 'exited', spawned: true, group: goneRunner },
                 'finalizer-2': { pid: null, birth: null, role: 'finalizer', state: 'starting' },
             },
-            checkout: { path: owner, dev: fixture.dev, ino: fixture.ino }, temp: null, outputs: [], observations: [], intents,
+            checkout: { path: fixture.checkout, dev: fixture.dev, ino: fixture.ino }, temp: null, outputs: [], observations: [], intents,
             docker: { context: 'stub-context', endpoint: 'unix:///var/run/docker.sock', daemonId: 'D1' },
         });
     }

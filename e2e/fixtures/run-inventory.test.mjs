@@ -4,36 +4,19 @@
 // "assumed absent" — when a crash lands between creating a resource and persisting its identity.
 // No Docker, Vite or browser is touched. Coordinated-write cases own unique account-registry
 // records and remove only their individually reserved records and locks afterwards.
+import { reserveRegistryRecord } from './registry-test-helper.mjs';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir, userInfo } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
     MAX_INTENTS, MAX_OBSERVATIONS, MAX_RECORD_BYTES, OwnershipLost, SCHEMA, UntrustedInventory,
     addIntent, admissionProblem, ownershipProblem, markerFile, observe, readInventory, readMarker, setIntent, updateInventory, writeInventory,
 } from './run-inventory.mjs';
-
-/** Reserve only this held directory's device/inode key; never replace another test's state. */
-function reserveRegistryRecord(checkout) {
-    const { dev, ino } = lstatSync(checkout), key = `${dev}-${ino}`;
-    const registry = join(realpathSync(userInfo().homedir), '.codemastery-e2e'), runs = join(registry, 'runs');
-    for (const directory of [registry, runs]) {
-        try { mkdirSync(directory, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
-        const info = lstatSync(directory);
-        assert.ok(info.isDirectory() && !info.isSymbolicLink() && info.uid === process.getuid()
-            && (info.mode & 0o777) === 0o700, 'the account registry must already be private and owned');
-    }
-    const file = join(runs, `${key}.json`), lock = join(runs, `.${key}.json.lock`), owned = [];
-    const dispose = () => { for (const path of owned.splice(0).reverse()) rmSync(path, { force: true }); };
-    try {
-        for (const path of [file, lock]) {
-            writeFileSync(path, '', { flag: 'wx', mode: 0o600 });
-            owned.push(path);
-        }
-    } catch (error) { dispose(); throw error; }
-    return { file, lock, key, dev, ino, dispose };
-}
 
 const scratch = (body) => {
     const dir = mkdtempSync(join(tmpdir(), 'codemastery-inventory-test-'));
@@ -47,14 +30,14 @@ const base = () => ({ schema: SCHEMA, contract: 'CT34-FIXTURES-2026-11-10-r2', r
     checkout: { path: '/nonexistent/checkout', dev: 1, ino: 2 }, outputs: [] });
 
 describe('coordinated fixture allocation owns only its individually reserved paths', () => {
-    test('a record collision preserves both owners and cleanup leaves the other record and lock untouched', () => scratch((dir) => {
-        const own = reserveRegistryRecord(dir);
+    test('a record collision preserves both owners and cleanup leaves the other record and lock untouched', () => scratch(() => {
+        const own = reserveRegistryRecord();
         let other;
         try {
-            other = reserveRegistryRecord(mkdtempSync(join(dir, 'other-')));
+            other = reserveRegistryRecord();
             writeFileSync(own.file, 'own record'); writeFileSync(own.lock, 'own lock');
             writeFileSync(other.file, 'other record'); writeFileSync(other.lock, 'other lock');
-            assert.throws(() => reserveRegistryRecord(dir), { code: 'EEXIST' });
+            assert.throws(() => reserveRegistryRecord(own.checkout), { code: 'EEXIST' });
             assert.equal(readFileSync(own.file, 'utf8'), 'own record');
             assert.equal(readFileSync(own.lock, 'utf8'), 'own lock');
             own.dispose();
@@ -63,14 +46,110 @@ describe('coordinated fixture allocation owns only its individually reserved pat
             assert.equal(readFileSync(other.lock, 'utf8'), 'other lock');
         } finally { own.dispose(); other?.dispose(); }
     }));
-    test('a lock collision removes only the newly reserved record', () => scratch((dir) => {
-        const own = reserveRegistryRecord(dir);
+    test('a lock collision removes only the newly reserved record', () => scratch(() => {
+        const own = reserveRegistryRecord();
         try {
             rmSync(own.file); writeFileSync(own.lock, 'pre-existing lock');
-            assert.throws(() => reserveRegistryRecord(dir), { code: 'EEXIST' });
+            assert.throws(() => reserveRegistryRecord(own.checkout), { code: 'EEXIST' });
             assert.ok(!existsSync(own.file), 'failed reservation cleans up its own new record');
             assert.equal(readFileSync(own.lock, 'utf8'), 'pre-existing lock');
         } finally { own.dispose(); }
+    }));
+    test('an overridden HOME still selects the effective OS account registry used by Python', () => scratch((dir) => {
+        const previous = process.env.HOME;
+        let own;
+        try {
+            process.env.HOME = dir;
+            own = reserveRegistryRecord();
+            const result = spawnSync(process.env.E2E_PYTHON || 'python3', ['-c', `
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('lifecycle', sys.argv[1])
+lifecycle = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lifecycle)
+print(lifecycle.Registry().record_file(sys.argv[2]))
+`, fileURLToPath(new URL('./lifecycle.py', import.meta.url)), own.key], { encoding: 'utf8', timeout: 60_000 });
+            assert.equal(result.status, 0, result.stderr);
+            assert.equal(own.file, result.stdout.trim());
+            assert.ok(!existsSync(join(dir, '.codemastery-e2e')), 'the HOME override is untouched');
+        } finally {
+            own?.dispose();
+            if (previous === undefined) delete process.env.HOME; else process.env.HOME = previous;
+        }
+    }));
+    test('a symlinked account home preserves Python path spelling and permits a real coordinated commit', (t) => scratch((dir) => {
+        const home = join(dir, 'account-home');
+        fs.mkdirSync(home, { mode: 0o700 });
+        const alias = join(dir, 'account-alias');
+        symlinkSync(home, alias);
+        t.mock.method(os, 'userInfo', () => ({ homedir: alias }));
+        const own = reserveRegistryRecord();
+        try {
+            const record = { ...base(), checkout: { path: own.checkout, dev: own.dev, ino: own.ino },
+                lockKey: own.key, fence: 1, revision: 1 };
+            writeInventory(own.file, record);
+            assert.equal(own.file, join(alias, '.codemastery-e2e', 'runs', `${own.key}.json`));
+            const committed = spawnSync(process.env.E2E_PYTHON || 'python3', ['-c', `
+import importlib.util, json, sys, types
+from unittest import mock
+spec = importlib.util.spec_from_file_location('lifecycle', sys.argv[1])
+lifecycle = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lifecycle)
+with mock.patch.object(lifecycle.pwd, 'getpwuid', return_value=types.SimpleNamespace(pw_dir=sys.argv[2])):
+    print(lifecycle.commit_record(sys.argv[3], 'cm-e2e-test', sys.argv[4], 1, 1, json.load(sys.stdin)))
+`, fileURLToPath(new URL('./lifecycle.py', import.meta.url)), alias, own.file, own.key],
+            { input: JSON.stringify(record), encoding: 'utf8', timeout: 60_000 });
+            assert.equal(committed.status, 0, committed.stderr);
+            assert.equal(readInventory(own.file).revision, 2, 'the production commit passed its canonical path guard');
+        } finally { own.dispose(); }
+    }));
+    test('a killed fixture retains a distinguishable directory identity outside temporary checkout cleanup', (t) => scratch((dir) => {
+        const home = join(dir, 'account'); fs.mkdirSync(home, { mode: 0o700 });
+        const killed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+import fs from 'node:fs';
+import os from 'node:os';
+import { reserveRegistryRecord } from ${JSON.stringify(new URL('./registry-test-helper.mjs', import.meta.url).href)};
+os.userInfo = () => ({ homedir: process.argv[1] });
+const own = reserveRegistryRecord();
+fs.writeFileSync(1, JSON.stringify(own));
+process.kill(process.pid, 'SIGKILL');
+`, home], { encoding: 'utf8', timeout: 60_000 });
+        assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+        const own = JSON.parse(killed.stdout), registry = join(home, '.codemastery-e2e');
+        assert.equal(own.file, join(registry, 'runs', `${own.key}.json`));
+        assert.equal(own.lock, join(registry, 'runs', `.${own.key}.json.lock`));
+        assert.ok(own.checkout.startsWith(join(realpathSync(registry), 'fixture-owner-')));
+        const info = lstatSync(own.checkout);
+        assert.equal(`${info.dev}-${info.ino}`, own.key, 'the inode cannot be recycled while this directory remains');
+        t.mock.method(os, 'userInfo', () => ({ homedir: home }));
+        assert.throws(() => reserveRegistryRecord(own.checkout), { code: 'EEXIST' });
+        assert.equal(readFileSync(own.file, 'utf8'), '', 'interrupted reservations are preserved, never reclaimed automatically');
+        assert.ok(existsSync(own.lock));
+        // The child is gone and created no processes/resources; scratch removes only this synthetic home.
+    }));
+    test('a partial reservation failure removes its record and held directory, preserving other state', (t) => scratch((dir) => {
+        t.mock.method(os, 'userInfo', () => ({ homedir: dir }));
+        const open = fs.openSync;
+        t.mock.method(fs, 'openSync', (path, ...args) => {
+            if (path.endsWith('.lock')) throw Object.assign(new Error('synthetic lock creation failure'), { code: 'EACCES' });
+            return open(path, ...args);
+        });
+        assert.throws(() => reserveRegistryRecord(), { code: 'EACCES' });
+        const registry = join(dir, '.codemastery-e2e');
+        assert.deepEqual(readdirSync(registry), ['runs']);
+        assert.deepEqual(readdirSync(join(registry, 'runs')), []);
+    }));
+    test('failed cleanup holds the directory identity until a successful retry', (t) => scratch((dir) => {
+        t.mock.method(os, 'userInfo', () => ({ homedir: dir }));
+        const own = reserveRegistryRecord(), remove = fs.rmSync;
+        const failure = t.mock.method(fs, 'rmSync', (path, ...args) => {
+            if (path === own.lock) throw Object.assign(new Error('synthetic cleanup failure'), { code: 'EACCES' });
+            return remove(path, ...args);
+        });
+        assert.throws(() => own.dispose(), { code: 'EACCES' });
+        assert.ok(existsSync(own.checkout) && existsSync(own.file) && existsSync(own.lock));
+        failure.mock.restore();
+        own.dispose(); own.dispose();
+        assert.ok(!existsSync(own.checkout) && !existsSync(own.file) && !existsSync(own.lock));
     }));
 });
 
@@ -226,10 +305,10 @@ describe('only the coordinator\'s current hand-down admits a process', () => {
 
 describe('inventory mutations come only from a process acting for the lock holder\'s run', () => {
     const handDown = { CODEMASTERY_E2E_RUN_ID: 'cm-e2e-test', CODEMASTERY_E2E_LOCK_KEY: 'k1', CODEMASTERY_E2E_SUPERVISOR: '4242', CODEMASTERY_E2E_FENCE: '1' };
-    test('the coordinator\'s child changes its own run\'s record', () => scratch((dir) => {
-        const fixture = reserveRegistryRecord(dir), { file, key } = fixture;
+    test('the coordinator\'s child changes its own run\'s record', () => scratch(() => {
+        const fixture = reserveRegistryRecord(), { file, key } = fixture;
         try {
-            writeInventory(file, { ...base(), lockKey: key, fence: 1, revision: 1 });
+            writeInventory(file, { ...base(), checkout: { path: fixture.checkout, dev: fixture.dev, ino: fixture.ino }, lockKey: key, fence: 1, revision: 1 });
             updateInventory(file, (record) => observe(record, 'allowed'),
                 { env: { ...handDown, CODEMASTERY_E2E_LOCK_KEY: key }, ppid: 4242 });
             assert.match(readInventory(file).observations.at(-1), /allowed/);

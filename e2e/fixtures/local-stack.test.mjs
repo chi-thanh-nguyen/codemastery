@@ -6,13 +6,14 @@
 // entry point (E2E_VITE_BIN) and its preview API a stub module (E2E_VITE_MODULE), so no real container, network,
 // image, Vite build or browser is touched.
 // Run from e2e/ (Node 22.18+ or 24, which load the TypeScript fixture natively): node --test fixtures/*.test.mjs
+import { reserveRegistryRecord } from './registry-test-helper.mjs';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir, userInfo } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import globalSetup, { timePhase, quizExpiryCase, BUILD_FAILURE_LINES, STACK_LABEL, buildImage, buildMarker, cacheTag, confirmRecordedRunner, containerExit, markBuild, waitForBackend, waitForPreview, waitForStorageInitializer } from './local-stack.ts';
 import { hostIdentity, processIdentity } from './host-identity.mjs';
@@ -132,27 +133,6 @@ export async function preview(options) {
     return { close: () => new Promise((closed) => { writeFileSync(join(process.env.STUB_DIR, 'preview-stopped'), ''); http.closeAllConnections(); http.close(closed); }) };
 }
 `;
-
-/** Reserve only this held directory's device/inode key; never replace another test's state. */
-function reserveRegistryRecord(checkout) {
-    const { dev, ino } = lstatSync(checkout), key = `${dev}-${ino}`;
-    const registry = join(realpathSync(userInfo().homedir), '.codemastery-e2e'), runs = join(registry, 'runs');
-    for (const directory of [registry, runs]) {
-        try { mkdirSync(directory, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
-        const info = lstatSync(directory);
-        assert.ok(info.isDirectory() && !info.isSymbolicLink() && info.uid === process.getuid()
-            && (info.mode & 0o777) === 0o700, 'the account registry must already be private and owned');
-    }
-    const file = join(runs, `${key}.json`), lock = join(runs, `.${key}.json.lock`), owned = [];
-    const dispose = () => { for (const path of owned.splice(0).reverse()) rmSync(path, { force: true }); };
-    try {
-        for (const path of [file, lock]) {
-            writeFileSync(path, '', { flag: 'wx', mode: 0o600 });
-            owned.push(path);
-        }
-    } catch (error) { dispose(); throw error; }
-    return { file, lock, key, dev, ino, dispose };
-}
 
 let stub = '';
 const registryRecords = [];
@@ -315,8 +295,7 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
 
     /** The record the lifecycle coordinator would have written before starting Playwright. */
     function admit(runnerPatch = {}) {
-        const owner = realpathSync(mkdtempSync(join(stub, 'record-owner-')));
-        const fixture = reserveRegistryRecord(owner), host = hostIdentity(), inventory = fixture.file;
+        const fixture = reserveRegistryRecord(), host = hostIdentity(), inventory = fixture.file;
         registryRecords.push(fixture);
         writeInventory(inventory, {
             schema: 'codemastery-e2e-inventory/1', contract: 'CT34-FIXTURES-2026-11-10-r2', runId: 'cm-e2e-ls', state: 'active',
@@ -327,7 +306,7 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
                 supervisor: { pid: process.ppid, birth: null, role: 'coordinator', state: 'live' },
                 runner: { pid: process.pid, birth: processIdentity(process.pid).birth, birthSource: 'test', role: 'playwright-runner', state: 'live', spawned: true, group: process.pid, ...runnerPatch },
             },
-            checkout: { path: owner, dev: fixture.dev, ino: fixture.ino }, outputs: [], docker: null, temp: null, intents: [], observations: [],
+            checkout: { path: fixture.checkout, dev: fixture.dev, ino: fixture.ino }, outputs: [], docker: null, temp: null, intents: [], observations: [],
         });
         Object.assign(process.env, {
             CODEMASTERY_E2E_INVENTORY: inventory, CODEMASTERY_E2E_RUN_ID: 'cm-e2e-ls', CODEMASTERY_E2E_SOCKETS: stub,

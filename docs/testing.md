@@ -451,6 +451,17 @@ npm run stack:down
 npm run report
 ```
 
+Coordinated infrastructure tests share `fixtures/registry-test-helper.mjs`. It
+uses the effective OS account home, preserving the coordinator's path spelling
+and ignoring `HOME`. Each reservation holds a `fixture-owner-*` directory in the
+private account registry until its own record and lock are removed. After a hard
+stop, retain that directory so its device/inode cannot be reused by a checkout.
+For manual reconciliation, first establish that the fixture process and its
+children have exited and that no resources remain; match that directory's
+device/inode to its individual `runs/<dev>-<ino>.json` and
+`runs/.<dev>-<ino>.json.lock`, then remove only those fixture paths, directory last.
+Never bulk-delete registry state or reclaim a genuine incomplete run this way.
+
 The [configuration](../e2e/playwright.config.ts) defines desktop Chromium, Firefox
 and WebKit plus Pixel 7 Chromium and iPhone 14 WebKit, with no retries. Defaults
 are a per-run disposable backend/PostgreSQL/MinIO, exact built image IDs, a private

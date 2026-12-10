@@ -5,6 +5,7 @@
 //
 // These are stub scenarios: they prove the protocol's decisions, not Docker integration itself.
 // The real-Docker lifecycle is a separate, recorded verification.
+import { reserveRegistryRecord } from './registry-test-helper.mjs';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -12,7 +13,7 @@ import { createServer as netCreateServer } from 'node:net';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { lstatSync } from 'node:fs';
-import { tmpdir, userInfo } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { markerFile, readInventory, writeInventory } from './run-inventory.mjs';
 import { STACK_LABEL, dockerIdentity, makeDocker, reconcile, reportsNotFound, runLabel } from './stack-recovery.mjs';
@@ -26,27 +27,6 @@ const ANON = 'a'.repeat(64);
 const ANON_LABELS = { 'com.docker.volume.anonymous': '' };
 /** Docker CLI 29.8.1's actual answer when the daemon socket has gone away (captured on macOS). */
 const DAEMON_GONE = 'failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory';
-
-/** Reserve only this held directory's device/inode key; never replace another test's state. */
-function reserveRegistryRecord(checkout) {
-    const { dev, ino } = lstatSync(checkout), key = `${dev}-${ino}`;
-    const registry = join(realpathSync(userInfo().homedir), '.codemastery-e2e'), runs = join(registry, 'runs');
-    for (const directory of [registry, runs]) {
-        try { mkdirSync(directory, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
-        const info = lstatSync(directory);
-        assert.ok(info.isDirectory() && !info.isSymbolicLink() && info.uid === process.getuid()
-            && (info.mode & 0o777) === 0o700, 'the account registry must already be private and owned');
-    }
-    const file = join(runs, `${key}.json`), lock = join(runs, `.${key}.json.lock`), owned = [];
-    const dispose = () => { for (const path of owned.splice(0).reverse()) rmSync(path, { force: true }); };
-    try {
-        for (const path of [file, lock]) {
-            writeFileSync(path, '', { flag: 'wx', mode: 0o600 });
-            owned.push(path);
-        }
-    } catch (error) { dispose(); throw error; }
-    return { file, lock, key, dev, ino, dispose };
-}
 
 let scratch = '';
 let inventory = '';
@@ -149,7 +129,7 @@ function seed(patch = {}) {
         schema: 'codemastery-e2e-inventory/1', contract: 'CT34-FIXTURES-2026-11-10-r2', runId: RUN,
         state: 'active', ownerUid: process.getuid(), lockKey: registryRecord?.key ?? 'test', fence: 1, revision: 1,
         host: { hostname: HOST.hostname, boot: HOST.boot, pidNamespace: HOST.pidNamespace, system: HOST.system },
-        checkout: { path: scratch, dev: 1, ino: 1 }, outputs: [], docker: { ...DAEMON },
+        checkout: { path: registryRecord?.checkout ?? scratch, dev: registryRecord?.dev ?? 1, ino: registryRecord?.ino ?? 1 }, outputs: [], docker: { ...DAEMON },
         processes: { runner: exitedRunner(), ...(processes ?? {}) },
         temp: null, intents: [], observations: [], ...rest,
     };
@@ -967,7 +947,7 @@ describe('round 3: the runner group decides preview shutdown, and uncertainty fa
 
 describe('round 3: a stale reconciliation can never persist its view, even while its parent check passes', () => {
     beforeEach(() => {
-        registryRecord = reserveRegistryRecord(scratch);
+        registryRecord = reserveRegistryRecord();
         inventory = registryRecord.file;
     });
     // The hand-down of a coordinated finalizer whose coordinator (4242) is, as far as the advisory
