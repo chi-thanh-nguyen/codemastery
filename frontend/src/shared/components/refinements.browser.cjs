@@ -40,6 +40,145 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
         assert(m.scroll <= m.width + 1, JSON.stringify(m)); assert.deepEqual(m.clipped, [], 'no clipped controls'); return m;
     };
     try {
+        // PR366 F05/F06: production components, controlled sessions, actual text and state geometry.
+        for (const role of ['Learner', 'Instructor', 'Administrator']) for (const preference of ['light', 'dark', 'system']) {
+            for (const [width, scale] of [[320, 1], [899, 1], [900, 1], [1200, 1], [1440, 1], [900, 2], [1200, 2]]) {
+                await run(`PR366 Account grouping ${role} ${width}px ${preference} ${scale * 100}%`, width, preference, role, async ({ page, api, open }) => {
+                    const names = width === 1440 ? ['Li', 'Alex Nguyen', 'Alexandria Nguyễn Montgomery', 'W'.repeat(100)] : ['Alexandria Nguyễn Montgomery'];
+                    const measured = [];
+                    for (const name of names) {
+                        api.base.state.displayName = name;
+                        await open(role === 'Learner' ? '/home' : role === 'Instructor' ? '/teach' : '/admin');
+                        if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+                        const account = page.getByRole('button', { name: `Account menu, ${name}, ${role}`, exact: true });
+                        const geometry = await account.evaluate(button => {
+                            const [avatar, identity, chevron] = button.children, [name, role] = identity.children;
+                            const rect = n => n.getBoundingClientRect().toJSON();
+                            const textWidth = n => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().width; };
+                            const visible = rect(identity).width > 0;
+                            const controls = [...document.querySelectorAll('header a, header button')].filter(n => n.getBoundingClientRect().width && n.getBoundingClientRect().height);
+                            const collisions = [];
+                            for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {
+                                const a = rect(controls[i]), b = rect(controls[j]);
+                                if (Math.min(a.right,b.right)-Math.max(a.left,b.left) > .5 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top) > .5) collisions.push([controls[i].getAttribute('aria-label'),controls[j].getAttribute('aria-label')]);
+                            }
+                            return { button: rect(button), avatar: rect(avatar), identity: rect(identity), chevron: rect(chevron), role: rect(role), roleText: textWidth(role), nameText: textWidth(name), visible,
+                                nameOverflow: getComputedStyle(name).textOverflow, nameScroll: name.scrollWidth, nameClient: name.clientWidth,
+                                chevronSize: getComputedStyle(chevron).fontSize, chevronColor: getComputedStyle(chevron).color, roleColor: getComputedStyle(role).color,
+                                collisions, pageWidth: document.documentElement.scrollWidth, expanded: button.getAttribute('aria-expanded') };
+                        });
+                        assert.equal(geometry.expanded, 'false');
+                        assert(geometry.button.width >= 52 && geometry.button.height >= 52 && geometry.avatar.width === 40, 'unified account target and avatar retained');
+                        assert(geometry.button.left >= 0 && geometry.button.right <= width + 1 && geometry.pageWidth <= width + 1, 'header contained');
+                        assert.deepEqual(geometry.collisions, [], 'header controls never overlap');
+                        assert.equal(geometry.visible, width >= 900, 'mobile avatar-only identity');
+                        if (geometry.visible) {
+                            assert(geometry.role.width + 1 >= geometry.roleText, 'role remains readable');
+                            const expected = Math.max(Math.min(geometry.nameText, 180), geometry.roleText);
+                            assert(geometry.identity.width <= expected + 1, `identity follows content instead of reserving unused space: ${JSON.stringify(geometry)}`);
+                            assert(geometry.identity.width <= 180.5, 'bounded identity');
+                            assert(geometry.chevron.left - geometry.identity.right >= 8 && geometry.chevron.left - geometry.identity.right <= 12, 'disclosure stays grouped');
+                            assert.equal(geometry.chevronSize, '16px'); assert.equal(geometry.chevronColor, geometry.roleColor, 'secondary disclosure foreground');
+                            assert.equal(geometry.nameOverflow, 'ellipsis');
+                            if (geometry.nameText > geometry.identity.width + 1) assert(geometry.nameScroll > geometry.nameClient, 'long name really truncates');
+                        }
+                        measured.push({ nameLength: name.length, ...geometry });
+                        if (width === 1440) await page.locator('header[data-sticky-header]').screenshot({ path: path.join(dir, `pr366-identity-${role}-${preference}-${name.length}.png`) });
+                    }
+                    const account = page.locator('[data-account-menu]');
+                    await page.keyboard.press('Tab'); await account.focus();
+                    assert(await account.evaluate(n => { const css = getComputedStyle(n); return css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2; }), 'account keyboard focus');
+                    await page.keyboard.press('Enter');
+                    const menu = page.getByRole('menu'); await menu.waitFor();
+                    assert.equal(await account.getAttribute('aria-expanded'), 'true');
+                    assert.equal(await menu.getByRole('menuitem').count(), 2);
+                    await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+                    assert(await account.evaluate(n => n === document.activeElement), 'Escape restores account focus');
+                    assert.equal(await account.getAttribute('aria-expanded'), 'false');
+                    if (width === 1440) {
+                        await account.hover();
+                        const hover = await account.evaluate(n => {
+                            const probe = document.createElement('span'); probe.style.backgroundColor = 'var(--mui-palette-roles-chrome-raised)'; n.append(probe);
+                            const expected = getComputedStyle(probe).backgroundColor; probe.remove(); return expected;
+                        });
+                        await page.waitForFunction(color => getComputedStyle(document.querySelector('[data-account-menu]')).backgroundColor === color, hover);
+                        await page.mouse.move(0, 800); await page.emulateMedia({ reducedMotion: 'no-preference' });
+                        await page.keyboard.press('Space'); await menu.waitFor();
+                        await page.waitForFunction(color => getComputedStyle(document.querySelector('[data-account-menu]')).backgroundColor === color, hover);
+                        assert.equal(await account.getAttribute('aria-expanded'), 'true', 'open state remains raised without hover');
+                        await page.locator('header[data-sticky-header]').screenshot({ path: path.join(dir, `pr366-account-${role}-${preference}.png`) });
+                        await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+                        if (engine === 'chromium' && preference === 'system') {
+                            await page.emulateMedia({ forcedColors: 'active' });
+                            await page.keyboard.press('Enter'); await menu.waitFor();
+                            assert(await menu.evaluate(n => { const css = getComputedStyle(n.closest('.MuiPaper-root')); return css.outlineStyle !== 'none'; }), 'forced-colours menu edge');
+                            await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+                            assert(await account.evaluate(n => n === document.activeElement), 'forced-colours focus restoration');
+                            await page.emulateMedia({ forcedColors: 'none' });
+                        }
+                    }
+                    if (preference === 'system' && width === 1440) {
+                        await page.emulateMedia({ colorScheme: 'light' });
+                        await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
+                        assert.equal(await account.getAttribute('aria-expanded'), 'false');
+                    }
+                    return measured;
+                });
+            }
+        }
+        for (const preference of ['light', 'dark', 'system']) for (const [width, scale] of [[320, 1], [900, 1], [1440, 1], [900, 2]]) {
+            await run(`PR366 Route selection ${width}px ${preference} ${scale * 100}%`, width, preference, 'Instructor', async ({ page, api, open }) => {
+                await open(`/teach/courses/${api.ids.course}/settings`);
+                if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+                const nav = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
+                const current = nav.getByRole('link', { name: 'Settings', exact: true }), other = nav.getByRole('link', { name: 'Content', exact: true });
+                assert.equal(await current.getAttribute('aria-current'), 'page');
+                assert.equal(await nav.locator('[aria-pressed], [role="tab"]').count(), 0);
+                const metrics = n => n.evaluate(link => { const css = getComputedStyle(link), r = link.getBoundingClientRect(); return { border: css.borderTopWidth, color: css.borderTopColor, background: css.backgroundColor, text: css.color, underline: css.textDecorationLine, width: r.width, height: r.height, left: r.left, right: r.right, outline: css.outlineStyle, outlineWidth: css.outlineWidth }; });
+                const selected = await metrics(current), idle = await metrics(other);
+                assert.equal(selected.underline, 'none', 'current page uses border geometry instead of an underline');
+                assert.equal(selected.border, '2px'); assert.equal(idle.border, '1px');
+                assert.notEqual(selected.background, idle.background, 'persistent neutral selected surface');
+                const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+                const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
+                assert(contrast(selected.text, selected.background) >= 4.5 && contrast(selected.color, selected.background) >= 3, 'selected label and border contrast');
+                await other.hover(); const hovered = await metrics(other);
+                assert.notEqual(selected.border, hovered.border, 'current remains distinguishable from hover');
+                await current.hover(); assert.equal((await metrics(current)).border, '2px', 'hover retains selection');
+                await page.mouse.down(); assert.equal((await metrics(current)).border, '2px', 'pressed destination retains selection'); await page.mouse.up();
+                await page.keyboard.press('Tab'); await current.focus();
+                const focused = await metrics(current); assert(focused.outline !== 'none' && parseFloat(focused.outlineWidth) >= 2, 'focus surrounds selected border');
+                await current.screenshot({ path: path.join(dir, `pr366-current-${width}-${preference}-${scale}.png`) });
+                if (engine === 'chromium' && preference === 'system') {
+                    await page.emulateMedia({ forcedColors: 'active' });
+                    const forced = await metrics(current), normal = await metrics(other);
+                    assert.equal(forced.border, '2px'); assert.equal(normal.border, '1px');
+                    assert(forced.outline !== 'none' && parseFloat(forced.outlineWidth) >= 2, 'forced-colours focus is independent of selection');
+                    await nav.screenshot({ path: path.join(dir, `pr366-forced-navigation-${width}-${scale}.png`) });
+                    await page.emulateMedia({ forcedColors: 'none' });
+                }
+                if (preference === 'system') {
+                    await page.emulateMedia({ colorScheme: 'light' });
+                    await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
+                    const switched = await metrics(current);
+                    assert.equal(switched.border, '2px'); assert.notEqual(switched.background, selected.background);
+                    assert(contrast(switched.text, switched.background) >= 4.5, 'System preserves current text contrast after scheme change');
+                }
+                assert(await nav.getByRole('link').evaluateAll(links => links.every(link => { const r = link.getBoundingClientRect(); return r.height >= 44 && r.left >= 0 && r.right <= innerWidth + 1; })), 'all destinations wrap inside viewport');
+                const length = await page.evaluate(() => history.length); await current.click();
+                assert.equal(await page.evaluate(() => history.length), length, 'no history for current page');
+                await page.getByRole('textbox', { name: 'Course title', exact: true }).fill('Keep this unsaved draft');
+                await nav.getByRole('link', { name: 'Assessments', exact: true }).click();
+                const dialog = page.getByRole('dialog', { name: 'Leave without saving?', exact: true }); await dialog.waitFor();
+                await dialog.getByRole('button', { name: 'Stay', exact: true }).click();
+                assert.equal(await page.getByRole('textbox', { name: 'Course title', exact: true }).inputValue(), 'Keep this unsaved draft');
+                await nav.getByRole('link', { name: 'Assessments', exact: true }).click(); await dialog.waitFor(); await dialog.getByRole('button', { name: 'Leave', exact: true }).click();
+                const local = page.getByRole('group', { name: 'Assessment views', exact: true }); await local.waitFor();
+                assert.equal(await local.locator('a').count(), 0); assert.equal(await local.locator('[aria-pressed="true"]').count(), 1, 'local views retain toggle semantics');
+                await nav.screenshot({ path: path.join(dir, `pr366-navigation-${width}-${preference}-${scale}.png`) });
+                return { selected, idle, hovered, focused };
+            });
+        }
         const panelCases = ['light', 'dark', 'system'].flatMap(preference => [320, 390, 900, 1200, 1440].map(width => ({ preference, width, scale: 1 })));
         panelCases.push({ preference: 'dark', width: 320, scale: 2 }, { preference: 'light', width: 1200, scale: 2 });
         for (const { preference, width, scale } of panelCases) {

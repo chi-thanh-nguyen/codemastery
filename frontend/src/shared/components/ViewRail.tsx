@@ -60,7 +60,8 @@ export function RouteNavigation<T extends string>({ label, value, options, onCha
             startIcon={option.icon && <PresentationIcon name={option.icon} />}
             onClick={event => { if (!isPlainClick(event)) return; event.preventDefault(); if (option.value !== value) onChange(option.value); }}
             sx={{ maxWidth: '100%', whiteSpace: 'normal',
-                '&[aria-current="page"]': { borderColor: roles.text.primary, textDecoration: 'underline', textUnderlineOffset: '3px' },
+                // A thicker real border survives forced colours; compensate padding to keep link widths stable.
+                '&[aria-current="page"], &[aria-current="page"]:hover': { bgcolor: roles.bg.fill, borderColor: roles.text.primary, borderWidth: 2, px: '19px' },
                 '@media (forced-colors: active)': { '&[aria-current="page"]': { borderColor: 'CanvasText' } } }}>
             {option.label}
         </Button>)}

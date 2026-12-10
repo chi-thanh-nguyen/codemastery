@@ -3902,7 +3902,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
             if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
             const nav = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
             const current = nav.locator('[aria-current="page"]'); assert.equal(await current.innerText(), 'Settings');
-            assert.equal(await current.evaluate(link => getComputedStyle(link).textDecorationLine), 'underline', 'current destination has a non-colour cue');
+            assert(await current.evaluate(link => { const css = getComputedStyle(link); return css.textDecorationLine === 'none' && css.borderTopWidth === '2px'; }), 'current destination has a persistent geometric cue without an underline');
             const entries = await length(page); await current.click(); assert.equal(await length(page), entries, 'current route adds no entry');
             await page.keyboard.press('Tab'); await current.focus();
             const metrics = await nav.getByRole('link').evaluateAll(links => links.map(link => { const r = link.getBoundingClientRect(), css = getComputedStyle(link); return { name: link.textContent, height: r.height, left: r.left, right: r.right, outlined: link.classList.contains('MuiButton-outlined'), border: css.borderStyle }; }));
