@@ -2,7 +2,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+
+function syncDirectory(path) {
+    const handle = fs.openSync(path, 'r');
+    try { fs.fsyncSync(handle); } finally { fs.closeSync(handle); }
+}
 
 /**
  * Reserve one fixture's canonical record and lock exclusively. Keep its identity in the private
@@ -30,11 +35,21 @@ export function reserveRegistryRecord(checkout) {
         const info = fs.lstatSync(checkout), { dev, ino } = info, key = `${dev}-${ino}`;
         assert.ok(info.isDirectory() && info.uid === process.geteuid(), 'the fixture directory must be owned');
         const file = join(runs, `${key}.json`), lock = join(runs, `.${key}.json.lock`);
-        for (const path of [file, lock]) {
+        const reservation = owner === null ? null : join(checkout, 'reservation.json');
+        const proof = JSON.stringify({ schema: 'codemastery-e2e-test-reservation/1', key, owner: basename(checkout) });
+        const reserve = (path) => {
             const handle = fs.openSync(path, 'wx', 0o600);
             owned.push(path);
-            fs.closeSync(handle);
+            try { fs.writeFileSync(handle, proof); fs.fsyncSync(handle); } finally { fs.closeSync(handle); }
+        };
+        if (reservation !== null) {
+            // Persist the original key before either entry: device numbers can change on reboot.
+            reserve(reservation);
+            syncDirectory(checkout);
+            syncDirectory(registry);
         }
-        return { checkout, file, lock, key, dev, ino, dispose };
+        // The placeholder and stable lock identify this fixture even before the inventory is seeded.
+        for (const path of [file, lock]) reserve(path);
+        return { checkout, reservation, file, lock, key, dev, ino, dispose };
     } catch (error) { dispose(); throw error; }
 }

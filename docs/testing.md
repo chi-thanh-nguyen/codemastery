@@ -455,12 +455,20 @@ Coordinated infrastructure tests share `fixtures/registry-test-helper.mjs`. It
 uses the effective OS account home, preserving the coordinator's path spelling
 and ignoring `HOME`. Each reservation holds a `fixture-owner-*` directory in the
 private account registry until its own record and lock are removed. After a hard
-stop, retain that directory so its device/inode cannot be reused by a checkout.
+stop, retain that directory. Its private `reservation.json` records the original
+key and owner-directory name and is flushed, with its parent directories, before
+either registry entry is created. The initial record and stable record lock carry
+the same test-only proof; a seeded inventory records the fixture checkout identity.
 For manual reconciliation, first establish that the fixture process and its
-children have exited and that no resources remain; match that directory's
-device/inode to its individual `runs/<dev>-<ino>.json` and
-`runs/.<dev>-<ino>.json.lock`, then remove only those fixture paths, directory last.
-Never bulk-delete registry state or reclaim a genuine incomplete run this way.
+children have exited and no resources remain. Validate the same-account private,
+ordinary marker and use its original key for `runs/<dev>-<ino>.json` and
+`runs/.<dev>-<ino>.json.lock`; do not recompute the key from a device number that
+may have changed after reboot. Require matching fixture proof in the lock and
+either matching placeholder proof or the fixture checkout identity in the record.
+Remove only positively identified fixture entries, marker next and directory last.
+Preserve missing, corrupt or mismatching evidence; the marker is not permission to
+delete another reservation. Never bulk-delete registry state or reclaim a genuine
+incomplete run this way.
 
 The [configuration](../e2e/playwright.config.ts) defines desktop Chromium, Firefox
 and WebKit plus Pixel 7 Chromium and iPhone 14 WebKit, with no retries. Defaults

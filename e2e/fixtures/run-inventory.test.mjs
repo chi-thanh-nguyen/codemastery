@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os, { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
     MAX_INTENTS, MAX_OBSERVATIONS, MAX_RECORD_BYTES, OwnershipLost, SCHEMA, UntrustedInventory,
@@ -120,9 +120,16 @@ process.kill(process.pid, 'SIGKILL');
         assert.ok(own.checkout.startsWith(join(realpathSync(registry), 'fixture-owner-')));
         const info = lstatSync(own.checkout);
         assert.equal(`${info.dev}-${info.ino}`, own.key, 'the inode cannot be recycled while this directory remains');
+        const proof = JSON.parse(readFileSync(own.reservation, 'utf8'));
+        expectReservation(proof, own);
+        const afterReboot = { dev: info.dev + 1, ino: info.ino };
+        assert.notEqual(`${afterReboot.dev}-${afterReboot.ino}`, proof.key, 'simulate device renumbering, not an actual reboot');
+        const original = readFileSync(join(registry, 'runs', `${proof.key}.json`), 'utf8');
+        assert.deepEqual(JSON.parse(original), proof, 'the persisted key still identifies the original reservation');
+        assert.deepEqual(JSON.parse(readFileSync(own.lock, 'utf8')), proof);
         t.mock.method(os, 'userInfo', () => ({ homedir: home }));
         assert.throws(() => reserveRegistryRecord(own.checkout), { code: 'EEXIST' });
-        assert.equal(readFileSync(own.file, 'utf8'), '', 'interrupted reservations are preserved, never reclaimed automatically');
+        assert.equal(readFileSync(own.file, 'utf8'), original, 'interrupted reservations are preserved, never reclaimed automatically');
         assert.ok(existsSync(own.lock));
         // The child is gone and created no processes/resources; scratch removes only this synthetic home.
     }));
@@ -150,6 +157,41 @@ process.kill(process.pid, 'SIGKILL');
         failure.mock.restore();
         own.dispose(); own.dispose();
         assert.ok(!existsSync(own.checkout) && !existsSync(own.file) && !existsSync(own.lock));
+    }));
+    function expectReservation(proof, own) {
+        assert.deepEqual(proof, { schema: 'codemastery-e2e-test-reservation/1', key: own.key, owner: basename(own.checkout) });
+    }
+    test('the original reservation identity is durably recorded before either registry entry is created', (t) => scratch((dir) => {
+        t.mock.method(os, 'userInfo', () => ({ homedir: dir }));
+        const registry = join(dir, '.codemastery-e2e'), opened = new Map(), synced = new Set();
+        const open = fs.openSync, sync = fs.fsyncSync;
+        t.mock.method(fs, 'openSync', (path, ...args) => {
+            if (args[0] === 'wx' && path.startsWith(join(registry, 'runs') + '/')) {
+                const owner = join(registry, readdirSync(registry).find(name => name.startsWith('fixture-owner-')));
+                const marker = join(realpathSync(owner), 'reservation.json'), proof = JSON.parse(readFileSync(marker, 'utf8'));
+                assert.equal(proof.owner, basename(owner));
+                assert.ok(path === join(registry, 'runs', `${proof.key}.json`) || path === join(registry, 'runs', `.${proof.key}.json.lock`));
+                for (const required of [marker, realpathSync(owner), registry]) assert.ok(synced.has(required), `${required} was flushed before reservation`);
+            }
+            const handle = open(path, ...args); opened.set(handle, path); return handle;
+        });
+        t.mock.method(fs, 'fsyncSync', handle => { sync(handle); synced.add(opened.get(handle)); });
+        const own = reserveRegistryRecord();
+        try {
+            const info = lstatSync(own.reservation);
+            assert.equal(info.mode & 0o777, 0o600); assert.equal(info.nlink, 1);
+            const proof = JSON.parse(readFileSync(own.reservation, 'utf8')); expectReservation(proof, own);
+            for (const file of [own.file, own.lock]) assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), proof);
+        } finally { own.dispose(); }
+        assert.deepEqual(readdirSync(registry), ['runs'], 'normal disposal removes its own marker last');
+    }));
+    test('a reservation-proof flush failure creates no record or lock', (t) => scratch((dir) => {
+        t.mock.method(os, 'userInfo', () => ({ homedir: dir }));
+        t.mock.method(fs, 'fsyncSync', () => { throw new Error('synthetic proof flush failure'); });
+        assert.throws(() => reserveRegistryRecord(), /proof flush failure/);
+        const registry = join(dir, '.codemastery-e2e');
+        assert.deepEqual(readdirSync(registry), ['runs']);
+        assert.deepEqual(readdirSync(join(registry, 'runs')), []);
     }));
 });
 
