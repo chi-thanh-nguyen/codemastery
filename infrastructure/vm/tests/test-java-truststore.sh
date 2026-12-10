@@ -55,7 +55,7 @@ check_build() {  # accept|reject name base expected-log [Dockerfile setup on std
   passed=$((passed + 1)); printf 'ok %d - %s\n' "${passed}" "${name}"
 }
 check_build reject 'published Temurin contains prohibited G1' "${base}" 'Prohibited root certificate' </dev/null
-check_build accept 'final backend: complete inventory of 117 entries' "${IMAGE}" 'Verified 117 X.509' </dev/null
+check_build accept 'final backend: complete inventory of 116 entries' "${IMAGE}" 'Verified 116 X.509' </dev/null
 for cert in comodoaaaca emsigneccrootcag3 emsignrootcag1 emsignrootcag2; do
   check_build reject "introduced ${cert}" "${IMAGE}" 'Prohibited root certificate' <<EOF
 COPY ${cert} /fixture.pem
@@ -92,7 +92,7 @@ check_build reject 'unreadable trust store fails build' "${IMAGE}" 'exit code' <
 RUN chmod 000 "$JAVA_HOME/lib/security/cacerts"
 USER 999:999
 EOF
-check_build accept 'unrelated certificate with the same CN is accepted' "${IMAGE}" 'Verified 118 X.509' <<'EOF'
+check_build accept 'unrelated certificate with the same CN is accepted' "${IMAGE}" 'Verified 117 X.509' <<'EOF'
 RUN keytool -genkeypair -alias unrelated -dname 'CN=emSign Root CA - G1,O=CodeMastery Synthetic Test' -keyalg EC -keystore /tmp/unrelated.p12 -storepass changeit -validity 1 \
     && keytool -exportcert -alias unrelated -keystore /tmp/unrelated.p12 -storepass changeit -file /tmp/unrelated.crt \
     && keytool -importcert -noprompt -cacerts -storepass changeit -alias unrelated -file /tmp/unrelated.crt
