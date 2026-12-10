@@ -126,57 +126,124 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 });
             }
         }
-        for (const preference of ['light', 'dark', 'system']) for (const [width, scale] of [[320, 1], [900, 1], [1440, 1], [900, 2]]) {
-            await run(`PR366 Route selection ${width}px ${preference} ${scale * 100}%`, width, preference, 'Instructor', async ({ page, api, open }) => {
-                await open(`/teach/courses/${api.ids.course}/settings`);
+        for (const consumer of ['production', 'preview']) await run(`PR366 Course editor live reflow ${consumer}`, 320, 'light', 'Instructor', async ({ page, api, open }) => {
+            await open(consumer === 'preview' ? '/preview?screen=course-editor&tab=settings' : `/teach/courses/${api.ids.course}/settings`);
+            const nav = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
+            // A real observer delivery establishes initial layout without a guessed frame count.
+            await nav.evaluate(node => new Promise(resolve => { const observer = new ResizeObserver(() => { observer.disconnect(); resolve(); }); observer.observe(node); }));
+            await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+            await page.waitForFunction(() => {
+                const nav = document.querySelector('[data-route-presentation="pill-track"]'), current = nav.querySelector('[aria-current="page"]');
+                const r = current.getBoundingClientRect(), t = nav.getBoundingClientRect();
+                return getComputedStyle(current).fontSize === '30px' && r.left >= t.left + 3 && r.right <= t.right - 3;
+            });
+            await page.keyboard.press('Tab'); await nav.getByRole('link', { name: 'Content', exact: true }).focus();
+            await page.addStyleTag({ content: 'html { font-size: 100% !important; }' });
+            await page.waitForFunction(() => {
+                const current = document.activeElement, nav = current.closest('[data-route-presentation="pill-track"]');
+                const r = current.getBoundingClientRect(), t = nav.getBoundingClientRect();
+                return getComputedStyle(current).fontSize === '15px' && r.left >= t.left + 3 && r.right <= t.right - 3;
+            });
+            assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+            return { consumer, currentRevealedAfterTextGrowth: true, keyboardFocusRetainedOnTextRecovery: true };
+        });
+        // The reference SegmentedControl JSX/styles are unchanged from b029ace3.
+        for (const consumer of ['production', 'preview']) for (const preference of ['light', 'dark', 'system']) for (const [width, scale] of [[320, 1], [600, 1], [900, 1], [1440, 1], [320, 2], [900, 2]]) {
+            await run(`PR366 Route selection ${consumer} ${width}px ${preference} ${scale * 100}%`, width, preference, 'Instructor', async ({ page, api, open }) => {
+                const preview = consumer === 'preview';
+                await open(preview ? '/preview?screen=course-editor&tab=settings' : `/teach/courses/${api.ids.course}/settings`);
                 if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
                 const nav = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
+                assert.equal(await nav.getAttribute('data-route-presentation'), 'pill-track');
+                assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Content', 'Skills', 'Assessments', 'Learners', 'Q&A', 'Settings']);
                 const current = nav.getByRole('link', { name: 'Settings', exact: true }), other = nav.getByRole('link', { name: 'Content', exact: true });
                 assert.equal(await current.getAttribute('aria-current'), 'page');
-                assert.equal(await nav.locator('[aria-pressed], [role="tab"]').count(), 0);
-                const metrics = n => n.evaluate(link => { const css = getComputedStyle(link), r = link.getBoundingClientRect(); return { border: css.borderTopWidth, color: css.borderTopColor, background: css.backgroundColor, text: css.color, underline: css.textDecorationLine, width: r.width, height: r.height, left: r.left, right: r.right, outline: css.outlineStyle, outlineWidth: css.outlineWidth }; });
+                assert.equal(await nav.locator('[aria-pressed], [role="tab"], button').count(), 0);
+                const hrefs = await nav.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
+                if (preview) {
+                    const values = hrefs.map(href => new URL(href, page.url()));
+                    assert(values.every(url => url.pathname === '/preview' && url.searchParams.get('screen') === 'course-editor'));
+                    assert.deepEqual(values.map(url => url.searchParams.get('tab')), ['content', 'skills', 'assessments', 'learners', 'qa', 'settings']);
+                } else {
+                    const root = `/teach/courses/${api.ids.course}`;
+                    assert.deepEqual(hrefs, [root, ...['skills', 'assessments', 'learners', 'qa', 'settings'].map(section => `${root}/${section}`)]);
+                }
+                if (width === 1440 && preference === 'light' && scale === 1) {
+                    const origin = page.url(), popup = page.context().waitForEvent('page');
+                    await other.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+                    const tab = await popup;
+                    try { await tab.getByRole('navigation', { name: 'Course editor sections', exact: true }).waitFor(); assert.equal(tab.url(), new URL(hrefs[0], origin).href); }
+                    finally { await tab.close(); }
+                    assert.equal(page.url(), origin, 'modified click leaves the original editor in place');
+                }
+                const metrics = n => n.evaluate(link => {
+                    const css = getComputedStyle(link), pill = getComputedStyle(link, '::before'), r = link.getBoundingClientRect();
+                    return { border: pill.borderTopWidth, background: pill.backgroundColor, text: css.color, shadow: pill.boxShadow, underline: css.textDecorationLine,
+                        height: r.height, pillHeight: parseFloat(pill.height), left: r.left, right: r.right, outline: pill.outlineStyle, outlineWidth: pill.outlineWidth };
+                });
                 const selected = await metrics(current), idle = await metrics(other);
-                assert.equal(selected.underline, 'none', 'current page uses border geometry instead of an underline');
-                assert.equal(selected.border, '2px'); assert.equal(idle.border, '1px');
-                assert.notEqual(selected.background, idle.background, 'persistent neutral selected surface');
+                assert.equal(selected.underline, 'none'); assert.equal(selected.border, '0px');
+                assert.equal(selected.height, 44); assert.equal(selected.pillHeight, 36);
+                assert.notEqual(selected.background, idle.background); assert.notEqual(selected.shadow, 'none'); assert.equal(idle.shadow, 'none');
                 const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
                 const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
-                assert(contrast(selected.text, selected.background) >= 4.5 && contrast(selected.color, selected.background) >= 3, 'selected label and border contrast');
+                assert(contrast(selected.text, selected.background) >= 4.5, 'current pill text contrast');
                 await other.hover(); const hovered = await metrics(other);
-                assert.notEqual(selected.border, hovered.border, 'current remains distinguishable from hover');
-                await current.hover(); assert.equal((await metrics(current)).border, '2px', 'hover retains selection');
-                await page.mouse.down(); assert.equal((await metrics(current)).border, '2px', 'pressed destination retains selection'); await page.mouse.up();
-                await page.keyboard.press('Tab'); await current.focus();
-                const focused = await metrics(current); assert(focused.outline !== 'none' && parseFloat(focused.outlineWidth) >= 2, 'focus surrounds selected border');
-                await current.screenshot({ path: path.join(dir, `pr366-current-${width}-${preference}-${scale}.png`) });
+                assert.notEqual(selected.background, hovered.background, 'current differs from hover'); assert.equal(hovered.shadow, 'none');
+                await current.hover(); assert.equal((await metrics(current)).background, selected.background);
+                await page.mouse.down(); assert.equal((await metrics(current)).background, selected.background, 'press preserves the current pill'); await page.mouse.up();
+                await page.keyboard.press('Tab');
+                for (const link of await nav.getByRole('link').all()) {
+                    await link.focus();
+                    assert(await link.evaluate(n => { const r = n.getBoundingClientRect(), t = n.parentElement.getBoundingClientRect(), css = getComputedStyle(n, '::before');
+                        return r.width >= 44 && r.height >= 44 && r.left >= t.left + 3 && r.right <= t.right - 3 && css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2
+                            && n.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }), 'every link and its focus ring can be exposed and activated inside the track');
+                }
+                await current.focus(); const focused = await metrics(current);
+                await nav.screenshot({ path: path.join(dir, `pr366-pill-${consumer}-${width}-${preference}-${scale}.png`) });
                 if (engine === 'chromium' && preference === 'system') {
                     await page.emulateMedia({ forcedColors: 'active' });
                     const forced = await metrics(current), normal = await metrics(other);
-                    assert.equal(forced.border, '2px'); assert.equal(normal.border, '1px');
-                    assert(forced.outline !== 'none' && parseFloat(forced.outlineWidth) >= 2, 'forced-colours focus is independent of selection');
-                    await nav.screenshot({ path: path.join(dir, `pr366-forced-navigation-${width}-${scale}.png`) });
+                    assert.equal(forced.border, '2px'); assert.equal(normal.border, '0px');
+                    assert(forced.outline !== 'none' && parseFloat(forced.outlineWidth) >= 2, 'forced-colours focus remains separate from the current-pill border');
+                    await nav.screenshot({ path: path.join(dir, `pr366-pill-forced-${consumer}-${width}-${scale}.png`) });
                     await page.emulateMedia({ forcedColors: 'none' });
                 }
                 if (preference === 'system') {
-                    await page.emulateMedia({ colorScheme: 'light' });
-                    await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
-                    const switched = await metrics(current);
-                    assert.equal(switched.border, '2px'); assert.notEqual(switched.background, selected.background);
-                    assert(contrast(switched.text, switched.background) >= 4.5, 'System preserves current text contrast after scheme change');
+                    await page.emulateMedia({ colorScheme: 'light' }); await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
+                    const switched = await metrics(current); assert.notEqual(switched.background, selected.background); assert(contrast(switched.text, switched.background) >= 4.5);
                 }
-                assert(await nav.getByRole('link').evaluateAll(links => links.every(link => { const r = link.getBoundingClientRect(); return r.height >= 44 && r.left >= 0 && r.right <= innerWidth + 1; })), 'all destinations wrap inside viewport');
-                const length = await page.evaluate(() => history.length); await current.click();
-                assert.equal(await page.evaluate(() => history.length), length, 'no history for current page');
-                await page.getByRole('textbox', { name: 'Course title', exact: true }).fill('Keep this unsaved draft');
-                await nav.getByRole('link', { name: 'Assessments', exact: true }).click();
-                const dialog = page.getByRole('dialog', { name: 'Leave without saving?', exact: true }); await dialog.waitFor();
-                await dialog.getByRole('button', { name: 'Stay', exact: true }).click();
-                assert.equal(await page.getByRole('textbox', { name: 'Course title', exact: true }).inputValue(), 'Keep this unsaved draft');
-                await nav.getByRole('link', { name: 'Assessments', exact: true }).click(); await dialog.waitFor(); await dialog.getByRole('button', { name: 'Leave', exact: true }).click();
-                const local = page.getByRole('group', { name: 'Assessment views', exact: true }); await local.waitFor();
-                assert.equal(await local.locator('a').count(), 0); assert.equal(await local.locator('[aria-pressed="true"]').count(), 1, 'local views retain toggle semantics');
-                await nav.screenshot({ path: path.join(dir, `pr366-navigation-${width}-${preference}-${scale}.png`) });
-                return { selected, idle, hovered, focused };
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'horizontal overflow stays in the track');
+                const length = await page.evaluate(() => history.length); await current.click(); assert.equal(await page.evaluate(() => history.length), length);
+                if (!preview) {
+                    await page.getByRole('textbox', { name: 'Course title', exact: true }).fill('Keep this unsaved draft');
+                    await nav.getByRole('link', { name: 'Assessments', exact: true }).click();
+                    const dialog = page.getByRole('dialog', { name: 'Leave without saving?', exact: true }); await dialog.waitFor();
+                    await dialog.getByRole('button', { name: 'Stay', exact: true }).click();
+                    assert.equal(await page.getByRole('textbox', { name: 'Course title', exact: true }).inputValue(), 'Keep this unsaved draft');
+                    await nav.getByRole('link', { name: 'Assessments', exact: true }).click(); await dialog.waitFor(); await dialog.getByRole('button', { name: 'Leave', exact: true }).click();
+                } else await nav.getByRole('link', { name: 'Assessments', exact: true }).click();
+                const local = page.getByRole('group', { name: preview ? 'Assessment authoring' : 'Assessment views', exact: true }); await local.waitFor();
+                assert.equal(await local.locator('a').count(), 0); assert.equal(await local.locator('[aria-pressed="true"]').count(), 1);
+                const visual = n => n.evaluate(async node => {
+                    // Flush the new route's paint, then await its actual transitions, including the pseudo-element.
+                    getComputedStyle(node).color; getComputedStyle(node, '::before').boxShadow;
+                    await Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished));
+                    const css = getComputedStyle(node), pill = getComputedStyle(node, '::before'), track = getComputedStyle(node.parentElement);
+                    return { height: node.getBoundingClientRect().height, font: css.fontFamily, fontSize: css.fontSize, weight: css.fontWeight, lineHeight: css.lineHeight,
+                        letterSpacing: css.letterSpacing, padding: css.padding, color: css.color, pill: { top: pill.top, bottom: pill.bottom, height: pill.height, background: pill.backgroundColor, shadow: pill.boxShadow, radius: pill.borderRadius },
+                        track: { background: track.backgroundColor, padding: track.padding, gap: track.gap, wrap: track.flexWrap, radius: track.borderRadius } };
+                });
+                const currentLink = nav.locator('[aria-current="page"]'), reference = await visual(local.locator('[aria-pressed="true"]'));
+                // Theme/route commits can schedule paint after the animation inventory was read.
+                // Await the reference's final foreground and pill surface, then compare every visual property.
+                await page.waitForFunction(({ element, reference }) => {
+                    const css = getComputedStyle(element), pill = getComputedStyle(element, '::before');
+                    return css.color === reference.color && pill.backgroundColor === reference.pill.background && pill.boxShadow === reference.pill.shadow;
+                }, { element: await currentLink.elementHandle(), reference });
+                const actual = await visual(currentLink);
+                assert.deepEqual(actual, reference, 'native-link presentation matches the unchanged pre-PR359 shared segmented pill track');
+                return { selected, idle, hovered, focused, actual, reference };
             });
         }
         const panelCases = ['light', 'dark', 'system'].flatMap(preference => [320, 390, 900, 1200, 1440].map(width => ({ preference, width, scale: 1 })));

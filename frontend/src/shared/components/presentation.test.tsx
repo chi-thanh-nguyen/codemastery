@@ -70,16 +70,17 @@ const key = async (target: Element, keyName: string) => act(async () => { target
 async function click(node: Element | null) { expect(node).not.toBeNull(); await act(async () => node!.dispatchEvent(new MouseEvent('click', { bubbles: true }))); }
 
 describe('FE01 presentation contracts', () => {
-    it('PR359 route destinations retain exact hrefs, current-page semantics and native modified clicks', async () => {
+    it.each(['outlined', 'pill-track'] as const)('route destinations retain hrefs, current-page semantics and native modified clicks with %s presentation', async presentation => {
         const change = vi.fn(), options = [{ value: 'content', label: 'Content', href: '/teach/courses/course%2Fid' }, { value: 'settings', label: 'Settings', href: '/teach/courses/course%2Fid/settings' }];
-        await render(<RouteNavigation label="Course sections" value="content" options={options} onChange={change} />);
+        await render(<RouteNavigation label="Course sections" value="content" options={options} onChange={change} presentation={presentation} />);
         const navigation = host.querySelector('nav[aria-label="Course sections"]')!;
         const links = [...navigation.querySelectorAll<HTMLAnchorElement>('a')];
         expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
             ['Content', '/teach/courses/course%2Fid'], ['Settings', '/teach/courses/course%2Fid/settings'],
         ]);
         expect(navigation.querySelector('[aria-current="page"]')).toBe(links[0]);
-        expect(links.every(link => link.classList.contains('MuiButton-outlined'))).toBe(true);
+        expect(links.every(link => link.classList.contains('MuiButton-outlined'))).toBe(presentation === 'outlined');
+        expect(navigation.getAttribute('data-route-presentation')).toBe(presentation === 'pill-track' ? 'pill-track' : null);
         expect(navigation.querySelector('[aria-pressed], [aria-controls], [role="tab"]')).toBeNull();
         for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
             const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...init });

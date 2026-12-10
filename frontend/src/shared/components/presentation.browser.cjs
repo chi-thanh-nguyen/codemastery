@@ -3883,7 +3883,8 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
             await page.locator('[data-preview-screen="course-editor"] main h1').waitFor();
             const editor = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
             assert.deepEqual(await editor.getByRole('link').allTextContents(), ['Content', 'Skills', 'Assessments', 'Learners', 'Q&A', 'Settings']);
-            assert(await editor.getByRole('link').evaluateAll(links => links.every(link => link.classList.contains('MuiButton-outlined') && link.getAttribute('href').startsWith('/preview?'))));
+            assert.equal(await editor.getAttribute('data-route-presentation'), 'pill-track');
+            assert(await editor.getByRole('link').evaluateAll(links => links.every(link => link.getAttribute('href').startsWith('/preview?'))));
             assert.equal(await editor.locator('[aria-current="page"]').innerText(), 'Content');
             await page.screenshot({ path: path.join(dir, `pr359-preview-editor-${width}-${preference}.png`), fullPage: true });
             assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
@@ -3933,15 +3934,20 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
             if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
             const nav = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
             const current = nav.locator('[aria-current="page"]'); assert.equal(await current.innerText(), 'Settings');
-            assert(await current.evaluate(link => { const css = getComputedStyle(link); return css.textDecorationLine === 'none' && css.borderTopWidth === '2px'; }), 'current destination has a persistent geometric cue without an underline');
+            assert(await current.evaluate(link => { const css = getComputedStyle(link, '::before'); return css.backgroundColor !== 'rgba(0, 0, 0, 0)' && css.boxShadow !== 'none'; }), 'current destination has the restored raised pill');
             const entries = await length(page); await current.click(); assert.equal(await length(page), entries, 'current route adds no entry');
             await page.keyboard.press('Tab'); await current.focus();
-            const metrics = await nav.getByRole('link').evaluateAll(links => links.map(link => { const r = link.getBoundingClientRect(), css = getComputedStyle(link); return { name: link.textContent, height: r.height, left: r.left, right: r.right, outlined: link.classList.contains('MuiButton-outlined'), border: css.borderStyle }; }));
-            assert(metrics.every(m => m.height >= 48 && m.left >= 0 && m.right <= width + 1 && m.outlined && m.border === 'solid'), JSON.stringify(metrics));
-            assert(await current.evaluate(link => { const css = getComputedStyle(link); return css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2; }), 'focused current destination');
+            const metrics = [];
+            for (const link of await nav.getByRole('link').all()) {
+                await link.focus();
+                const data = await link.evaluate(link => { const r = link.getBoundingClientRect(), t = link.parentElement.getBoundingClientRect(), css = getComputedStyle(link, '::before'); return { name: link.textContent, height: r.height, left: r.left, right: r.right, trackLeft: t.left, trackRight: t.right, focus: css.outlineStyle, focusWidth: css.outlineWidth }; });
+                assert(data.height >= 44 && data.left >= data.trackLeft + 3 && data.right <= data.trackRight - 3 && data.focus !== 'none' && parseFloat(data.focusWidth) >= 2, JSON.stringify(data));
+                metrics.push(data);
+            }
+            await current.focus();
             if (engine === 'chromium' && preference === 'system' && width === 390) {
                 await page.emulateMedia({ forcedColors: 'active' });
-                assert(await current.evaluate(link => { const css = getComputedStyle(link); return css.outlineStyle !== 'none' && css.borderStyle === 'solid'; }));
+                assert(await current.evaluate(link => { const css = getComputedStyle(link, '::before'); return css.outlineStyle !== 'none' && css.borderStyle === 'solid'; }));
             }
             assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Instructor reflow');
             await nav.screenshot({ path: path.join(dir, `pr359-instructor-${width}-${preference}-${scale}.png`) });
