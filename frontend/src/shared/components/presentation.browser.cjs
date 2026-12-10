@@ -3672,6 +3672,13 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
     const routePath = page => new URL(page.url()).pathname;
     const back = page => page.locator('main header a').first();
     const backState = async page => ({ label: (await back(page).innerText()).trim(), href: await back(page).getAttribute('href') });
+    const applyHistoryTextScale = async (page, scale) => {
+        if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+        // A reload creates a new document; verify the requested size before sampling its layout.
+        await page.waitForFunction(size => getComputedStyle(document.documentElement).fontSize === `${size}px`, 16 * scale);
+        await page.evaluate(() => document.fonts.ready);
+        return page.locator('html').evaluate(node => getComputedStyle(node).fontSize);
+    };
     const pressed = (page, name) => page.getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
     const scrollY = page => page.evaluate(() => Math.round(window.scrollY));
     // PR #366: controlled production journeys; data, history and focus keep their existing owners.
@@ -3726,7 +3733,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
             const origin = `/teach/learners/${api.ids.course.toUpperCase()}`, detail = `/teach/learners/${api.ids.course}/${api.ids.learner}`;
             await page.goto(new URL(origin, baseUrl).href);
             await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
-            if (scale === 2) await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+            await applyHistoryTextScale(page, scale);
             const documentId = await mark(page), originState = await page.evaluate(() => ({ key: history.state.key, index: history.state.idx }));
             await page.getByRole('link', { name: `Open ${api.learner.displayName}`, exact: true }).click(); await heading(page, api.learner.displayName);
             const entries = await length(page); assert.equal((await backState(page)).href, origin);
@@ -3756,7 +3763,7 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         let courseReads = 0;
         page.on('request', request => { if (request.method() === 'GET' && new URL(request.url()).pathname === `/api/instructor/courses/${api.ids.course}`) courseReads++; });
         await page.goto(new URL('/teach/learners', baseUrl).href);
-        if (scale === 2) await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+        const initialRootFont = await applyHistoryTextScale(page, scale);
         const chooser = page.getByRole('combobox', { name: 'Course', exact: true });
         await chooser.waitFor(); const documentId = await mark(page);
         await chooser.click(); await page.getByRole('option', { name: title, exact: true }).click();
@@ -3777,12 +3784,17 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         assert.equal(routePath(page), list); assert.equal(await length(page), lengthBefore);
         await page.goForward(); await heading(page, api.learner.displayName); assert.equal(routePath(page), detail);
         assert.equal(courseReads, 1, 'one shared Course read in the originating document before reload');
-        await page.reload(); await heading(page, api.learner.displayName); assert.equal((await backState(page)).href, list);
+        await page.reload(); await heading(page, api.learner.displayName);
+        const reloadedRootFont = await applyHistoryTextScale(page, scale);
+        assert.equal((await backState(page)).href, list);
         await back(page).click(); await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+        const restoredFonts = await chooser.evaluate(node => ({ root: getComputedStyle(document.documentElement).fontSize, course: getComputedStyle(node).fontSize }));
+        assert.equal(restoredFonts.root, `${16 * scale}px`, 'history after reload measures the requested root text size');
+        assert.equal(restoredFonts.course, `${16 * scale}px`, 'the Course chooser actually uses the requested text size');
         await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
         assert.equal(routePath(page), list); assert.equal((await chooser.innerText()).trim(), title);
         assertNoAuthoringGraphReads(api);
-        return { list, detail, scale, courseReads };
+        return { list, detail, scale, courseReads, initialRootFont, reloadedRootFont, restoredFonts };
     });
     // rAF samples of the header mask; each frame records the bell's x, height and its offset below the bar edge.
     const reachSampler = page => page.evaluate(() => {
