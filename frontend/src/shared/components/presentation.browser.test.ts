@@ -250,7 +250,9 @@ else { console.error('error when starting preview server: Port is already in use
 describe('route registry discovery without execution', () => {
     it('reads the actual production registry and retains inherited index paths', () => {
         const routes = harness.exploratoryRoutes();
-        expect(routes).toHaveLength(42);
+        expect(routes).toHaveLength(44);
+        expect(routes.find(route => route.id === 'insight-course')?.path).toBe('/teach/learners/:courseId');
+        expect(routes.find(route => route.id === 'insight-learner')?.path).toBe('/teach/learners/:courseId/:learnerId');
         expect(new Set(routes.map(route => route.id)).size).toBe(routes.length);
         expect(routes.find(route => route.id === 'catalogue-index')?.path).toBe('/courses');
         expect(routes.find(route => route.id === 'course-content-index')?.path).toBe('/teach/courses/:courseId');

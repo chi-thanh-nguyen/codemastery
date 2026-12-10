@@ -391,3 +391,35 @@ it('IR02: changing only Assignment while its summary is pending preserves Course
     expect(text()).not.toContain('OBSOLETE assignment'); expect(getOwnedCourse).toHaveBeenCalledOnce();
     expect(api.listSubmissions).toHaveBeenLastCalledWith(c,otherAssignment,0,20,expect.anything());
 });
+
+it.each([1, 2])('explains unselected grading for %s owned Courses without eager Assignment or Submission reads', async count => {
+    vi.mocked(listOwnedCourses).mockResolvedValue(page(Array.from({ length: count }, (_, i) => ({ id: i ? s : c, title: `Course ${i + 1}`, description: 'Description', publicationStatus: 'published' as const }))));
+    await mount('/teach/grading');
+    const select = document.querySelector('[role="combobox"]')!;
+    expect(select.textContent).toBe('Choose a course');
+    expect(select.getAttribute('aria-labelledby')).toBeTruthy();
+    expect(text()).toContain('Start with a course');
+    expect(text()).toContain('then open the submissions you want to grade');
+    expect(listOwnedAssignments).not.toHaveBeenCalled(); expect(api.listSubmissions).not.toHaveBeenCalled(); expect(getOwnedCourse).not.toHaveBeenCalled();
+    await act(async () => select.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+    expect(document.querySelector('[role="option"][aria-disabled="true"]')?.textContent).toBe('Choose a course');
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(node => node.textContent === 'Course 1')!.click());
+    expect(text()).not.toContain('Start with a course'); expect(text()).toContain('Lab');
+    expect(vi.mocked(listOwnedAssignments).mock.calls[0][0]).toBe(c);
+});
+it('distinguishes no owned Courses from the unselected grading instruction', async () => {
+    vi.mocked(listOwnedCourses).mockResolvedValue(page([])); await mount('/teach/grading');
+    expect(text()).toContain("You haven't created a course yet"); expect(text()).not.toContain('Start with a course');
+    expect(document.querySelector('[role="combobox"]')).toBeNull();
+    expect(document.querySelector('a[href="/teach"]')?.textContent).toBe('Go to Teaching');
+});
+it('does not present a pending selected Course as an unselected choice', async () => {
+    let release!: (value: Awaited<ReturnType<typeof getOwnedCourse>>) => void;
+    vi.mocked(listOwnedCourses).mockResolvedValue(page([]));
+    vi.mocked(getOwnedCourse).mockReturnValue(new Promise(resolve => { release = resolve; }));
+    await mount(gradingPath(c));
+    expect(document.querySelector('[role="combobox"]')?.textContent).toBe('Loading selected course…');
+    expect(text()).not.toContain('Choose a course above');
+    await act(async () => release({ id: c, title: 'Resolved course', description: 'Description', publicationStatus: 'published', prerequisiteDescription: null, chapters: [] }));
+    expect(document.querySelector('[role="combobox"]')?.textContent).toBe('Resolved course');
+});

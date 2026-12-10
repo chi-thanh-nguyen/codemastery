@@ -52,13 +52,13 @@ const time = (value: string) => new Date(value).toLocaleString('en-US', { dateSt
 const masteryStatement = 'Mastery states reflect the latest submitted quiz evidence for each skill.';
 interface CourseSource { data: OwnedCourse | null; error: unknown; reload: () => void }
 
-/** The existing FE14 shell owns this Course read even on direct detail links and reloads (D12-3). */
-export function LiveLearnerDetailPage({ courseId, learnerId, course }: { courseId: string; learnerId: string; course: CourseSource }) {
+/** The owning workspace supplies one Course read, including on direct detail links and reloads. */
+export function LiveLearnerDetailPage({ courseId, learnerId, course, learnersPath = `/teach/courses/${encodeURIComponent(courseId)}/learners` }: { courseId: string; learnerId: string; course: CourseSource; learnersPath?: string }) {
     if (course.error && courseRefused(course.error)) return <Page><CourseUnavailable status={failureStatus(course.error)} /></Page>;
     if (!course.data) return <Page>{course.error ? <ErrorView headingLevel="h1" title="We couldn't load this course." message={errorMessage(course.error)} onRetry={course.reload} /> : <LoadingView message="Loading course…" />}</Page>;
-    return <LearnerDetail key={`${courseId}:${learnerId}`} courseId={courseId} learnerId={learnerId} course={course} />;
+    return <LearnerDetail key={`${courseId}:${learnerId}`} courseId={courseId} learnerId={learnerId} course={course} learnersPath={learnersPath} />;
 }
-function LearnerDetail({ courseId, learnerId, course }: { courseId: string; learnerId: string; course: CourseSource }) {
+function LearnerDetail({ courseId, learnerId, course, learnersPath }: { courseId: string; learnerId: string; course: CourseSource; learnersPath: string }) {
     const [view, setView] = useEntryState<LearnerDetailView>('learner-detail.view', 'progress');
     const [mapView, setMapView] = useEntryState<'graph' | 'list'>('learner-detail.map-view', 'graph');
     const [selectedSkill, selectSkill] = useState<string | null>(null);
@@ -69,7 +69,7 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
     useLayoutEffect(() => { sheetOpen.current = insights.selectedAttempt !== null; }, [insights.selectedAttempt]);
     const triggerId = (attemptId: string) => `${sheetTitle}-open-${attemptId}`;
     const { learner, masteryMap } = insights;
-    const back = `/teach/courses/${encodeURIComponent(courseId)}/learners`;
+    const back = learnersPath;
     // A refusal in any learner-scoped read hides the entire personal view, including an open sheet.
     if (insights.errorStatus === 403 || insights.errorStatus === 404) return <Page><SystemStateView icon="search" title="Learner not available"
         message="This learner is not enrolled in this course, or the course is unavailable."

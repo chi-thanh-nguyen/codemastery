@@ -3675,6 +3675,85 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
     const backState = async page => ({ label: (await back(page).innerText()).trim(), href: await back(page).getAttribute('href') });
     const pressed = (page, name) => page.getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
     const scrollY = page => page.evaluate(() => Math.round(window.scrollY));
+    // PR #366: controlled production journeys; data, history and focus keep their existing owners.
+    for (const width of [320, 360, 768, 1024, 1280, 1440]) for (const preference of ['light', 'dark', 'system']) {
+        await run(`PR366 Instructor selection ${width}px ${preference}`, { role: 'Instructor', viewport: { width, height: 1000 }, colorScheme: 'dark', reducedMotion: 'reduce' }, async (page, { api, context }) => {
+            await context.addInitScript(value => localStorage.setItem('codemastery.theme', value), preference);
+            const measurements = [];
+            const longTitle = 'Introduction to programming and structured problem solving '.repeat(10);
+            api.course.title = longTitle;
+            for (const destination of ['/teach/grading', '/teach/learners']) {
+                const requestStart = api.requests.length;
+                await page.goto(new URL(destination, baseUrl).href);
+                const chooser = page.getByRole('combobox', { name: 'Course', exact: true });
+                await page.getByRole('heading', { name: 'Start with a course', exact: true }).waitFor();
+                assert.equal((await chooser.innerText()).trim(), 'Choose a course');
+                const bounds = await chooser.evaluate(element => {
+                    const box = element.closest('.MuiTextField-root').getBoundingClientRect();
+                    return { width: box.width, left: box.left, right: box.right, viewport: innerWidth,
+                        labelled: element.getAttribute('aria-labelledby').split(' ').some(id => document.getElementById(id)?.textContent === 'Course'),
+                        overflow: document.documentElement.scrollWidth > innerWidth + 1 };
+                });
+                assert(bounds.labelled && bounds.width <= 561 && bounds.left >= 0 && bounds.right <= bounds.viewport + 1 && !bounds.overflow, JSON.stringify(bounds));
+                assert(!api.requests.slice(requestStart).some(request => /\/learners(?:\/|$)|\/owned-assignments/.test(request.path)), 'no eager learner/assignment reads before selection');
+                await chooser.focus(); await chooser.press('ArrowDown');
+                const option = page.getByRole('option', { name: longTitle, exact: true }); await option.waitFor();
+                assert.equal(await page.getByRole('option', { name: 'Choose a course', exact: true }).getAttribute('aria-disabled'), 'true');
+                const menu = await option.evaluate(element => { const box = element.closest('[role="listbox"]').getBoundingClientRect(); return { left: box.left, right: box.right, viewport: innerWidth, wrapped: getComputedStyle(element).whiteSpace !== 'nowrap', overflow: element.scrollWidth > element.clientWidth + 1 }; });
+                assert(menu.wrapped && !menu.overflow && menu.left >= 0 && menu.right <= menu.viewport + 1, JSON.stringify(menu));
+                await page.keyboard.press('Escape');
+                assert(await chooser.evaluate(element => element === document.activeElement), 'menu returns focus to Course');
+                if ([360, 1280].includes(width) && preference !== 'system') await page.screenshot({ path: path.join(dir, `pr366-${destination.endsWith('grading') ? 'grading' : 'learners'}-${width}-${preference}.png`) });
+                await chooser.press('ArrowDown'); await option.press('Enter');
+                if (destination.endsWith('learners')) await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+                else await page.getByRole('button', { name: `View submissions: ${api.assignment.title}`, exact: true }).waitFor();
+                const selectedBounds = await chooser.evaluate(element => ({ textFits: element.scrollWidth <= element.clientWidth + 1,
+                    overflow: document.documentElement.scrollWidth > innerWidth + 1, wrapped: getComputedStyle(element).whiteSpace !== 'nowrap' }));
+                assert.equal((await chooser.innerText()).trim(), longTitle.trim());
+                assert(selectedBounds.textFits && selectedBounds.wrapped && !selectedBounds.overflow, JSON.stringify(selectedBounds));
+                if (preference === 'system') {
+                    await page.emulateMedia({ colorScheme: 'light' }); await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
+                    await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'dark');
+                    assert.equal((await chooser.innerText()).trim(), longTitle.trim());
+                }
+                measurements.push({ destination, bounds, menu, selectedBounds });
+            }
+            return measurements;
+        });
+    }
+    for (const scale of [1, 2]) await run(`PR366 global Learners history and native links ${scale * 100}%`, { role: 'Instructor', reducedMotion: 'reduce' }, async (page, { api, context }) => {
+        const list = `/teach/learners/${api.ids.course}`, detail = `${list}/${api.ids.learner}`;
+        let courseReads = 0;
+        page.on('request', request => { if (request.method() === 'GET' && new URL(request.url()).pathname === `/api/instructor/courses/${api.ids.course}`) courseReads++; });
+        await page.goto(new URL('/teach/learners', baseUrl).href);
+        if (scale === 2) await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+        const chooser = page.getByRole('combobox', { name: 'Course', exact: true });
+        await chooser.waitFor(); const documentId = await mark(page);
+        await chooser.click(); await page.getByRole('option', { name: title, exact: true }).click();
+        await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+        assert.equal(routePath(page), list); assert(await sameDocument(page, documentId));
+        assert.equal((await chooser.innerText()).trim(), title);
+        assert.equal(await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).count(), 0);
+        await page.waitForFunction(() => document.activeElement === document.querySelector('main h1'));
+        assert.equal(await page.locator('header a[aria-current="page"][href="/teach/learners"]').count(), 1);
+        const learner = page.getByRole('link', { name: `Open ${api.learner.displayName}`, exact: true });
+        assert.equal(await learner.getAttribute('href'), detail);
+        const native = context.waitForEvent('page'); await learner.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+        const tab = await native; try { await tab.getByRole('heading', { level: 1, name: api.learner.displayName, exact: true }).waitFor(); assert.equal(routePath(tab), detail); } finally { await tab.close(); }
+        await learner.click(); await heading(page, api.learner.displayName);
+        assert(await sameDocument(page, documentId)); assert.equal(routePath(page), detail);
+        const lengthBefore = await length(page); assert.equal((await backState(page)).href, list);
+        await back(page).click(); await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+        assert.equal(routePath(page), list); assert.equal(await length(page), lengthBefore);
+        await page.goForward(); await heading(page, api.learner.displayName); assert.equal(routePath(page), detail);
+        assert.equal(courseReads, 1, 'one shared Course read in the originating document before reload');
+        await page.reload(); await heading(page, api.learner.displayName); assert.equal((await backState(page)).href, list);
+        await back(page).click(); await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+        await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
+        assert.equal(routePath(page), list); assert.equal((await chooser.innerText()).trim(), title);
+        assert(!api.requests.some(request => request.path.endsWith('/skills')), 'global inspection has no authoring graph reads');
+        return { list, detail, scale, courseReads };
+    });
     // rAF samples of the header mask; each frame records the bell's x, height and its offset below the bar edge.
     const reachSampler = page => page.evaluate(() => {
         window.__frames = []; window.__sampling = true;
@@ -5025,7 +5104,9 @@ async function runExploratoryEngine(playwright, engine, baseUrl) {
         ['learner-assignment', `${c}/assignments/${i.assignment}`, 'Learner', 'Build a small decision program'],
         ['notifications', '/notifications', 'Learner', 'Your assignment feedback is ready to review.'], ['profile', '/profile', 'Learner', 'Synthetic Learner'],
         ['teaching', '/teach', 'Instructor', 'Introduction to Programming'], ['grading', `/teach/grading?courseId=${i.course}&assignmentId=${i.assignment}`, 'Instructor', 'decision-program-submission.zip'],
-        ['insight-entry', '/teach/learners', 'Instructor', 'Choose a course'], ['grade-submission', `/teach/grading/${i.submission}?courseId=${i.course}&assignmentId=${i.assignment}`, 'Instructor', 'decision-program-submission.zip'],
+        ['insight-entry', '/teach/learners', 'Instructor', 'Choose a course'],
+        ['insight-course', `/teach/learners/${i.course}`, 'Instructor', 'Synthetic learner with a realistic full name'],
+        ['insight-learner', `/teach/learners/${i.course}/${i.learner}`, 'Instructor', 'Synthetic learner with a realistic full name'], ['grade-submission', `/teach/grading/${i.submission}?courseId=${i.course}&assignmentId=${i.assignment}`, 'Instructor', 'decision-program-submission.zip'],
         ['create-course', '/teach/courses/new', 'Instructor', 'Course title'], ['course-content-index', t, 'Instructor', 'Getting Started'], ['course-content', `${t}/content`, 'Instructor', 'Getting Started'],
         ['course-skills', `${t}/skills`, 'Instructor', 'Reasoning about variables and decisions'], ['course-qa', `${t}/qa`, 'Instructor', 'Why does the value change after this condition?'],
         ['course-learners', `${t}/learners`, 'Instructor', 'Synthetic learner with a realistic full name'], ['course-assessments', `${t}/assessments`, 'Instructor', 'Which value is printed after the condition evaluates?'],

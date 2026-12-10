@@ -39,6 +39,8 @@ export const ROUTE_PATHS = {
     TEACH_GRADING: '/teach/grading',
     TEACH_SUBMISSION: '/teach/grading/:submissionId',
     TEACH_LEARNERS: '/teach/learners',
+    TEACH_LEARNER_COURSE: '/teach/learners/:courseId',
+    TEACH_LEARNER_DETAIL: '/teach/learners/:courseId/:learnerId',
     ADMIN: '/admin',
     ADMIN_USERS: '/admin/users',
     ADMIN_COURSES: '/admin/courses',
@@ -118,7 +120,11 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
     { id: 'instructor', handle: { roles: ['Instructor'] }, children: [
         { id: 'teaching', path: ROUTE_PATHS.TEACH },
         { id: 'grading', path: ROUTE_PATHS.TEACH_GRADING },
-        { id: 'insight-entry', path: ROUTE_PATHS.TEACH_LEARNERS },
+        { id: 'insight-workspace', path: ROUTE_PATHS.TEACH_LEARNERS, children: [
+            { id: 'insight-entry', index: true },
+            { id: 'insight-course', path: ROUTE_PATHS.TEACH_LEARNER_COURSE },
+            { id: 'insight-learner', path: ROUTE_PATHS.TEACH_LEARNER_DETAIL },
+        ] },
         { id: 'grade-submission', path: ROUTE_PATHS.TEACH_SUBMISSION },
         { id: 'create-course', path: ROUTE_PATHS.TEACH_COURSE_NEW },
         { id: 'course-editor', path: ROUTE_PATHS.TEACH_COURSE, children: [
@@ -203,6 +209,7 @@ const SECTION_ROUTES: RouteObject[] = [
     ...learnerWorkspace.map((path) => ({ path, handle: ROUTE_PATHS.MY_COURSES })),
     ...teachingWorkspace.map((path) => ({ path, handle: ROUTE_PATHS.TEACH })),
     { path: ROUTE_PATHS.TEACH_SUBMISSION, handle: ROUTE_PATHS.TEACH_GRADING },
+    ...[ROUTE_PATHS.TEACH_LEARNER_COURSE, ROUTE_PATHS.TEACH_LEARNER_DETAIL].map(path => ({ path, handle: ROUTE_PATHS.TEACH_LEARNERS })),
     { path: ROUTE_PATHS.NOTIFICATIONS, handle: ROUTE_PATHS.NOTIFICATIONS },
 ];
 /**
@@ -247,6 +254,8 @@ const RETURN_PLACES: Record<string, { label: string; parent?: string }> = {
     grading: { label: 'Grading' },
     'grade-submission': { label: 'Submission', parent: 'grading' },
     'insight-entry': { label: 'Learners' },
+    'insight-course': { label: 'Learners', parent: 'insight-entry' },
+    'insight-learner': { label: 'Learner', parent: 'insight-course' },
     'course-learners': { label: 'Course learners', parent: 'teaching' },
     'course-learner': { label: 'Learner', parent: 'course-learners' },
 };
