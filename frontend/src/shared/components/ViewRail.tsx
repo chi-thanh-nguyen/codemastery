@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Box, Button, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
+import { Box, Button, ButtonBase, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
 import { isPlainClick } from './SidebarNav';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
@@ -29,7 +29,7 @@ function exposeSegment(track: HTMLElement, button: Element | null) {
 }
 
 /** Reflow reveals selection; keyboard focus takes priority without moving pointer targets. */
-function useSelectionTrack(value: string, selected: string) {
+function useSelectionTrack(value: string, selected: string, watchItems = false) {
     const track = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
         const element = track.current;
@@ -44,15 +44,22 @@ function useSelectionTrack(value: string, selected: string) {
         reveal();
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal);
         observer?.observe(element);
+        // A text-size/font change may resize links while the scroll viewport stays the same size.
+        if (watchItems) for (const item of element.children) observer?.observe(item);
         return () => observer?.disconnect();
-    }, [value, selected]);
+    }, [value, selected, watchItems]);
     return track;
 }
 
-/** Outlined page destinations; the owner retains its router and unsaved-edit guard. */
-export function RouteNavigation<T extends string>({ label, value, options, onChange }: {
+interface RouteNavigationProps<T extends string> {
     label: string; value?: T; options: (SegmentOption<T> & { href: string })[]; onChange: (value: T) => void;
-}) {
+    /** Presentation only; destinations always retain native link semantics. */
+    presentation?: 'outlined' | 'pill-track';
+}
+/** Page destinations; the owner retains its router and unsaved-edit guard. */
+export function RouteNavigation<T extends string>(props: RouteNavigationProps<T>) {
+    const { label, value, options, onChange, presentation = 'outlined' } = props;
+    if (presentation === 'pill-track') return <PillRouteNavigation {...props} />;
     return <Box component="nav" aria-label={label}
         sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>
         {options.map(option => <Button key={option.value} component="a" href={option.href} variant="outlined"
@@ -60,10 +67,36 @@ export function RouteNavigation<T extends string>({ label, value, options, onCha
             startIcon={option.icon && <PresentationIcon name={option.icon} />}
             onClick={event => { if (!isPlainClick(event)) return; event.preventDefault(); if (option.value !== value) onChange(option.value); }}
             sx={{ maxWidth: '100%', whiteSpace: 'normal',
-                '&[aria-current="page"]': { borderColor: roles.text.primary, textDecoration: 'underline', textUnderlineOffset: '3px' },
+                // A thicker real border survives forced colours; compensate padding to keep link widths stable.
+                '&[aria-current="page"], &[aria-current="page"]:hover': { bgcolor: roles.bg.fill, borderColor: roles.text.primary, borderWidth: 2, px: '19px' },
                 '@media (forced-colors: active)': { '&[aria-current="page"]': { borderColor: 'CanvasText' } } }}>
             {option.label}
         </Button>)}
+    </Box>;
+}
+
+/** Course Editor's pre-PR359 visual track, with links rather than local toggle controls. */
+function PillRouteNavigation<T extends string>({ label, value, options, onChange }: RouteNavigationProps<T>) {
+    const track = useSelectionTrack(value ?? '', '[aria-current="page"]', true);
+    return <Box component="nav" ref={track} aria-label={label} data-route-presentation="pill-track"
+        onFocusCapture={event => { if (event.target.matches(':focus-visible')) exposeFocusedSegment(event.currentTarget); }}
+        onKeyDownCapture={event => { if (event.key === 'Enter') exposeFocusedSegment(event.currentTarget); }}
+        sx={{ display: 'inline-flex', bgcolor: roles.bg.fill, gap: .5, maxWidth: '100%', minWidth: 0, overflowX: 'auto', py: 0, px: '4px',
+            borderRadius: '22px', flexWrap: { xs: 'nowrap', sm: 'wrap' }, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+        {options.map(option => <ButtonBase key={option.value} component="a" href={option.href}
+            aria-current={option.value === value ? 'page' : undefined}
+            onClick={event => { if (!isPlainClick(event)) return; event.preventDefault(); if (option.value !== value) onChange(option.value); }}
+            sx={{ position: 'relative', zIndex: 0, flexShrink: 0, minWidth: 44, minHeight: 44, py: .5, px: 2, gap: .75,
+                typography: 'button', whiteSpace: 'nowrap', borderRadius: `${radius.pill}px`, color: roles.text.secondary,
+                '&::before': { content: '\"\"', position: 'absolute', zIndex: -1, inset: '4px 0', transition: interactionTransition, borderRadius: `${radius.pill}px` },
+                '&:hover': { '&::before': { bgcolor: roles.bg.hover } },
+                '&[aria-current="page"], &[aria-current="page"]:hover': { color: roles.text.primary, '&::before': { bgcolor: roles.bg.raised, boxShadow: shadow.control } },
+                '&.Mui-focusVisible, &:focus-visible': { outline: 'none', '&::before': focusRing,
+                    '@media (forced-colors: active)': { '&::before': { outlineColor: 'Highlight' } } },
+                '@media (forced-colors: active)': { '&[aria-current="page"]::before': { border: '2px solid CanvasText' } },
+                '& svg': { fontSize: 18 } }}>
+            {option.icon && <PresentationIcon name={option.icon} />}{option.label}
+        </ButtonBase>)}
     </Box>;
 }
 

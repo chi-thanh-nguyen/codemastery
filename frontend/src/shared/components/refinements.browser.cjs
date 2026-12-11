@@ -39,7 +39,232 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             }).map(el => el.tagName) }));
         assert(m.scroll <= m.width + 1, JSON.stringify(m)); assert.deepEqual(m.clipped, [], 'no clipped controls'); return m;
     };
+    const applyTextScale = async (page, scale, samples) => {
+        if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+        // Chromium can acknowledge the stylesheet before the requested root size takes effect.
+        await page.waitForFunction(({ scale, samples }) => getComputedStyle(document.documentElement).fontSize === `${16 * scale}px`
+            && samples.every(([selector, size]) => {
+                const node = document.querySelector(selector);
+                return node && getComputedStyle(node).fontSize === `${size * scale}px`;
+            }), { scale, samples });
+    };
     try {
+        // PR366 F05/F06: production components, controlled sessions, actual text and state geometry.
+        for (const role of ['Learner', 'Instructor', 'Administrator']) for (const preference of ['light', 'dark', 'system']) {
+            for (const [width, scale] of [[320, 1], [899, 1], [900, 1], [1200, 1], [1440, 1], [900, 2], [1200, 2]]) {
+                await run(`PR366 Account grouping ${role} ${width}px ${preference} ${scale * 100}%`, width, preference, role, async ({ page, api, open }) => {
+                    const names = width === 1440 ? ['Li', 'Alex Nguyen', 'Alexandria Nguyễn Montgomery', 'W'.repeat(100)] : ['Alexandria Nguyễn Montgomery'];
+                    const measured = [];
+                    for (const name of names) {
+                        api.base.state.displayName = name;
+                        await open(role === 'Learner' ? '/home' : role === 'Instructor' ? '/teach' : '/admin');
+                        await applyTextScale(page, scale, [
+                            ['[data-account-menu] > :nth-child(2) > :first-child', 15],
+                            ['[data-account-menu] > :nth-child(2) > :last-child', 13],
+                        ]);
+                        const account = page.getByRole('button', { name: `Account menu, ${name}, ${role}`, exact: true });
+                        const geometry = await account.evaluate(button => {
+                            const [avatar, identity, chevron] = button.children, [name, role] = identity.children;
+                            const rect = n => n.getBoundingClientRect().toJSON();
+                            const textWidth = n => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().width; };
+                            const visible = rect(identity).width > 0;
+                            const controls = [...document.querySelectorAll('header a, header button')].filter(n => n.getBoundingClientRect().width && n.getBoundingClientRect().height);
+                            const collisions = [];
+                            for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {
+                                const a = rect(controls[i]), b = rect(controls[j]);
+                                if (Math.min(a.right,b.right)-Math.max(a.left,b.left) > .5 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top) > .5) collisions.push([controls[i].getAttribute('aria-label'),controls[j].getAttribute('aria-label')]);
+                            }
+                            return { button: rect(button), avatar: rect(avatar), identity: rect(identity), chevron: rect(chevron), role: rect(role), roleText: textWidth(role), nameText: textWidth(name), visible,
+                                rootFont: getComputedStyle(document.documentElement).fontSize, nameFont: getComputedStyle(name).fontSize, roleFont: getComputedStyle(role).fontSize,
+                                nameOverflow: getComputedStyle(name).textOverflow, nameScroll: name.scrollWidth, nameClient: name.clientWidth,
+                                chevronSize: getComputedStyle(chevron).fontSize, chevronColor: getComputedStyle(chevron).color, roleColor: getComputedStyle(role).color,
+                                collisions, pageWidth: document.documentElement.scrollWidth, expanded: button.getAttribute('aria-expanded') };
+                        });
+                        assert.equal(geometry.rootFont, `${16 * scale}px`, 'requested text scale is applied before header geometry is sampled');
+                        assert.equal(geometry.nameFont, `${15 * scale}px`, 'the actual Account name is enlarged');
+                        assert.equal(geometry.roleFont, `${13 * scale}px`, 'the actual Account role is enlarged');
+                        assert.equal(geometry.expanded, 'false');
+                        assert(geometry.button.width >= 52 && geometry.button.height >= 52 && geometry.avatar.width === 40, 'unified account target and avatar retained');
+                        assert(geometry.button.left >= 0 && geometry.button.right <= width + 1 && geometry.pageWidth <= width + 1, 'header contained');
+                        assert.deepEqual(geometry.collisions, [], 'header controls never overlap');
+                        assert.equal(geometry.visible, width >= 900, 'mobile avatar-only identity');
+                        if (geometry.visible) {
+                            assert(geometry.role.width + 1 >= geometry.roleText, 'role remains readable');
+                            const expected = Math.max(Math.min(geometry.nameText, 180), geometry.roleText);
+                            assert(geometry.identity.width <= expected + 1, `identity follows content instead of reserving unused space: ${JSON.stringify(geometry)}`);
+                            assert(geometry.identity.width <= 180.5, 'bounded identity');
+                            assert(geometry.chevron.left - geometry.identity.right >= 8 && geometry.chevron.left - geometry.identity.right <= 12, 'disclosure stays grouped');
+                            assert.equal(geometry.chevronSize, '16px'); assert.equal(geometry.chevronColor, geometry.roleColor, 'secondary disclosure foreground');
+                            assert.equal(geometry.nameOverflow, 'ellipsis');
+                            if (geometry.nameText > geometry.identity.width + 1) assert(geometry.nameScroll > geometry.nameClient, 'long name really truncates');
+                        }
+                        measured.push({ nameLength: name.length, ...geometry });
+                        if (width === 1440) await page.locator('header[data-sticky-header]').screenshot({ path: path.join(dir, `pr366-identity-${role}-${preference}-${name.length}.png`) });
+                    }
+                    const account = page.locator('[data-account-menu]');
+                    await page.keyboard.press('Tab'); await account.focus();
+                    assert(await account.evaluate(n => { const css = getComputedStyle(n); return css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2; }), 'account keyboard focus');
+                    await page.keyboard.press('Enter');
+                    const menu = page.getByRole('menu'); await menu.waitFor();
+                    assert.equal(await account.getAttribute('aria-expanded'), 'true');
+                    assert.equal(await menu.getByRole('menuitem').count(), 2);
+                    await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+                    assert(await account.evaluate(n => n === document.activeElement), 'Escape restores account focus');
+                    assert.equal(await account.getAttribute('aria-expanded'), 'false');
+                    if (width === 1440) {
+                        await account.hover();
+                        const hover = await account.evaluate(n => {
+                            const probe = document.createElement('span'); probe.style.backgroundColor = 'var(--mui-palette-roles-chrome-raised)'; n.append(probe);
+                            const expected = getComputedStyle(probe).backgroundColor; probe.remove(); return expected;
+                        });
+                        await page.waitForFunction(color => getComputedStyle(document.querySelector('[data-account-menu]')).backgroundColor === color, hover);
+                        await page.mouse.move(0, 800); await page.emulateMedia({ reducedMotion: 'no-preference' });
+                        await page.keyboard.press('Space'); await menu.waitFor();
+                        await page.waitForFunction(color => getComputedStyle(document.querySelector('[data-account-menu]')).backgroundColor === color, hover);
+                        assert.equal(await account.getAttribute('aria-expanded'), 'true', 'open state remains raised without hover');
+                        await page.locator('header[data-sticky-header]').screenshot({ path: path.join(dir, `pr366-account-${role}-${preference}.png`) });
+                        await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+                        if (engine === 'chromium' && preference === 'system') {
+                            await page.emulateMedia({ forcedColors: 'active' });
+                            await page.keyboard.press('Enter'); await menu.waitFor();
+                            assert(await menu.evaluate(n => { const css = getComputedStyle(n.closest('.MuiPaper-root')); return css.outlineStyle !== 'none'; }), 'forced-colours menu edge');
+                            await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+                            assert(await account.evaluate(n => n === document.activeElement), 'forced-colours focus restoration');
+                            await page.emulateMedia({ forcedColors: 'none' });
+                        }
+                    }
+                    if (preference === 'system' && width === 1440) {
+                        await page.emulateMedia({ colorScheme: 'light' });
+                        await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
+                        assert.equal(await account.getAttribute('aria-expanded'), 'false');
+                    }
+                    return measured;
+                });
+            }
+        }
+        for (const consumer of ['production', 'preview']) await run(`PR366 Course editor live reflow ${consumer}`, 320, 'light', 'Instructor', async ({ page, api, open }) => {
+            await open(consumer === 'preview' ? '/preview?screen=course-editor&tab=settings' : `/teach/courses/${api.ids.course}/settings`);
+            const nav = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
+            // A real observer delivery establishes initial layout without a guessed frame count.
+            await nav.evaluate(node => new Promise(resolve => { const observer = new ResizeObserver(() => { observer.disconnect(); resolve(); }); observer.observe(node); }));
+            await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+            await page.waitForFunction(() => {
+                const nav = document.querySelector('[data-route-presentation="pill-track"]'), current = nav.querySelector('[aria-current="page"]');
+                const r = current.getBoundingClientRect(), t = nav.getBoundingClientRect();
+                return getComputedStyle(current).fontSize === '30px' && r.left >= t.left + 3 && r.right <= t.right - 3;
+            });
+            await page.keyboard.press('Tab'); await nav.getByRole('link', { name: 'Content', exact: true }).focus();
+            await page.addStyleTag({ content: 'html { font-size: 100% !important; }' });
+            await page.waitForFunction(() => {
+                const current = document.activeElement, nav = current.closest('[data-route-presentation="pill-track"]');
+                const r = current.getBoundingClientRect(), t = nav.getBoundingClientRect();
+                return getComputedStyle(current).fontSize === '15px' && r.left >= t.left + 3 && r.right <= t.right - 3;
+            });
+            assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+            return { consumer, currentRevealedAfterTextGrowth: true, keyboardFocusRetainedOnTextRecovery: true };
+        });
+        // The reference SegmentedControl JSX/styles are unchanged from b029ace3.
+        for (const consumer of ['production', 'preview']) for (const preference of ['light', 'dark', 'system']) for (const [width, scale] of [[320, 1], [600, 1], [900, 1], [1440, 1], [320, 2], [900, 2]]) {
+            await run(`PR366 Route selection ${consumer} ${width}px ${preference} ${scale * 100}%`, width, preference, 'Instructor', async ({ page, api, open }) => {
+                const preview = consumer === 'preview';
+                await open(preview ? '/preview?screen=course-editor&tab=settings' : `/teach/courses/${api.ids.course}/settings`);
+                await applyTextScale(page, scale, [['[data-route-presentation="pill-track"] a', 15]]);
+                const nav = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
+                assert.equal(await nav.getAttribute('data-route-presentation'), 'pill-track');
+                assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Content', 'Skills', 'Assessments', 'Learners', 'Q&A', 'Settings']);
+                const current = nav.getByRole('link', { name: 'Settings', exact: true }), other = nav.getByRole('link', { name: 'Content', exact: true });
+                assert.equal(await current.getAttribute('aria-current'), 'page');
+                assert.equal(await nav.locator('[aria-pressed], [role="tab"], button').count(), 0);
+                const hrefs = await nav.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
+                if (preview) {
+                    const values = hrefs.map(href => new URL(href, page.url()));
+                    assert(values.every(url => url.pathname === '/preview' && url.searchParams.get('screen') === 'course-editor'));
+                    assert.deepEqual(values.map(url => url.searchParams.get('tab')), ['content', 'skills', 'assessments', 'learners', 'qa', 'settings']);
+                } else {
+                    const root = `/teach/courses/${api.ids.course}`;
+                    assert.deepEqual(hrefs, [root, ...['skills', 'assessments', 'learners', 'qa', 'settings'].map(section => `${root}/${section}`)]);
+                }
+                if (width === 1440 && preference === 'light' && scale === 1) {
+                    const origin = page.url(), popup = page.context().waitForEvent('page');
+                    await other.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+                    const tab = await popup;
+                    try { await tab.getByRole('navigation', { name: 'Course editor sections', exact: true }).waitFor(); assert.equal(tab.url(), new URL(hrefs[0], origin).href); }
+                    finally { await tab.close(); }
+                    assert.equal(page.url(), origin, 'modified click leaves the original editor in place');
+                }
+                const metrics = n => n.evaluate(link => {
+                    const css = getComputedStyle(link), pill = getComputedStyle(link, '::before'), r = link.getBoundingClientRect();
+                    return { border: pill.borderTopWidth, background: pill.backgroundColor, text: css.color, shadow: pill.boxShadow, underline: css.textDecorationLine,
+                        height: r.height, pillHeight: Number.parseFloat(pill.height), left: r.left, right: r.right, outline: pill.outlineStyle, outlineWidth: pill.outlineWidth };
+                });
+                const selected = await metrics(current), idle = await metrics(other);
+                assert.equal(selected.underline, 'none'); assert.equal(selected.border, '0px');
+                assert.equal(selected.height, 44); assert.equal(selected.pillHeight, 36);
+                assert.notEqual(selected.background, idle.background); assert.notEqual(selected.shadow, 'none'); assert.equal(idle.shadow, 'none');
+                const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+                const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
+                assert(contrast(selected.text, selected.background) >= 4.5, 'current pill text contrast');
+                await other.hover(); const hovered = await metrics(other);
+                assert.notEqual(selected.background, hovered.background, 'current differs from hover'); assert.equal(hovered.shadow, 'none');
+                await current.hover(); assert.equal((await metrics(current)).background, selected.background);
+                await page.mouse.down(); assert.equal((await metrics(current)).background, selected.background, 'press preserves the current pill'); await page.mouse.up();
+                await page.keyboard.press('Tab');
+                for (const link of await nav.getByRole('link').all()) {
+                    await link.focus();
+                    assert(await link.evaluate(n => { const r = n.getBoundingClientRect(), t = n.parentElement.getBoundingClientRect(), css = getComputedStyle(n, '::before');
+                        return r.width >= 44 && r.height >= 44 && r.left >= t.left + 3 && r.right <= t.right - 3 && css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2
+                            && n.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }), 'every link and its focus ring can be exposed and activated inside the track');
+                }
+                await current.focus(); const focused = await metrics(current);
+                await nav.screenshot({ path: path.join(dir, `pr366-pill-${consumer}-${width}-${preference}-${scale}.png`) });
+                if (engine === 'chromium' && preference === 'system') {
+                    await page.emulateMedia({ forcedColors: 'active' });
+                    const forced = await metrics(current), normal = await metrics(other);
+                    assert.equal(forced.border, '2px'); assert.equal(normal.border, '0px');
+                    assert(forced.outline !== 'none' && Number.parseFloat(forced.outlineWidth) >= 2, 'forced-colours focus remains separate from the current-pill border');
+                    await nav.screenshot({ path: path.join(dir, `pr366-pill-forced-${consumer}-${width}-${scale}.png`) });
+                    await page.emulateMedia({ forcedColors: 'none' });
+                }
+                if (preference === 'system') {
+                    await page.emulateMedia({ colorScheme: 'light' }); await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
+                    const switched = await metrics(current); assert.notEqual(switched.background, selected.background); assert(contrast(switched.text, switched.background) >= 4.5);
+                }
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'horizontal overflow stays in the track');
+                const length = await page.evaluate(() => history.length); await current.click(); assert.equal(await page.evaluate(() => history.length), length);
+                if (!preview) {
+                    await page.getByRole('textbox', { name: 'Course title', exact: true }).fill('Keep this unsaved draft');
+                    await nav.getByRole('link', { name: 'Assessments', exact: true }).click();
+                    const dialog = page.getByRole('dialog', { name: 'Leave without saving?', exact: true }); await dialog.waitFor();
+                    await dialog.getByRole('button', { name: 'Stay', exact: true }).click();
+                    assert.equal(await page.getByRole('textbox', { name: 'Course title', exact: true }).inputValue(), 'Keep this unsaved draft');
+                    await nav.getByRole('link', { name: 'Assessments', exact: true }).click(); await dialog.waitFor(); await dialog.getByRole('button', { name: 'Leave', exact: true }).click();
+                } else await nav.getByRole('link', { name: 'Assessments', exact: true }).click();
+                const local = page.getByRole('group', { name: preview ? 'Assessment authoring' : 'Assessment views', exact: true }); await local.waitFor();
+                assert.equal(await local.locator('a').count(), 0); assert.equal(await local.locator('[aria-pressed="true"]').count(), 1);
+                const visual = n => n.evaluate(async node => {
+                    const snapshot = () => {
+                        const css = getComputedStyle(node), pill = getComputedStyle(node, '::before'), track = getComputedStyle(node.parentElement);
+                        return { height: node.getBoundingClientRect().height, font: css.fontFamily, fontSize: css.fontSize, weight: css.fontWeight, lineHeight: css.lineHeight,
+                            letterSpacing: css.letterSpacing, padding: css.padding, color: css.color, pill: { top: pill.top, bottom: pill.bottom, height: pill.height, background: pill.backgroundColor, shadow: pill.boxShadow, radius: pill.borderRadius },
+                            track: { background: track.backgroundColor, padding: track.padding, gap: track.gap, wrap: track.flexWrap, radius: track.borderRadius } };
+                    };
+                    // Reading a full snapshot flushes styles before taking the actual transition inventory.
+                    snapshot();
+                    await Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished));
+                    return snapshot();
+                });
+                const currentLink = nav.locator('[aria-current="page"]'), reference = await visual(local.locator('[aria-pressed="true"]'));
+                // Theme/route commits can schedule paint after the animation inventory was read.
+                // Await the reference's final foreground and pill surface, then compare every visual property.
+                await page.waitForFunction(({ element, reference }) => {
+                    const css = getComputedStyle(element), pill = getComputedStyle(element, '::before');
+                    return css.color === reference.color && pill.backgroundColor === reference.pill.background && pill.boxShadow === reference.pill.shadow;
+                }, { element: await currentLink.elementHandle(), reference });
+                const actual = await visual(currentLink);
+                assert.deepEqual(actual, reference, 'native-link presentation matches the unchanged pre-PR359 shared segmented pill track');
+                return { selected, idle, hovered, focused, actual, reference };
+            });
+        }
         const panelCases = ['light', 'dark', 'system'].flatMap(preference => [320, 390, 900, 1200, 1440].map(width => ({ preference, width, scale: 1 })));
         panelCases.push({ preference: 'dark', width: 320, scale: 2 }, { preference: 'light', width: 1200, scale: 2 });
         for (const { preference, width, scale } of panelCases) {
@@ -529,9 +754,88 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             assert.equal(paint.actual,paint.expected,'table-row hover supplies the same readable link role as selected/tinted grounds');
             return paint;
         });
+        // Real shared consumers with controlled, decoded responses; never change the sample datasets.
+        const courseKinds = ['python', 'typescript', 'c', 'cpp', 'csharp', 'java', 'javascript', 'sql'];
+        const courseTitles = ['Python Fundamentals', 'TypeScript Basics', 'C Programming', 'C++ Fundamentals', 'C# Fundamentals', 'Java Fundamentals', 'JavaScript Fundamentals', 'SQL Fundamentals'];
+        const inspectCourseMarks = async (locator, expected, size) => {
+            assert.deepEqual(await locator.evaluateAll(nodes => nodes.map(node => node.dataset.courseMark)), expected);
+            await locator.locator('img').evaluateAll(images => Promise.all(images.map(image => image.decode())));
+            const measurements = await locator.evaluateAll(async nodes => Promise.all(nodes.map(async node => {
+                const image = node.querySelector('img'), box = node.getBoundingClientRect(), rendered = image.getBoundingClientRect();
+                const source = new DOMParser().parseFromString(await (await fetch(image.src)).text(), 'image/svg+xml').documentElement;
+                source.style.cssText = 'position:absolute;opacity:0;pointer-events:none'; document.body.append(source);
+                const art = source.getBBox(), view = source.viewBox.baseVal;
+                const visible = { x: rendered.x - box.x + (art.x - view.x) / view.width * rendered.width,
+                    y: rendered.y - box.y + (art.y - view.y) / view.height * rendered.height,
+                    width: art.width / view.width * rendered.width, height: art.height / view.height * rendered.height };
+                const aspect = view.width / view.height; source.remove();
+                return { kind: node.dataset.courseMark, size: box.width, height: box.height, visible, aspect,
+                    imageAspect: rendered.width / rendered.height, background: getComputedStyle(node).backgroundColor,
+                    radius: getComputedStyle(node).borderRadius, filter: getComputedStyle(image).filter,
+                    hidden: node.getAttribute('aria-hidden'), alt: image.getAttribute('alt') };
+            })));
+            assert.equal(new Set(measurements.map(mark => mark.background)).size, 1, 'one shared neutral container');
+            for (const mark of measurements) {
+                near(mark.size, size, 'container width'); near(mark.height, size, 'container height');
+                assert.equal(mark.hidden, 'true'); assert.equal(mark.alt, ''); assert.equal(mark.filter, 'none');
+                assert(Math.abs(mark.imageAspect - mark.aspect) < .001, 'original artwork proportions');
+                // Python's existing registry deliberately excludes its soft shadow from optical bounds.
+                if (mark.kind === 'python') continue;
+                const art = mark.visible, scale = ['typescript', 'javascript'].includes(mark.kind) ? .56 : .66;
+                assert(Math.abs(art.x + art.width / 2 - size / 2) < .05, `${mark.kind}: visible horizontal centring`);
+                assert(Math.abs(art.y + art.height / 2 - size / 2) < .05, `${mark.kind}: visible vertical centring`);
+                assert(Math.abs(Math.max(art.width, art.height) - size * scale) < .05, `${mark.kind}: optical size`);
+                assert(art.x >= 0 && art.y >= 0 && art.x + art.width <= size && art.y + art.height <= size, 'visible artwork stays unclipped');
+            }
+            return measurements;
+        };
+        for (const preference of ['light', 'dark', 'system']) for (const width of [320, 1440]) for (const role of [null, 'Learner', 'Instructor']) {
+            await run(`PR366 CourseMark consumers ${role ?? 'public'} ${width}px ${preference}`, width, preference, role, async ({ page, api, open }) => {
+                let detailTitle = courseTitles[0];
+                await page.route(url => ['/api/courses', '/api/me/courses', '/api/instructor/courses', '/api/courses/' + api.ids.course].includes(url.pathname), route => api.handle({
+                    request: () => route.request(), fulfill: response => {
+                        const value = JSON.parse(response.body);
+                        if (Array.isArray(value.content)) {
+                            const template = value.content[0]; assert(template, 'fixture must supply the real response shape');
+                            value.content = courseTitles.map((title, index) => ({ ...template, title, description: 'Programming practice.',
+                                id: index === 0 ? api.ids.course : '00000000-0000-4000-8097-' + String(index).padStart(12, '0') }));
+                            value.totalElements = courseTitles.length; value.totalPages = 1;
+                        } else value.title = detailTitle;
+                        return route.fulfill({ ...response, body: JSON.stringify(value) });
+                    },
+                }));
+                const measurements = [];
+                await open(role === 'Instructor' ? '/teach' : role === 'Learner' ? '/my-courses' : '/courses');
+                await page.locator('main [data-course-mark="sql"]').waitFor();
+                measurements.push(await inspectCourseMarks(page.locator('main [data-course-mark]'), courseKinds, 48));
+                if (role === 'Learner') {
+                    await open('/home'); await page.locator('[aria-label="Your active courses"] [data-course-mark="sql"]').waitFor();
+                    measurements.push(await inspectCourseMarks(page.locator('[aria-label="Your active courses"] [data-course-mark]'), courseKinds, 32));
+                } else if (role === null) {
+                    for (const kind of ['csharp', 'java', 'javascript', 'sql']) {
+                        detailTitle = courseTitles[courseKinds.indexOf(kind)]; await open('/courses/' + api.ids.course);
+                        await page.locator(`main [data-course-mark="${kind}"]`).waitFor();
+                        measurements.push(await inspectCourseMarks(page.locator('main [data-course-mark]'), [kind], 32));
+                    }
+                }
+                await noOverflow(page);
+                await page.screenshot({ path: path.join(dir, `pr366-coursemark-${role ?? 'public'}-${width}-${preference}.png`), fullPage: true });
+                return measurements;
+            });
+        }
+        for (const preference of ['light', 'dark', 'system']) await run(`PR366 CourseMark preview ${preference}`, 1440, preference, null, async ({ page, open }) => {
+            await open('/preview'); const samples = page.locator('[aria-label="Course mark samples"]'); await samples.waitFor();
+            for (const [index, size] of [[0, 48], [1, 32]]) {
+                const selector = `li > [data-course-mark]:nth-child(${index + 1}):has(img)`;
+                await inspectCourseMarks(samples.locator(selector), ['python', 'typescript', 'c', 'cpp', 'csharp'], size);
+            }
+            await samples.screenshot({ path: path.join(dir, `pr366-coursemark-preview-${preference}.png`) });
+            return noOverflow(page);
+        });
         for (const preference of ['light', 'dark', 'system']) await run('PR359 supplementary Course Marks ' + preference, 1440, preference, null, async ({ page, api, open }) => {
             const titles = ['Python Fundamentals','TypeScript Basics','C Pointers and Memory Management','C++ Fundamentals','C# Fundamentals','Algorithms',
-                'Go Web Development','Python and Go Web Development','Go HTTP APIs','Python on the go','Python and go deeper into loops','C++17 Fundamentals'];
+                'Go Web Development','Python and Go Web Development','Go HTTP APIs','Python on the go','Python and go deeper into loops','C++17 Fundamentals',
+                'Java/SQL Fundamentals','SQL/Java Fundamentals','PL SQL Programming','PL / SQL','PL/ SQL','PL /SQL'];
             await page.route(url => url.pathname === '/api/courses', route => api.handle({
                 request: () => route.request(), fulfill: response => {
                     const value = JSON.parse(response.body), template = value.content[0];
@@ -541,8 +845,8 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 },
             }));
             await open('/courses'); await page.locator('[data-course-mark="cpp"]').waitFor();
-            assert.deepEqual(await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => node.dataset.courseMark)), ['python','typescript','c','cpp','generic','generic',
-                'generic','generic','generic','python','python','generic']);
+            assert.deepEqual(await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => node.dataset.courseMark)), ['python','typescript','c','cpp','csharp','generic',
+                'generic','generic','generic','python','python','generic','generic','generic','generic','generic','generic','generic']);
             await page.waitForFunction(() => [...document.querySelectorAll('[data-course-mark] img')].every(img => img.complete && img.naturalWidth > 0));
             const optical = await page.locator('[data-course-mark]').evaluateAll(nodes => nodes.map(node => {
                 const r = node.getBoundingClientRect(), img = node.querySelector('img'), art = img?.getBoundingClientRect();

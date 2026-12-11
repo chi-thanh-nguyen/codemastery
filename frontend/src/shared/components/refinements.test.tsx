@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, isValidElement, useState } from 'react';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
 import type { RootContent } from 'hast';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -190,7 +193,7 @@ describe('PR359 supplementary consistency', () => {
     ])('uses the same C artwork for the identifiable course %s', title => {
         expect(courseLanguage({ title })).toBe('c');
     });
-    it.each(['C Pointers and Go', 'C Pointers and Memory Management and Go', 'C11 and Python', 'C / C++', 'C# Pointers', 'Objective-C Pointers', 'Chapter C', 'Grade C', 'C Grade', 'CMake', 'ABC'])
+    it.each(['C Pointers and Go', 'C Pointers and Memory Management and Go', 'C11 and Python', 'C / C++', 'Objective-C Pointers', 'Chapter C', 'Grade C', 'C Grade', 'CMake', 'ABC'])
         ('keeps mixed or non-C contexts conservative for %s', title => {
             expect(courseLanguage({ title })).toBeNull();
         });
@@ -261,8 +264,8 @@ describe('PR359 supplementary consistency', () => {
         ['C++ Fundamentals', 'cpp'], ['Learn C++: templates', 'cpp'], ['(C++)', 'cpp'],
         ['C / C++', null], ['C and Python', null], ['C++ and TypeScript', null],
         ['C Programming and Go', null], ['C++ and Go', null], ['Python and Go', null],
-        ['C# Fundamentals', null], ['C Sharp programming', null], ['CSharp Basics', null],
-        ['Java versus JavaScript', null], ['Python and JavaScript', null], ['Java Basics', null],
+        ['C# Fundamentals', 'csharp'], ['C Sharp programming', 'csharp'], ['CSharp Basics', 'csharp'],
+        ['Java versus JavaScript', null], ['Python and JavaScript', null], ['Java Basics', 'java'],
         ['CSS', null], ['CMake', null], ['ABC', null], ['Chapter C', null], ['Grade C', null],
         ['Objective-C', null], ['Objective-C++', null], ['C+++', null], ['C++17', null],
     ] as const)('conservatively resolves %s to %s', (title, expected) => expect(courseLanguage({ title })).toBe(expected));
@@ -270,7 +273,7 @@ describe('PR359 supplementary consistency', () => {
         expect(courseLanguage({ title: 'C++ Basics', description: 'Comparison with Python.' })).toBe('cpp');
         expect(courseLanguage({ title: 'Programming', description: 'Learn C programming.' })).toBe('c');
         expect(courseLanguage({ title: 'Programming', description: 'C and C++ programming.' })).toBeNull();
-        expect(courseLanguage({ title: 'C# Basics', description: 'Python examples.' })).toBeNull();
+        expect(courseLanguage({ title: 'C# Basics', description: 'Python examples.' })).toBe('csharp');
     });
     it('uses one fallback drawing and unchanged neutral containers at both sizes', async () => {
         await render(<>{[32,48].flatMap(size => ['C Programming','C++ Basics','C# Basics','Pointers','Memory'].map(title => <CourseMark key={String(size) + title} title={title} size={size} />))}</>);
@@ -287,7 +290,7 @@ describe('PR359 supplementary consistency', () => {
             expect(mark.getAttribute('aria-hidden')).toBe('true');
         }
         for (const mark of generic) expect(getComputedStyle(mark).color).toBe(roles.brand.courseMark);
-        expect(Object.keys(COURSE_LOGOS)).toEqual(['python','typescript','c','cpp']);
+        expect(new Set(Object.keys(COURSE_LOGOS))).toEqual(new Set(['python', 'typescript', 'c', 'cpp', 'csharp', 'java', 'javascript', 'sql']));
     });
     it.each([false,true])('discloses read state programmatically and draws only the unread glyph (read=%s)', async read => {
         const mark=vi.fn();
@@ -973,4 +976,71 @@ describe('PR343 unified resource navigation', () => {
         expect(host.textContent).not.toContain('obsolete');
         expect(read.mock.calls.map(call => call[0])).toEqual([0, 1]);
     });
+});
+
+
+describe('PR366 CourseMark enhancement', () => {
+    it.each([
+        ['C# Programming Fundamentals', 'csharp'], ['Object-Oriented C# and .NET', 'csharp'],
+        ['C Sharp', 'csharp'], ['csharp', 'csharp'], ['C# Pointers', 'csharp'],
+        ['Java Programming Fundamentals', 'java'], ['Java 25', 'java'],
+        ['JavaScript DOM and Events', 'javascript'], ['Modern JAVASCRIPT Programming', 'javascript'],
+        ['SQL and Relational Database Fundamentals', 'sql'], ['SQL Joins and Advanced Queries', 'sql'], ['(sql)', 'sql'],
+    ] as const)('recognizes the explicit language in %s', (title, expected) => {
+        expect(courseLanguage({ title, description: 'Python examples.' })).toBe(expected);
+    });
+    it.each([
+        'Java and JavaScript', 'C# / C++', 'C# and C', 'Python and SQL', 'SQL and JavaScript',
+        'SQL with Go', 'C# and Kotlin', 'Java with Rust', 'C++17', 'C+++',
+        'MySQL', 'PostgreSQL', 'SQLite', 'NoSQL', 'PL/SQL', 'T-SQL', 'SQL Server', 'SQL-92', 'C#12',
+    ])('keeps ambiguous or unsupported title evidence authoritative in %s', title => {
+        expect(courseLanguage({ title, description: 'Python examples.' })).toBeNull();
+    });
+    it.each(['CSharpener', 'C#sharp', 'JavaScriptCore', 'JavaBeans', 'sqlalchemy', 'Sequel', 'JS', '.NET'])
+        ('does not infer a language from the larger name or abbreviation %s', title => {
+            expect(courseLanguage({ title })).toBeNull();
+        });
+    it('uses description only without title language evidence', () => {
+        expect(courseLanguage({ title: 'Relational queries', description: 'Practice SQL joins.' })).toBe('sql');
+        expect(courseLanguage({ title: 'Programming', description: 'Java versus JavaScript.' })).toBeNull();
+        expect(courseLanguage({ title: 'SQL fundamentals', description: 'Compare with Python.' })).toBe('sql');
+    });
+    it('recognizes all 24 unchanged expanded-catalogue courses through the shared registry', () => {
+        const catalogue = JSON.parse(readFileSync(resolve(process.cwd(), '../sample-data/expanded-v1/catalogue.json'), 'utf8'));
+        expect(catalogue.courses.map(courseLanguage)).toEqual([
+            'python', 'python', 'python', 'cpp', 'cpp', 'cpp', 'c', 'c', 'java', 'java', 'java',
+            'javascript', 'javascript', 'javascript', 'typescript', 'typescript', 'csharp', 'csharp',
+            'sql', 'sql', 'python', 'cpp', 'java', 'csharp',
+        ]);
+        expect(new Set(Object.keys(COURSE_LOGOS))).toEqual(new Set(['python', 'typescript', 'c', 'cpp', 'csharp', 'java', 'javascript', 'sql']));
+    });
+    it('retains the pinned reference SVGs and upstream notices', () => {
+        const expected = {'csharp': '0c956bdcaa16596dbd4599260d66da92b8d371097a52128e468e846b6ea316a7', 'java': '3fdfcb73b493e734aa260d2beca9c718cb05f0ce0cf2d5b2403a91a37ac99804', 'javascript': 'a70a3d8d36ea6b0e614a04ec30d5a4fb2bf36d515492cb84050ded2b84d14393'};
+        for (const [language, hash] of Object.entries(expected)) {
+            const bytes = readFileSync(resolve(process.cwd(), `src/shared/components/course-logo-${language}.svg`));
+            expect(createHash('sha256').update(bytes).digest('hex')).toBe(hash);
+        }
+        const javascript = readFileSync(resolve(process.cwd(), 'src/shared/components/course-logo-javascript.svg'), 'utf8');
+        expect(javascript).toContain('Christopher Williams'); expect(javascript).toContain('Manuel Strehl');
+        expect(javascript).toContain('Permission is hereby granted');
+        const sql = readFileSync(resolve(process.cwd(), 'src/shared/components/course-logo-sql.svg'), 'utf8');
+        expect(sql).toContain('Original non-brand SQL language identifier');
+        expect(sql).not.toMatch(/<(?:script|text|image|foreignObject)\b|(?:href|filter)=/);
+    });
+});
+
+
+describe('PR366 SQL language evidence', () => {
+    it.each(['Python', 'C', 'C++', 'C#', 'Java', 'JavaScript', 'TypeScript'])
+        ('keeps slash-separated %s/SQL ambiguous in either order', language => {
+            for (const title of [`${language}/SQL Fundamentals`, `SQL/${language} Fundamentals`]) {
+                expect(courseLanguage({ title, description: 'Python examples.' })).toBeNull();
+                expect(courseLanguage({ title: 'Programming', description: title })).toBeNull();
+            }
+        });
+    it.each(['PL SQL Programming', 'PL    SQL', 'PL\tSQL', 'PL / SQL', 'PL/ SQL', 'PL /SQL'])
+        ('retains unsupported dialect evidence in %s', title => {
+            expect(courseLanguage({ title, description: 'Python examples.' })).toBeNull();
+            expect(courseLanguage({ title: 'Programming', description: title })).toBeNull();
+        });
 });

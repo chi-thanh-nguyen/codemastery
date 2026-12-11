@@ -1604,7 +1604,7 @@ async function runEngine(playwright, engine, baseUrl) {
                 const avatar = await page.locator('header [data-monogram]').evaluate((el) => { const st = getComputedStyle(el); return { tone: el.dataset.monogram, bg: st.backgroundColor, image: st.backgroundImage, color: st.color, text: el.textContent }; });
                 assert(['blue', 'aqua', 'green', 'sand', 'violet', 'coral'].includes(avatar.tone)); assert.equal(avatar.image, 'none'); assert.equal(avatar.color, 'rgb(21, 23, 28)'); assert(contrast(avatar.color.match(/[\d.]+/g).slice(0, 3).map(Number), avatar.bg.match(/[\d.]+/g).slice(0, 3).map(Number)) >= 4.5); assert.equal(avatar.text, 'L');
             });
-            await check('course marks: one neutral container; official full-colour logos optically sized, otherwise a Deep Logo Blue code glyph; never letters, ink or gradients', async () => {
+            await check('course marks: one neutral container; selected artwork optically sized, otherwise a Deep Logo Blue code glyph; no per-course initials or gradient fallback', async () => {
                 const marks = () => page.evaluate(() => [...document.querySelectorAll('[data-course-mark]')].map((el) => {
                     const c = el.getBoundingClientRect(), img = el.querySelector('img'), s = getComputedStyle(el);
                     return { kind: el.dataset.courseMark, bg: s.backgroundColor, image: s.backgroundImage, color: s.color, text: el.textContent, radius: s.borderRadius, w: c.width, h: c.height,
@@ -1613,7 +1613,7 @@ async function runEngine(playwright, engine, baseUrl) {
                 }));
                 await page.goto(url('/preview?screen=overview')); await ready(page);
                 const sample = await marks();
-                assert.deepEqual(new Set(sample.map((m) => m.kind)), new Set(['c', 'cpp', 'generic', 'python', 'typescript']));
+                assert.deepEqual(new Set(sample.map((m) => m.kind)), new Set(['c', 'cpp', 'csharp', 'generic', 'python', 'typescript']));
                 const neutral = (m) => m.bg === 'rgb(246, 246, 247)' && m.image === 'none';
                 const generic = (m) => m.kind === 'generic' && neutral(m) && m.color === 'rgb(6, 82, 196)' && m.text === '';
                 for (const m of sample) {
@@ -3294,19 +3294,18 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                     await page.waitForFunction(p => document.documentElement.dataset.colorScheme === p, preference);
                     await page.evaluate(() => document.fonts.ready);
                     if (routeCaller) assert(await group.evaluate(n => {
-                        const links = [...n.querySelectorAll('a')], first = links[0].getBoundingClientRect(), last = links.at(-1).getBoundingClientRect();
-                        return last.top > first.top && n.scrollWidth <= n.clientWidth + 1;
-                    }), 'outlined page destinations wrap within their navigation region');
+                        return getComputedStyle(n).flexWrap === 'nowrap' && n.scrollWidth > n.clientWidth;
+                    }), 'Course Editor pill destinations scroll within their navigation region below 600px');
                     else assert(await group.evaluate((n, wrapped) => wrapped ? n.clientHeight > 44 : n.scrollWidth > n.clientWidth, wrapped), 'the intended wrapped or scrolling layout is exercised');
                     await buttons.first().focus(); if (!routeCaller) { await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft'); }
                     for (let i = 0; i < labels.length; i++) {
                         if (i) await page.keyboard.press(routeCaller ? 'Tab' : 'ArrowRight');
                         assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[i], 'keyboard focus belongs to the intended segment');
-                        const focus = await focusPaint(page, path.join(dir, `${name}-${i}.png`), routeCaller);
+                        const focus = await focusPaint(page, path.join(dir, `${name}-${i}.png`));
                         const target = await buttons.nth(i).evaluate((n, routeCaller) => {
                             const r = n.getBoundingClientRect(), g = n.parentElement.getBoundingClientRect();
                             return { label: n.textContent, box: r.toJSON(), port: g.toJSON(), scroll: n.parentElement.scrollLeft,
-                                contained: routeCaller ? r.left >= 4 && r.right + 4 <= innerWidth && r.height >= 48 && r.width >= 44
+                                contained: routeCaller ? r.left - 4 >= g.left - 1 && r.right + 4 <= g.right + 1 && r.height >= 44 && r.width >= 44
                                     : r.left - 4 >= g.left - 1 && r.right + 4 <= g.right + 1,
                                 edges: [[r.x + r.width / 2, r.y + 1], [r.x + r.width / 2, r.bottom - 1], [r.x + 1, r.y + r.height / 2], [r.right - 1, r.y + r.height / 2]]
                                     .map(([x, y]) => ({ owned: n.contains(document.elementFromPoint(x, y)), owner: document.elementFromPoint(x, y)?.textContent })) };
@@ -3321,7 +3320,7 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                         assert.equal(await buttons.last().getAttribute('aria-current'), 'page');
                         assert.equal(await group.locator('[aria-pressed]').count(), 0);
                         await buttons.first().focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
-                        result.measurements.push({ name, phase: 'native Tab recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`), true) });
+                        result.measurements.push({ name, phase: 'native Tab recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`)) });
                     } else {
                         await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels.at(-1));
                         // A caller may focus its newly selected region; re-enter the group by keyboard.
@@ -3673,8 +3672,130 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
     const routePath = page => new URL(page.url()).pathname;
     const back = page => page.locator('main header a').first();
     const backState = async page => ({ label: (await back(page).innerText()).trim(), href: await back(page).getAttribute('href') });
+    const applyHistoryTextScale = async (page, scale) => {
+        if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+        // A reload creates a new document; verify the requested size before sampling its layout.
+        await page.waitForFunction(size => getComputedStyle(document.documentElement).fontSize === `${size}px`, 16 * scale);
+        await page.evaluate(() => document.fonts.ready);
+        return page.locator('html').evaluate(node => getComputedStyle(node).fontSize);
+    };
     const pressed = (page, name) => page.getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
     const scrollY = page => page.evaluate(() => Math.round(window.scrollY));
+    // PR #366: controlled production journeys; data, history and focus keep their existing owners.
+    for (const width of [320, 360, 768, 1024, 1280, 1440]) for (const preference of ['light', 'dark', 'system']) {
+        await run(`PR366 Instructor selection ${width}px ${preference}`, { role: 'Instructor', viewport: { width, height: 1000 }, colorScheme: 'dark', reducedMotion: 'reduce' }, async (page, { api, context }) => {
+            await context.addInitScript(value => localStorage.setItem('codemastery.theme', value), preference);
+            const measurements = [];
+            const longTitle = 'Introduction to programming and structured problem solving '.repeat(10);
+            api.course.title = longTitle;
+            for (const destination of ['/teach/grading', '/teach/learners']) {
+                const requestStart = api.requests.length;
+                await page.goto(new URL(destination, baseUrl).href);
+                const chooser = page.getByRole('combobox', { name: 'Course', exact: true });
+                await page.getByRole('heading', { name: 'Start with a course', exact: true }).waitFor();
+                assert.equal((await chooser.innerText()).trim(), 'Choose a course');
+                const bounds = await chooser.evaluate(element => {
+                    const box = element.closest('.MuiTextField-root').getBoundingClientRect();
+                    return { width: box.width, left: box.left, right: box.right, viewport: innerWidth,
+                        labelled: element.getAttribute('aria-labelledby').split(' ').some(id => document.getElementById(id)?.textContent === 'Course'),
+                        overflow: document.documentElement.scrollWidth > innerWidth + 1 };
+                });
+                assert(bounds.labelled && bounds.width <= 561 && bounds.left >= 0 && bounds.right <= bounds.viewport + 1 && !bounds.overflow, JSON.stringify(bounds));
+                assert(!api.requests.slice(requestStart).some(request => /\/learners(?:\/|$)|\/owned-assignments/.test(request.path)), 'no eager learner/assignment reads before selection');
+                await chooser.focus(); await chooser.press('ArrowDown');
+                const option = page.getByRole('option', { name: longTitle, exact: true }); await option.waitFor();
+                assert.equal(await page.getByRole('option', { name: 'Choose a course', exact: true }).getAttribute('aria-disabled'), 'true');
+                const menu = await option.evaluate(element => { const box = element.closest('[role="listbox"]').getBoundingClientRect(); return { left: box.left, right: box.right, viewport: innerWidth, wrapped: getComputedStyle(element).whiteSpace !== 'nowrap', overflow: element.scrollWidth > element.clientWidth + 1 }; });
+                assert(menu.wrapped && !menu.overflow && menu.left >= 0 && menu.right <= menu.viewport + 1, JSON.stringify(menu));
+                await page.keyboard.press('Escape');
+                assert(await chooser.evaluate(element => element === document.activeElement), 'menu returns focus to Course');
+                if ([360, 1280].includes(width) && preference !== 'system') await page.screenshot({ path: path.join(dir, `pr366-${destination.endsWith('grading') ? 'grading' : 'learners'}-${width}-${preference}.png`) });
+                await chooser.press('ArrowDown'); await option.press('Enter');
+                if (destination.endsWith('learners')) await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+                else await page.getByRole('button', { name: `View submissions: ${api.assignment.title}`, exact: true }).waitFor();
+                const selectedBounds = await chooser.evaluate(element => ({ textFits: element.scrollWidth <= element.clientWidth + 1,
+                    overflow: document.documentElement.scrollWidth > innerWidth + 1, wrapped: getComputedStyle(element).whiteSpace !== 'nowrap' }));
+                assert.equal((await chooser.innerText()).trim(), longTitle.trim());
+                assert(selectedBounds.textFits && selectedBounds.wrapped && !selectedBounds.overflow, JSON.stringify(selectedBounds));
+                if (preference === 'system') {
+                    await page.emulateMedia({ colorScheme: 'light' }); await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
+                    await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'dark');
+                    assert.equal((await chooser.innerText()).trim(), longTitle.trim());
+                }
+                measurements.push({ destination, bounds, menu, selectedBounds });
+            }
+            return measurements;
+        });
+    }
+    const assertNoAuthoringGraphReads = api => assert(!api.requests.some(request => request.path.endsWith('/skill-graph')), 'global inspection has no authoring graph reads');
+    for (const scale of [1, 2]) await run(`PR366 uppercase-origin native history ${scale * 100}%`,
+        { role: 'Instructor', reducedMotion: 'reduce', options: { courseId: 'aabbccdd-1234-4def-8abc-1234567890ab' } }, async (page, { api }) => {
+            const origin = `/teach/learners/${api.ids.course.toUpperCase()}`, detail = `/teach/learners/${api.ids.course}/${api.ids.learner}`;
+            await page.goto(new URL(origin, baseUrl).href);
+            await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+            await applyHistoryTextScale(page, scale);
+            const documentId = await mark(page), originState = await page.evaluate(() => ({ key: history.state.key, index: history.state.idx }));
+            await page.getByRole('link', { name: `Open ${api.learner.displayName}`, exact: true }).click(); await heading(page, api.learner.displayName);
+            const entries = await length(page); assert.equal((await backState(page)).href, origin);
+            await back(page).click(); await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+            assert.equal(routePath(page), origin); assert.equal(await length(page), entries, 'contextual return adds no history entry');
+            assert.deepEqual(await page.evaluate(() => ({ key: history.state.key, index: history.state.idx })), originState, 'the original native entry is reused');
+            await page.goForward(); await heading(page, api.learner.displayName); assert.equal(routePath(page), detail);
+            await page.goBack(); await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor(); assert.equal(routePath(page), origin);
+            assert(await sameDocument(page, documentId)); assertNoAuthoringGraphReads(api);
+            return { origin, detail, originState, entries };
+        });
+    await run('PR366 graph-read oracle negative control', { role: 'Instructor', reducedMotion: 'reduce' }, async (page, { api }) => {
+        await page.goto(new URL(`/teach/learners/${api.ids.course}/${api.ids.learner}`, baseUrl).href); await heading(page, api.learner.displayName);
+        // Detail loads its evidence eagerly; wait for the view's actual rendered completion.
+        await page.getByRole('button', { name: 'Mastery Map', exact: true }).click();
+        await page.getByRole('group', { name: 'Mastery Map views', exact: true }).waitFor();
+        assert(api.requests.some(request => request.path === `/api/instructor/courses/${api.ids.course}/learners/${api.ids.learner}/mastery-map`), 'legitimate learner read occurred');
+        assertNoAuthoringGraphReads(api);
+        const endpoint = `/api/courses/${api.ids.course}/skill-graph`;
+        await page.evaluate(async endpoint => { const response = await fetch(endpoint); if (!response.ok) throw new Error('Negative-control graph read was not fulfilled'); await response.json(); }, endpoint);
+        assert(api.requests.some(request => request.path === endpoint), 'the supported fixture really received the injected graph read');
+        assert.throws(() => assertNoAuthoringGraphReads(api), /global inspection has no authoring graph reads/);
+        return { endpoint, permitted: api.requests.filter(request => request.path.endsWith('/mastery-map')), rejected: api.requests.filter(request => request.path === endpoint) };
+    });
+    for (const scale of [1, 2]) await run(`PR366 global Learners history and native links ${scale * 100}%`, { role: 'Instructor', reducedMotion: 'reduce' }, async (page, { api, context }) => {
+        const list = `/teach/learners/${api.ids.course}`, detail = `${list}/${api.ids.learner}`;
+        let courseReads = 0;
+        page.on('request', request => { if (request.method() === 'GET' && new URL(request.url()).pathname === `/api/instructor/courses/${api.ids.course}`) courseReads++; });
+        await page.goto(new URL('/teach/learners', baseUrl).href);
+        const initialRootFont = await applyHistoryTextScale(page, scale);
+        const chooser = page.getByRole('combobox', { name: 'Course', exact: true });
+        await chooser.waitFor(); const documentId = await mark(page);
+        await chooser.click(); await page.getByRole('option', { name: title, exact: true }).click();
+        await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+        assert.equal(routePath(page), list); assert(await sameDocument(page, documentId));
+        assert.equal((await chooser.innerText()).trim(), title);
+        assert.equal(await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).count(), 0);
+        await page.waitForFunction(() => document.activeElement === document.querySelector('main h1'));
+        assert.equal(await page.locator('header a[aria-current="page"][href="/teach/learners"]').count(), 1);
+        const learner = page.getByRole('link', { name: `Open ${api.learner.displayName}`, exact: true });
+        assert.equal(await learner.getAttribute('href'), detail);
+        const native = context.waitForEvent('page'); await learner.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+        const tab = await native; try { await tab.getByRole('heading', { level: 1, name: api.learner.displayName, exact: true }).waitFor(); assert.equal(routePath(tab), detail); } finally { await tab.close(); }
+        await learner.click(); await heading(page, api.learner.displayName);
+        assert(await sameDocument(page, documentId)); assert.equal(routePath(page), detail);
+        const lengthBefore = await length(page); assert.equal((await backState(page)).href, list);
+        await back(page).click(); await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+        assert.equal(routePath(page), list); assert.equal(await length(page), lengthBefore);
+        await page.goForward(); await heading(page, api.learner.displayName); assert.equal(routePath(page), detail);
+        assert.equal(courseReads, 1, 'one shared Course read in the originating document before reload');
+        await page.reload(); await heading(page, api.learner.displayName);
+        const reloadedRootFont = await applyHistoryTextScale(page, scale);
+        assert.equal((await backState(page)).href, list);
+        await back(page).click(); await page.getByRole('heading', { name: 'Enrolled learners', exact: true }).waitFor();
+        const restoredFonts = await chooser.evaluate(node => ({ root: getComputedStyle(document.documentElement).fontSize, course: getComputedStyle(node).fontSize }));
+        assert.equal(restoredFonts.root, `${16 * scale}px`, 'history after reload measures the requested root text size');
+        assert.equal(restoredFonts.course, `${16 * scale}px`, 'the Course chooser actually uses the requested text size');
+        await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
+        assert.equal(routePath(page), list); assert.equal((await chooser.innerText()).trim(), title);
+        assertNoAuthoringGraphReads(api);
+        return { list, detail, scale, courseReads, initialRootFont, reloadedRootFont, restoredFonts };
+    });
     // rAF samples of the header mask; each frame records the bell's x, height and its offset below the bar edge.
     const reachSampler = page => page.evaluate(() => {
         window.__frames = []; window.__sampling = true;
@@ -3773,7 +3894,8 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
             await page.locator('[data-preview-screen="course-editor"] main h1').waitFor();
             const editor = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
             assert.deepEqual(await editor.getByRole('link').allTextContents(), ['Content', 'Skills', 'Assessments', 'Learners', 'Q&A', 'Settings']);
-            assert(await editor.getByRole('link').evaluateAll(links => links.every(link => link.classList.contains('MuiButton-outlined') && link.getAttribute('href').startsWith('/preview?'))));
+            assert.equal(await editor.getAttribute('data-route-presentation'), 'pill-track');
+            assert(await editor.getByRole('link').evaluateAll(links => links.every(link => link.getAttribute('href').startsWith('/preview?'))));
             assert.equal(await editor.locator('[aria-current="page"]').innerText(), 'Content');
             await page.screenshot({ path: path.join(dir, `pr359-preview-editor-${width}-${preference}.png`), fullPage: true });
             assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
@@ -3823,15 +3945,20 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
             if (scale === 2) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
             const nav = page.getByRole('navigation', { name: 'Course editor sections', exact: true });
             const current = nav.locator('[aria-current="page"]'); assert.equal(await current.innerText(), 'Settings');
-            assert.equal(await current.evaluate(link => getComputedStyle(link).textDecorationLine), 'underline', 'current destination has a non-colour cue');
+            assert(await current.evaluate(link => { const css = getComputedStyle(link, '::before'); return css.backgroundColor !== 'rgba(0, 0, 0, 0)' && css.boxShadow !== 'none'; }), 'current destination has the restored raised pill');
             const entries = await length(page); await current.click(); assert.equal(await length(page), entries, 'current route adds no entry');
             await page.keyboard.press('Tab'); await current.focus();
-            const metrics = await nav.getByRole('link').evaluateAll(links => links.map(link => { const r = link.getBoundingClientRect(), css = getComputedStyle(link); return { name: link.textContent, height: r.height, left: r.left, right: r.right, outlined: link.classList.contains('MuiButton-outlined'), border: css.borderStyle }; }));
-            assert(metrics.every(m => m.height >= 48 && m.left >= 0 && m.right <= width + 1 && m.outlined && m.border === 'solid'), JSON.stringify(metrics));
-            assert(await current.evaluate(link => { const css = getComputedStyle(link); return css.outlineStyle !== 'none' && Number.parseFloat(css.outlineWidth) >= 2; }), 'focused current destination');
+            const metrics = [];
+            for (const link of await nav.getByRole('link').all()) {
+                await link.focus();
+                const data = await link.evaluate(link => { const r = link.getBoundingClientRect(), t = link.parentElement.getBoundingClientRect(), css = getComputedStyle(link, '::before'); return { name: link.textContent, height: r.height, left: r.left, right: r.right, trackLeft: t.left, trackRight: t.right, focus: css.outlineStyle, focusWidth: css.outlineWidth }; });
+                assert(data.height >= 44 && data.left >= data.trackLeft + 3 && data.right <= data.trackRight - 3 && data.focus !== 'none' && Number.parseFloat(data.focusWidth) >= 2, JSON.stringify(data));
+                metrics.push(data);
+            }
+            await current.focus();
             if (engine === 'chromium' && preference === 'system' && width === 390) {
                 await page.emulateMedia({ forcedColors: 'active' });
-                assert(await current.evaluate(link => { const css = getComputedStyle(link); return css.outlineStyle !== 'none' && css.borderStyle === 'solid'; }));
+                assert(await current.evaluate(link => { const css = getComputedStyle(link, '::before'); return css.outlineStyle !== 'none' && css.borderStyle === 'solid'; }));
             }
             assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Instructor reflow');
             await nav.screenshot({ path: path.join(dir, `pr359-instructor-${width}-${preference}-${scale}.png`) });
@@ -4929,7 +5056,7 @@ function assertExploratoryScenarios(routes, scenarios) {
 function createExploratoryApi(role, options = {}) {
     const base = createApi(); Object.assign(base.state, { restore: !!role, role: role || 'Learner', displayName: `Synthetic ${role || 'visitor'}` });
     const id = n => `00000000-0000-4000-8011-${String(n).padStart(12, '0')}`;
-    const ids = { course: primaryId, chapter: '00000000-0000-4000-8002-000000000001', lesson: '00000000-0000-4000-8003-000000000001', learner: id(9), skill: id(5), question: id(6), quiz: id(7), assignment: id(8), attempt: id(10), submission: id(11) };
+    const ids = { course: options.courseId ?? primaryId, chapter: '00000000-0000-4000-8002-000000000001', lesson: '00000000-0000-4000-8003-000000000001', learner: id(9), skill: id(5), question: id(6), quiz: id(7), assignment: id(8), attempt: id(10), submission: id(11) };
     const title = 'Introduction to Programming';
     const lesson = { id: ids.lesson, chapterId: ids.chapter, title: 'What a Program Is', contentMarkdown: '# Reading a program\n\nTrace each step before predicting the output.\n\n```js\nconst ready = true;\n```', position: 1, publicationStatus: 'published', materials: [{ id: id(21), title: 'Worked examples', publicationStatus: 'published', materialType: 'text', textContent: '## Worked example\n\nTrace the program step by step.' }] };
     const course = { id: ids.course, title, description: 'Build confidence writing small programs through examples, practice and feedback.', publicationStatus: 'hidden', prerequisiteDescription: 'Comfortable with basic arithmetic.', chapters: [{ id: ids.chapter, title: 'Getting Started', position: 1, lessons: [lesson] }] };
@@ -5025,7 +5152,9 @@ async function runExploratoryEngine(playwright, engine, baseUrl) {
         ['learner-assignment', `${c}/assignments/${i.assignment}`, 'Learner', 'Build a small decision program'],
         ['notifications', '/notifications', 'Learner', 'Your assignment feedback is ready to review.'], ['profile', '/profile', 'Learner', 'Synthetic Learner'],
         ['teaching', '/teach', 'Instructor', 'Introduction to Programming'], ['grading', `/teach/grading?courseId=${i.course}&assignmentId=${i.assignment}`, 'Instructor', 'decision-program-submission.zip'],
-        ['insight-entry', '/teach/learners', 'Instructor', 'Choose a course'], ['grade-submission', `/teach/grading/${i.submission}?courseId=${i.course}&assignmentId=${i.assignment}`, 'Instructor', 'decision-program-submission.zip'],
+        ['insight-entry', '/teach/learners', 'Instructor', 'Choose a course'],
+        ['insight-course', `/teach/learners/${i.course}`, 'Instructor', 'Synthetic learner with a realistic full name'],
+        ['insight-learner', `/teach/learners/${i.course}/${i.learner}`, 'Instructor', 'Synthetic learner with a realistic full name'], ['grade-submission', `/teach/grading/${i.submission}?courseId=${i.course}&assignmentId=${i.assignment}`, 'Instructor', 'decision-program-submission.zip'],
         ['create-course', '/teach/courses/new', 'Instructor', 'Course title'], ['course-content-index', t, 'Instructor', 'Getting Started'], ['course-content', `${t}/content`, 'Instructor', 'Getting Started'],
         ['course-skills', `${t}/skills`, 'Instructor', 'Reasoning about variables and decisions'], ['course-qa', `${t}/qa`, 'Instructor', 'Why does the value change after this condition?'],
         ['course-learners', `${t}/learners`, 'Instructor', 'Synthetic learner with a realistic full name'], ['course-assessments', `${t}/assessments`, 'Instructor', 'Which value is printed after the condition evaluates?'],

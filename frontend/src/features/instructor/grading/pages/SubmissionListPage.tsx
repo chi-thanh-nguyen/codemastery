@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Box, Button, MenuItem, TextField, Typography } from '@mui/material';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Page } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import { DataTable, PaginationBar } from '../../../../shared/components/DataTable';
@@ -84,14 +84,21 @@ function GradingSelection({ courseId, assignmentId, choose }: { courseId: string
             {selectedCourse.loading && <LoadingView message="Loading selected course…" />}
             {!!selectedCourse.error && <ErrorView title="Selected course couldn't be loaded." message={errorMessage(selectedCourse.error)} onRetry={selectedCourse.reload} />}
             {(courses.data || selectedCourse.data) && <>
-                {!courseId && !courses.data?.totalElements ? <EmptyView icon="book" title="You haven't created a course yet" message="Create a course in Teaching to start adding assignments." /> : <>
-                    <TextField select label="Course" value={selectedCourse.data?.id ?? ''} onChange={e => { setAssignmentPage(0); choose(e.target.value); }} sx={{ maxWidth: 560 }}>
-                        {courseOptions.map(c => <MenuItem key={c.id} value={c.id}>{c.title}</MenuItem>)}
-                    </TextField>
-                    {courseId && !selectedCourse.data && <Typography>Selected course: {courseId}</Typography>}
-                    {courses.data && <PaginationBar page={coursePage} totalPages={courses.data.totalPages} totalItems={courses.data.totalElements} pageSize={courses.data.size} itemsOnPage={courses.data.content.length} onChange={setCoursePage} noun="courses" nounOne="course" />}
+                {!courseId && !courses.data?.totalElements ? <EmptyView icon="book" title="You haven't created a course yet" message="Create a course in Teaching to start adding assignments."
+                    action={<Button component={Link} to="/teach" variant="contained">Go to Teaching</Button>} /> : <>
+                    <Box sx={{ display: 'grid', gap: 1.5, maxWidth: 560, minWidth: 0 }}>
+                        <TextField select label="Course" value={selectedCourse.data?.id ?? courseId ?? ''} onChange={e => { setAssignmentPage(0); choose(e.target.value); }} fullWidth
+                            slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { style: { whiteSpace: 'normal', overflowWrap: 'anywhere' } } }, inputLabel: { shrink: true } }}>
+                            <MenuItem value="" disabled>Choose a course</MenuItem>
+                            {courseId && !selectedCourse.data && <MenuItem value={courseId} disabled>{selectedCourse.loading ? 'Loading selected course…' : 'Selected course unavailable'}</MenuItem>}
+                            {courseOptions.map(c => <MenuItem key={c.id} value={c.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{c.title}</MenuItem>)}
+                        </TextField>
+                        {courses.data && <PaginationBar page={coursePage} totalPages={courses.data.totalPages} totalItems={courses.data.totalElements} pageSize={courses.data.size} itemsOnPage={courses.data.content.length} onChange={setCoursePage} noun="courses" nounOne="course" />}
+                    </Box>
                 </>}
             </>}
+            {!courseId && !!courses.data?.totalElements && !courses.loading && !courses.error && <EmptyView icon="assignment" title="Start with a course"
+                message="Choose a course above to view its assignments, then open the submissions you want to grade." />}
             {courseId && (courseRefused(assignments.error) ? <CourseUnavailable status={failureStatus(assignments.error)} /> : <>
                 {!!assignments.error && <ErrorView title="Assignments couldn't be loaded." message={errorMessage(error)} onRetry={assignments.reload} />}
                 {(assignments.data || assignments.loading || !assignments.error) && <DataTable label="Assignments for grading" rows={assignments.data?.content ?? []} loading={assignments.loading} getRowId={a => a.id}

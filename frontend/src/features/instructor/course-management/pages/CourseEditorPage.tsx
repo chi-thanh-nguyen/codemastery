@@ -233,7 +233,7 @@ export function CourseEditorFrame() {
         {alert && <Alert severity="warning" sx={{ mb: 2.5 }}>{alert}</Alert>}
         <CourseRefreshAlert course={course} />
         <Box sx={{ mb: 4 }}>
-            <RouteNavigation
+            <RouteNavigation presentation="pill-track"
                 label="Course editor sections"
                 value={tab}
                 onChange={(next) => go(tabPath(courseId, next))}
@@ -604,7 +604,7 @@ export function CourseEditorPage({ course, tab, onTabChange, onPublicationChange
     return <Page>
         <PageHeader title={course.title} back={back} actions={<PublishToggle publication={course.publication} itemLabel="course" onChange={onPublicationChange} />} />
         {status}
-        <Box sx={{ mb: 4 }}>{sectionHref ? <RouteNavigation label="Course editor sections" value={tab} onChange={onTabChange} options={sections.map(option => ({ ...option, href: sectionHref(option.value) }))} />
+        <Box sx={{ mb: 4 }}>{sectionHref ? <RouteNavigation presentation="pill-track" label="Course editor sections" value={tab} onChange={onTabChange} options={sections.map(option => ({ ...option, href: sectionHref(option.value) }))} />
             : <SegmentedControl label="Course editor sections" value={tab} onChange={onTabChange} controls={regionId} options={sections} />}</Box>
         <Box role="region" id={regionId} aria-label={`${tab === 'qa' ? 'Q&A' : tab[0].toUpperCase() + tab.slice(1)} section`}>
             {tab === 'content' && <ChapterList {...chapterProps} />}

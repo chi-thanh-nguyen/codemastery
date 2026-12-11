@@ -1547,7 +1547,20 @@ test('FE19 owner learner insights, shared map and submitted result sheet', { tag
     }
     await page.getByRole('combobox', { name: 'Course', exact: true }).click();
     await page.getByRole('option', { name: courseTitle, exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`${scoped}$`));
+    const globalList = `/teach/learners/${courseId}`, globalDetail = `${globalList}/${learnerId}`;
+    await expect(page).toHaveURL(new RegExp(`${globalList}$`));
+    await expect(page.getByRole('combobox', { name: 'Course', exact: true })).toHaveText(courseTitle);
+    await expect(page.getByRole('navigation', { name: 'Course editor sections', exact: true })).toHaveCount(0);
+    const globalLearner = page.getByRole('link', { name: `Open ${learner.displayName}`, exact: true });
+    await expect(globalLearner).toHaveAttribute('href', globalDetail);
+    await globalLearner.click(); await expect(page).toHaveURL(new RegExp(`${globalDetail}$`));
+    await page.reload(); await expect(page.getByRole('heading', { name: learner.displayName, exact: true })).toBeVisible();
+    const globalReturn = page.getByRole('main').getByRole('link', { name: 'Learners', exact: true });
+    await expect(globalReturn).toHaveAttribute('href', globalList); await globalReturn.click();
+    await expect(page).toHaveURL(new RegExp(`${globalList}$`));
+    await expect(page.getByRole('combobox', { name: 'Course', exact: true })).toHaveText(courseTitle);
+    // Retain the original Teaching-specific journey and its independent Course Editor assertions.
+    await page.goto(new URL(scoped, target.base).href);
     await expect(page.getByRole('heading', { name: 'Learners', exact: true })).toBeVisible();
     for (const width of [320, 360, 768, 1024, 1280, 1440]) {
         await page.setViewportSize({ width, height: 900 });

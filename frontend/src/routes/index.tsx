@@ -13,7 +13,7 @@ import { notificationHref } from '../features/interaction/components/Notificatio
 import { LiveReportingDashboardPage } from '../features/admin/reporting-dashboard/pages/ReportingDashboardPage';
 import { LiveAuditLogPage } from '../features/admin/reporting-dashboard/pages/AuditLogPage';
 import { ProductionUserManagementPage } from '../features/admin/user-management/pages/UserManagementPage';
-import { LiveLearnerInsightsPage, CourseLearnersPage } from '../features/instructor/learner-insights/pages/LearnerInsightsPage';
+import { LiveLearnerWorkspace, LiveLearnerInsightsPage, GlobalLearnerDetailPage, CourseLearnersPage } from '../features/instructor/learner-insights/pages/LearnerInsightsPage';
 import { LiveLearnerDetailPage } from '../features/instructor/learner-insights/pages/LearnerDetailPage';
 import { LiveDiagnosticPage, LiveQuizIntroPage, LiveQuizAttemptPage } from '../features/assessment/pages/QuizAttemptPage';
 import { LiveQuizResultPage } from '../features/assessment/pages/QuizResultPage';
@@ -140,7 +140,8 @@ export function SessionNavigation() {
 function Workspace() {
     const auth = useAuth(), navigate = useNavigate(), location = useLocation();
     const role = auth.isAuthenticated ? auth.user?.role : undefined;
-    const navItems = roleNavigation(role).map((item) => ({ ...item, icon: <PresentationIcon name={item.icon} /> }));
+    // Keep the header's measurements subscribed across child/query updates in the same role.
+    const navItems = useMemo(() => roleNavigation(role).map((item) => ({ ...item, icon: <PresentationIcon name={item.icon} /> })), [role]);
     const focus = matchRoutes(WORKSPACE_ROUTES, location.pathname)?.some(m => m.route.id === 'learner-quiz-attempt') && (role === 'Learner' || auth.restoring);
     const notifications = useNotifications({ enabled: !focus && notificationsAvailable(role), open: currentSection(location.pathname, role) === ROUTE_PATHS.NOTIFICATIONS, routeKey: location.key });
     const brand = auth.isAuthenticated ? auth.startPath : ROUTE_PATHS.HOME;
@@ -499,7 +500,10 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         teaching: <TeachingHomePage key={auth.generation} attention={<TeachingAttention />} />,
         grading: <ProductionSubmissionListPage key={auth.generation} />,
         'grade-submission': <ProductionGradeSubmissionPage key={auth.generation} />,
-        'insight-entry': <LiveLearnerInsightsPage key={auth.generation} />,
+        'insight-workspace': <LiveLearnerWorkspace key={auth.generation} />,
+        'insight-entry': <LiveLearnerInsightsPage />,
+        'insight-course': <LiveLearnerInsightsPage />,
+        'insight-learner': <GlobalLearnerDetailPage />,
         'course-learners': <CourseLearnersPage />,
         'course-learner': <CourseLearnerDetail />,
         'create-course': <CreateCoursePage key={auth.generation} />,
