@@ -2,7 +2,6 @@ package com.codemastery.modules.auth.infrastructure.persistence.repository;
 
 import com.codemastery.modules.auth.domain.model.User;
 import com.codemastery.modules.auth.domain.repository.UserRepository;
-import com.codemastery.modules.auth.domain.repository.UserRepository.PasswordResetToken;
 import com.codemastery.modules.auth.infrastructure.persistence.entity.UserEntity;
 import com.codemastery.modules.auth.infrastructure.persistence.mapper.UserMapper;
 import org.springframework.beans.factory.annotation.Autowired;
