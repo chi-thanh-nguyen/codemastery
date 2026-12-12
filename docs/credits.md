@@ -165,3 +165,10 @@ revision were preserved. GitHub GFM rendering, Chromium/Playwright, local
 GitHub-style CSS previews and subsequent native GitHub checks supported visual
 verification; external scratch tools/styles were not distributed in the project.
 This work introduces no runtime AI service or independent acceptance claim.
+
+A separate OpenAI Codex session reviewed the incoming README against upstream
+projects, repository sources and native GitHub rendering. It used Playwright
+and offline Pandoc previews to compare layouts, checked the local showcase
+workflow and revised the documentation. Verification of those edits is
+self-review. See [PR #367](https://github.com/chi-thanh-nguyen/codemastery/pull/367)
+for the scope and results. No screenshot was regenerated.

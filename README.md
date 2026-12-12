@@ -1,88 +1,58 @@
-<a id="codemastery"></a>
-
 <p align="center">
-  <img src="frontend/public/favicon.svg" alt="" width="128" height="128">
+  <a href="https://codemastery.app/"><img src="frontend/public/favicon.svg" alt="CodeMastery website" width="128" height="128"></a>
 </p>
 
 <h1 align="center">CodeMastery</h1>
 
 <p align="center">
-  <strong>Mastery-based programming learning.</strong><br>
-  A self-paced platform for beginner university students.
+  <strong>Learn programming, skill by skill.</strong><br>
+  Quiz results show what you’ve mastered, what to review and why.
 </p>
 
 <p align="center">
-  <a href="#quick-start">Run locally</a> ·
-  <a href="#why-mastery">Adaptive learning</a> ·
-  <a href="#documentation-index">Documentation</a> ·
-  <a href="https://github.com/chi-thanh-nguyen/codemastery/releases">Releases</a>
+  <a href="https://codemastery.app/">Website</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#documentation-index">Docs</a>
 </p>
-
-<p align="center">
-  <a href="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-backend.yml"><img src="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-backend.yml/badge.svg?branch=main&amp;event=push" alt="Backend"></a>
-  <a href="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-frontend.yml"><img src="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-frontend.yml/badge.svg?branch=main&amp;event=push" alt="Frontend"></a>
-  <a href="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-e2e.yml"><img src="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-e2e.yml/badge.svg?branch=main&amp;event=push" alt="E2E"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/chi-thanh-nguyen/codemastery?style=flat" alt="MIT License"></a>
-</p>
-
-Learn through lessons, quizzes and assignments, with explainable guidance on what
-to study next. Instructors shape the skill graph and follow learner progress;
-administrators manage access, moderation and reporting.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/learner-home-dark.webp">
-  <img src="docs/assets/readme/learner-home.webp" alt="Learner Home with course progress, resume links and explained next-lesson recommendations." width="1280">
+  <img src="docs/assets/readme/learner-home.webp" alt="Learner Home shows 6 of 9 C++ lessons complete and recommends reviewing References and binding." width="1280">
 </picture>
 
-*The local application with synthetic data.
-[Screenshot gallery, source revision and capture provenance](docs/assets/readme/README.md).*
+*Learner Home with synthetic data. [Gallery and capture details](docs/assets/readme/README.md).*
 
 ## Why mastery?
 
-Finishing a lesson and understanding a skill are different signals. CodeMastery
-tracks both through a course-owned graph of skills and prerequisites:
+CodeMastery helps university students learn programming at their own pace.
+In introductory courses, it tracks **lesson completion** and **skill mastery**
+separately.
 
-1. **Find a starting point.** Take an eligible placement diagnostic or begin with
-   the ordinary course path.
-2. **See what you know.** Quiz evidence updates skills as **Unknown**, **Learning**,
-   **Mastered** or **Weak**, visible on the Mastery Map.
-3. **Follow an explained next step.** Continue, test out of mastered lessons or
-   revisit a prerequisite, then practise and reassess. A mastery gap alone never
-   hard-blocks an advanced lesson.
+In the C++ example, the learner has already completed *References and binding*.
+The Mastery Map recommends revisiting it because **String operations** is weak
+and the learner hasn’t yet mastered a prerequisite, **Reference semantics**.
 
-![Learner Mastery Map showing course skills, prerequisite connections and mastery states after real quiz submissions.](docs/assets/readme/mastery-map.webp)
+![The C++ Mastery Map marks Reference semantics as Learning and String operations as Weak.](docs/assets/readme/mastery-map.webp)
 
-The adaptive engine runs as rule-based Java inside the backend. See
-[adaptive learning](docs/adaptive-learning.md) for quiz-driven updates, practice
-selection, transaction boundaries and evaluation limits.
+In an adaptive course, start with a placement quiz when offered or follow the
+course in order. The map shows **Unknown** for skills without evidence. Quiz
+results update assessed skills to **Weak**, **Learning** or **Mastered**.
+You can continue, test out of lessons whose skills you’ve mastered or review
+a prerequisite. A skill gap alone never locks a lesson.
 
-## Built for the whole course
-
-<a id="what-works-today"></a>
-<a id="read-practise-return"></a>
-<a id="keep-the-platform-accountable"></a>
-
-| Workspace | What you can do |
-| --- | --- |
-| **Learner** · [Reader view](docs/assets/readme/README.md#lesson-reader) | Find and join courses; read Markdown, protected PDFs and external video; complete and resume lessons; take timed quizzes, submit assignments, follow guidance and participate in Q&A. |
-| **Instructor** | Author courses and assessments, define skills and prerequisites, configure adaptive policy, grade submissions, answer Q&A and inspect progress, mastery and recommendation history. |
-| **Administrator** · [Audit view](docs/assets/readme/README.md#administrator-audit) | Manage users, hide courses, moderate reports and inspect per-course metrics and administrative audit events. |
-
-<a id="design-the-path-understand-the-learner"></a>
-
-![Instructor skill graph with String operations selected and its editing form visible.](docs/assets/readme/instructor-skills.webp)
-
-Shared Light, Dark and System themes support all three workspaces. In-app
-notifications and Home guidance link activity back to the relevant course work.
+The Java backend uses [rule-based adaptive learning](docs/adaptive-learning.md).
+Quiz results, mastery updates, related lesson progress and recommendations
+are saved in one transaction.
 
 ## Quick start
 
 <a id="explore-with-sample-data"></a>
 <a id="optional-expanded-sample-catalogue"></a>
 
-Explore the populated local showcase from a checkout with **Java 25, Python 3.9+
-and a local Unix-socket Docker daemon**. The checked-in Maven Wrapper is used;
-initial builds need package/image network access.
+Run the **local showcase** from the repository root in a private terminal.
+You’ll need Python 3.9+, JDK 25 and a local Docker daemon on a Unix socket
+with the **Docker Compose plugin**. The first build uses the included Maven
+Wrapper and needs network access for packages and images.
 
 ```bash
 python3 sample-data/manage.py validate --profile expanded-v1
@@ -91,27 +61,59 @@ python3 sample-data/manage.py status --profile expanded-v1
 python3 sample-data/manage.py credential user/learner-002 --profile expanded-v1
 ```
 
-Provisioning builds this checkout, creates an owned disposable stack and prints
-its local URLs. Credentials are shown privately on the controlling terminal;
-keep them out of logs and screenshots. This workflow never adopts a shared or
-production database. Imported teaching materials retain their
-[separate licenses and academic/noncommercial restrictions](sample-data/expanded-v1/NOTICE.md).
+Once the status is `ready`, open the **`frontend` URL** printed by the script.
+Select **Sign in** and use the email and password from the last command.
+Under **Your courses**, select **C++ Programming Fundamentals** → **Open course**
+→ **Mastery Map** to see the recommendation above. Keep credentials out of
+logs and screenshots.
 
-When finished, remove only the managed installation's owned resources:
+The script creates a disposable stack with an isolated email sink. Never load
+sample data into a shared or production database. Imported materials have
+[separate licenses](sample-data/expanded-v1/NOTICE.md), including academic,
+noncommercial restrictions for CS50 PDFs.
+
+When finished, remove the managed containers and network from the same checkout.
 
 ```bash
 python3 sample-data/manage.py cleanup --profile expanded-v1
 ```
 
+Cleanup retires the installation and keeps its private state. For another
+fresh run, choose a new directory outside the checkout and pass it to each
+command with `--state-dir`. See
+[local management](sample-data/README.md#unified-local-management) for other
+accounts, profiles and recovery.
+
 <a id="start-a-fresh-development-stack"></a>
 
-The [sample-data guide](sample-data/README.md#unified-local-management) covers
-Instructor/Admin accounts, other profiles, private custody and recovery.
 For an **empty database or host development**, follow [Setup](docs/setup.md#prerequisites),
-including its [environment contract](docs/setup.md#environment-file) and
-[Compose commands](docs/setup.md#local-docker-compose-runtime). Keep secrets out
-of `VITE_*`; volume deletion is destructive. Managed local email uses an isolated
-sink; other environments need [Auth email configuration](docs/setup.md#transactional-authentication-email).
+including the [environment file](docs/setup.md#environment-file),
+[Compose commands](docs/setup.md#local-docker-compose-runtime) and
+[Auth email settings](docs/setup.md#transactional-authentication-email).
+Keep secrets out of `VITE_*`. Deleting volumes destroys local data.
+
+## Built for the whole course
+
+<a id="what-works-today"></a>
+<a id="read-practise-return"></a>
+
+**Learners** join courses, [read lessons](docs/assets/readme/README.md#lesson-reader),
+watch embedded videos, open protected PDFs and resume where they left off.
+They can take timed quizzes, submit assignments and ask questions.
+
+<a id="design-the-path-understand-the-learner"></a>
+
+**Instructors** author courses and assessments, grade submissions, answer
+questions and track progress, mastery and recommendations. They configure
+adaptive settings and [connect skills to prerequisites](docs/assets/readme/README.md#instructor-skills).
+
+<a id="keep-the-platform-accountable"></a>
+
+**Administrators** manage users, hide courses, moderate reports and inspect
+course metrics and the [audit log](docs/assets/readme/README.md#administrator-audit).
+
+All three workspaces support Light, Dark and System themes. Learners and
+instructors receive in-app notifications with links to related work.
 
 ## Stack and architecture
 
@@ -132,26 +134,33 @@ flowchart TB
 One deployable backend contains `auth`, `course`, `assessment`, `adaptive`,
 `interaction` and `admin`, connected through approved public interfaces, ports and
 events. See [architecture](docs/architecture.md#7-high-level-architecture) for
-boundaries and responsibilities. Exact versions live in
+boundaries and responsibilities. For application and test dependencies, see
 [backend/pom.xml](backend/pom.xml), [frontend/package.json](frontend/package.json)
 and [e2e/package.json](e2e/package.json).
 
 ## Current project status
 
-The showcase documents implemented production routes at its
-[recorded source revision](docs/assets/readme/README.md#capture-inventory).
-`/preview` is presentation-only, and [OpenAPI](docs/api/openapi.yaml) also contains
-future operations. Specification, implementation, testing, independent acceptance,
-release publication, deployment and current operational health are separate states.
+The [showcase](docs/assets/readme/README.md#capture-inventory) uses production
+routes in a local build. `/preview` contains sample screens, and
+[OpenAPI](docs/api/openapi.yaml) includes some planned operations.
 
-Badges report workflow outcomes. [Testing](docs/testing.md#test-layers-and-evidence)
-owns execution evidence and remaining verification/acceptance gates; the
-[Release](docs/release.md), [Deployment](docs/deployment.md) and
-[Recovery](docs/recovery.md) guides own artifact and operational procedures.
-A published release or green CI does not establish current production health.
+<a id="testing-and-delivery"></a>
+
+<p align="center">
+  <a href="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-backend.yml"><img src="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-backend.yml/badge.svg?branch=main&amp;event=push" alt="Backend CI on main"></a>
+  <a href="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-frontend.yml"><img src="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-frontend.yml/badge.svg?branch=main&amp;event=push" alt="Frontend CI on main"></a>
+  <a href="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-e2e.yml"><img src="https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-e2e.yml/badge.svg?branch=main&amp;event=push" alt="End-to-end CI on main"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/chi-thanh-nguyen/codemastery?style=flat" alt="MIT License"></a>
+</p>
+
+The CI badges track pushes to `main`. [Testing](docs/testing.md#test-layers-and-evidence)
+describes what each suite verifies and which acceptance checks remain.
 
 <a id="releases-and-deployment"></a>
-<a id="testing-and-delivery"></a>
+
+[GitHub Releases](https://github.com/chi-thanh-nguyen/codemastery/releases)
+lists published versions. Publication and passing checks alone do not establish
+deployment, current service health or independent acceptance.
 
 ## Documentation index
 
@@ -166,8 +175,8 @@ A published release or green CI does not establish current production health.
 | Verify or operate a build | [Testing](docs/testing.md), [release](docs/release.md), [deployment](docs/deployment.md), [recovery](docs/recovery.md) |
 | Trace images and attribution | [Showcase gallery and provenance](docs/assets/readme/README.md), [credits and disclosure](docs/credits.md) |
 
-README is an entry point; source precedence and immutable-reference authority
-remain defined in [AGENTS.md](AGENTS.md#source-of-truth-map).
+[AGENTS.md](AGENTS.md#source-of-truth-map) defines source precedence and the
+authority of the original reference documents.
 
 ## Contributing, security and license
 
@@ -177,24 +186,25 @@ vulnerabilities privately through [SECURITY.md](SECURITY.md).
 Original CodeMastery code and documentation use the [MIT License](LICENSE),
 copyright 2026 CodeMastery contributors. Reference artifacts, teaching materials,
 fonts, course marks and other third-party components retain their own rights and
-notices; see [license scope and retained credits](docs/credits.md#license-scope).
+notices. See [license scope and retained credits](docs/credits.md#license-scope).
 
 ## Academic context and credits
 
-Developed for **CO3103 – Programming Integration Project, Semester 261, HCMUT**.
-[Academic context](docs/credits.md#academic-context-and-credits) retains the
-deliverable, language and evaluation obligations;
-[contribution history](https://github.com/chi-thanh-nguyen/codemastery/graphs/contributors)
-credits the contributors.
+The [CodeMastery contributors](https://github.com/chi-thanh-nguyen/codemastery/graphs/contributors)
+developed this project for **CO3103 – Programming Integration Project, Semester
+261, HCMUT**. See [academic context](docs/credits.md#academic-context-and-credits)
+for deliverables, language requirements and evaluation criteria.
 
-**Design inspiration:** [E-learning Platform — Learning Plan Dashboard](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard)
-by **Bogdan Nikitin for Nixtio**. CodeMastery's interface is independently
-implemented; [design provenance](docs/credits.md#design-inspiration) records the
-non-reuse, permission and affiliation boundaries, including the earlier Panze credit.
+**Design inspiration** · [E-learning Platform — Learning Plan Dashboard](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard)
+by **Bogdan Nikitin for Nixtio**. The team implemented CodeMastery’s
+interface independently. [Design provenance](docs/credits.md#design-inspiration)
+includes the earlier Panze reference. Credit implies no affiliation, endorsement
+or permission to reuse assets.
 
 ## AI and third-party service disclosure
 
 [Development disclosure](docs/credits.md#ai-and-third-party-service-disclosure)
 records known OpenAI Codex, Anthropic Claude Code and third-party uses, including
 this README work. Development assistance is separate from the rule-based adaptive
-engine; capture and self-review evidence is recorded in [showcase provenance](docs/assets/readme/README.md).
+engine. See [showcase provenance](docs/assets/readme/README.md) for capture
+methods and verification limits.
