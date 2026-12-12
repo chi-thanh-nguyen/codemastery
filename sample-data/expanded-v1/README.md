@@ -9,7 +9,7 @@ The application-classpath credential helper now lives in `../tooling/Credentials
 
 ## Provision and retrieve one account
 
-Prerequisites: local Docker on a Unix socket, Python 3.9+, Java 25 and the checked-in Maven Wrapper. Run from the repository root; builds may need normal package/image network access. No production VM, shared environment, existing Compose database or operator-supplied passwords are used.
+Follow the [shared prerequisites](../README.md#unified-local-management), including the Docker Compose plugin. Run from the repository root. No production VM, shared environment, existing Compose database or operator-supplied passwords are used.
 
 ```bash
 python3 sample-data/expanded-v1/provision.py provision
@@ -89,7 +89,7 @@ Cleanup durably records retirement before stopping writers. It validates exact r
 | Area | Accounts / Course | Demonstration |
 | --- | --- | --- |
 | Learner | Learners 001–025; Python OOP and other assigned Courses | Contrast strong/developing/gap Quiz outcomes, progress/resume, attempts, submissions, notifications and Mastery Maps. Learner 001 has completed manual progress; remaining cohorts vary. |
-| Adaptive | Python OOP, C++ Fundamentals, Java Fundamentals, JavaScript Fundamentals | Placement, branching prerequisites, mastery states, test-out/remedial/continue and selected uniform-difficulty practice; no hard block from prerequisite gaps. |
+| Adaptive | Python Object-Oriented Programming, C++ Programming Fundamentals, Java Programming Fundamentals, JavaScript Fundamentals | Placement, branching prerequisites, mastery states, test-out/remedial/continue and selected uniform-difficulty practice; no hard block from prerequisite gaps. |
 | Instructor | Instructors 01–07 | Course/content/Skill/assessment authoring, Learner insights, pending and graded submission review, Q&A replies. Instructor 06 provides hidden authoring states. |
 | Empty / denied | Instructor 08; Learner 059; locked Learner 060 | Empty teaching space, active unjoined Learner and locked-login refusal; foreign/nonmember protected-file refusal. |
 | Administrator | `baseline/admin` | User search/role/status, open/resolved reports, actual audit events and Course metrics. |

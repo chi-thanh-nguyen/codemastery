@@ -2298,12 +2298,16 @@ author self-audit under the Leader's authorization; no AI runtime is introduced.
 | [Historical design and development provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1324-L1345) | Historical provenance; no affiliation, asset-copy or product-AI claim. |
 
 The 6 November 2026 redesign studied [E-learning Platform — Learning Plan Dashboard
-by Nixtio](https://dribbble.com/shots/23956256); its composition, screens and assets
+by Bogdan Nikitin for Nixtio](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard); its composition, screens and assets
 were not copied, and no affiliation is implied. The earlier FE01 work studied
 [LMS Admin Dashboard UI/UX Design for EdTech SaaS Platforms by Rakibul Ism / Panze
 UX Design Studio](https://dribbble.com/shots/27183809-LMS-Admin-Dashboard-UI-UX-Design-for-EdTech-SaaS-Platforms)
 as general dashboard guidance, with independent implementation and no proprietary
-asset or full composition reuse.
+asset or full composition reuse. The primary reference author/title were checked
+directly on Dribbble on 12 December 2026 under the Leader-authorized README
+showcase task. This attribution clarification changes no design or contract;
+credit grants no asset license or reuse permission. [Detailed credits](../credits.md)
+preserve the academic and AI disclosures.
 
 OpenAI Codex assisted FE01 implementation, verification preparation and
 documentation reconciliation. Anthropic Claude Code (Claude Opus 5.5) authored

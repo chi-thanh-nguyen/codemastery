@@ -47,8 +47,9 @@ The advanced manual procedures below remain valid for their explicitly attested
 disposable targets; normal fresh local preparation needs no individual passwords,
 manual hashes, PDF uploads or repeated Course setup.
 
-From the repository root (Python 3.9+, Java 25, local Unix-socket Docker and the
-checked-in Maven Wrapper; initial builds need normal package/image access):
+Run the commands from the repository root. Provisioning requires Python 3.9+,
+JDK 25, the checked-in Maven Wrapper and a local Unix-socket Docker daemon
+with the Docker Compose plugin. Initial builds need package and image access.
 
 ```bash
 python3 sample-data/manage.py list
@@ -59,6 +60,11 @@ python3 sample-data/manage.py validate --profile expanded-v1
 python3 sample-data/manage.py provision --profile expanded-v1
 python3 sample-data/manage.py status --profile expanded-v1
 python3 sample-data/manage.py credential user/learner-001 --profile expanded-v1
+```
+
+After exploring the showcase, run cleanup separately to retire the installation.
+
+```bash
 python3 sample-data/manage.py cleanup --profile expanded-v1
 ```
 
