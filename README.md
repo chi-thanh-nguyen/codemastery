@@ -198,7 +198,7 @@ The application is free to use. The team operates it solely for
 with no change to the MIT license.
 
 **Design inspiration** · The team built its own [design system](DESIGN.md).
-Its sole external UI inspiration is [E-learning Platform — Learning Plan Dashboard](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard)
+The sole retained external UI inspiration is [E-learning Platform — Learning Plan Dashboard](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard)
 by **Bogdan Nikitin for Nixtio**. This [acknowledgment](docs/credits.md#design-inspiration)
 implies no affiliation, endorsement, license or permission to reuse assets.
 
