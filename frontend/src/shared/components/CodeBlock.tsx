@@ -1,4 +1,5 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Box, ButtonBase, Tooltip, Typography } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import { codeFontStack, radius, roles } from '../../app/theme/theme';
@@ -19,7 +20,9 @@ export const syntaxSx = {
 const SyntaxCode=lazy(()=>import('./codeHighlight').then(module=>({default:module.HighlightedCode}),()=>({default:({code}:{code:string})=>code})));
 const syntaxLanguages=new Set(['bash','sh','shell','c','h','cpp','c++','cc','csharp','c#','cs','css','java','jsp','javascript','js','jsx','js-nolint','json','python','py','gyp','sql','typescript','ts','tsx','xml','html','xhtml','svg','rss','atom','xsd','xsl','plist','wsf']);
 /** Code panel (DESIGN.md › Code and Markdown content). Syntax spans only; nothing is executed. */
-export function CodeBlock({ code, caption, language }: { code: string; caption?: string; language?: string }) {
+export function CodeBlock({ code, caption, language, reserveCopySpace }: {
+    code: string; caption?: string; language?: string; reserveCopySpace?: boolean;
+}) {
     const name=language?.trim().toLowerCase().split(/\s+/)[0];
     const eligible=!!name && syntaxLanguages.has(name) && code.length<=50_000;
     const [copied, setCopied] = useState(false), [busy, setBusy] = useState(false);
@@ -61,7 +64,7 @@ export function CodeBlock({ code, caption, language }: { code: string; caption?:
     };
     return <Box component="figure" sx={{ m: 0, my: 3, minWidth: 0, maxWidth: '100%' }}>
         <Box sx={{ position: 'relative', bgcolor: roles.bg.code, borderRadius: `${radius.sm}px`, color: roles.text.code, boxShadow: `inset 0 0 0 1px ${roles.line.code}` }}>
-            <Box component="pre" ref={sample} tabIndex={0} aria-label={caption ? `Code: ${caption}` : 'Code sample'} sx={{ ...syntaxSx, m: 0, p: 2.5, pr: 7, overflowX: 'auto', fontFamily: codeFontStack, fontSize: '0.9375rem', lineHeight: 1.6,
+            <Box component="pre" ref={sample} tabIndex={0} aria-label={caption ? `Code: ${caption}` : 'Code sample'} sx={{ ...syntaxSx, m: 0, p: 2.5, ...(reserveCopySpace ? { mr: 7 } : { pr: 7 }), overflowX: 'auto', fontFamily: codeFontStack, fontSize: '0.9375rem', lineHeight: 1.6,
                 '&:focus-visible': { outline: `2px solid ${roles.focus.onChrome}`, outlineOffset: 2 } }}><code>{eligible ? <Suspense fallback={code}><SyntaxCode code={code} language={name}/></Suspense> : code}</code></Box>
             <Tooltip title={copied ? 'Copied' : 'Copy code'} onClose={dismissFeedback}>
                 <ButtonBase aria-label={copied ? 'Code copied' : 'Copy code'} aria-busy={busy || undefined} onClick={() => void copy()}
@@ -81,3 +84,50 @@ export function CodeBlock({ code, caption, language }: { code: string; caption?:
     </Box>;
 }
 
+type Sample = { code: string; language: string };
+
+/** CT16 Quiz code r1. Only whole marker lines have syntax. Slice the original
+ * source so escapes, tabs, blank lines and CRLF inside a sample survive Copy. */
+function splitFencedText(source: string): [string, ...(Sample | string)[]] {
+    const parts: [string, ...(Sample | string)[]] = [''];
+    if (!source.includes('```')) return [source];
+    let open: { start: number; contentStart: number; language: string } | undefined;
+    let cursor = 0;
+    const lines = /(?:^|\r\n?|\n)```[ \t]*(?:([a-z0-9_+#.-]+)[ \t]*)?(?=\r\n?|\n|$)/gi;
+    for (const match of source.matchAll(lines)) {
+        const end = match.index + match[0].length;
+        const nextLine = end === source.length ? end : end + (source.startsWith('\r\n', end) ? 2 : 1);
+        if (!open || match[1]) {
+            open = { start: match.index, contentStart: nextLine, language: match[1] ?? '' };
+            continue;
+        }
+        const code = source.slice(open.contentStart, match.index);
+        if (/\S/.test(code)) {
+            const before = source.slice(cursor, open.start);
+            if (!cursor) parts[0] = before;
+            else if (before) parts.push(before);
+            parts.push({ code, language: open.language });
+            cursor = nextLine;
+        }
+        open = undefined;
+    }
+    if (!cursor) return [source];
+    if (cursor < source.length) parts.push(source.slice(cursor));
+    return parts;
+}
+
+/** Compact, non-interactive excerpts retain the program that distinguishes similar questions. */
+export function fencedTextExcerpt(source: string) {
+    return splitFencedText(source).map(part => typeof part === 'string' ? part : part.code).join(' ');
+}
+
+/** The caller owns the legend or heading. Interactive panels must be its siblings. */
+export function FencedText({ source, children }: { source: string; children: (lead: string) => ReactNode }) {
+    const [lead, ...rest] = useMemo(() => splitFencedText(source), [source]);
+    return <>
+        {children(lead)}
+        {rest.map((part, index) => typeof part === 'string'
+            ? <Typography key={index} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 2 }}>{part}</Typography>
+            : <CodeBlock key={index} {...part} reserveCopySpace />)}
+    </>;
+}

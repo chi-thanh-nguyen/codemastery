@@ -111,6 +111,20 @@ it('shows the owner result in a labelled dialog without a route, preserves unans
     expect(dialog.textContent).toContain('Question 3'); expect(dialog.textContent).toContain('Not answered'); expect(dialog.textContent).toContain('Incorrect'); expect(paths().filter(p => p.endsWith('/result'))).toHaveLength(2);
     expect(location.pathname).toBe(`/teach/courses/${c}/learners/${l}`); await click('Close result'); await act(async () => { await new Promise(r => setTimeout(r, 300)); }); expect(document.querySelector('[role="dialog"][aria-labelledby]')).toBeNull();
 });
+it('preserves code in the owner review and literal multiline selections without exposing other options', async () => {
+    const selected = 'a\n    b <em>c</em>';
+    overrides = url => url.pathname.endsWith('/result') ? json({ ...result, answers: [{
+        ...result.answers[0], prompt: 'Output?\n```python\nprint(1)\n```', options: [selected, 'Other option'], selectedOptions: [true, false],
+    }] }) : undefined;
+    await render(`/teach/courses/${c}/learners/${l}`);
+    await click('Results'); await click('View result for Production quiz, attempt 1');
+    const sheet = document.querySelector('[role="dialog"][aria-labelledby]')!;
+    expect(sheet.textContent).toContain('Output?');
+    expect(sheet.querySelector('pre code')?.textContent).toBe('print(1)');
+    expect(sheet.textContent).not.toMatch(/```|Other option|Correct answer:/);
+    expect(sheet.querySelector('strong')?.textContent).toBe(selected);
+    expect(getComputedStyle(sheet.querySelector('strong')!.parentElement!).whiteSpace).toBe('pre-wrap');
+});
 it('reaches Attempt 51 and reports a partial final recommendation page as 21, not 40', async () => {
     overrides = url => {
         const p = Number(url.searchParams.get('page') ?? 0);

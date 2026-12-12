@@ -14,8 +14,9 @@ function loginResponse(name: string) {
     return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: userId, iss: 'codemastery', aud: 'codemastery-api', sid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id: userId, displayName: name, role: 'Learner' } };
 }
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
-async function typeInto(input: HTMLInputElement, value: string) {
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
+async function typeInto(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    await act(async () => { Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
 }
 
 class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
@@ -346,16 +347,20 @@ describe('isolated design preview', () => {
         expect(fetcher).not.toHaveBeenCalled(); expect(localStorage.length + sessionStorage.length).toBe(0);
     });
 
+    it('uses the same prompt source in quiz preview and omits sample answer keys from review', async () => {
+        await mount('?screen=quiz-result');
+        expect(host.querySelector('pre code')?.textContent).toBe('for i in range(3):\n    print(i * 2)');
+        expect(host.textContent).not.toMatch(/```|Correct answer:/);
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
     it('CR02: focuses one validation summary on every failed question save, keeps field descriptions and saves only sample state', async () => {
         await mount('?screen=course-editor&item=c-intro&tab=assessments');
         await press('New question');
         const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="question-sheet-title"]')!;
         const prompt = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
-        await act(async () => {
-            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'Which value is correct?');
-            prompt.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-        for (const [index, value] of ['One', 'Two'].entries()) await typeInto(dialog.querySelector<HTMLInputElement>(`input[aria-label="Option ${index + 1}"]`)!, value);
+        await typeInto(prompt, 'Which value is correct?');
+        for (const [index, value] of ['One', 'Two'].entries()) await typeInto(dialog.querySelector<HTMLTextAreaElement>(`textarea[aria-label="Option ${index + 1}"]`)!, value);
         const skill = dialog.querySelector<HTMLElement>('[role="combobox"]')!;
         await act(async () => skill.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
         const choice = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((node) => node.textContent === 'Variables')!;

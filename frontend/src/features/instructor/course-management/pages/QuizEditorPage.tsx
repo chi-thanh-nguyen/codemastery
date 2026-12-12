@@ -11,6 +11,7 @@ import { PageHeader, useCrumbLink } from '../../../../shared/components/PageHead
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
 import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
 import { PaginationBar } from '../../../../shared/components/DataTable';
+import { fencedTextExcerpt } from '../../../../shared/components/CodeBlock';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import type { QuestionDraft, QuizDraft, SkillOption } from '../types/courseManagementTypes';
 import { difficultyLabel } from '../types/courseManagementTypes';
@@ -63,7 +64,7 @@ export function QuizEditorPage({ initial, questions, skills, onSave, onCancel }:
                 <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 1 }}>
                     {draft.questionIds.map((id, index) => { const question = byId.get(id); return question && <Box component="li" key={id} sx={{ display: 'grid', gridTemplateColumns: { xs: '24px minmax(0,1fr)', sm: '24px minmax(0,1fr) auto' }, alignItems: 'center', gap: 1, p: 1.25, borderRadius: `${radius.md}px`, bgcolor: roles.bg.canvas }}>
                         <Typography className="cm-tabular" sx={{ fontWeight: 600, width: 24, color: 'text.secondary' }}>{index + 1}</Typography>
-                        <Typography sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{question.prompt}</Typography>
+                        <Typography sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fencedTextExcerpt(question.prompt)}</Typography>
                         <Box sx={{ display: 'flex', gap: 1, gridColumn: { xs: 2, sm: 3 } }}>
                             <CircleAction size="sm" variant="plain" icon="move-up" label={`Move question ${index + 1} up`} disabled={index === 0} onClick={() => move(index, -1)} />
                             <CircleAction size="sm" variant="plain" icon="move-down" label={`Move question ${index + 1} down`} disabled={index === draft.questionIds.length - 1} onClick={() => move(index, 1)} />
@@ -77,7 +78,7 @@ export function QuizEditorPage({ initial, questions, skills, onSave, onCancel }:
                     {questions.map((question) => <Box component="li" key={question.id}>
                         <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: .5, borderRadius: `${radius.sm}px`, cursor: 'pointer', '&:hover': { bgcolor: roles.bg.canvas } }}>
                             <Checkbox checked={draft.questionIds.includes(question.id)} onChange={(event) => set({ questionIds: event.target.checked ? [...draft.questionIds, question.id] : draft.questionIds.filter((item) => item !== question.id) })} />
-                            <Box sx={{ minWidth: 0, flex: 1 }}><Typography sx={{ fontSize: '0.9375rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{question.prompt}</Typography>
+                            <Box sx={{ minWidth: 0, flex: 1 }}><Typography sx={{ fontSize: '0.9375rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fencedTextExcerpt(question.prompt)}</Typography>
                                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>{skills.find((skill) => skill.id === question.skillId)?.name ?? 'Unmapped'} · {difficultyLabel[question.difficulty]}</Typography></Box>
                         </Box>
                     </Box>)}
@@ -434,7 +435,7 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
                     {draft.questions.map((question, index) => <Box component="li" key={question.id} sx={{ display: 'grid', gridTemplateColumns: { xs: '28px minmax(0,1fr)', sm: '28px minmax(0,1fr) auto' }, alignItems: 'center', gap: 1, p: 1.25, borderRadius: `${radius.md}px`, bgcolor: roles.bg.canvas }}>
                         <Typography className="cm-tabular" sx={{ fontWeight: 600, width: 28, flexShrink: 0, color: 'text.secondary' }}>{index + 1}</Typography>
                         <Box sx={{ flex: 1, minWidth: 0 }}>
-                            <Typography sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{question.prompt}</Typography>
+                            <Typography sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fencedTextExcerpt(question.prompt)}</Typography>
                             <Typography variant="caption" sx={{ color: 'text.secondary' }}>{questionKindLabel[question.kind]} · {levelLabel[question.difficulty]} · {lookup.name(question.skillId) ?? 'Loading skill…'}</Typography>
                         </Box>
                         {!readOnly && <Box sx={{ display: 'flex', gap: 1, gridColumn: { xs: 2, sm: 3 } }}>
@@ -494,7 +495,7 @@ function QuestionPicker({ courseId, inQuiz, skillName, ensureSkills, onCancel, o
                                     <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: .5, py: .5, borderRadius: `${radius.sm}px`, cursor: already ? 'default' : 'pointer', '&:hover': already ? undefined : { bgcolor: roles.bg.hover } }}>
                                         <Checkbox checked={checked} disabled={already} onChange={(event) => toggle(question, event.target.checked)} />
                                         <Box sx={{ minWidth: 0, flex: 1 }}>
-                                            <Typography sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{question.prompt}</Typography>
+                                            <Typography sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fencedTextExcerpt(question.prompt)}</Typography>
                                             <Typography variant="caption" sx={{ color: 'text.secondary' }}>{questionKindLabel[question.kind]} · {skillName(question.skillId) ?? 'Loading skill…'} · {levelLabel[question.difficulty]}</Typography>
                                         </Box>
                                         {already && <StatusPill size="tag" tone="neutral">In this quiz</StatusPill>}

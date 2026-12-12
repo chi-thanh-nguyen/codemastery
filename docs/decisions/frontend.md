@@ -1158,6 +1158,28 @@ Implementation-side verification and pending integration are recorded in
 [PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330); independent
 review, operational-risk acceptance and deployment remain separate.
 
+### Quiz prompt fences — CT16-QUIZ-CODE-2026-12-12-r1
+
+**DELEGATED_APPROVED.** The Project Leader's 12 December 2026 instruction for
+[PR #369](https://github.com/chi-thanh-nguyen/codemastery/pull/369), sections 1, 4–5
+and 8, delegates this presentation decision and implementation to OpenAI Codex.
+It supersedes only the blanket plain-text restriction for complete blocks in
+Quiz prompts in DESIGN r38. [D39-1](../../DESIGN.md#design-decisions-of-r39-12-december-2026)
+owns presentation. Independent review and protected integration remain separate.
+
+Recognize a line starting with exactly three backticks, an optional language
+identifier (ASCII letters, digits, `_`, `+`, `#`, `.` or `-`) and a closing line of
+three backticks. Allow spaces and tabs around the identifier and after the
+closing marker. Blocks do not nest. A new labelled opening leaves the previous
+unclosed fragment literal. Preserve the nonblank payload between the two
+framing line breaks, including indentation and interior line endings.
+Empty, malformed and unclosed blocks stay literal. Apply
+[CT37 r2](#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2)
+only to the isolated code. General Markdown could reinterpret program text,
+create links and absorb an unclosed fence. All other text, including every
+option and selection, stays literal. CT23 source, CT04 masks, identity and
+key withholding, and the existing Markdown scopes are unchanged.
+
 ### `CT37.markdown` — CT37-MARKDOWN-2026-11-08-r1 — DELEGATED_APPROVED
 
 Delegated technical approval by Claude Code under the Project Leader's explicit authorization for this task, “CodeMastery — Design Alignment Standardization, Contract Reconciliation & Issue Publication” (8 November 2026). It is not personal Leader review, CODEOWNER approval, implementation authorization, protected integration or runtime verification; those gates stay independent. No owner was consulted during this run; the owners named below review the record afterwards.

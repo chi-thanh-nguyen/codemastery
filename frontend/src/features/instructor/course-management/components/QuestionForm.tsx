@@ -15,7 +15,7 @@ import { useQuestionEditor } from '../hooks/useQuestionBank';
 import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringValidation } from '../hooks/useAssessmentEditor';
 
 /*
- * S19 question form (DESIGN.md r12, D10-4; ADR007 §4): kind, plain-text prompt, options with
+ * S19 question form (DESIGN.md D10-4, D39-1; ADR007 §4): kind, prompt source, options with
  * correct toggles, a required skill from the course's skill graph and a required difficulty. There
  * is no code-snippet field. Usage is not observable in advance, so the form opens editable and the
  * server decides: a refusal keeps the draft and offers an explicit "Save as a new question".
@@ -122,7 +122,7 @@ export function QuestionFields({ draft, onChange, errors, skills, disabled = fal
             <SegmentedControl label="Question type" value={draft.kind} onChange={(kind) => onChange(withKind(draft, kind))}
                 options={[{ value: 'single_choice', label: 'Single choice' }, { value: 'multiple_choice', label: 'Multiple choice' }, { value: 'true_false', label: 'True/false' }]} /></Box>
         <TextField label="Question" multiline minRows={3} value={draft.prompt} onChange={(event) => set({ prompt: event.target.value })} error={!!errors.prompt}
-            helperText={errors.prompt ?? 'Plain text. Line breaks are kept.'} required disabled={disabled} />
+            helperText={errors.prompt ?? 'For code, start with three backticks and an optional language (```python) on a separate line. Close with ``` on its own line. Options stay plain text.'} required disabled={disabled} />
         <Box component="fieldset" sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
             <Typography component="legend" sx={{ fontWeight: 600, mb: 1 }}>Options and correct answer{draft.kind === 'multiple_choice' ? 's' : ''}</Typography>
             <Box sx={{ display: 'grid', gap: 1.5 }}>
@@ -130,7 +130,7 @@ export function QuestionFields({ draft, onChange, errors, skills, disabled = fal
                     <FormControlLabel sx={{ m: 0 }} label={<span className="cm-visually-hidden">Option {index + 1} is correct</span>} disabled={disabled}
                         control={draft.kind === 'multiple_choice' ? <Checkbox checked={item.correct} onChange={(event) => mark(item.key, event.target.checked)} slotProps={{ input: correctInput }} />
                             : <Radio checked={item.correct} onChange={() => mark(item.key, true)} name="correct-option" slotProps={{ input: correctInput }} />} />
-                    <TextField value={item.label} disabled={disabled || draft.kind === 'true_false'} error={!!errors.options} fullWidth placeholder={`Option ${index + 1}`} slotProps={{ htmlInput: { 'aria-label': `Option ${index + 1}`, 'aria-describedby': errors.options ? optionsErrorId : undefined } }}
+                    <TextField multiline value={item.label} disabled={disabled || draft.kind === 'true_false'} error={!!errors.options} fullWidth placeholder={`Option ${index + 1}`} slotProps={{ htmlInput: { 'aria-label': `Option ${index + 1}`, 'aria-describedby': errors.options ? optionsErrorId : undefined } }}
                         onChange={(event) => set({ options: draft.options.map((entry) => entry.key === item.key ? { ...entry, label: event.target.value } : entry) })} />
                     {draft.kind !== 'true_false' && <IconButton aria-label={`Remove option ${index + 1}`} disabled={disabled || draft.options.length <= 2}
                         onClick={() => set({ options: draft.options.filter((entry) => entry.key !== item.key) })}><PresentationIcon name="trash" sx={{ fontSize: 20 }} /></IconButton>}
@@ -372,7 +372,7 @@ export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, 
             case 'unknown-create': return <Alert severity="warning">We couldn&apos;t confirm whether the question was created. Check the question bank before creating it again.</Alert>;
             case 'unknown': return <Alert severity="warning" action={alert.current === null && !reading ? <Button size="small" variant="text" onClick={() => void reread('unknown', alert.expected, alert.deleting)} disabled={editor.busy}>Try again</Button> : undefined}>
                 We couldn&apos;t confirm whether your changes were saved.
-                {alert.current && <Box component="span" sx={{ display: 'block', mt: 1 }}>Current version: <Box component="span" sx={{ whiteSpace: 'pre-line' }}>{alert.current.prompt}</Box> · {questionKindLabel[alert.current.kind]} · {difficultyLabel[alert.current.difficulty]}</Box>}</Alert>;
+                {alert.current && <Box component="span" sx={{ display: 'block', mt: 1 }}>Current version: <Box component="span" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{alert.current.prompt}</Box> · {questionKindLabel[alert.current.kind]} · {difficultyLabel[alert.current.difficulty]}</Box>}</Alert>;
             case 'load-failed': return <Alert severity="error" action={<Button size="small" variant="text" onClick={() => void reread(snapshot ? 'discard' : 'open')} disabled={editor.busy || reading}>Try again</Button>}>The question couldn&apos;t be loaded.</Alert>;
             case 'error': return <Alert severity="error">{alert.message}</Alert>;
         }
@@ -419,8 +419,7 @@ export function QuestionForm({ open, initial, skills, onCancel, onSave }: Questi
     const save = () => {
         const next = validateQuestion(draft); setErrors(next);
         if (Object.keys(next).length) return;
-        const { code: _code, ...rest } = initial;
-        onSave({ ...rest, kind: draft.kind, prompt: draft.prompt, skillId: draft.skillId, difficulty: draft.difficulty as QuestionDifficulty,
+        onSave({ ...initial, kind: draft.kind, prompt: draft.prompt, skillId: draft.skillId, difficulty: draft.difficulty as QuestionDifficulty,
             options: draft.options.map((item) => ({ id: item.key, label: item.label, correct: item.correct })) });
     };
     return <QuestionSheet open={open} title={initial.id ? 'Edit question' : 'New question'} onClose={onCancel}

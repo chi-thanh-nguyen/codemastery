@@ -117,9 +117,8 @@ export function LearnerPreview({ state, setState, screen, item, go }: Props) {
 
     if (screen === 'quiz-result') {
         const result = state.lastResult ?? { quiz: fx.loopsQuiz, score: 66.67, correct: 4, attemptNumber: 2, diagnostic: false,
-            review: fx.loopsQuestions.map((question, index) => ({ questionId: question.id, position: question.position, prompt: question.prompt, code: question.code, correct: index !== 1 && index !== 2,
-                selectedLabels: question.options.filter((option) => (index === 1 ? ['a', 'b'] : index === 2 ? ['t'] : fx.loopsAnswerKey[question.id]).includes(option.id)).map((option) => option.label),
-                correctLabels: question.options.filter((option) => fx.loopsAnswerKey[question.id].includes(option.id)).map((option) => option.label) })) };
+            review: fx.loopsQuestions.map((question, index) => ({ questionId: question.id, position: question.position, prompt: question.prompt, correct: index !== 1 && index !== 2,
+                selectedLabels: question.options.filter((option) => (index === 1 ? ['a', 'b'] : index === 2 ? ['t'] : fx.loopsAnswerKey[question.id]).includes(option.id)).map((option) => option.label) })) };
         return <QuizResultPage quizTitle={result.quiz.title} kindLabel={quizKindLabel[result.quiz.kind]} score={result.score} correct={result.correct} total={result.review.length}
             attemptNumber={result.attemptNumber} submittedAtLabel={state.lastResult ? nowLabel : 'Thu 5 Nov, 21:10'} review={result.review}
             skillChanges={result.diagnostic ? [{ skillId: 'variables', name: 'Variables', before: 'unknown', after: 'mastered' }, { skillId: 'conditionals', name: 'Conditionals', before: 'unknown', after: 'learning' }, { skillId: 'for-loops', name: 'For loops', before: 'unknown', after: 'weak' }] : fx.sampleSkillChanges}
@@ -235,9 +234,8 @@ function QuizAttemptController({ diagnostic, onExit, onDone, nextAttempt }: { di
             const review = questions.map((question) => {
                 const selected = answersRef.current[question.id] ?? [], key = fx.loopsAnswerKey[question.id];
                 const correct = selected.length === key.length && key.every((id) => selected.includes(id));
-                return { questionId: question.id, position: question.position, prompt: question.prompt, code: question.code, correct,
-                    selectedLabels: question.options.filter((option) => selected.includes(option.id)).map((option) => option.label),
-                    correctLabels: question.options.filter((option) => key.includes(option.id)).map((option) => option.label) };
+                return { questionId: question.id, position: question.position, prompt: question.prompt, correct,
+                    selectedLabels: question.options.filter((option) => selected.includes(option.id)).map((option) => option.label) };
             });
             const correct = review.filter((entry) => entry.correct).length;
             onDone({ quiz, review, correct, score: Math.round((correct / review.length) * 10000) / 100, attemptNumber: quiz.nextAttemptNumber, diagnostic });

@@ -41,9 +41,46 @@ describe('assessment presentation', () => {
         expect(host.querySelector('output')?.textContent).toBe('c');
     });
     it('shows predict-the-output code as text that is never executed', async () => {
-        await render(<Harness question={{ id: 'q', position: 1, kind: 'single_choice', prompt: 'Output?', code: 'print("<b>x</b>")', options }} />);
+        await render(<Harness question={{ id: 'q', position: 1, kind: 'single_choice', prompt: 'Output?\n```python\nprint("<b>x</b>")\n```', options }} />);
         expect(host.querySelector('pre code')?.textContent).toBe('print("<b>x</b>")'); expect(host.querySelector('pre b')).toBeNull();
-        expect(host.textContent).toContain('Nothing is run.');
+        expect(host.querySelector('fieldset button[aria-label="Copy code"]')).toBeTruthy();
+    });
+    it('keeps interleaved prose literal and each program exact, even with CRLF and unsupported languages', async () => {
+        const lead = '  __init__  `x` **not bold** [link](https://example.org) <img src=x>';
+        const first = '\tif (a < b && c > d) {\r\n  log("```");  \r\n}\r\n';
+        const second = '  <script>alert(1)</script>\n' + 'x'.repeat(600);
+        const prompt = [lead, '``` C++', first, '```', '  Next:', '```unknown', second, '```', 'End.'].join('\r\n');
+        await render(<Harness question={{ id: 'q', position: 1, kind: 'multiple_choice', prompt, options }} />);
+        expect(host.querySelector('legend')?.textContent).toContain(lead);
+        expect([...host.querySelectorAll('pre code')].map(node => node.textContent)).toEqual([first, second]);
+        expect([...host.querySelectorAll('fieldset > figure, fieldset > p')].map(node => node.textContent)).toEqual([first, '  Next:', second, 'End.']);
+        expect(host.querySelector('img, script, a, strong, label button')).toBeNull();
+        expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
+    });
+    it.each(['```c\nint x;', '```c\n \n```', '```c extra\nx\n```', '````\nx\n````', '```c\nx```',
+        '  Indented\n    ```c\n    x\n    ```', 'type K = `${Key}Changed`', 'A\n  B\tC\n```\n```'])('keeps literal prompt %j', async prompt => {
+        await render(<Harness question={{ id: 'q', position: 1, kind: 'single_choice', prompt, options }} />);
+        expect(host.querySelector('legend span:last-child')?.textContent).toBe(prompt);
+        expect(host.querySelector('pre')).toBeNull();
+    });
+    it('keeps a broken fragment literal before a complete labelled block', async () => {
+        const fragment = '```c\nunclosed\nCompare:';
+        const prompt = fragment + '\n```js\nx()\n```';
+        await render(<Harness question={{ id: 'q', position: 1, kind: 'single_choice', prompt, options }} />);
+        expect(host.querySelector('legend span:last-child')?.textContent).toBe(fragment);
+        expect(host.querySelector('pre code')?.textContent).toBe('x()');
+    });
+    it('keeps adjacent code-only blocks distinct and option text inert inside the native label', async () => {
+        const prompt = '```\n  a\n```\n```js\nb()\n```';
+        const literal = '```\n  <a href="/home">a</a>\n```';
+        await render(<Harness question={{ id: 'q', position: 1, kind: 'single_choice', prompt,
+            options: [{ id: 'x', label: literal }, ...options] }} />);
+        expect([...host.querySelectorAll('pre code')].map(n => n.textContent)).toEqual(['  a', 'b()']);
+        const label = host.querySelector('label')!;
+        expect(label.textContent).toContain(literal);
+        expect(label.querySelector('a, pre, button')).toBeNull();
+        await act(async () => label.click());
+        expect(host.querySelector('output')?.textContent).toBe('x');
     });
     it('formats the clock and exposes it as a timer with a readable name', async () => {
         expect(formatClock(600)).toBe('10:00'); expect(formatClock(59.2)).toBe('01:00'); expect(formatClock(3725)).toBe('1:02:05'); expect(formatClock(-3)).toBe('00:00');
