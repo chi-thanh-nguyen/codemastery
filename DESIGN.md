@@ -4009,7 +4009,9 @@ supersedes only r38's plain-text-only prompt and no-panel rules. S9/S11, S12
 and S22 show each supported block in place with [CodeBlock](#code-and-markdown-content).
 Keep prose, options and selected answers in the UI face with line breaks and
 indentation intact. S19 edits the original source, explains the delimiters and
-shows compact bank and picker excerpts without fence markers. No separate
+shows compact bank and picker excerpts without fence markers. In the picker
+and ordered list, wrap programs with their language and indentation intact
+so similar questions remain distinguishable (PR #369 follow-up). No separate
 snippet field, general Markdown, execution or change to F6.
 
 ### Design decisions of r38 (12 December 2026)

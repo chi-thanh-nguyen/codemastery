@@ -96,14 +96,43 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 return noOverflow(page);
             }, { attempt: true, quizPrompt });
         }
+        await run('PR369 picker and ordered questions 320px', 320, 'dark', 'Instructor', async ({ page, api, open }) => {
+            const { course, quiz } = api.ids;
+            const programs = ['if ready:\n    print("yes")', 'if ready:\n    print("no")'];
+            const content = programs.map((program, index) => ({
+                ...api.quiz.questions[0].question, id: `00000000-0000-4000-8000-00000000001${index}`,
+                prompt: ['What will the following program print when this function runs?', '```python', program, '```'].join('\n'),
+            }));
+            await page.route(`**/api/courses/${course}/questions?*`, route => route.fulfill({
+                json: { content, page: 0, size: 20, totalElements: content.length, totalPages: 1 },
+            }));
+            await open(`/teach/courses/${course}/quizzes/${quiz}`);
+            await page.getByRole('button', { name: 'Add questions' }).click();
+            const picker = page.getByRole('dialog', { name: 'Add questions' });
+            const samples = picker.locator('label code');
+            await samples.last().waitFor();
+            assert.deepEqual(await samples.allTextContents(), programs);
+            assert(await samples.evaluateAll(nodes => nodes.every(el => getComputedStyle(el).whiteSpace === 'pre-wrap'
+                && el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)));
+            assert(await picker.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+            await picker.getByRole('checkbox').last().press('Space');
+            await picker.getByRole('button', { name: 'Add questions' }).click();
+            await picker.waitFor({ state: 'hidden' });
+            assert.equal(await page.locator('main ol li code').last().textContent(), programs[1]);
+            return noOverflow(page);
+        });
         await run('PR369 instructor review and authoring 360px', 360, 'light', 'Instructor', async ({ page, api, open }) => {
             const { course, learner } = api.ids;
+            const selected = 'The updated value\n    ' + 'x'.repeat(420);
+            api.quiz.questions[0].question.options[1] = selected;
             await open(`/teach/learners/${course}/${learner}`);
             await page.getByText('Results', { exact: true }).click();
             await page.getByRole('button', { name: /View result for/ }).click();
             const sheet = page.getByRole('dialog', { name: 'Attempt result' });
             await checkQuizCode(sheet.locator('pre'));
             assert.match(await sheet.textContent(), /Learner selected: The updated value/);
+            assert.equal(await sheet.locator('li strong').textContent(), selected);
+            assert.equal(await sheet.locator('li strong').evaluate(el => getComputedStyle(el).whiteSpace), 'pre-wrap');
             assert.doesNotMatch(await sheet.textContent(), /```|The initial value|Correct answer:/);
             assert(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
             await page.screenshot({ path: path.join(dir, 'quiz-instructor.png') });

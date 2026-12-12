@@ -63,6 +63,31 @@ describe('assessment presentation', () => {
         expect(host.querySelector('legend span:last-child')?.textContent).toBe(prompt);
         expect(host.querySelector('pre')).toBeNull();
     });
+    it.each([
+        ['```c extra', '```'], ['```c!', '```  '], ['    ```c', '```'], ['````c', '```'],
+        ['    ```c', '    ```'], ['````c', '````'],
+    ])('keeps a malformed %j fragment and its close literal before an unlabelled block', async (start, end) => {
+        const fragment = [start, 'x', end, 'Question?'].join('\n');
+        const prompt = fragment + '\n```\ny\n```';
+        await render(<Harness question={{ id: 'q', position: 1, kind: 'single_choice', prompt, options }} />);
+        expect(host.querySelector('legend span:last-child')?.textContent).toBe(fragment);
+        expect([...host.querySelectorAll('pre code')].map(node => node.textContent)).toEqual(['y']);
+    });
+    it('resumes at a labelled marker and preserves marker-like lines inside a program and on Copy', async () => {
+        const fragment = '```bad extra\rx';
+        const code = 'print(1) # ```\rprint(2)\r\t```\r````\r\r  ';
+        const prompt = [fragment, '```\tpython ', code, '```\t', 'End'].join('\r');
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal('navigator', { clipboard: { writeText } });
+        try {
+            await render(<Harness question={{ id: 'q', position: 1, kind: 'single_choice', prompt, options }} />);
+            expect(host.querySelector('legend span:last-child')?.textContent).toBe(fragment);
+            expect(host.querySelector('pre code')?.textContent).toBe(code);
+            expect(host.querySelector('fieldset > p')?.textContent).toBe('End');
+            await act(async () => host.querySelector<HTMLButtonElement>('figure button')!.click());
+            expect(writeText).toHaveBeenCalledWith(code);
+        } finally { vi.unstubAllGlobals(); }
+    });
     it('keeps a broken fragment literal before a complete labelled block', async () => {
         const fragment = '```c\nunclosed\nCompare:';
         const prompt = fragment + '\n```js\nx()\n```';

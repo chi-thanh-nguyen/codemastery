@@ -88,17 +88,31 @@ type Sample = { code: string; language: string };
 
 /** CT16 Quiz code r1. Only whole marker lines have syntax. Slice the original
  * source so escapes, tabs, blank lines and CRLF inside a sample survive Copy. */
-function splitFencedText(source: string): [string, ...(Sample | string)[]] {
+export function splitFencedText(source: string): [string, ...(Sample | string)[]] {
     const parts: [string, ...(Sample | string)[]] = [''];
     if (!source.includes('```')) return [source];
     let open: { start: number; contentStart: number; language: string } | undefined;
     let cursor = 0;
-    const lines = /(?:^|\r\n?|\n)```[ \t]*(?:([a-z0-9_+#.-]+)[ \t]*)?(?=\r\n?|\n|$)/gi;
+    let malformed = false;
+    const lines = /(?:^|\r\n?|\n)([ \t]*)```([^\r\n]*)/g;
     for (const match of source.matchAll(lines)) {
+        // After a malformed opening its bare close is literal, never a new opener.
+        if (malformed && /^`*[ \t]*$/.test(match[2])) {
+            malformed = false;
+            continue;
+        }
+        const marker = !match[1] && /^[ \t]*(?:([a-zA-Z0-9_+#.-]+)[ \t]*)?$/.exec(match[2]);
+        if (!marker) {
+            // Marker-like lines inside a valid program are part of its source.
+            if (!open) malformed = true;
+            continue;
+        }
+        malformed = false;
+        const language = marker[1];
         const end = match.index + match[0].length;
         const nextLine = end === source.length ? end : end + (source.startsWith('\r\n', end) ? 2 : 1);
-        if (!open || match[1]) {
-            open = { start: match.index, contentStart: nextLine, language: match[1] ?? '' };
+        if (!open || language) {
+            open = { start: match.index, contentStart: nextLine, language: language ?? '' };
             continue;
         }
         const code = source.slice(open.contentStart, match.index);
@@ -116,18 +130,19 @@ function splitFencedText(source: string): [string, ...(Sample | string)[]] {
     return parts;
 }
 
-/** Compact, non-interactive excerpts retain the program that distinguishes similar questions. */
+/** Bank action labels and clamped titles need visible text even after blank lines. */
 export function fencedTextExcerpt(source: string) {
-    return splitFencedText(source).map(part => typeof part === 'string' ? part : part.code).join(' ');
+    return splitFencedText(source).map(part => typeof part === 'string' ? part : part.code).join(' ').trimStart();
 }
 
 /** The caller owns the legend or heading. Interactive panels must be its siblings. */
 export function FencedText({ source, children }: { source: string; children: (lead: string) => ReactNode }) {
-    const [lead, ...rest] = useMemo(() => splitFencedText(source), [source]);
-    return <>
-        {children(lead)}
-        {rest.map((part, index) => typeof part === 'string'
+    // A countdown tick can change the legend's parent without changing the programs.
+    const [lead, content] = useMemo(() => {
+        const [first, ...rest] = splitFencedText(source);
+        return [first, rest.map((part, index) => typeof part === 'string'
             ? <Typography key={index} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 2 }}>{part}</Typography>
-            : <CodeBlock key={index} {...part} reserveCopySpace />)}
-    </>;
+            : <CodeBlock key={index} {...part} reserveCopySpace />)] as const;
+    }, [source]);
+    return <>{children(lead)}{content}</>;
 }

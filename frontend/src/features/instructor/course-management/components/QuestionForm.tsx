@@ -122,7 +122,7 @@ export function QuestionFields({ draft, onChange, errors, skills, disabled = fal
             <SegmentedControl label="Question type" value={draft.kind} onChange={(kind) => onChange(withKind(draft, kind))}
                 options={[{ value: 'single_choice', label: 'Single choice' }, { value: 'multiple_choice', label: 'Multiple choice' }, { value: 'true_false', label: 'True/false' }]} /></Box>
         <TextField label="Question" multiline minRows={3} value={draft.prompt} onChange={(event) => set({ prompt: event.target.value })} error={!!errors.prompt}
-            helperText={errors.prompt ?? 'For code, start with three backticks and an optional language (```python) on a separate line. Close with ``` on its own line. Options stay plain text.'} required disabled={disabled} />
+            helperText={errors.prompt ?? 'Start a line with exactly three backticks and an optional language ID (```python). Put code on the next line. Close with ``` alone on a new line. Options stay plain text.'} required disabled={disabled} />
         <Box component="fieldset" sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
             <Typography component="legend" sx={{ fontWeight: 600, mb: 1 }}>Options and correct answer{draft.kind === 'multiple_choice' ? 's' : ''}</Typography>
             <Box sx={{ display: 'grid', gap: 1.5 }}>

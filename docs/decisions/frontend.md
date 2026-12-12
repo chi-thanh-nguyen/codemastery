@@ -1171,7 +1171,12 @@ Recognize a line starting with exactly three backticks, an optional language
 identifier (ASCII letters, digits, `_`, `+`, `#`, `.` or `-`) and a closing line of
 three backticks. Allow spaces and tabs around the identifier and after the
 closing marker. Blocks do not nest. A new labelled opening leaves the previous
-unclosed fragment literal. Preserve the nonblank payload between the two
+unclosed fragment literal. Under the Leader's PR #369 follow-up (§4.2), a
+malformed opening outside code (including indentation or a longer marker)
+keeps the next bare fence literal as its close. An indented or longer bare
+close also ends this fragment. A valid labelled opening always starts fresh.
+Inside code, invalid marker lines are payload. Otherwise bare markers pair
+left to right. Preserve the nonblank payload between the two
 framing line breaks, including indentation and interior line endings.
 Empty, malformed and unclosed blocks stay literal. Apply
 [CT37 r2](#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2)
