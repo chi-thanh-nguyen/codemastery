@@ -55,7 +55,10 @@ start at the top. The pointer is placed outside the content before capture.
 PNG captures were encoded with **lossless WebP** (`cwebp -lossless -z 9 -metadata
 none`), retaining every pixel and removing ancillary metadata. Original temporary
 PNGs and capture automation stayed outside the repository. The relative image
-paths work on GitHub, and each image has descriptive alternative text in README.
+paths work on GitHub. Each displayed image has descriptive alternative text in
+its owning document; README links the two gallery views directly from its
+workspace table. The original six image files, hashes, capture settings and
+application-source revision are unchanged by the editorial refinement.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -67,6 +70,26 @@ paths work on GitHub, and each image has descriptive alternative text in README.
 | `admin-audit.webp` | 94,590 | `f34a692580f17f803540bb65e6c93d8014c1fa5fea89a3995bba828c1eb01de7` |
 
 Total: **686,468 bytes** for all six images (about 670 KiB).
+
+## Additional workspace views
+
+README features Home, the Mastery Map and the Instructor skill graph inline.
+These additional production-route views complete the learning and administration
+showcase; their exact routes and synthetic accounts are in the inventory above.
+
+### Lesson reader
+
+![Production Lesson reader with original programming content, code examples and course navigation.](lesson-reader.webp)
+
+Original Program Output material, Unknown skill state and recommended Easy
+practice, shown before the learner completes the lesson.
+
+### Administrator audit
+
+![Administrator audit workspace displaying application-generated user, role and moderation events with filters.](admin-audit.webp)
+
+Real audit records from the local sample-data workflow. The screen states its
+UTC time semantics; in the application, further rows are available by scrolling.
 
 ## Rights and attribution
 
@@ -97,13 +120,27 @@ documentation principles, not product claims or borrowed layout/assets.
 | [Plane](https://github.com/makeplane/plane#readme) | Show recognizable workspaces and connect feature descriptions to product screens. |
 | [Dify](https://github.com/langgenius/dify#readme) | Give a clear start path, state prerequisites and link deeper operational guidance. |
 | [Open edX](https://github.com/openedx/openedx-platform#readme) | Explain authoring/learning responsibilities and separate development from production operations. |
+| [AppFlowy](https://github.com/AppFlowy-IO/AppFlowy#readme) | Keep identity, navigation and badges visually consistent; send installation/development detail to dedicated guides. |
 
-CodeMastery's README therefore leads with the product and one Home image, explains
-the distinctive mastery loop, shows learning/authoring/administration, then offers
-two local-start paths, architecture and a task-oriented documentation index.
-Detailed historical disclosures moved to one linked page, and existing inbound
-status/license/disclosure anchors were retained. Static linked images and plain
-GitHub Markdown/HTML avoid an additional rendering/build dependency.
+CodeMastery's README leads with identity and Home, explains mastery, then shows
+the three workspace roles and Instructor graph before the Quick Start. Reader
+and Administrator screenshots remain available in this gallery, with direct
+links from the root workspace table. One populated local-start path remains
+executable in README; Setup and sample-data own the complete environment,
+alternative-start, custody and recovery instructions. Adaptive learning and
+Testing retain the detailed behavior and evidence boundaries; the dated release
+publication observation lives in the Release guide. Credits own detailed rights,
+provenance and AI disclosure. Existing README anchors remain addressable.
+
+### Header refinement
+
+The original 72 px mark was compared with 96, 128 and 160 px alternatives in
+GitHub GFM output rendered locally with GitHub-style CSS at desktop and mobile
+sizes. The selected 128 px mark, one H1, combined description and four centred
+badges strengthen the identity without delaying the first product image in those
+comparison renders. These previews approximate GitHub's layout; comparison
+measurements and separate native GitHub verification are recorded in the PR.
+VM/CodeQL coverage remains documented in Testing's CI section.
 
 ## Maintaining the images
 
@@ -136,9 +173,10 @@ GitHub Markdown/HTML avoid an additional rendering/build dependency.
   selected the correct theme image and no document-level overflow occurred.
   This local preview does not execute GitHub's Mermaid enrichment; the native
   GitHub viewer must supply that diagram.
-- The 26 external README/credits URLs and badges returned successful HTTP
-  responses. Local links, anchors, image paths and retained inbound README
-  anchors were checked against the final tree.
+- During the initial capture pass, 26 external README/credits URLs and badges
+  returned successful HTTP responses. The continuation checks the complete
+  refined documentation again; its final link/render counts are recorded in the
+  PR. Local paths and retained README anchors are verified against the tree.
 - Captions and product statements were reconciled with production routes,
   clients, backend services, configuration, sample data and owning documentation.
   `v1.0.1` publication was read back from GitHub metadata; no current deployment

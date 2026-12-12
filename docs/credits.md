@@ -124,15 +124,13 @@ revision-pinned sources. Author audits and AI assistance are not independent app
 images, including Golithus server/client builds. The release initializer builds a
 modified MinIO Client with Corresponding Source and notices. Deployment records
 describe historical Azure VM use. Release/SSH tooling uses GitHub Actions, Trivy,
-Sigstore attestations, OpenSSH, OpenSSL, optional Azure CLI and acme.sh. The opt-in expanded dataset links YouTube embeds; videos are not downloaded
-or rehosted, and provider playback/availability remains separately qualified. Licensing and content-provenance links
-above retain their separate obligations.
+Sigstore attestations, OpenSSH, OpenSSL, optional Azure CLI and acme.sh. The opt-in
+expanded dataset links YouTube embeds; videos are not downloaded or rehosted, and
+provider playback/availability remains separately qualified. Licensing and
+content-provenance links above retain their separate obligations.
 
 Contributors must record further actual tools, services, purposes and content
 sources in the project documentation. The normal pull-request process still applies.
-
-
-
 
 ### Optional expanded sample catalogue
 
@@ -158,3 +156,12 @@ No generated mockup, third-party promotional screenshot or design-reference
 asset is included. [Showcase provenance](assets/readme/README.md) records
 the source revision, synthetic data, route bindings and capture limits.
 This author self-review is not independent acceptance.
+
+The authorized final-refinement continuation used OpenAI Codex for information
+architecture, repository/documentation reconciliation, comparison of rendered
+logo sizes, English editorial refinement, screenshot-gallery organization and
+cumulative documentation self-review. Existing screenshots and their source
+revision were preserved. GitHub GFM rendering, Chromium/Playwright, local
+GitHub-style CSS previews and subsequent native GitHub checks supported visual
+verification; external scratch tools/styles were not distributed in the project.
+This work introduces no runtime AI service or independent acceptance claim.

@@ -11,6 +11,19 @@ application are different states. Source was checked at
 `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; no workflow dispatch is performed by
 following this document's maintenance history.
 
+## Publication observation — 12 December 2026
+
+During the README documentation work, GitHub metadata recorded
+[`v1.0.1`](https://github.com/chi-thanh-nguyen/codemastery/releases/tag/v1.0.1)
+as published at **2026-12-11 22:40 UTC** (**12 December 2026, UTC+7**), with
+`draft=false`, `prerelease=false` and source
+`687c5d93751d6f25bb7569ec4e119a13c3569809`. This dated observation preserves
+the README's earlier publication fact; it is not a permanently current “latest
+release” label, a fresh artifact/admission audit or evidence of deployment,
+current service health or independent application acceptance. Historical VM
+observations retain their dates and limits in
+[Deployment](deployment.md#recorded-rc2-deployment--24-november-2026).
+
 ## Prerequisites and authorization boundaries
 
 V014 adds transactional Auth email state and mandatory registration proof.
