@@ -145,13 +145,10 @@ For host development, see [contributor commands](CONTRIBUTING.md#testing-guideli
 ## Stack and architecture
 
 ```mermaid
-flowchart LR
-    Browser["React + TypeScript · Material UI"] -->|REST / JSON| Backend
-    subgraph Backend["One Spring Boot application · Java 25"]
-        Modules["auth · course · assessment<br/>adaptive · interaction · admin"]
-    end
-    Backend --> DB[(PostgreSQL)]
-    Backend --> Files["MinIO · protected files"]
+flowchart TB
+    Web["React + TypeScript<br/>Material UI"] -->|REST / JSON| App["Spring Boot<br/>Modular monolith"]
+    App --> DB[(PostgreSQL)]
+    App --> Files["MinIO<br/>Protected files"]
 ```
 
 | Layer | Technology and responsibility |
