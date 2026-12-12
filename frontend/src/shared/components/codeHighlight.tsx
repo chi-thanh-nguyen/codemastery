@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { RootContent } from 'hast';
 
 interface Work { id: number; code: string; language: string; complete: (tree: RootContent[] | null) => void }
-const queue: Work[] = [];
+const queue = new Set<Work>();
 let worker: Worker | undefined, current: Work | undefined, timer: ReturnType<typeof setTimeout> | undefined, sequence = 0;
 
 function stopWorker() {
@@ -14,12 +14,13 @@ function finish(tree: RootContent[] | null) {
     const job = current; current = undefined;
     clearTimeout(timer); timer = undefined;
     job?.complete(tree);
-    startNext();
+    queueMicrotask(startNext);
 }
 function startNext() {
     if (current) return;
-    current = queue.shift();
+    current = queue.values().next().value;
     if (!current) { stopWorker(); return; }
+    queue.delete(current);
     try {
         if (!worker) {
             const instance = new Worker(new URL('./codeHighlight.worker.ts', import.meta.url), { type: 'module' });
@@ -37,10 +38,14 @@ function startNext() {
 }
 function requestHighlight(code: string, language: string, complete: Work['complete']) {
     const job = { id: sequence++, code, language, complete };
-    queue.push(job); startNext();
+    queue.add(job); startNext();
     return () => {
-        if (current === job) { current = undefined; stopWorker(); startNext(); }
-        else { const index = queue.indexOf(job); if (index >= 0) queue.splice(index, 1); }
+        if (current !== job) { queue.delete(job); return; }
+        current = undefined;
+        stopWorker();
+        // Let sibling cleanups cancel the rest of a departing question before
+        // launching another worker. Surviving jobs keep their insertion order.
+        queueMicrotask(startNext);
     };
 }
 

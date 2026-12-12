@@ -11,9 +11,9 @@ import type { MasteryState } from '../../../shared/components/StatusPill';
 export type QuestionKind = 'single_choice' | 'multiple_choice' | 'true_false';
 export type QuizKind = 'diagnostic' | 'practice' | 'test';
 export interface QuestionOptionView { id: string; label: string }
-export interface QuestionView { id: string; position: number; kind: QuestionKind; prompt: string; code?: string; options: QuestionOptionView[] }
+export interface QuestionView { id: string; position: number; kind: QuestionKind; prompt: string; options: QuestionOptionView[] }
 export interface QuizSummaryView { id: string; title: string; kind: QuizKind; questionCount: number; timeLimitSeconds: number; nextAttemptNumber: number }
-export interface ReviewItemView { questionId: string; position: number; prompt: string; code?: string; selectedLabels: string[]; correct: boolean; correctLabels?: string[] }
+export interface ReviewItemView { questionId: string; position: number; prompt: string; selectedLabels: string[]; correct: boolean }
 export interface SkillChangeView { skillId: string; name: string; before: MasteryState; after: MasteryState }
 export interface AttemptView { id: string; attemptNumber: number; submittedAtLabel: string; score: number; correct: number; total: number }
 

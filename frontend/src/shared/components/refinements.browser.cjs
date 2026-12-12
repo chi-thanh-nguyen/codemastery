@@ -49,6 +49,107 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             }), { scale, samples });
     };
     try {
+        const code = 'int values[4] = {5, 6};';
+        const long = '    ' + 'x'.repeat(240) + ' <img src="/unwanted">';
+        const quizPrompt = ['What is values[2]?', '```c', code, '```', 'Compare:', '```unknown', long, '```'].join('\n');
+        const checkQuizCode = async samples => {
+            await samples.first().locator('[class*="hljs-"]').first().waitFor();
+            assert.deepEqual(await samples.allTextContents(), [code, long]);
+            assert(await samples.last().evaluate(el => el.scrollWidth > el.clientWidth));
+            assert(await samples.evaluateAll(nodes => nodes.every(el =>
+                el.getBoundingClientRect().right <= el.parentElement.querySelector('button').getBoundingClientRect().left - 2
+            )), 'scrolling code stays clear of the Copy button');
+        };
+        for (const [width, preference] of [[320, 'system'], [360, 'light'], [768, 'dark'], [1024, 'system'], [1280, 'light'], [1440, 'dark']]) {
+            await run(`PR369 quiz code ${width}px ${preference}`, width, preference, 'Learner', async ({ page, api, open }) => {
+                const { course, quiz, attempt, question } = api.ids;
+                const attemptPath = `/courses/${course}/quizzes/${quiz}/attempts/${attempt}`;
+                const read = page.waitForResponse(response => new URL(response.url()).pathname === '/api' + attemptPath);
+                await open(`/courses/${course}/quizzes/${quiz}/attempt?attemptId=${attempt}`);
+                const captured = await (await read).json();
+                const group = page.getByRole('group', { name: /What is values\[2\]\?/ });
+                const samples = group.locator('pre');
+                await checkQuizCode(samples);
+                assert.equal(await page.locator('html').getAttribute('data-color-scheme'), preference === 'system' ? 'dark' : preference);
+                assert.equal(await group.locator('img, a, legend button').count(), 0);
+                await noOverflow(page);
+                await samples.first().focus();
+                await page.keyboard.press('Tab');
+                assert.equal(await page.locator(':focus').getAttribute('aria-label'), 'Copy code');
+                await page.keyboard.press('Enter');
+                await page.waitForFunction(source => window.__copiedCode === source, code);
+                await page.screenshot({ path: path.join(dir, `quiz-${width}-attempt.png`), fullPage: true });
+                const savePath = `**/api${attemptPath}/answers`;
+                await page.route(savePath, route => route.fulfill({ json: {
+                    ...captured, questions: [{ ...captured.questions[0], selectedOptions: [false, true] }],
+                } }));
+                const [saved] = await Promise.all([page.waitForResponse(savePath), group.getByRole('radio').first().press('ArrowDown')]);
+                await group.locator('input:checked').waitFor({ state: 'attached' });
+                await page.getByText('All answers saved', { exact: true }).first().waitFor();
+                assert.equal(saved.request().method(), 'PUT');
+                assert.deepEqual(saved.request().postDataJSON(), { answers: [{ questionId: question, selectedOptions: [false, true] }] });
+                await open(`/courses/${course}/attempts/${attempt}?quizId=${quiz}`);
+                await checkQuizCode(page.locator('main li pre'));
+                assert.doesNotMatch(await page.locator('main').textContent(), /```|Correct answer:|The initial value/);
+                assert.match(await page.locator('main').textContent(), /Your answer: The updated value/);
+                await page.screenshot({ path: path.join(dir, `quiz-${width}-review.png`), fullPage: true });
+                return noOverflow(page);
+            }, { attempt: true, quizPrompt });
+        }
+        await run('PR369 picker and ordered questions 320px', 320, 'dark', 'Instructor', async ({ page, api, open }) => {
+            const { course, quiz } = api.ids;
+            const programs = ['if ready:\n    print("yes")', 'if ready:\n    print("no")'];
+            const content = programs.map((program, index) => ({
+                ...api.quiz.questions[0].question, id: `00000000-0000-4000-8000-00000000001${index}`,
+                prompt: ['What will the following program print when this function runs?', '```python', program, '```'].join('\n'),
+            }));
+            await page.route(`**/api/courses/${course}/questions?*`, route => route.fulfill({
+                json: { content, page: 0, size: 20, totalElements: content.length, totalPages: 1 },
+            }));
+            await open(`/teach/courses/${course}/quizzes/${quiz}`);
+            await page.getByRole('button', { name: 'Add questions' }).click();
+            const picker = page.getByRole('dialog', { name: 'Add questions' });
+            const samples = picker.locator('label code');
+            await samples.last().waitFor();
+            assert.deepEqual(await samples.allTextContents(), programs);
+            assert(await samples.evaluateAll(nodes => nodes.every(el => getComputedStyle(el).whiteSpace === 'pre-wrap'
+                && el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)));
+            assert(await picker.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+            await picker.getByRole('checkbox').last().press('Space');
+            await picker.getByRole('button', { name: 'Add questions' }).click();
+            await picker.waitFor({ state: 'hidden' });
+            assert.equal(await page.locator('main ol li code').last().textContent(), programs[1]);
+            return noOverflow(page);
+        });
+        await run('PR369 instructor review and authoring 360px', 360, 'light', 'Instructor', async ({ page, api, open }) => {
+            const { course, learner } = api.ids;
+            const selected = 'The updated value\n    ' + 'x'.repeat(420);
+            api.quiz.questions[0].question.options[1] = selected;
+            await open(`/teach/learners/${course}/${learner}`);
+            await page.getByText('Results', { exact: true }).click();
+            await page.getByRole('button', { name: /View result for/ }).click();
+            const sheet = page.getByRole('dialog', { name: 'Attempt result' });
+            await checkQuizCode(sheet.locator('pre'));
+            assert.match(await sheet.textContent(), /Learner selected: The updated value/);
+            assert.equal(await sheet.locator('li strong').textContent(), selected);
+            assert.equal(await sheet.locator('li strong').evaluate(el => getComputedStyle(el).whiteSpace), 'pre-wrap');
+            assert.doesNotMatch(await sheet.textContent(), /```|The initial value|Correct answer:/);
+            assert(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+            await page.screenshot({ path: path.join(dir, 'quiz-instructor.png') });
+            await open(`/teach/courses/${course}/assessments`);
+            const edit = page.getByRole('button', { name: /Edit question: What is values/ });
+            await edit.waitFor();
+            assert.doesNotMatch(await page.locator('main').textContent(), /```/);
+            await edit.click();
+            const prompt = page.getByRole('textbox', { name: /^Question/ });
+            await prompt.waitFor();
+            assert.equal(await prompt.inputValue(), quizPrompt);
+            const option = page.getByRole('textbox', { name: 'Option 1' });
+            await option.fill('first\n  second');
+            assert.equal(await option.inputValue(), 'first\n  second');
+            await page.screenshot({ path: path.join(dir, 'quiz-authoring.png') });
+            return noOverflow(page);
+        }, { quizPrompt });
         // PR366 F05/F06: production components, controlled sessions, actual text and state geometry.
         for (const role of ['Learner', 'Instructor', 'Administrator']) for (const preference of ['light', 'dark', 'system']) {
             for (const [width, scale] of [[320, 1], [899, 1], [900, 1], [1200, 1], [1440, 1], [900, 2], [1200, 2]]) {

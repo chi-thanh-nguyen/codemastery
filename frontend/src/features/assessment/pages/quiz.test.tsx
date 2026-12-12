@@ -51,6 +51,44 @@ it('result without quiz identity is a local invalid-link state with no result/gu
 it('result 409 has deliberate retry and never polls',async()=>{vi.mocked(api.readAttemptResult).mockRejectedValueOnce(new ApiError('http','pending',409)).mockResolvedValueOnce(result);await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);expect(text()).toContain('Result not ready yet');await act(async()=>vi.advanceTimersByTimeAsync(30000));expect(api.readAttemptResult).toHaveBeenCalledOnce();expect(document.querySelector('a[href$="attempt?attemptId='+a+'"]')).not.toBeNull();await click('Try again');expect(api.readAttemptResult).toHaveBeenCalledTimes(2);expect(text()).toContain('Question review');expect(text()).not.toContain('Result not ready yet');});
 it('result reads current guidance, uses cache provenance and never hardcodes kind or displays answer keys',async()=>{rememberQuizSummaries(generation,c,[summary],lifetime.signal);guidance.mockResolvedValue({adaptiveEnabled:true,currentRecommendation:{type:'remedial',targetLessonId:x,reason:'Review exact server reason',targetCompleted:true}});await mount(`/courses/${c}/attempts/${a}?quizId=${q}`,{quizTitle:'Injected title'});expect(text()).toContain('Actual practice');expect(text()).toContain('Practice quiz');expect(text()).toContain('Review exact server reason');expect(text()).not.toMatch(/Injected title|Skills updated|Correct answer:/);expect(document.querySelector(`a[href="/courses/${c}/mastery"]`)?.textContent).toBe('Open Mastery Map');expect(text()).not.toContain('See your Mastery Map');expect(document.querySelector(`a[href="/courses/${c}/lessons/${x}"]`)).not.toBeNull();expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
 it('direct result starts no summary lookup and does not trust a history title',async()=>{await mount(`/courses/${c}/attempts/${a}?quizId=${q}`,{docInstance:CURRENT_DOC_INSTANCE,sessionGeneration:generation,userId:c,quizTitle:'Injected'});expect(text()).toContain('Quiz result');expect(text()).not.toContain('Injected');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
+const cSample = 'int values[4] = {5, 6};';
+const fencedQuestion = { ...attempt.questions[0], prompt: 'What is values[2]?\n```c\n' + cSample + '\n```' };
+it.each(['practice', 'test', 'diagnostic'] as const)('renders the captured C prompt in a %s attempt without changing answer identity', async kind => {
+    rememberQuizSummaries(generation, c, [{ ...summary, kind }], lifetime.signal);
+    const captured = { ...attempt, questions: [fencedQuestion] };
+    vi.mocked(api.readQuizAttempt).mockResolvedValueOnce(captured);
+    vi.mocked(api.saveQuizAnswers).mockResolvedValueOnce({ ...attempt, questions: [{ ...fencedQuestion, selectedOptions: [false, true] }] });
+    await mount(`/courses/${c}/quizzes/${q}/attempt?attemptId=${a}`);
+    expect(host.querySelector('legend')?.textContent).toContain('What is values[2]?');
+    expect(host.querySelector('legend figure, legend button')).toBeNull();
+    expect(host.querySelector('fieldset pre code')?.textContent).toBe(cSample);
+    expect(text()).not.toContain('```');
+    await act(async () => host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click());
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(api.saveQuizAnswers).toHaveBeenCalledWith(c, q, a, { answers: [{ questionId: x, selectedOptions: [false, true] }] }, expect.anything());
+    expect(captured.questions[0].prompt).toBe('What is values[2]?\n```c\nint values[4] = {5, 6};\n```');
+});
+it('renders the same captured C prompt in result review and keeps selection text literal', async () => {
+    const selected = '```c\n  <b>0</b>\n```';
+    vi.mocked(api.readAttemptResult).mockResolvedValueOnce({ ...result, answers: [
+        { ...fencedQuestion, options: [selected, 'Unselected'], selectedOptions: [true, false], correct: false },
+    ] });
+    await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);
+    expect(host.querySelector('li h3')?.textContent).toBe('What is values[2]?');
+    expect(host.querySelectorAll('li pre code')).toHaveLength(1);
+    expect(host.querySelector('li pre code')?.textContent).toBe(cSample);
+    expect(text()).toContain(`Your answer: ${selected}`);
+    expect(text()).not.toMatch(/Unselected|Correct answer:/);
+    expect(host.querySelector('li b, h3 button')).toBeNull();
+});
+it('keeps a named review heading for code-only prompts with leading whitespace', async () => {
+    vi.mocked(api.readAttemptResult).mockResolvedValueOnce({ ...result, answers: [
+        { ...fencedQuestion, prompt: ' \n```c\nint x;\n```', selectedOptions: [false, false], correct: false },
+    ] });
+    await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);
+    expect(host.querySelector('li h3')?.textContent).toBe('Question 1');
+    expect(host.querySelector('li pre code')?.textContent).toBe('int x;');
+});
 it('preserves multiline selected output and allows long answer tokens to wrap in the result reader', async () => {
     const selected = `first line\n    indented output\n${'W'.repeat(400)}`;
     vi.mocked(api.readAttemptResult).mockResolvedValueOnce({ ...result, answers: [{ ...result.answers[0], options: [selected, 'Other'], selectedOptions: [true, false] }] });

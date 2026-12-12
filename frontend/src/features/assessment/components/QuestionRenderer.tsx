@@ -1,6 +1,6 @@
 import { Box, Typography } from '@mui/material';
 import type { ChangeEvent } from 'react';
-import { CodeBlock } from '../../../shared/components/CodeBlock';
+import { FencedText } from '../../../shared/components/CodeBlock';
 import type { QuestionView } from '../types/assessmentTypes';
 import { radius, roles } from '../../../app/theme/theme';
 
@@ -15,12 +15,13 @@ export function QuestionRenderer({ question, selected, onChange, disabled, total
         else onChange(event.target.checked ? [...selected, optionId] : selected.filter((id) => id !== optionId));
     };
     return <Box component="fieldset" disabled={disabled} sx={{ border: 0, m: 0, p: 0, minWidth: 0 }}>
-        <Typography component="legend" tabIndex={-1} sx={{ p: 0, mb: 2, width: '100%' }}>
-            <Typography component="span" variant="caption" sx={{ display: 'block', color: 'text.secondary', mb: 1 }}>Question {question.position}{total ? ` of ${total}` : ''}</Typography>
-            <Typography component="span" variant="h3" sx={{ display: 'block', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{question.prompt}</Typography>
-            {multiple && <Typography component="span" variant="body2" sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>Select all that apply.</Typography>}
-        </Typography>
-        {question.code && <CodeBlock code={question.code} caption="Read the code, then choose an answer. Nothing is run." />}
+        <FencedText source={question.prompt}>{lead =>
+            <Typography component="legend" tabIndex={-1} sx={{ p: 0, mb: 2, width: '100%' }}>
+                <Typography component="span" variant="caption" sx={{ display: 'block', color: 'text.secondary', mb: 1 }}>Question {question.position}{total ? ` of ${total}` : ''}</Typography>
+                <Typography component="span" variant="h3" sx={{ display: 'block', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{lead}</Typography>
+                {multiple && <Typography component="span" variant="body2" sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>Select all that apply.</Typography>}
+            </Typography>
+        }</FencedText>
         <Box sx={{ display: 'grid', gap: 1.5 }}>
             {question.options.map((option, index) => {
                 const checked = selected.includes(option.id);

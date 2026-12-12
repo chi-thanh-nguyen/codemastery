@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Alert, Box, Button, Drawer, IconButton, Typography } from '@mui/material';
 import { Link } from 'react-router';
 import { Page } from '../../../../layouts/DashboardLayout';
+import { FencedText } from '../../../../shared/components/CodeBlock';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import type { Crumb } from '../../../../shared/components/PageHeader';
 import { SegmentedControl, ViewRail } from '../../../../shared/components/ViewRail';
@@ -170,18 +171,20 @@ function LearnerDetail({ courseId, learnerId, course, learnersPath }: { courseId
                 // Retry removes its own button. Keep keyboard focus on a persistent
                 // dialog control so Escape and traversal continue to reach the sheet.
                 closeResult.current?.focus(); insights.retryResult();
-            }} /> : insights.selectedAttemptResult && <Box sx={{ display: 'grid', gap: 2.5 }}>
+            }} /> : insights.selectedAttemptResult && <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
                 <Typography>Attempt {insights.selectedAttemptResult.attemptNumber} · Submitted {time(insights.selectedAttemptResult.submittedAt)}</Typography>
                 <StatusPill size="tag" tone="sky">Score: {insights.selectedAttemptResult.scorePercentage}%</StatusPill>
                 <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2 }}>
                     {insights.selectedAttemptResult.answers.map(answer => <Box component="li" key={answer.questionId}
-                        sx={{ p: 2, borderRadius: `${radius.md}px`, bgcolor: roles.bg.surface }}>
+                        sx={{ minWidth: 0, p: 2, borderRadius: `${radius.md}px`, bgcolor: roles.bg.surface }}>
                         <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1 }}>
                             <Typography variant="caption" sx={{ color: 'text.secondary' }}>Question {answer.position}</Typography>
                             <StatusPill size="tag" tone={answer.correct ? 'mint' : 'rose'} icon={answer.correct ? 'check-circle' : 'alert-circle'}>{answer.correct ? 'Correct' : 'Incorrect'}</StatusPill>
                         </Box>
-                        <Typography sx={{ fontWeight: 600, whiteSpace: 'pre-wrap', mb: 1 }}>{answer.prompt}</Typography>
-                        <Typography>Learner selected: <strong>{answer.options.filter((_, i) => answer.selectedOptions[i]).join(', ') || 'Not answered'}</strong></Typography>
+                        <FencedText source={answer.prompt}>{lead =>
+                            <Typography sx={{ fontWeight: 600, whiteSpace: 'pre-wrap', mb: 1 }}>{lead}</Typography>
+                        }</FencedText>
+                        <Typography sx={{ whiteSpace: 'pre-wrap' }}>Learner selected: <strong>{answer.options.filter((_, i) => answer.selectedOptions[i]).join(', ') || 'Not answered'}</strong></Typography>
                     </Box>)}
                 </Box>
             </Box>}

@@ -9,7 +9,7 @@ import type { Crumb } from '../../../shared/components/PageHeader';
 import { StatGroup, StatTile, Tile } from '../../../shared/components/Tile';
 import { MasteryTag, StatusPill } from '../../../shared/components/StatusPill';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
-import { CodeBlock } from '../../../shared/components/CodeBlock';
+import { FencedText } from '../../../shared/components/CodeBlock';
 import type { ReviewItemView, SkillChangeView } from '../types/assessmentTypes';
 import { radius, roles } from '../../../app/theme/theme';
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -77,16 +77,16 @@ export function QuizResultPage({ quizTitle, kindLabel, score, correct, total, at
             <Typography id="result-review" variant="h2" sx={{ mb: 2 }}>Question review</Typography>
             <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2 }}>
                 {review.map((item) => <Tile key={item.questionId} component="li">
-                    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap', justifyContent: 'space-between' }}>
-                        <Box sx={{ minWidth: 0, flex: '1 1 320px' }}>
-                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>Question {item.position}</Typography>
-                            <Typography variant="h4" component="h3" sx={{ mt: .5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.prompt}</Typography>
+                    <FencedText source={item.prompt}>{lead =>
+                        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+                            <Box sx={{ minWidth: 0, flex: '1 1 320px' }}>
+                                {lead.trim() && <Typography variant="caption" sx={{ color: 'text.secondary' }}>Question {item.position}</Typography>}
+                                <Typography variant="h4" component="h3" sx={{ mt: .5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{lead.trim() ? lead : `Question ${item.position}`}</Typography>
+                            </Box>
+                            <StatusPill size="tag" tone={item.correct ? 'mint' : 'rose'} icon={item.correct ? 'check-circle' : 'alert-circle'}>{item.correct ? 'Correct' : 'Incorrect'}</StatusPill>
                         </Box>
-                        <StatusPill size="tag" tone={item.correct ? 'mint' : 'rose'} icon={item.correct ? 'check-circle' : 'alert-circle'}>{item.correct ? 'Correct' : 'Incorrect'}</StatusPill>
-                    </Box>
-                    {item.code && <CodeBlock code={item.code} />}
+                    }</FencedText>
                     <Typography variant="body2" sx={{ mt: 1.5, maxWidth: '70ch', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Box component="span" sx={{ color: 'text.secondary' }}>Your answer: </Box>{item.selectedLabels.length ? item.selectedLabels.join(', ') : 'Not answered'}</Typography>
-                    {item.correctLabels && !item.correct && <Typography variant="body2" sx={{ mt: .5, maxWidth: '70ch', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Box component="span" sx={{ color: 'text.secondary' }}>Correct answer: </Box>{item.correctLabels.join(', ')}</Typography>}
                 </Tile>)}
             </Box>
         </Box>

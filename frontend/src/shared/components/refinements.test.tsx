@@ -581,6 +581,34 @@ describe('PR344 syntax and source fidelity', () => {
             if (workers.length) expect(workers[0].terminated).toBe(true);
         } finally { vi.useRealTimers(); }
     });
+    it('does not start queued workers while a whole question is being removed', async () => {
+        const { HighlightedCode } = await import('./codeHighlight');
+        const workers: GrammarWorker[] = [];
+        vi.stubGlobal('Worker', class extends GrammarWorker {
+            constructor() { super(); workers.push(this); }
+            postMessage() { /* Leave the first job active until unmount. */ }
+        });
+        await render(<>{['one', 'two', 'three'].map(code => <HighlightedCode key={code} code={code} language="c" />)}</>);
+        await render(null);
+        expect(workers).toHaveLength(1);
+        expect(workers[0].terminated).toBe(true);
+    });
+    it('continues with surviving samples in order after the active sample disappears', async () => {
+        const { HighlightedCode } = await import('./codeHighlight');
+        const started: string[] = [];
+        vi.stubGlobal('Worker', class extends GrammarWorker {
+            postMessage(job: Parameters<GrammarWorker['postMessage']>[0]) {
+                started.push(job.code);
+                if (job.code !== 'pending') super.postMessage(job);
+            }
+        });
+        const view = (codes: string[]) => <>{codes.map(code => <HighlightedCode key={code} code={code} language="c" />)}</>;
+        await render(view(['pending', 'int a;', 'int b;']));
+        expect(started).toEqual(['pending']);
+        await render(view(['int a;', 'int b;']));
+        expect(started).toEqual(['pending', 'int a;', 'int b;']);
+        expect(host.textContent).toBe('int a;int b;');
+    });
     it('serializes grammar work, cancels queued/unmounted jobs and ignores superseded messages', async () => {
         const { HighlightedCode } = await import('./codeHighlight');
         const workers: Array<GrammarWorker & { jobs: Array<{ id: number; code: string; language: string }> }> = [];

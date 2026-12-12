@@ -10,6 +10,7 @@ import { DataTable, PaginationBar } from '../../../../shared/components/DataTabl
 import { EmptyView, ErrorView, SystemStateView } from '../../../../shared/components/StatusViews';
 import { StatusPill } from '../../../../shared/components/StatusPill';
 import { CircleAction } from '../../../../shared/components/Tile';
+import { fencedTextExcerpt } from '../../../../shared/components/CodeBlock';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { formatDate } from '../../../../shared/utils/format';
@@ -54,7 +55,10 @@ export function formatTimeLimit(seconds: number) {
 export function PublicationPill({ published }: { published: boolean }) {
     return published ? <StatusPill tone="mint" icon="eye" size="tag">Published</StatusPill> : <StatusPill tone="neutral" icon="eye-off" size="tag">Hidden</StatusPill>;
 }
-const excerpt = (text: string) => text.length > 48 ? `${text.slice(0, 48).trimEnd()}…` : text;
+function excerpt(prompt: string) {
+    const text = fencedTextExcerpt(prompt);
+    return text.length > 48 ? `${text.slice(0, 48).trimEnd()}…` : text;
+}
 
 export function localTimeZone(): string {
     try {
@@ -257,7 +261,7 @@ function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice
                 empty={<EmptyView icon="quiz" title="No questions yet" message="Each question is tagged with a skill and a difficulty."
                     action={noSkillsYet ? <Button component={Link} to={skillsPath(courseId)} variant="outlined">Go to Skills</Button> : undefined} />}
                 columns={[
-                    { key: 'prompt', header: 'Question', primary: true, render: (question) => <Typography sx={{ fontWeight: 600, whiteSpace: 'pre-line', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{question.prompt}</Typography> },
+                    { key: 'prompt', header: 'Question', primary: true, render: (question) => <Typography sx={{ fontWeight: 600, whiteSpace: 'pre-line', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{fencedTextExcerpt(question.prompt)}</Typography> },
                     { key: 'kind', header: 'Kind', render: (question) => questionKindLabel[question.kind] },
                     { key: 'skill', header: 'Skill', render: skillCell },
                     // D8-7: difficulty tags are neutral.
@@ -385,7 +389,7 @@ export function QuestionBankPage({ questions, skills, onSave, headingLevel = 'h2
         <DataTable label="Questions" rows={questions} getRowId={(question) => question.id}
             empty={<EmptyView icon="quiz" title="No questions yet" message="Each question is tagged with a skill and a difficulty." />}
             columns={[
-                { key: 'prompt', header: 'Question', primary: true, render: (question) => <Typography sx={{ fontWeight: 600, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{question.prompt}</Typography> },
+                { key: 'prompt', header: 'Question', primary: true, render: (question) => <Typography sx={{ fontWeight: 600, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{fencedTextExcerpt(question.prompt)}</Typography> },
                 { key: 'kind', header: 'Kind', render: (question) => questionKindLabel[question.kind] },
                 { key: 'skill', header: 'Skill', render: (question) => skillName(question.skillId) },
                 { key: 'difficulty', header: 'Difficulty', render: (question) => <StatusPill size="tag" tone="neutral">{difficultyLabel[question.difficulty]}</StatusPill> },

@@ -163,7 +163,7 @@ const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"
 const confirmDialog = (title: string) => dialogs().find((item) => item.textContent?.includes(title))!;
 function field(label: string, scope: ParentNode = document) {
     const labelNode = [...scope.querySelectorAll('label')].find((item) => item.textContent?.replaceAll('*', '').trim() === label);
-    const input = labelNode ? document.getElementById(labelNode.getAttribute('for') ?? '') as HTMLInputElement | HTMLTextAreaElement | null : scope.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+    const input = labelNode ? document.getElementById(labelNode.getAttribute('for') ?? '') as HTMLInputElement | HTMLTextAreaElement | null : scope.querySelector<HTMLInputElement | HTMLTextAreaElement>(`input[aria-label="${label}"], textarea[aria-label="${label}"]`);
     if (!input) throw new Error(`No field "${label}"`);
     return input;
 }
@@ -554,6 +554,59 @@ describe('Question form (S19, D10-4)', () => {
         await click('Save question', sheet);
         expect(createQuestion).toHaveBeenCalledWith(courseId, { skillId: arrays.id, prompt: 'x = 2\nprint(x * 2)', kind: 'single_choice', difficulty: 'medium', options: ['4', '22'], correctOptions: [true, false] }, expect.anything());
         expect(text()).toContain('Question saved.'); expect(listQuestions).toHaveBeenCalledTimes(2);
+    });
+    it('keeps fence markers out of bank labels but preserves source and multiline options on write', async () => {
+        const prompt = 'Output?\r\n```python\r\nprint(4)\r\n```';
+        const options = ['first\r\n  second\rthird', '`value`'];
+        const question = q(2, { prompt, options });
+        vi.mocked(listQuestions).mockResolvedValue(questionPage([question]));
+        vi.mocked(readQuestion).mockResolvedValue(question);
+        vi.mocked(replaceUnusedQuestion).mockResolvedValue(question);
+        await mount(`/teach/courses/${courseId}/assessments`);
+        expect(text()).toContain('Output? print(4)');
+        expect(text()).not.toContain('```');
+        await click('Edit question: Output? print(4)');
+        const sheet = dialog();
+        expect(field('Question', sheet).value).toBe(prompt.replaceAll('\r\n', '\n'));
+        expect(sheet.textContent).toContain('```python');
+        expect(field('Option 1', sheet).value).toBe('first\n  second\nthird');
+        await type('Option 2', '  A\n    B', sheet);
+        await click('Save question', sheet);
+        expect(replaceUnusedQuestion).toHaveBeenCalledWith(courseId, question.id,
+            expect.objectContaining({ prompt, options: [options[0], '  A\n    B'] }), expect.anything());
+    });
+    it('gives a code-only bank row a visible label even after leading blank lines', async () => {
+        const prompt = '```c\n' + '\n'.repeat(50) + '  int value;\n```';
+        vi.mocked(listQuestions).mockResolvedValue(questionPage([q(1, { prompt })]));
+        await mount(`/teach/courses/${courseId}/assessments`);
+        expect(find('Edit question: int value;')).toBeTruthy();
+    });
+    it('keeps distinct programs with identical prose and metadata visible before and after selection', async () => {
+        const prose = 'What will the following program print when this function runs?';
+        const programs = ['if ready:\n    print("yes")', 'if ready:\n    print("no")'];
+        const questions = programs.map((code, index) => q(index + 1, { prompt: [prose, '```python', code, '```'].join('\n') }));
+        vi.mocked(readOwnedQuiz).mockResolvedValue(quiz({ questionCount: 0, questions: [] }));
+        vi.mocked(listQuestions).mockResolvedValue(questionPage(questions));
+        await mount(`/teach/courses/${courseId}/quizzes/${quizId}`);
+        await click('Add questions');
+        const picker = confirmDialog('Add questions');
+        const rows = [...picker.querySelectorAll('li')];
+        expect(rows.map(row => row.querySelector('code')?.textContent)).toEqual(programs);
+        expect(picker.querySelector('label button, label pre')).toBeNull();
+        await act(async () => rows[1].querySelector('input')!.click());
+        await click('Add questions', picker.querySelector('.MuiDialogActions-root')!);
+        expect(document.querySelector('ol li code')?.textContent).toBe(programs[1]);
+    });
+    it('retains code-only questions in the ordered editor and picker without nested interactive panels', async () => {
+        const question = q(1, { prompt: '```c\nint n;\n```' });
+        vi.mocked(readOwnedQuiz).mockResolvedValue(quiz({ questionCount: 1, questions: [{ position: 1, question }] }));
+        vi.mocked(listQuestions).mockResolvedValue(questionPage([question]));
+        await mount(`/teach/courses/${courseId}/quizzes/${quizId}`);
+        expect(text()).toContain('int n;');
+        await click('Add questions');
+        expect(dialog().textContent).toContain('int n;');
+        expect(text()).not.toContain('```');
+        expect(document.querySelector('pre')).toBeNull();
     });
     it('lists skills alphabetically, and blocks saving without skills', async () => {
         await mount(`/teach/courses/${courseId}/assessments`);
