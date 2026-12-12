@@ -1,307 +1,263 @@
-# CodeMastery
+<p align="center">
+  <img src="frontend/public/favicon.svg" alt="" width="72" height="72">
+</p>
 
-Mastery-based programming learning for beginner university students.
+<h1 align="center">CodeMastery</h1>
 
-CodeMastery is a course-based, self-paced web application for introductory
-programming, developed for CO3103 at HCMUT. Its intended difference is skill-level
-mastery: learners receive explainable guidance to continue, test out, or revisit
-prerequisites, while instructors follow their progress. Integrated capabilities
-and remaining delivery boundaries are listed below.
+<p align="center"><strong>A learning path shaped by what you know.</strong></p>
+<p align="center">Mastery-based programming learning for beginner university students.</p>
+
+<p align="center">
+  <a href="#quick-start">Run locally</a> ·
+  <a href="#why-mastery">Explore adaptive learning</a> ·
+  <a href="#documentation-index">Documentation</a> ·
+  <a href="https://github.com/chi-thanh-nguyen/codemastery/releases">Releases</a>
+</p>
 
 [![Backend](https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-backend.yml/badge.svg?branch=main&event=push)](https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-backend.yml) [![Frontend](https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-frontend.yml/badge.svg?branch=main&event=push)](https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-frontend.yml) [![E2E](https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-e2e.yml/badge.svg?branch=main&event=push)](https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-e2e.yml) [![VM](https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-vm.yml/badge.svg?branch=main&event=push)](https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/ci-vm.yml) [![CodeQL](https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main)](https://github.com/chi-thanh-nguyen/codemastery/actions/workflows/github-code-scanning/codeql) [![MIT License](https://img.shields.io/github/license/chi-thanh-nguyen/codemastery?style=flat)](LICENSE)
 
-[Setup](docs/setup.md#prerequisites) · [Contributing](CONTRIBUTING.md) ·
-[Documentation](#documentation-index) · [Security](SECURITY.md)
+CodeMastery brings lessons, quizzes, assignments and skill-level guidance into
+one course workspace. Learners can revisit a weak prerequisite or test out of
+mastered material; instructors can see the reasoning behind that path.
+Built for introductory university programming, with dedicated Learner,
+Instructor and Administrator workspaces.
 
-## What works today
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/learner-home-dark.webp">
+  <img src="docs/assets/readme/learner-home.webp" alt="Learner Home with course progress, resume links and explained next-lesson recommendations." width="1280">
+</picture>
 
-- Learners can register, sign in, restore a session, browse and join published
-  courses, read Lessons and protected materials, record completion, and resume
-  learning. Password recovery requires the documented delivery configuration.
-- Learners can take timed quizzes, save answers, submit and inspect results/history,
-  and upload protected Assignment submissions. Instructors can author content,
-  questions and assessments, manage skill graphs/settings, grade Assignments,
-  and inspect enrolled learners through progress, results, mastery and recommendation history.
-- Quiz submission connects rule-based mastery updates, test-out progress and
-  explainable recommendations in one backend transaction. The Learner Mastery Map
-  and placement-diagnostic screens are implemented; Course/Lesson views and quiz results
-  consume adaptive reads, and production routes compose guidance, practice and
-  adaptive Home; operational-risk acceptance is pending.
-- Lesson Q&A, content reporting, in-app notifications and deadline reminders have
-  backend implementations. Production screens support Q&A, notifications,
-  Administrator Course hiding, report moderation, per-course metrics and filterable audit.
+*The running application, using synthetic local data. All showcase images come
+from production routes at source `687c5d93`, not `/preview`.
+[Capture provenance and full-size images](docs/assets/readme/README.md).*
 
-Adaptive learning runs inside the Java backend without an ML model, external AI
-inference or separate Python service. Python Fundamentals is sample course content.
-The status and evidence below distinguish implementation from acceptance.
+## Why mastery?
 
-## Quick links
+Finishing a lesson and understanding a skill are different signals. CodeMastery
+tracks both, using a course-owned graph of skills and prerequisites to explain
+what to study next.
 
-| Resource | Where to start |
+| From evidence to a next step | How it works |
 | --- | --- |
-| Getting started | [Local quick start](#quick-start) and [development setup](docs/setup.md#prerequisites) |
-| Documentation | [Documentation index](#documentation-index) and [architecture](docs/architecture.md) |
-| Contributing | [Contributor workflow](CONTRIBUTING.md) |
-| Testing | [Commands and evidence](docs/testing.md) |
-| Policies | [Security reporting](SECURITY.md) and [license scope](#contributing-security-and-license) |
+| **Start where you are** | An eligible placement diagnostic can initialize mastery; learners can also begin with the ordinary course path. |
+| **Make knowledge visible** | Quiz results update skills as **Unknown**, **Learning**, **Mastered** or **Weak**. |
+| **Choose an explained path** | Continue in course order, test out of mastered lessons, or revisit a prerequisite with a recorded reason. Missing mastery alone never hard-blocks an advanced lesson. |
+| **Practise and reassess** | Recommended practice selects an available quiz at the supported difficulty; instructors inspect mastery and recommendation history. |
 
-## Current project status
+![Learner Mastery Map showing course skills, prerequisite connections and mastery states after real quiz submissions.](docs/assets/readme/mastery-map.webp)
 
-Implementation snapshot: 3 December 2026, including the PR #328 candidate.
-The table describes repository source, not protected integration or runtime exposure;
-[Testing](docs/testing.md) identifies execution revisions and remaining obligations.
-Contract approval, implementation, passing tests, independent acceptance, release
-publication and deployment are separate states.
+The adaptive engine is **rule-based Java inside the backend**. It uses no ML
+model, AI inference service or separate Python runtime. Quiz-driven mastery,
+test-out progress and recommendation history participate in one backend
+transaction; manual assignment grading does not directly update mastery.
+See [adaptive learning](docs/adaptive-learning.md) for policy, readiness,
+transaction boundaries and evaluation limits. Screenshots demonstrate application
+state, not measured learning improvement.
 
-| Area | Implemented | Remaining work or limitation |
-| --- | --- | --- |
-| Authentication | Pre-account email verification, BCrypt passwords, locked-account rejection, memory-only access JWTs, rotating HttpOnly refresh cookies, logout and password recovery | Transactional email needs operator activation and real-provider verification; local/test mail uses an isolated TLS/AUTH sink. See [Auth decisions](docs/decisions/authentication.md). |
-| Course | Catalogue/membership, authoring and publication, protected materials, Course workspace and Lesson reader, progress/resume; Instructor content and skill/settings workflows | Broader product and seeded-profile acceptance remain separate from delivered routes. |
-| Assessment | Question-bank/quiz authoring, timed attempts with server-owned deadlines and expiry finalization, results/history, Learner placement-diagnostic entry, protected Assignment submissions and Instructor grading | Independent end-to-end acceptance; guidance/practice composition is implemented. |
-| Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads, Learner Mastery Map and Instructor insights UI | Comparative evaluation and operational-risk acceptance. |
-| Interaction and admin | Lesson Q&A/reporting, after-commit notifications, reminder scheduler, User administration, Course hiding, moderation, transactional audit and platform metrics reporting | Timely notification delivery and pool-capacity qualification. |
-| Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings/insights, notifications and Administrator Overview/Users/Course/report/audit routes; Light, Dark and System themes | Production adapters and Home composition are integrated; `/preview` keeps sample presentations. Independent acceptance remains separate. |
-| Data and storage | Flyway V001–V014, protected MinIO file delivery and Final-v1 synthetic Course/skill/question/learner-profile seeds | Seed loading requires an explicitly disposable target; [sample slides](sample-data/README.md#sample-materials) remain repository-only. |
+## Built for the whole course
 
-[OpenAPI](docs/api/openapi.yaml) includes future operations as well as implemented
-ones. Confirm controllers, [security route rules](backend/src/main/java/com/codemastery/modules/auth/infrastructure/security/SecurityConfig.java)
-and execution evidence before depending on an operation. Detailed boundaries live
-in [Setup](docs/setup.md), [Adaptive learning](docs/adaptive-learning.md) and the
-[data model](docs/data-model.md).
+<a id="what-works-today"></a>
 
-Learner Up next shows existing deadlines, finalized results and discussion replies
-independently of notification state; the Teaching home lists ungraded submissions,
-unanswered questions, adaptive readiness and unread task updates. Notifications
-link to their resource without granting access or marking themselves read.
-
-### Releases and deployment
-
-`v0.1.0-preview.1` is a published prerelease; `v0.1.0-rc.2` remains a draft without
-a publication time in [GitHub Releases](https://github.com/chi-thanh-nguyen/codemastery/releases).
-Candidate qualification, admission and draft creation do not establish publication.
-
-The [24 November rc.2 operator record](docs/deployment.md#recorded-rc2-deployment--24-november-2026)
-reports a successful Azure VM deployment and separate verification, with an empty
-database and capture/TLS-renewal timers disabled. It preserves the deployed source,
-tooling revision, image/schema/readiness checks and acceptance limits. This dated
-record does not establish deployment of current `main`, current VM health, measured
-recovery, independent application acceptance or lecturer acceptance.
-See [Release](docs/release.md), [Deployment](docs/deployment.md) and
-[Recovery](docs/recovery.md) for their operating procedures and remaining gates.
-
-## Stack and architecture
-
-One Spring Boot modular monolith contains `auth`, `course`, `assessment`,
-`adaptive`, `interaction` and `admin`. Cross-module access follows approved public
-interfaces, ports and events; [ADR001](docs/decisions/architecture.md)
-defines ownership and transaction boundaries.
-Shared REST support provides problem details, validated pagination, correlation
-IDs and password validation.
-
-| Layer | Technology |
+| Workspace | Delivered capabilities |
 | --- | --- |
-| Backend | Java 25 LTS, Spring Boot 4.1.1, Spring Data JPA, Bean Validation, Spring Security/JWT, Actuator and structured logging |
-| Frontend | TypeScript, React, Vite, Material UI, React Router; React Flow for skill graph editing and map presentations |
-| Data | PostgreSQL and Flyway; MinIO through its S3-compatible API for approved file storage |
-| Validation and delivery | JUnit Jupiter 6 (Boot-managed), Mockito, Testcontainers, Vitest, Playwright, Docker Compose and GitHub Actions |
+| **Learner** | Search and join published courses; read Markdown, protected PDFs and external video; complete and resume lessons; take timed quizzes and inspect results; submit assignment files; follow adaptive guidance and participate in lesson Q&A. |
+| **Instructor** | Author and publish courses, lessons and assessments; map questions and lessons to skills; edit prerequisite graphs and adaptive settings; grade submissions; answer Q&A; inspect learner progress, mastery and recommendation history. |
+| **Administrator** | Search and manage users, hide courses, moderate content reports, inspect per-course metrics and filter administrative audit events. |
 
-Exact versions and commands live in [the backend build](backend/pom.xml),
-[Maven Wrapper configuration](backend/.mvn/wrapper/maven-wrapper.properties),
-[frontend manifest](frontend/package.json) and [E2E manifest](e2e/package.json).
-See the [architecture](docs/architecture.md) and [data model](docs/data-model.md)
-for the approved design. Video uses external embed links; hosting/transcoding is
-out of scope.
+### Read, practise, return
+
+![Production Lesson reader with original programming content, code examples and course navigation.](docs/assets/readme/lesson-reader.webp)
+
+Learning stays connected: course progress, resume links, quiz feedback, lesson Q&A
+and in-app notifications lead back to the relevant work. Learner **Up next** and
+Instructor **Teaching attention** surface existing activity independently of
+whether a notification has been read. Light, Dark and System themes are shared
+across the application.
+
+### Design the path, understand the learner
+
+![Instructor course workspace with the editable skill graph and prerequisite connections.](docs/assets/readme/instructor-skills.webp)
+
+Skills belong to a single course. Instructors define prerequisites, map learning
+content and assessments, and configure adaptive policy. The backend rejects
+cycles and enforces ownership; a visual graph is only one part of that workflow.
+
+### Keep the platform accountable
+
+![Administrator audit workspace displaying application-generated events and filters.](docs/assets/readme/admin-audit.webp)
+
+Administrative actions leave attributable audit records. Reporting, content
+moderation and role-based access have dedicated production routes; backend
+authorization remains the security boundary.
 
 ## Quick start
 
-Follow [Development Setup](docs/setup.md#prerequisites) for prerequisites and
-configuration. The [local Compose guide](docs/setup.md#local-docker-compose-runtime)
-runs PostgreSQL, MinIO, its initializer, the backend and the frontend.
+Choose a populated disposable showcase or a fresh development stack.
 
-1. Copy `.env.example` to the ignored `.env` and replace the required placeholders
-   using the [environment contract](docs/setup.md#environment-file), including explicit
-   quiz-expiry and deadline-reminder inputs even when disabled. Database
-   initialization/runtime credentials and MinIO root/application credentials have
-   distinct roles. Never put secrets in `VITE_*` variables.
-2. From the repository root, validate configuration, build and start:
+### Explore with sample data
 
-   ```bash
-   docker compose --env-file .env -f infrastructure/docker-compose.yml config --quiet
-   docker compose --env-file .env -f infrastructure/docker-compose.yml build
-   docker compose --env-file .env -f infrastructure/docker-compose.yml up -d
-   docker compose --env-file .env -f infrastructure/docker-compose.yml ps -a
-   ```
+From a checkout, with **local Docker, Python 3.9+ and Java 25** available:
 
-3. Open [localhost:5173](http://localhost:5173). The fresh database has no accounts
-   or courses; follow the [sample-data guide](sample-data/README.md) for synthetic
-   demo data and its disposable-target safeguards.
+```bash
+python3 sample-data/manage.py validate --profile expanded-v1
+python3 sample-data/manage.py provision --profile expanded-v1
+python3 sample-data/manage.py status --profile expanded-v1
+python3 sample-data/manage.py credential user/learner-001 --profile expanded-v1
+```
 
-Use `docker compose --env-file .env -f infrastructure/docker-compose.yml down`
-to stop the stack while retaining volumes. `down -v` deletes local data.
-For host development, use the [contributor commands](CONTRIBUTING.md#testing-guidelines).
+Provisioning builds this checkout, creates an owned isolated stack and prints its
+local URLs. It loads synthetic accounts, a multi-language course catalogue, real
+protected materials and API-generated learning activity. The credential command
+shows one account privately on the controlling terminal; do not publish it.
+The [sample-data guide](sample-data/README.md#unified-local-management) covers
+Instructor/Admin account keys, other profiles, custody and recovery. Imported
+learning materials retain their [separate licenses](sample-data/expanded-v1/NOTICE.md),
+including noncommercial academic-use restrictions.
+
+```bash
+# Remove only this managed installation's owned resources; private custody remains.
+python3 sample-data/manage.py cleanup --profile expanded-v1
+```
+
+### Start a fresh development stack
+
+Follow [Setup prerequisites](docs/setup.md#prerequisites). Copy `.env.example` to
+the ignored `.env` and replace its required placeholders using the
+[environment contract](docs/setup.md#environment-file), including explicit
+scheduler inputs even when disabled. Then, from the repository root:
+
+```bash
+docker compose --env-file .env -f infrastructure/docker-compose.yml config --quiet
+docker compose --env-file .env -f infrastructure/docker-compose.yml build
+docker compose --env-file .env -f infrastructure/docker-compose.yml up -d
+docker compose --env-file .env -f infrastructure/docker-compose.yml ps -a
+```
+
+Open [localhost:5173](http://localhost:5173). This database starts empty.
+Database initialization/runtime credentials and MinIO root/application credentials
+have distinct roles; never put secrets in `VITE_*` variables. Registration and
+recovery email need the documented delivery configuration; the managed showcase
+uses a private SMTP sink. Normal Compose startup never loads demo data.
+Stop with `docker compose --env-file .env -f infrastructure/docker-compose.yml down`
+to retain volumes. `down -v` deletes local data.
+For host development, see [contributor commands](CONTRIBUTING.md#testing-guidelines).
+
+## Stack and architecture
+
+```mermaid
+flowchart LR
+    Browser["React + TypeScript · Material UI"] -->|REST / JSON| Backend
+    subgraph Backend["One Spring Boot application · Java 25"]
+        Modules["auth · course · assessment<br/>adaptive · interaction · admin"]
+    end
+    Backend --> DB[(PostgreSQL)]
+    Backend --> Files["MinIO · protected files"]
+```
+
+| Layer | Technology and responsibility |
+| --- | --- |
+| Web | React, TypeScript, Vite, Material UI and React Router; React Flow for skill graphs and Mastery Maps |
+| Backend | Java 25 LTS, Spring Boot 4.1.1, Spring Data JPA, Bean Validation, Spring Security, JWT and BCrypt |
+| Data | PostgreSQL, Flyway V001–V014 and private S3-compatible MinIO storage |
+| API and operations | REST/JSON, OpenAPI/springdoc, Actuator, structured logging, Docker Compose and GitHub Actions |
+| Verification | JUnit Jupiter 6 (Boot-managed), Mockito, Testcontainers, Vitest and Playwright |
+
+The six modules form a **modular monolith**, using approved public interfaces,
+ports and events across boundaries. Video uses external embeds; hosting and
+transcoding are outside scope. Exact versions live in
+[backend/pom.xml](backend/pom.xml), [frontend/package.json](frontend/package.json)
+and [e2e/package.json](e2e/package.json). The
+[architecture](docs/architecture.md), [module boundaries](docs/decisions/architecture.md)
+and [data model](docs/data-model.md) provide the detail.
+
+## Current project status
+
+Source snapshot: **12 December 2026**, `main` at
+[`687c5d93`](https://github.com/chi-thanh-nguyen/codemastery/commit/687c5d93751d6f25bb7569ec4e119a13c3569809).
+The capabilities above are implemented in that source; the
+[showcase record](docs/assets/readme/README.md) identifies what was exercised for
+these images. `/preview` remains presentation-only, and
+[OpenAPI](docs/api/openapi.yaml) also contains future operations.
+
+Specification, implementation, testing, independent acceptance, release publication
+and deployment are separate states. Broader application acceptance, comparative
+adaptive evaluation, operational-risk acceptance, notification timeliness and
+capacity qualification must be assessed from their owning
+[verification records](docs/testing.md), not from this README or green badges.
+Configured Auth email additionally needs operator activation and actual provider
+and mailbox verification.
+
+### Releases and deployment
+
+[`v1.0.1`](https://github.com/chi-thanh-nguyen/codemastery/releases/tag/v1.0.1)
+was published on **12 December 2026 (UTC+7)** for source `687c5d93`.
+Publication does not establish deployment of that revision or current service
+health. Historical deployment observations retain their dates and limits in
+[Deployment](docs/deployment.md#recorded-rc2-deployment--24-november-2026).
+Use [Release](docs/release.md), [Deployment](docs/deployment.md) and
+[Recovery](docs/recovery.md) for artifact verification, authority and operations.
 
 ## Testing and delivery
 
-[Backend](.github/workflows/ci-backend.yml),
-[Frontend](.github/workflows/ci-frontend.yml),
-[E2E](.github/workflows/ci-e2e.yml) and [VM](.github/workflows/ci-vm.yml)
-workflows validate pull requests and pushes to `main`. Backend unit/PostgreSQL
-integration tests, frontend unit/native-browser checks and Playwright journeys
-cover different boundaries. E2E uses a disposable Docker stack across five
-browser/device projects, with fixture-dependent exclusions for external targets.
-CodeQL also scans the repository. Badges show workflow outcomes, not coverage,
-security certification or production health.
+Backend, Frontend, E2E, VM and CodeQL checks cover different boundaries. E2E uses
+a disposable stack across five browser/device projects, with documented
+fixture-dependent exclusions for external targets. Badges show workflow outcomes;
+they do not certify coverage, security or production health.
 
-[Release](.github/workflows/release.yml) builds and qualifies candidates and
-performs admission-gated promotion into draft releases. [Deploy](.github/workflows/deploy.yml)
-provides manually dispatched SSH operations with production-environment gates.
-Their path-filtered PR jobs test the tooling; merging a PR does not deploy it.
-Use [Testing](docs/testing.md) for commands, evidence and coverage limits, and
-[Release](docs/release.md), [Deployment](docs/deployment.md) and
-[Recovery](docs/recovery.md) for qualification, authority and operating procedures.
+[Testing](docs/testing.md) owns commands, execution revisions and remaining gates.
+The [Release workflow](.github/workflows/release.yml) qualifies candidates and
+supports admission-gated promotion; [Deploy](.github/workflows/deploy.yml) uses
+manual dispatch and production-environment gates. A merged PR does not deploy.
 
 ## Documentation index
 
-| Start here | Reference |
-| --- | --- |
-| Requirements and authority | [Course brief (PDF)](docs/references/originals/project-requirements.pdf), [requirements](docs/requirements.md), [AGENTS.md](AGENTS.md) |
-| System design | [Approved architecture (DOCX)](docs/references/originals/approved-architecture.docx), [architecture](docs/architecture.md), [repository structure](docs/repository-structure.md), [decision index](docs/decisions/README.md) |
-| Features and contracts | [OpenAPI](docs/api/openapi.yaml), [data model](docs/data-model.md), [adaptive learning](docs/adaptive-learning.md), [UI/UX design](DESIGN.md) |
-| Development and operations | [Setup](docs/setup.md), [environment template](.env.example), [testing](docs/testing.md), [release](docs/release.md), [deployment](docs/deployment.md), [recovery](docs/recovery.md), [sample data](sample-data/README.md) |
+<a id="quick-links"></a>
 
-README is an entry point. Source precedence and the Blocker Protocol are defined
-in AGENTS.md; immutable originals and effective scoped decisions retain their authority.
+| I want to… | Start here |
+| --- | --- |
+| Run or develop CodeMastery | [Setup](docs/setup.md), [sample data](sample-data/README.md), [contributing](CONTRIBUTING.md) |
+| Understand the product | [Requirements](docs/requirements.md), [adaptive learning](docs/adaptive-learning.md), [UI/UX design](DESIGN.md) |
+| Understand the system | [Architecture](docs/architecture.md), [data model](docs/data-model.md), [OpenAPI](docs/api/openapi.yaml) |
+| Check authority and placement | [AGENTS.md](AGENTS.md), [decision index](docs/decisions/README.md), [repository structure](docs/repository-structure.md) |
+| Verify or operate a build | [Testing](docs/testing.md), [release](docs/release.md), [deployment](docs/deployment.md), [recovery](docs/recovery.md) |
+| Trace images and attribution | [Showcase provenance](docs/assets/readme/README.md), [credits and disclosure](docs/credits.md) |
+
+README is an entry point. Immutable [course requirements](docs/references/originals/project-requirements.pdf),
+[approved architecture](docs/references/originals/approved-architecture.docx) and
+effective scoped decisions retain their authority under AGENTS.md.
 
 ## Contributing, security and license
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before selecting work or opening a pull
-request. Report vulnerabilities through the private channel in
-[SECURITY.md](SECURITY.md), rather than public Issues.
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) and an authorized task. Report
+vulnerabilities privately through [SECURITY.md](SECURITY.md).
 
-Original CodeMastery code and documentation are available under the
-[MIT License](LICENSE), copyright 2026 CodeMastery contributors. On 24 November
-2026, the Project Leader confirmed the contributors' consent and authority to
-license that work, including the absence of conflicting university obligations.
-The grant excludes the original reference artifacts in `docs/references/originals/`,
-the [sample slide deck](sample-data/README.md#permitted-use-and-provenance), and
-third-party content. Those retain their existing rights and permissions.
-
-Bundled fonts retain their notices: [Google Sans Flex](frontend/public/google-sans-flex-OFL.txt),
-[JetBrains Mono](frontend/public/jetbrains-mono-OFL.txt) and [Poppins](frontend/public/poppins-OFL.txt).
-Libraries and container components keep their own licenses, including the
-[modified MinIO Client's AGPL and Corresponding Source obligations](docs/decisions/release-and-deployment.md#minio-client-source-and-distribution-obligations).
-The MIT grant does not relicense these components or assets.
+Original CodeMastery code and documentation use the [MIT License](LICENSE),
+copyright 2026 CodeMastery contributors. Original reference artifacts, the sample
+slide deck, imported teaching materials, fonts, course marks and third-party
+components retain their own rights, notices and permissions. The MIT grant does
+not relicense them. See [license scope and retained notices](docs/credits.md#license-scope).
 
 ## Academic context and credits
 
-CodeMastery is developed for CO3103 – Programming Integration Project, Semester
-261, Software Engineering track, at Ho Chi Minh City University of Technology
-(HCMUT). The approved roles are Learner, Instructor and Administrator. The course
-requires business-logic tests, at least one main E2E flow, sample data, reproducible
-setup, a lecturer-accessible deployment and disclosure of AI/third-party use.
-The advanced component requires an integrated journey, comparative evaluation
-and a live demonstration; implemented calculations and routes alone do not
-establish completion or evaluated learning improvement.
-Reports, grading documentation, presentation, demo and Q&A must be in English;
-all user-facing interface text must also be in English.
+Developed for **CO3103 – Programming Integration Project, Semester 261, HCMUT**.
+The academic deliverables and language, attribution, evaluation and live-demo
+obligations remain in [academic context](docs/credits.md#academic-context-and-credits).
+Contributors are credited in the
+[contribution history](https://github.com/chi-thanh-nguyen/codemastery/graphs/contributors).
 
-The approved scope excludes code-execution sandboxes, AI chatbots, certificates,
-payments, video hosting, email/SMS/push notifications, real-time chat, native mobile
-apps, cross-course adaptation and plagiarism detection. Notifications are in-app
-only; configured recovery and pre-account verification email are separate Auth capabilities.
-
-Contributors are credited in the [contribution history](https://github.com/chi-thanh-nguyen/codemastery/graphs/contributors).
-The frontend visual reference and its non-reuse boundaries are credited in
-[frontend provenance](docs/decisions/frontend.md#historical-design-and-development-provenance); sample material provenance is
-recorded in the [sample-data guide](sample-data/README.md#content-provenance).
+**Design inspiration:** [E-learning Platform — Learning Plan Dashboard](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard)
+by **Bogdan Nikitin for Nixtio**. CodeMastery studied its visual language and
+implements its own interface; the reference's artwork, assets, copy and screen
+composition are not reused. This credit implies no affiliation, endorsement or
+asset license, and does not replace permission where required. The earlier
+Rakibul Ism / Panze reference and development provenance remain in
+[frontend provenance](docs/decisions/frontend.md#historical-design-and-development-provenance).
 
 ## AI and third-party service disclosure
 
-The course requires disclosure of actual AI assistance, third-party services and
-content sources. These are development tools and infrastructure; the application's
-adaptive engine is rule-based and uses no AI/ML service.
-
-<details>
-<summary>Development assistance and third-party tools</summary>
-
-For transactional Auth email, OpenAI Codex assisted bounded technical decisions,
-implementation, isolated verification and the implementation self-audit
-([PR #360](https://github.com/chi-thanh-nguyen/codemastery/pull/360)). Resend was
-selected and provisioned by the Leader; actual SMTP authentication and mailbox
-delivery require separate operator verification. Its
-[activation and privacy limits](docs/deployment.md#transactional-authentication-email-activation)
-apply; local tests use an isolated sink, without provider delivery.
-
-**OpenAI Codex** assisted with repository documentation and environment contracts;
-frontend bootstrap, backend integration-test/CI, container/Nginx, PostgreSQL/Flyway
-and local Compose foundations. AI-assisted development also covered Interim
-deployment privileges, sample datasets, their verification/documentation and revised
-slides; detailed records retain tool and contributor attribution. For Assignment
-delivery Codex assisted source/contract inspection, bounded Auth/Course work,
-regressions, runtime privileges and the author audit ([PR #297](https://github.com/chi-thanh-nguyen/codemastery/pull/297)).
-For Instructor insights it assisted main integration, production routes, runtime
-decoding, request ownership, shared-graph integration, regressions and author audit
-([PR #324](https://github.com/chi-thanh-nguyen/codemastery/pull/324)).
-For Administrator user management it assisted Auth/Admin implementation, runtime
-privileges, PostgreSQL/session regressions and author audit
-([PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334)).
-For notification subscriptions it assisted main integration, caller/subscriber
-guards, PostgreSQL transaction/concurrency tests, documentation and author audit
-([PR #320](https://github.com/chi-thanh-nguyen/codemastery/pull/320)); the contributor
-disclosed Claude assistance for the original listener/unit-test work. For reporting,
-Codex assisted IN12 remediation, bounded owner-query binding, PostgreSQL/security
-regressions and the author audit
-([PR #333](https://github.com/chi-thanh-nguyen/codemastery/pull/333)); the original
-metrics implementation disclosed Claude assistance. FE23 completion used Codex for
-production reporting routes, API integration, request ownership, regression tests
-and same-agent self-audit ([PR #328](https://github.com/chi-thanh-nguyen/codemastery/pull/328));
-a separate Codex session assisted full-scope review, reviewer-authored corrections
-and focused verification. Reviewer-authored security changes require separate delta closure.
-
-**Anthropic Claude Code** assisted with DP01 HTTPS ingress, MinIO initialization,
-qualification and artifact review; the [UI/UX specification](DESIGN.md) (r1–r6,
-6–8 November 2026), redesign, typography, logo palette, navigation, frontend
-Alpine pin refresh, preview, browser harness and Playwright E2E suite, including
-19 November image-build/sign-in diagnostics, using Impeccable and Playwright CLI
-locally. It also assisted Course
-content persistence and configuration guards with tests
-([PR #262](https://github.com/chi-thanh-nguyen/codemastery/pull/262)); Adaptive
-mastery/history persistence, tests and r8 privileges
-([PR #263](https://github.com/chi-thanh-nguyen/codemastery/pull/263)); and administrative
-audit error precedence, flush/date-time corrections, public-name/atomicity tests,
-r10 privileges and test placement
-([PR #276](https://github.com/chi-thanh-nguyen/codemastery/pull/276)). Release and SSH
-deployment/recovery assistance is recorded in
-[ADR015](docs/decisions/release-and-deployment.md) and
-[ADR017](docs/decisions/release-and-deployment.md).
-Attributable verification records remain in [Testing](docs/testing.md) and its
-revision-pinned sources. Author audits and AI assistance are not independent approval.
-
-**Libraries and services.** [Backend dependencies](backend/pom.xml) and
-[frontend dependencies](frontend/package.json) and its lockfile identify libraries;
-[Setup](docs/setup.md#services-and-local-urls) identifies local PostgreSQL/MinIO
-images, including Golithus server/client builds. The release initializer builds a
-modified MinIO Client with Corresponding Source and notices. Deployment records
-describe historical Azure VM use. Release/SSH tooling uses GitHub Actions, Trivy,
-Sigstore attestations, OpenSSH, OpenSSL, optional Azure CLI and acme.sh. No external
-video host is identified as already in use. Licensing and content-provenance links
-above retain their separate obligations.
-
-Contributors must record further actual tools, services, purposes and content
-sources in the project documentation. The normal pull-request process still applies.
-
-</details>
-
-
-### Optional expanded sample catalogue
-
-[SD05 expanded-v1](sample-data/expanded-v1/README.md) provides a separately opt-in
-local showcase catalogue. Its [resource inventory](sample-data/expanded-v1/resources.json)
-and [third-party notices](sample-data/expanded-v1/NOTICE.md) identify original
-authors, pinned revisions, transformations and licenses. Imported CC BY-SA,
-CC BY-NC-SA, CC BY and PostgreSQL-licensed materials are excluded from the project
-MIT license. CS50 PDFs are retained for the academic, noncommercial showcase
-under CC BY-NC-SA 4.0. OpenAI Codex assisted SD05 curation, original assessment
-authoring, provisioning and verification; it is development assistance, not an
-AI-based adaptive engine. Source inspection, author verification, independent
-acceptance, integration and deployment remain separate.
+OpenAI Codex and Anthropic Claude Code have assisted development; the detailed,
+attributable [AI and third-party disclosure](docs/credits.md#ai-and-third-party-service-disclosure)
+preserves their actual uses, services and content sources. For this README work,
+Codex assisted research, writing, real-application capture and documentation
+verification/self-review. No generated interface mockups are used. These are
+development activities; the adaptive engine remains rule-based.
