@@ -152,13 +152,6 @@ public class MasteryQueryService {
                         engine.prerequisiteWarnings(input, l.lessonId()))).toList());
     }
 
-    private static CurrentRecommendation currentRecommendation(PathRecommendation row, DecisionContext input) {
-        boolean completed = input.lessons().stream().filter(l -> l.lessonId().equals(row.lessonId()))
-                .findFirst().orElseThrow(() -> new IllegalStateException("Missing recommendation target")).completed();
-        return new CurrentRecommendation(row.recommendationType().getCode(), row.lessonId(), row.reason(),
-                row.recommendedAt(), completed);
-    }
-
     public record AdaptiveGuidance(UUID courseId, boolean adaptiveEnabled, boolean placementOffered,
             UUID placementQuizId, CurrentRecommendation currentRecommendation, List<LessonGuidance> lessons) {
         public AdaptiveGuidance { lessons = List.copyOf(lessons); }

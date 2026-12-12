@@ -117,7 +117,7 @@ class NotificationServiceTest {
                 new NewNotification(id, USER, "Second wins nothing")));
 
         assertEquals(1, created);
-        ArgumentCaptor<List<Notification>> rows = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<Notification>> rows = ArgumentCaptor.captor();
         verify(repository).insertNew(rows.capture());
         assertEquals(1, rows.getValue().size());
         Notification row = rows.getValue().get(0);
@@ -137,7 +137,7 @@ class NotificationServiceTest {
 
         service.create(List.of(new NewNotification(high, USER, "A"), new NewNotification(low, USER, "B")));
 
-        ArgumentCaptor<List<Notification>> rows = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<Notification>> rows = ArgumentCaptor.captor();
         verify(repository).insertNew(rows.capture());
         assertEquals(List.of(low, high), rows.getValue().stream().map(Notification::getId).toList());
     }

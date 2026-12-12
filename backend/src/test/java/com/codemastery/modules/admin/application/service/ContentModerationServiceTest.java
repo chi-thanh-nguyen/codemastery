@@ -99,10 +99,6 @@ class ContentModerationServiceTest {
                 "lesson", null, null, null, false, LESSON);
     }
 
-    private static PageResponse<ModerationReport> page(int number, long total, ModerationReport... rows) {
-        return new PageResponse<>(List.of(rows), number, 100, total);
-    }
-
     private void target(ModerationReport row) {
         when(reports.findReportForModeration(row.reportId())).thenReturn(Optional.of(
                 new ModerationTarget(row.reportId(), row.status(), row.targetType(), row.postId(), row.lessonId())));

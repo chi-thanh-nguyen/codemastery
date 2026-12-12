@@ -30,7 +30,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
 
 import com.codemastery.modules.admin.application.service.AuditLogService;
-import com.codemastery.modules.interaction.application.service.NotificationService.NewNotification;
 import com.codemastery.modules.admin.domain.model.AuditAction;
 import com.codemastery.modules.admin.domain.model.AuditLog;
 import com.codemastery.modules.auth.domain.model.Role;

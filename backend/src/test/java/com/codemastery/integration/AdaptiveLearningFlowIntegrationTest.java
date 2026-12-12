@@ -4855,7 +4855,8 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             List<Object> occupied = new ArrayList<>(EMAILS); occupied.addAll(seedUserIds);
             assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM public.users WHERE email IN (?,?,?,?,?,?) OR id IN (?,?,?,?,?,?)",
                     Integer.class, occupied.toArray()), "canonical seed identities must be unoccupied");
-            var control = POSTGRES.execInContainerWithUser("postgres", "pg_controldata");
+            var control = POSTGRES.execInContainer(org.testcontainers.containers.ExecConfig.builder()
+                    .user("postgres").command(new String[] {"pg_controldata"}).build());
             assertEquals(0, control.getExitCode());
             String identifier = control.getStdout().lines().filter(l -> l.startsWith("Database system identifier:"))
                     .map(l -> l.substring(l.indexOf(':') + 1).trim()).findFirst().orElseThrow();
