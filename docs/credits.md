@@ -11,9 +11,20 @@ alone establishes neither rights clearance nor independent acceptance.
 
 ### Project context
 
-The team developed CodeMastery for CO3103 – Programming Integration Project,
-Semester 261, Software Engineering track, at Ho Chi Minh City University of
-Technology (HCMUT). The approved roles are Learner, Instructor and Administrator.
+CodeMastery is an independently developed academic project for CO3103 –
+Programming Integration Project, Semester 261, Software Engineering track, at
+Ho Chi Minh City University of Technology (HCMUT). The team develops and runs
+it solely for coursework, educational demonstrations, testing and academic
+evaluation. The public repository documents the work and the public deployment
+lets students and evaluators see the product in use.
+
+The project-operated application is non-commercial and free to access and use.
+The team charges no user fees and earns no revenue from subscriptions, paid
+access, advertising, paid services, licensing fees or any other form of
+monetization. This describes the team's operations. The [MIT License](../LICENSE)
+continues to permit commercial use of the work it covers, subject to its terms.
+
+The approved roles are Learner, Instructor and Administrator.
 
 The [course requirements](requirements.md#6-quality-requirements) include
 business-logic tests, at least one main end-to-end flow, sample data, reproducible
@@ -36,14 +47,16 @@ require evidence of each member’s contribution.
 ### Design inspiration
 
 **[E-learning Platform — Learning Plan Dashboard](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard)**
-by **Bogdan Nikitin for Nixtio** is the primary visual reference for
-[CodeMastery's design](../DESIGN.md). The public source was checked directly
-on 12 December 2026. The [frontend provenance record](decisions/frontend.md#historical-design-and-development-provenance)
-also credits the earlier dashboard reference by Rakibul Ism / Panze UX Design Studio.
+by **Bogdan Nikitin for Nixtio** is the sole external UI design inspiration
+retained by the Project Leader. The team developed CodeMastery's own
+[design system](../DESIGN.md#design-quality-standards), information architecture,
+workflows, business logic and implementation. The dashboard supplies no
+template or acceptance criteria. The [frontend provenance record](decisions/frontend.md#historical-design-and-development-provenance)
+preserves the earlier research and the decision of 12 December 2026.
 
-CodeMastery does not reuse the reference logo, artwork, illustrations, avatars,
-copy or screen composition. Credit implies no affiliation, endorsement, license
-or permission to reuse assets. Obtain permission separately where required.
+CodeMastery does not reuse the dashboard’s logo, artwork, illustrations,
+avatars, copy or screen composition. Credit implies no affiliation, endorsement, license
+or permission to reuse assets. Academic use alone does not establish clearance.
 
 ## License scope
 
@@ -64,7 +77,12 @@ sample slide deck and third-party content. Their existing terms still apply.
   [JetBrains Mono](../frontend/public/jetbrains-mono-OFL.txt) and
   [Poppins](../frontend/public/poppins-OFL.txt).
 - **Course marks.** The [CourseMark registry](../frontend/src/shared/components/CourseMark.tsx)
-  and adjacent C/C++ SVGs record source-specific notices and use terms.
+  records sources and usage for Python, TypeScript, C, C++, C#, Java and
+  JavaScript. Preserve the notices in the bundled SVGs. Copyright licenses
+  and trademark permissions are separate. In particular, the project has
+  established no separate Oracle trademark license for the Java coffee-cup
+  mark. The [SQL identifier](../frontend/src/shared/components/course-logo-sql.svg)
+  is original CodeMastery artwork under MIT.
 - **Code highlighting.** Local dependencies retain their
   [distributed notices](../frontend/public/code-highlighting-NOTICES.txt).
 
@@ -108,6 +126,15 @@ Codex assisted with repository documentation, environment contracts, frontend
 bootstrap, backend integration tests and CI, containers and Nginx, PostgreSQL
 and Flyway, and local Compose setup.
 
+The Project Leader confirms that Codex also assisted the team in writing
+frontend components, UI logic, algorithms, custom geometry, SVG generation
+and [outline icons](../frontend/src/shared/components/PresentationIcon.tsx).
+Examples of project work include the [Canvas Reach path](../DESIGN.md#shell)
+and the SQL identifier. The [development history](decisions/frontend.md#historical-design-and-development-provenance)
+distinguishes this assistance from Claude Code's November work and records
+the documentation reconciliation in PR #348. Libraries, fonts and externally
+sourced artwork retain their own attribution.
+
 - **Assignment delivery** ([PR #297](https://github.com/chi-thanh-nguyen/codemastery/pull/297)).
   Source and contract inspection, bounded Auth and Course changes, regression
   tests, runtime privileges and the author audit.
@@ -144,11 +171,13 @@ and Flyway, and local Compose setup.
   records release pipeline assistance and
   [ADR017](decisions/release-and-deployment.md#adr017-authority-provenance-and-scope)
   covers SSH deployment and recovery.
-- **Frontend.** [UI/UX specification](../DESIGN.md) revisions r1–r6
-  (6–8 November 2026), redesign, typography, logo palette, navigation,
+- **Frontend.** [UI/UX specification](../DESIGN.md) revisions r1–r12
+  (6–19 November 2026), redesign, typography, logo palette, navigation indicator,
   frontend Alpine pin refresh, preview, browser harness and Playwright E2E
-  suite. Work included the 19 November image-build and sign-in diagnostics
-  and local use of Impeccable and Playwright CLI.
+  suite. The [revision history](../DESIGN.md#revision-history) records later
+  work, including the r16 navigation and Canvas Reach motion changes.
+  Claude Code also assisted with the 19 November image-build and sign-in
+  diagnostics and used Impeccable and Playwright CLI locally.
 - **Course** ([PR #262](https://github.com/chi-thanh-nguyen/codemastery/pull/262)).
   Content persistence, configuration guards, adaptive settings storage and
   tests.

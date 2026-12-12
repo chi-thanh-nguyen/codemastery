@@ -11,6 +11,12 @@ data-loss authority. [Release](release.md) owns artifact qualification/admission
 authority, policy, rationale and unresolved gates. Procedures describe repository tooling; current VM health requires fresh
 verification.
 
+The team operates the public application free of charge for
+[non-commercial academic use](credits.md#project-context). Production controls
+still apply. The [CT15 demonstration transfer and one-time VM replacement](decisions/verification-and-evaluation.md#ct15-demo-transfer)
+have their own target, recovery, custody and expiry conditions. This runbook
+grants no permission to repeat the replacement or run seed SQL on the VM.
+
 ## Prerequisites and authorization boundaries
 
 Before an operation, obtain its actual authority and inputs. A merged contract,

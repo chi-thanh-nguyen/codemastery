@@ -994,7 +994,10 @@ L01 slides through Step 6; `04` adds the Assessment dataset below.
 - **Deployed trial accounts.** Seeding a deployment target needs the Leader's
   authorization, and the current seeds cannot run there: they execute only against a
   target attested as disposable ([Step 2](#step-2--identify-and-attest-the-disposable-target)),
-  which must not be set on a shared, staging or production database. No other loader
-  is approved ([execution limit](../docs/decisions/verification-and-evaluation.md#adr013-demonstration-seeding-limitation)).
+  which must not be set on a shared, staging or production database. The
+  [ADR013 execution limit](../docs/decisions/verification-and-evaluation.md#adr013-demonstration-seeding-limitation)
+  still applies. The [CT15 academic demonstration exception](../docs/decisions/verification-and-evaluation.md#ct15-demo-transfer)
+  covers a separately gated portable package and one VM replacement. It grants
+  no general seeding permission and leaves these files and their guards unchanged.
   Credentials are handed to the lecturer only through a Leader-controlled secure
   location.
