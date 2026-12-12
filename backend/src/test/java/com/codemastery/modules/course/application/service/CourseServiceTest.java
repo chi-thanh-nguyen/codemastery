@@ -830,7 +830,6 @@ class CourseServiceTest {
     }
 
     @Test void co09ClosedShapesCanonicalVideoAndUtf8Filenames() {
-        var requests = com.codemastery.modules.course.api.dto.CourseStructureRequests.class;
         assertTrue(com.codemastery.modules.course.api.dto.CourseStructureRequests.relationalMaterialWrite("{\"title\":\"T\",\"materialType\":\"text\",\"textContent\":\"  code\"}").isPresent());
         for (String json : List.of("{}", "{\"title\":\"T\",\"materialType\":\"text\",\"textContent\":null}",
                 "{\"title\":\"T\",\"title\":\"Duplicate\",\"materialType\":\"text\",\"textContent\":\"x\"}",

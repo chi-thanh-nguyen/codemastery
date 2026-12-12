@@ -86,8 +86,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.List;
-import java.util.Set;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -1433,7 +1431,8 @@ class TimedAttempts {
             when(quizRepo.findMembers(List.of(QUIZ))).thenReturn(Map.of(QUIZ, twoQuestions()));
             when(attemptRepo.findInQuizForUpdate(attemptId, QUIZ)).thenReturn(Optional.of(active));
             when(attemptRepo.findAnswersInPositionOrderForUpdate(attemptId))
-                    .thenReturn(List.of(first, second), readback);
+                    .thenReturn(List.of(first, second))
+                    .thenReturn(readback);
             when(attemptRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
             assertThrows(IllegalStateException.class, () -> service.submit(COURSE, QUIZ, attemptId,
                     new AnswersInput(List.of(new AnswerInput(Q1, List.of(false, true)),

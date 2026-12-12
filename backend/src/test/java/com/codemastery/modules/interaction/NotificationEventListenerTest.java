@@ -37,7 +37,6 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -144,11 +143,11 @@ class NotificationEventListenerTest {
 
     @Test
     void contentPublishedCreatesNothingForAHiddenCourseOrLessonOrMissingContext() {
-        when(catalogue.readCourseContext(COURSE, Set.of(LESSON))).thenReturn(
-                Optional.of(course("hidden", lesson(LESSON, "Loops", "published"))),
-                Optional.of(course("published", lesson(LESSON, "Loops", "hidden"))),
-                Optional.of(course("published")),
-                Optional.empty());
+        when(catalogue.readCourseContext(COURSE, Set.of(LESSON)))
+                .thenReturn(Optional.of(course("hidden", lesson(LESSON, "Loops", "published"))))
+                .thenReturn(Optional.of(course("published", lesson(LESSON, "Loops", "hidden"))))
+                .thenReturn(Optional.of(course("published")))
+                .thenReturn(Optional.empty());
         ContentPublishedEvent event = new ContentPublishedEvent(COURSE, LESSON, AT, List.of(LEARNER));
 
         for (int i = 0; i < 4; i++) {
@@ -227,9 +226,9 @@ class NotificationEventListenerTest {
 
     @Test
     void anUnpublishedAssignmentOrAMissingSubmissionCreatesNothingAndReadsNothingElse() {
-        when(assignments.lockNotificationState(ASSIGNMENT)).thenReturn(
-                Optional.empty(),
-                Optional.of(locked(null, "Lab", LEARNER_2)));
+        when(assignments.lockNotificationState(ASSIGNMENT))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(locked(null, "Lab", LEARNER_2)));
 
         listener.onAssignmentGraded(graded(false));   // not published (empty)
         listener.onAssignmentGraded(graded(false));   // the graded learner has no Submission
@@ -240,14 +239,14 @@ class NotificationEventListenerTest {
 
     @Test
     void aHiddenCourseOrABoundLessonThatIsNotPublishedCreatesNothing() {
-        when(assignments.lockNotificationState(ASSIGNMENT)).thenReturn(
-                Optional.of(locked(null, "Lab", LEARNER)),
-                Optional.of(locked(LESSON, "Lab", LEARNER)),
-                Optional.of(locked(LESSON, "Lab", LEARNER)));
+        when(assignments.lockNotificationState(ASSIGNMENT))
+                .thenReturn(Optional.of(locked(null, "Lab", LEARNER)))
+                .thenReturn(Optional.of(locked(LESSON, "Lab", LEARNER)))
+                .thenReturn(Optional.of(locked(LESSON, "Lab", LEARNER)));
         when(catalogue.readCourseContext(COURSE, Set.of())).thenReturn(Optional.of(course("hidden")));
-        when(catalogue.readCourseContext(COURSE, Set.of(LESSON))).thenReturn(
-                Optional.of(course("published", lesson(LESSON, "Loops", "hidden"))),
-                Optional.of(course("published")));
+        when(catalogue.readCourseContext(COURSE, Set.of(LESSON)))
+                .thenReturn(Optional.of(course("published", lesson(LESSON, "Loops", "hidden"))))
+                .thenReturn(Optional.of(course("published")));
 
         listener.onAssignmentGraded(graded(false));   // Course hidden
         listener.onAssignmentGraded(graded(false));   // bound Lesson hidden
@@ -293,7 +292,7 @@ class NotificationEventListenerTest {
         listener.onQuizSubmitted(quiz(UUID.randomUUID(), "practice", 2));
         listener.onQuizSubmitted(quiz(UUID.randomUUID(), "test", 3));
 
-        ArgumentCaptor<Collection<NewNotification>> captor = ArgumentCaptor.forClass(Collection.class);
+        ArgumentCaptor<Collection<NewNotification>> captor = ArgumentCaptor.captor();
         verify(notifications, org.mockito.Mockito.times(2)).create(captor.capture());
         assertEquals("Your practice quiz result in \"Python Basics\" is ready (attempt 2).",
                 captor.getAllValues().get(0).iterator().next().message());
@@ -341,7 +340,7 @@ class NotificationEventListenerTest {
                 new CreatedRecommendation(high, "skip", LESSON, "r"),
                 new CreatedRecommendation(low, "skip", LESSON_2, "r")));
 
-        ArgumentCaptor<Collection<NewNotification>> captor = ArgumentCaptor.forClass(Collection.class);
+        ArgumentCaptor<Collection<NewNotification>> captor = ArgumentCaptor.captor();
         verify(notifications, org.mockito.Mockito.times(2)).create(captor.capture());
         NewNotification single = captor.getAllValues().get(0).iterator().next();
         NewNotification several = captor.getAllValues().get(1).iterator().next();

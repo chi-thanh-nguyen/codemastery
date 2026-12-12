@@ -456,8 +456,9 @@ class AuthServiceTest {
             allowTransaction();
             byte[] raw = randomCapability();
             PasswordResetToken stored = token(sha256(raw), now.plus(issuedOffset));
-            when(users.findResetTokenByDigest(any())).thenReturn(Optional.of(stored),
-                    stillPresentAfterLock ? Optional.of(stored) : Optional.empty());
+            when(users.findResetTokenByDigest(any()))
+                    .thenReturn(Optional.of(stored))
+                    .thenReturn(stillPresentAfterLock ? Optional.of(stored) : Optional.empty());
             when(users.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(account(Role.LEARNER, status)));
 
             assertInvalidLink(() -> service(mock(ResetEmailDelivery.class)).resetPassword(encode(raw), NEW_PASSWORD));

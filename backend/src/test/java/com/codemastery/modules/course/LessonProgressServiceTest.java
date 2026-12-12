@@ -332,7 +332,9 @@ class LessonProgressServiceTest {
     @Test void myResumeReturnsTheSelectedPositionOrExplicitNull() throws Exception {
         learner();
         var at = Instant.parse("2026-11-16T03:04:05.123456Z");
-        when(repository.latestVisit(actor)).thenReturn(Optional.of(new VisitPosition(course, a, at)), Optional.empty());
+        when(repository.latestVisit(actor))
+                .thenReturn(Optional.of(new VisitPosition(course, a, at)))
+                .thenReturn(Optional.empty());
         var position = service.myResume().position();
         assertEquals(course, position.courseId()); assertEquals(a, position.lessonId()); assertEquals(at, position.lastVisitedAt());
         assertNull(service.myResume().position());
@@ -473,7 +475,9 @@ class LessonProgressServiceTest {
 
     @Test void learnerStatePropagatesRepositoryFailureAndRejectsImpossibleAdmittedMembership() {
         readSnapshot(); learner();
-        when(repository.find(actor, course)).thenReturn(Optional.empty(), Optional.of(enrollment(EnrollmentStatus.LEFT, null)));
+        when(repository.find(actor, course))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(enrollment(EnrollmentStatus.LEFT, null)));
         assertThrows(IllegalStateException.class, () -> service.readLearnerState(course));
         assertThrows(IllegalStateException.class, () -> service.readLearnerState(course));
         var failure = new IllegalStateException("Database failed");
@@ -598,9 +602,9 @@ class LessonProgressServiceTest {
     @Test void masterySkipsLockEnrollmentThenProgressSkipOnlyIncompleteLessonsAndRecalculateMembership() {
         heldRoot(); adaptive();
         when(repository.lockEnrollment(actor, course)).thenReturn(Optional.of(enrollment(EnrollmentStatus.ACTIVE, null)));
-        when(repository.publishedLessonPlacements(course, row)).thenReturn(
-                List.of(placed(a, 1, true, false), placed(b, 2, false, false), placed(c, 3, false, false)),
-                List.of(placed(a, 1, true, false), placed(b, 2, true, true), placed(c, 3, true, true)));
+        when(repository.publishedLessonPlacements(course, row))
+                .thenReturn(List.of(placed(a, 1, true, false), placed(b, 2, false, false), placed(c, 3, false, false)))
+                .thenReturn(List.of(placed(a, 1, true, false), placed(b, 2, true, true), placed(c, 3, true, true)));
         var state = service.applyMasterySkips(course, actor, Set.of(a, b, c));
         InOrder order = inOrder(courses, repository);
         order.verify(courses).currentTransactionFacts();
@@ -629,9 +633,9 @@ class LessonProgressServiceTest {
     @Test void partialMasterySkipsKeepActiveMembershipWithoutRedundantWritesOnRepeat() {
         heldRoot(); adaptive();
         when(repository.lockEnrollment(actor, course)).thenReturn(Optional.of(enrollment(EnrollmentStatus.ACTIVE, null)));
-        when(repository.publishedLessonPlacements(course, row)).thenReturn(
-                List.of(placed(a, 1, true, false), placed(b, 2, false, false), placed(c, 3, false, false)),
-                List.of(placed(a, 1, true, false), placed(b, 2, true, true), placed(c, 3, false, false)));
+        when(repository.publishedLessonPlacements(course, row))
+                .thenReturn(List.of(placed(a, 1, true, false), placed(b, 2, false, false), placed(c, 3, false, false)))
+                .thenReturn(List.of(placed(a, 1, true, false), placed(b, 2, true, true), placed(c, 3, false, false)));
         var expected = new LessonProgressService.LearnerCourseState(course, actor, row, "active", true, settings, List.of(
                 new LessonProgressService.LessonState(a, chapter, 1, 1, true, false),
                 new LessonProgressService.LessonState(b, chapter, 1, 2, true, true),
@@ -647,12 +651,12 @@ class LessonProgressServiceTest {
 
     @Test void partialMasterySkipsReconcileStaleCompletedMembershipToActiveExactlyOnce() {
         heldRoot(); adaptive();
-        when(repository.lockEnrollment(actor, course)).thenReturn(
-                Optional.of(enrollment(EnrollmentStatus.COMPLETED, null)),
-                Optional.of(enrollment(EnrollmentStatus.ACTIVE, null)));
-        when(repository.publishedLessonPlacements(course, row)).thenReturn(
-                List.of(placed(a, 1, false, false), placed(b, 2, false, false), placed(c, 3, true, false)),
-                List.of(placed(a, 1, true, true), placed(b, 2, false, false), placed(c, 3, true, false)));
+        when(repository.lockEnrollment(actor, course))
+                .thenReturn(Optional.of(enrollment(EnrollmentStatus.COMPLETED, null)))
+                .thenReturn(Optional.of(enrollment(EnrollmentStatus.ACTIVE, null)));
+        when(repository.publishedLessonPlacements(course, row))
+                .thenReturn(List.of(placed(a, 1, false, false), placed(b, 2, false, false), placed(c, 3, true, false)))
+                .thenReturn(List.of(placed(a, 1, true, true), placed(b, 2, false, false), placed(c, 3, true, false)));
         var expected = new LessonProgressService.LearnerCourseState(course, actor, row, "active", true, settings, List.of(
                 new LessonProgressService.LessonState(a, chapter, 1, 1, true, true),
                 new LessonProgressService.LessonState(b, chapter, 1, 2, false, false),
@@ -679,7 +683,9 @@ class LessonProgressServiceTest {
 
     @Test void absentOrLeftMembershipIsAnInternalErrorWithoutWrites() {
         heldRoot();
-        when(repository.lockEnrollment(actor, course)).thenReturn(Optional.empty(), Optional.of(enrollment(EnrollmentStatus.LEFT, null)));
+        when(repository.lockEnrollment(actor, course))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(enrollment(EnrollmentStatus.LEFT, null)));
         assertThrows(IllegalStateException.class, () -> service.applyMasterySkips(course, actor, Set.of(a)));
         assertThrows(IllegalStateException.class, () -> service.applyMasterySkips(course, actor, Set.of(a)));
         verify(repository, never()).markMasterySkipped(any(), any());

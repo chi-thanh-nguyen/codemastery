@@ -1108,7 +1108,9 @@ class QuestionBankServiceTest {
                 when(quizzes.findInCourseForUpdate(quizId, courseId)).thenReturn(Optional.of(publishedQuiz));
                 when(quizzes.findMembers(List.of(quizId))).thenReturn(Map.of(quizId, List.of(new Member(1, quizQuestion))));
                 when(attempts.findInQuizForUpdate(attemptId, quizId)).thenReturn(Optional.of(active));
-                when(attempts.findAnswersInPositionOrderForUpdate(attemptId)).thenReturn(List.of(captured), List.of(graded));
+                when(attempts.findAnswersInPositionOrderForUpdate(attemptId))
+                        .thenReturn(List.of(captured))
+                        .thenReturn(List.of(graded));
                 when(attempts.save(any())).thenAnswer(inv -> inv.getArgument(0));
             }
 
