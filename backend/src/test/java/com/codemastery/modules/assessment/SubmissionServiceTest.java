@@ -58,13 +58,11 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.codemastery.infrastructure.storage.FileStorage;
 import com.codemastery.infrastructure.storage.FileStorage.ObjectNotFoundException;
 import com.codemastery.infrastructure.storage.FileStorage.StoredObject;
-import com.codemastery.modules.assessment.api.dto.AssignmentRequests.GradeSubmissionRequest;
 import com.codemastery.modules.assessment.application.event.AssignmentGradedEvent;
 import com.codemastery.modules.assessment.application.service.AssignmentService.LearnerAssignmentView;
 import com.codemastery.modules.assessment.application.service.SubmissionService;
@@ -83,7 +81,6 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.Set;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -815,8 +812,11 @@ class SubmissionServiceTest {
         when(connection.getAutoCommit()).thenReturn(true);
         var manager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(source);
         var proxy = new org.springframework.aop.framework.ProxyFactory(service);
-        proxy.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(
-                manager, new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()));
+        var interceptor = new org.springframework.transaction.interceptor.TransactionInterceptor();
+        interceptor.setTransactionManager(manager);
+        interceptor.setTransactionAttributeSource(
+                new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource());
+        proxy.addAdvice(interceptor);
         var bean = (AssignmentService) proxy.getProxy();
         Runnable rejected = () -> {
             org.junit.jupiter.api.Assertions.assertThrowsExactly(IllegalStateException.class,

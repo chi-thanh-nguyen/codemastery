@@ -1,6 +1,5 @@
 package com.codemastery.integration;
 
-import com.codemastery.modules.auth.application.service.AuthEmailService.RegistrationEmail;
 import com.codemastery.modules.auth.application.service.AuthEmailService.RegistrationEmailDelivery;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;

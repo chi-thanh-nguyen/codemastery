@@ -490,7 +490,8 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
     }
     @Test void onlyVisibleInstructorRepliesResolveVisibleQuestionsInOwnedCourses() {
         inRolledBackTransaction(() -> {
-            UUID owner = user(), other = user(), learner = user(), course = ownedCourse(owner), foreign = ownedCourse(other);
+            UUID owner = user(), other = user(), learner = user(), course = ownedCourse(owner);
+            ownedCourse(other); // The other instructor owns a course with no questions.
             UUID chapter = UUID.randomUUID(), lesson = UUID.randomUUID();
             jdbc.update("INSERT INTO public.chapters(id,course_id,title,position) VALUES (?,?,'Chapter',1)", chapter, course);
             jdbc.update("INSERT INTO public.lessons(id,chapter_id,title,position,publication_status) VALUES (?,?,'Lesson',1,'hidden')", lesson, chapter);

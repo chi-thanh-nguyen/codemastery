@@ -275,10 +275,10 @@ class DeadlineReminderSchedulerTest {
     void aCourseOrLessonThatIsNotPublishedCreatesNothing() {
         discovers(null, state(A1, LESSON, "Loops lab", DEADLINE));
         locks(A1, state(A1, LESSON, "Loops lab", DEADLINE));
-        when(catalogue.readLessonContext(LESSON)).thenReturn(
-                Optional.of(new LessonContext(COURSE, "Python", "hidden", LESSON, "Loops", "published")),
-                Optional.of(new LessonContext(COURSE, "Python", "published", LESSON, "Loops", "hidden")),
-                Optional.empty());
+        when(catalogue.readLessonContext(LESSON))
+                .thenReturn(Optional.of(new LessonContext(COURSE, "Python", "hidden", LESSON, "Loops", "published")))
+                .thenReturn(Optional.of(new LessonContext(COURSE, "Python", "published", LESSON, "Loops", "hidden")))
+                .thenReturn(Optional.empty());
 
         assertEquals(0, scheduler.runPass());
         assertEquals(0, scheduler.runPass());
@@ -291,9 +291,9 @@ class DeadlineReminderSchedulerTest {
     void aForeignCourseOrLessonProjectionCannotNameAnotherCourse() {
         discovers(null, state(A1, LESSON, "Lab", DEADLINE));
         locks(A1, state(A1, LESSON, "Lab", DEADLINE));
-        when(catalogue.readLessonContext(LESSON)).thenReturn(Optional.of(
-                new LessonContext(A2, "Foreign", "published", LESSON, "Loops", "published")),
-                Optional.of(new LessonContext(COURSE, "Python", "published", A2, "Other", "published")));
+        when(catalogue.readLessonContext(LESSON))
+                .thenReturn(Optional.of(new LessonContext(A2, "Foreign", "published", LESSON, "Loops", "published")))
+                .thenReturn(Optional.of(new LessonContext(COURSE, "Python", "published", A2, "Other", "published")));
         assertEquals(0, scheduler.runPass());
         assertEquals(0, scheduler.runPass());
         verifyNoInteractions(enrollments, notifications);

@@ -257,7 +257,8 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         for (String file : List.of(COURSES, GRAPH, ASSESSMENTS, PROFILES))
             POSTGRES.copyFileToContainer(MountableFile.forHostPath(SEED_DIR.resolve(file)), "/seed/" + file);
         // Read the control file directly, independently of any SQL connection, as operators do.
-        ExecResult control = POSTGRES.execInContainerWithUser("postgres", "pg_controldata");
+        ExecResult control = POSTGRES.execInContainer(ExecConfig.builder()
+                .user("postgres").command(new String[] {"pg_controldata"}).build());
         assertEquals(0, control.getExitCode(), "pg_controldata failed: " + redact(control.getStderr()));
         systemIdentifier = control.getStdout().lines().filter(line -> line.startsWith("Database system identifier:"))
                 .map(line -> line.substring(line.indexOf(':') + 1).trim()).findFirst().orElseThrow();
