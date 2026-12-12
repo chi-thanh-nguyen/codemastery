@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://codemastery.app/"><img src="frontend/public/favicon.svg" alt="CodeMastery website" width="128" height="128"></a>
+  <a href="https://codemastery.app/"><img src="frontend/public/favicon.svg" alt="CodeMastery website" width="144" height="144"></a>
 </p>
 
 <h1 align="center">CodeMastery</h1>

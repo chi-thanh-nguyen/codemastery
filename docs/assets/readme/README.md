@@ -160,9 +160,10 @@ The original implementation drew on these upstream READMEs on 12 December
 ### Header refinement
 
 The initial implementation compared 72, 96, 128 and 160 px logo sizes with
-local GitHub-style previews. The review retained the 128 px mark and a single
-title, moved workflow badges to project status and kept Home and the Mastery
-Map together. The three workspace links now lead straight to the corresponding
+local GitHub-style previews. The first review kept the 128 px mark and a
+single title, moved workflow badges to project status and grouped Home with
+the Mastery Map. The follow-up compared 128, 144 and 160 px in GitHub's
+layout and selected 144 px. The three workspace links lead straight to their
 screenshots here. [PR #367](https://github.com/chi-thanh-nguyen/codemastery/pull/367)
 records the layout comparisons, additional references and verification limits.
 
