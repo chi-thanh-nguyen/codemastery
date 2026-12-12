@@ -3,7 +3,7 @@
 # No MinIO Client (mc) is included in the runtime image.
 # Production admission requires independent security and release review.
 
-FROM cgr.dev/chainguard/minio@sha256:3b6e40c30ecd5cea627e382ff0b82ca841f58c52294578787043ee80c8ef7c82 AS source
+FROM cgr.dev/chainguard/minio@sha256:f0c756e741c11dc1f85618403c28c39915cd5618ce41437aac80dfdfc4579d6d AS source
 
 # Some BuildKit versions do not apply --chmod to the directory a COPY creates,
 # only to what it copies. Staging /data and /tmp under one parent makes them

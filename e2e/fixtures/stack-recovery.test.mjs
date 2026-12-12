@@ -5,12 +5,13 @@
 //
 // These are stub scenarios: they prove the protocol's decisions, not Docker integration itself.
 // The real-Docker lifecycle is a separate, recorded verification.
+import { reserveRegistryRecord } from './registry-test-helper.mjs';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer as netCreateServer } from 'node:net';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -29,6 +30,7 @@ const DAEMON_GONE = 'failed to connect to the docker API at unix:///var/run/dock
 
 let scratch = '';
 let inventory = '';
+let registryRecord = null;
 const sleepers = [];
 /** A separate live process standing in for a writer this reconciliation does not own the handle of. */
 async function liveWriter() {
@@ -37,8 +39,13 @@ async function liveWriter() {
     for (let at = 0; at < 50 && !processIdentity(child.pid).exists; at++) await new Promise((next) => setTimeout(next, 20));
     return { pid: child.pid, identity: processIdentity(child.pid), child };
 }
-afterEach(() => { for (const child of sleepers.splice(0)) child.kill('SIGKILL'); });
+afterEach(() => {
+    for (const child of sleepers.splice(0)) child.kill('SIGKILL');
+    registryRecord?.dispose();
+    rmSync(scratch, { recursive: true, force: true });
+});
 beforeEach(() => {
+    registryRecord = null;
     scratch = mkdtempSync(join(tmpdir(), 'codemastery-recovery-test-'));
     inventory = join(scratch, 'run.json');
 });
@@ -120,9 +127,9 @@ function seed(patch = {}) {
     const { processes, ...rest } = patch;
     const record = {
         schema: 'codemastery-e2e-inventory/1', contract: 'CT34-FIXTURES-2026-11-10-r2', runId: RUN,
-        state: 'active', ownerUid: process.getuid(), lockKey: 'test', fence: 1, revision: 1,
+        state: 'active', ownerUid: process.getuid(), lockKey: registryRecord?.key ?? 'test', fence: 1, revision: 1,
         host: { hostname: HOST.hostname, boot: HOST.boot, pidNamespace: HOST.pidNamespace, system: HOST.system },
-        checkout: { path: scratch, dev: 1, ino: 1 }, outputs: [], docker: { ...DAEMON },
+        checkout: { path: registryRecord?.checkout ?? scratch, dev: registryRecord?.dev ?? 1, ino: registryRecord?.ino ?? 1 }, outputs: [], docker: { ...DAEMON },
         processes: { runner: exitedRunner(), ...(processes ?? {}) },
         temp: null, intents: [], observations: [], ...rest,
     };
@@ -939,10 +946,14 @@ describe('round 3: the runner group decides preview shutdown, and uncertainty fa
 });
 
 describe('round 3: a stale reconciliation can never persist its view, even while its parent check passes', () => {
+    beforeEach(() => {
+        registryRecord = reserveRegistryRecord();
+        inventory = registryRecord.file;
+    });
     // The hand-down of a coordinated finalizer whose coordinator (4242) is, as far as the advisory
     // parent check can tell, still alive: only the fenced compare-and-swap stands in the way.
-    const handDown = { CODEMASTERY_E2E_RUN_ID: RUN, CODEMASTERY_E2E_LOCK_KEY: 'test', CODEMASTERY_E2E_SUPERVISOR: '4242', CODEMASTERY_E2E_FENCE: '1' };
-    const coordinated = { env: handDown, ppid: 4242 };
+    const coordinated = () => ({ env: { CODEMASTERY_E2E_RUN_ID: RUN, CODEMASTERY_E2E_LOCK_KEY: registryRecord.key,
+        CODEMASTERY_E2E_SUPERVISOR: '4242', CODEMASTERY_E2E_FENCE: '1' }, ppid: 4242 });
 
     test('a takeover in the middle of a reconciliation (a new fence) stops it before its next write', async () => {
         seed({ intents: [{ id: 'i1', kind: 'container', name: 'c', dockerId: 'C1', state: 'created', volumes: 'recorded' }] });
@@ -958,7 +969,7 @@ describe('round 3: a stale reconciliation can never persist its view, even while
             }
             return inner(args);
         };
-        const outcome = await run(docker, coordinated);
+        const outcome = await run(docker, coordinated());
         assert.equal(outcome.ownershipLost, true, outcome.report.join('\n'));
         assert.match(outcome.report.join('\n'), /fenced: the record is at fence 2, not the writer's fence 1/);
         assert.equal(readFileSync(inventory, 'utf8'), takenOver, 'the new owner\'s record is byte-identical');
@@ -976,7 +987,7 @@ describe('round 3: a stale reconciliation can never persist its view, even while
             }
             return inner(args);
         };
-        const outcome = await run(docker, coordinated);
+        const outcome = await run(docker, coordinated());
         assert.equal(outcome.ownershipLost, true, outcome.report.join('\n'));
         assert.match(outcome.report.join('\n'), /changed since it was read: .*stale: the record is at revision/);
         assert.equal(readFileSync(inventory, 'utf8'), theirs, 'the stale in-memory view was never written');
@@ -992,7 +1003,7 @@ describe('round 3: a stale reconciliation can never persist its view, even while
         };
         seed({ intents: [{ id: 'i1', kind: 'network', name: RUN, dockerId: 'N1', state: 'created' }] });
         const before = readFileSync(inventory, 'utf8');
-        const outcome = await run(docker, coordinated);
+        const outcome = await run(docker, coordinated());
         assert.equal(outcome.ownershipLost, true, outcome.report.join('\n'));
         assert.match(readFileSync(inventory, 'utf8'), /cm-e2e-run-b/);
         assert.notEqual(readFileSync(inventory, 'utf8'), before);

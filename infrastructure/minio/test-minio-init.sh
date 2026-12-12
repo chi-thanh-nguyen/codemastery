@@ -54,7 +54,7 @@ INIT_ROOTFS_FS_SHA256='840bebed97d809cadff26e3d24ca38c48c6d5d5b9f59053a4b925022b
 INIT_BASE_MC_SHA256='8842390a4419ff18ec9c43aa71b41beb69030ea56df4f449c03b9623af0bc34a'
 INIT_BASE_MC_PATHS='usr/bin/mc var/lib/db/sbom/mc-0.20250813.083541-r27.spdx.json'
 # Build-stage images of infrastructure/minio/Dockerfile, selected only by digest.
-INIT_GO_IMAGE='golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34'
+INIT_GO_IMAGE='golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f'
 INIT_ROOTFS_TOOL_IMAGE='alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a'
 # The project-built linux/amd64 mc and the files the build derives from it and
 # from its Corresponding Source archive (mc-source-archive target). The build is
@@ -62,24 +62,24 @@ INIT_ROOTFS_TOOL_IMAGE='alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5a
 # changes them. The archive holds infrastructure/minio/Dockerfile and SOURCE names
 # the archive's SHA-256, so any Dockerfile edit changes the archive, SOURCE and
 # README hashes, while the mc hash changes only with what is compiled.
-INIT_MC_SHA256='f211cf44386501fe16c9c762ecaef9bda406ff248e6fb6ce665a0a17691f4dbf'
-INIT_MC_SOURCE_SHA256='393a33c679a32af773ba1715e9cd5464f735092778d0ddb32a6bc8d3c26329eb'
-INIT_MC_DOCS='acfcf988e0d8050b207614ab3b98a9d547f9e540c8dbd8f0e25f77b227e0221a BUILDINFO
+INIT_MC_SHA256='962cf25f4a25120add75d3b01623a965de375e1a68220233f75d031e422e4709'
+INIT_MC_SOURCE_SHA256='b5fbe5e434d0706b9ff72feb6378e3fe0c4e1b1c410f47c11e10c749e7d03828'
+INIT_MC_DOCS='ca2367f9469f1a81200bc8210c334e6f25856f45a54d159fb2b7d10cdffaf1fe BUILDINFO
 4ead58181c478e2f449d5778165684f4fceb1e7b8b3ee150051c8e7adfe4f337 CREDITS
 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0 LICENSE
 56635f1740e8c33231e76ba8fbe098e7e9cc95d28b7b4abb98fed6270405810e NOTICE
-6f78969a913fed18cb8599d2e421b0fbd09d3c939230e93856824478ae510e48 README
-7d6f5bff660b6ca939436ccddbec1b207a8efa37c0ebe1a299a6c6d94c31d34a SOURCE
-08f1c5ad40af1d59ae15c5f72bc1c26742b5e6b31ac0e22750b226e5552b9c04 THIRD_PARTY_NOTICES'
+2c047928b1543079a25be1603067c1e4aea593b4ffc977ed79e4032e015b7dc8 README
+9026a591112ebafe07fb179bb3fb4e51680ca6b0dd10eb03127d59e48098bf48 SOURCE
+78d08b83449a3e9e95d9b4950b36d1c96d0b6c64e5c66aebc746529884345075 THIRD_PARTY_NOTICES'
 # DP01 release-server candidate: Chainguard's build of the chainguard-forks/minio
 # fork, selected only by this immutable index digest (docs/deployment.md).
-CHAINGUARD_SERVER_IMAGE='cgr.dev/chainguard/minio@sha256:3b6e40c30ecd5cea627e382ff0b82ca841f58c52294578787043ee80c8ef7c82'
+CHAINGUARD_SERVER_IMAGE='cgr.dev/chainguard/minio@sha256:f0c756e741c11dc1f85618403c28c39915cd5618ce41437aac80dfdfc4579d6d'
 # DP01 minimal server candidate: a local build with no registry digest, so it is
 # identified by its content, checked against the Chainguard pin it copies from.
 MINIMAL_SERVER_IMAGE='codemastery-test/minio-server:qualification'
 MINIMAL_DOCKERFILE="${ROOT}/infrastructure/vm/Dockerfile.minio-server"
 # /usr/bin/minio of the pin's linux/amd64 manifest, which the image copies unchanged.
-MINIMAL_SERVER_BINARY_SHA256='3c3d615241314c531e15e57485c053e60dc1af04e87b20424d2db8bdec8a49b2'
+MINIMAL_SERVER_BINARY_SHA256='6c92ee8f750d2b2bd64c060be10c98c7a6b832648d4ef0e4b5a007e1db2e8de1'
 # The base Compose server command; the Chainguard image has no default command.
 SERVER_CMD=(server /data --console-address :9001)
 SERVER="${MINIO_INIT_TEST_SERVER-golithus}"
@@ -138,7 +138,7 @@ case "${SERVER}" in
   chainguard)
     SERVER_IMAGE="${CHAINGUARD_SERVER_IMAGE}"
     SERVER_CONFIG='65532|["/usr/bin/minio"]|null'
-    SERVER_VERSION='minio version RELEASE.2026-10-23T20-06-51Z (commit-id=76c06ff1d2cc844050fdeb1d54bf8fa70db72278)'
+    SERVER_VERSION='minio version RELEASE.2026-12-07T00-10-36Z (commit-id=8d89ead7160d439b8a454b8b408bdbf0640be119)'
     SERVER_DATA_UID=65532
     ;;
   minimal)
@@ -146,7 +146,7 @@ case "${SERVER}" in
     SERVER_IMAGE="${MINIMAL_SERVER_IMAGE}"
     SERVER_CONFIG='65532:65532|["/usr/bin/minio"]|null'
     # The Chainguard binary, copied unchanged.
-    SERVER_VERSION='minio version RELEASE.2026-10-23T20-06-51Z (commit-id=76c06ff1d2cc844050fdeb1d54bf8fa70db72278)'
+    SERVER_VERSION='minio version RELEASE.2026-12-07T00-10-36Z (commit-id=8d89ead7160d439b8a454b8b408bdbf0640be119)'
     SERVER_DATA_UID=65532
     ;;
   *) die "MINIO_INIT_TEST_SERVER must be golithus, chainguard or minimal, not '${SERVER}'." ;;

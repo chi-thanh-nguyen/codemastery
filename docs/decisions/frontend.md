@@ -1048,7 +1048,7 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 | `/teach/courses/:courseId/assignments/:assignmentId` | S19 assignment editor | Instructor | Teaching | FE16 |
 | `/teach/courses/:courseId/qa` | Lesson Q&A | Instructor | Teaching | FE13 |
 | `/teach/courses/:courseId/learners`, `…/learners/:learnerId` | S22 | Instructor | Teaching | FE19 |
-| `/teach/learners` | S22 entry (choose an owned course) | Instructor | Learners | FE19 |
+| `/teach/learners`, `/teach/learners/:courseId`, `…/:learnerId` | S22 global workspace (PR #366 amendment below) | Instructor | Learners | FE19 |
 | `/teach/grading`, `/teach/grading/:submissionId` | S21 | Instructor | Grading | FE17 |
 | `/admin` | S23 Platform overview | Administrator | Overview | FE23 |
 | `/admin/users`, `/admin/courses`, `/admin/reports`, `/admin/audit` | S24 | Administrator | Users, Courses, Reports, Audit log | FE20, FE21, FE22, FE23 |
@@ -1068,6 +1068,46 @@ Creation screens use the literal segment `new` in the identifier position (for e
 **Exclusions.** No API, payload, permission, role, dependency or new provider; no extension of return capture; no route for preview-only behavior.
 
 **Owners for review.** Frontend lane CODEOWNER; Leader. **Unlocks.** Removes the route/navigation gate from FE06, FE08–FE23 and FE28 (each stays gated on its own contracts); consumed by FE32. **Retained gates.** Repository record in `docs/setup.md`, implementation authorization, CODEOWNER review, protected integration and verification.
+
+### Instructor workspaces — CT16-INSTRUCTOR-WORKSPACES-2026-12-11-r1
+
+**DELEGATED_APPROVED.** The Leader’s explicit “Instructor Workspace UX Investigation,
+Remediation and Contract Reconciliation — PR #366” instruction authorizes the reported
+UX remediation and necessary bounded frontend navigation/presentation amendments.
+[DESIGN r34 D34-1–D34-2](../../DESIGN.md#design-decisions-of-r34-11-december-2026)
+owns presentation; [PR #366](https://github.com/chi-thanh-nguyen/codemastery/pull/366)
+owns implementation pending protected integration, independently reviewed acceptance and release.
+
+- Global Learners is a workspace: `/teach/learners` chooses an owned Course;
+  `/teach/learners/:courseId` retains the chooser and displays that Course’s
+  learners; `…/:learnerId` reuses the existing learner detail. All activate
+  **Learners**. The global detail’s canonical return is its global Course list.
+- Existing `/teach/courses/:courseId/learners` and `…/:learnerId` still activate
+  **Teaching**, retain FE14’s shared Course and their existing canonical return.
+  No route is redirected and no delivered functionality is removed.
+- Both contexts reuse FE19’s decoded list/detail and session-owned hooks. The
+  global parent shares one `getOwnedCourse` read across its list/detail without
+  authoring/skill-editor reads. Each learner operation still reauthorizes on the
+  server. Course selection is URL-owned; pagination is server-owned and its
+  presentation state stays with the history entry. A selected Course outside the
+  current selector page retains its admitted owner-read label. There is no eager
+  Course scan, automatic selection, fallback to another Course or durable cache.
+- Register the global paths, guard composition, active item and return lineage
+  together. CT16-NAVIGATION r1 and the existing focus-intent rules continue to own
+  native links, modified clicks, direct entry/reload and Back/Forward restoration.
+  List/detail return targets have the same Course scope in either workspace.
+- Grading retains FE17’s exact query identities, reviewed-version context,
+  protected download and conflict/unknown-outcome recovery. D34-2 adds an explicit
+  unselected prompt and instructional state, with its existing Course/Assignment
+  reads only; Teaching attention remains on S17.
+
+This supersedes only CT16.routes’ selector-only global entry, its absent global
+Course/detail registrations and the corresponding S22/F12 presentation. The
+Course-specific Teaching mapping, role guards, privacy, backend/API/domain rules,
+mutation/leave guards, dependencies and independent protected gates are unchanged.
+A misleading active-item override and an announced transfer into Teaching were
+rejected because neither retains the global Course-switching workspace. Duplicated
+learner implementations were rejected in favour of shared composition.
 
 ### `CT16.learner-home` — CT16-LEARNER-HOME-2026-11-08-r1 — DELEGATED_APPROVED
 
@@ -2258,12 +2298,16 @@ author self-audit under the Leader's authorization; no AI runtime is introduced.
 | [Historical design and development provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1324-L1345) | Historical provenance; no affiliation, asset-copy or product-AI claim. |
 
 The 6 November 2026 redesign studied [E-learning Platform — Learning Plan Dashboard
-by Nixtio](https://dribbble.com/shots/23956256); its composition, screens and assets
+by Bogdan Nikitin for Nixtio](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard); its composition, screens and assets
 were not copied, and no affiliation is implied. The earlier FE01 work studied
 [LMS Admin Dashboard UI/UX Design for EdTech SaaS Platforms by Rakibul Ism / Panze
 UX Design Studio](https://dribbble.com/shots/27183809-LMS-Admin-Dashboard-UI-UX-Design-for-EdTech-SaaS-Platforms)
 as general dashboard guidance, with independent implementation and no proprietary
-asset or full composition reuse.
+asset or full composition reuse. The primary reference author/title were checked
+directly on Dribbble on 12 December 2026 under the Leader-authorized README
+showcase task. This attribution clarification changes no design or contract;
+credit grants no asset license or reuse permission. [Detailed credits](../credits.md)
+preserve the academic and AI disclosures.
 
 OpenAI Codex assisted FE01 implementation, verification preparation and
 documentation reconciliation. Anthropic Claude Code (Claude Opus 5.5) authored

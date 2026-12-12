@@ -696,9 +696,11 @@ def commit_record(path, run_id, key, fence, revision, payload):
     """`commit-record`: the Node side's only way to change a record in a coordinated run. Under the
     record lock, the on-disk record must still belong to (run_id, key, fence) and still be at
     `revision`; the payload must describe the same run and generation. Returns the new revision."""
-    directory, name = os.path.dirname(path), os.path.basename(path)
-    if not os.path.isabs(path) or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.json$", name):
-        raise Unqualified("%s is not an inventory record path" % path)
+    # Validate before opening even the lock: private ownership alone does not bind a
+    # caller-supplied path to the one registry selected by the coordinator.
+    if not re.fullmatch(r"[0-9]+-[0-9]+", key) or path != Registry().record_file(key):
+        raise Unqualified("commit-record requires the canonical account registry record")
+    directory = os.path.dirname(path)
     info = os.lstat(directory)
     if not statmodule.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or statmodule.S_IMODE(info.st_mode) != 0o700:
         raise Unqualified("%s must be a private (0700) directory of this account" % directory)

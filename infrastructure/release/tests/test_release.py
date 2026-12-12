@@ -21,6 +21,7 @@ import tarfile
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import release  # noqa: E402
@@ -95,6 +96,34 @@ def build_archive(path, images, extra_index=None, tamper=None, duplicate=False, 
             t.addfile(info, io.BytesIO(data))
             if duplicate and name == "index.json":
                 t.addfile(info, io.BytesIO(data))
+
+
+class JsonFileSafetyTests(unittest.TestCase):
+    def test_predictable_temporary_symlink_cannot_overwrite_another_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            target, victim = os.path.join(d, 'record.json'), os.path.join(d, 'unrelated')
+            put(victim, 'KEEP')
+            os.symlink(victim, target + '.tmp')
+            release.write_json(target, {'result': 'PASS'})
+            self.assertEqual(read_json(target), {'result': 'PASS'})
+            with open(victim) as f:
+                self.assertEqual(f.read(), 'KEEP')
+            self.assertTrue(os.path.islink(target + '.tmp'))
+
+    def test_failed_serialization_or_publication_preserves_the_previous_record(self):
+        for failure in ('serialization', 'publication'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as d:
+                target = os.path.join(d, 'record.json')
+                put(target, '{"previous":true}\n')
+                if failure == 'serialization':
+                    with self.assertRaises(TypeError):
+                        release.write_json(target, {'invalid': object()})
+                else:
+                    with mock.patch.object(release.os, 'replace', side_effect=OSError('synthetic failure')):
+                        with self.assertRaises(OSError):
+                            release.write_json(target, {'next': True})
+                self.assertEqual(read_json(target), {'previous': True})
+                self.assertEqual(os.listdir(d), ['record.json'])
 
 
 class SmokeEnvironmentTests(unittest.TestCase):

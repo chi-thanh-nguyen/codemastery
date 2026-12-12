@@ -2,10 +2,10 @@
 # The checked-in tree digest below is derived independently from Apache's archive.
 FROM docker.io/library/maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 AS maven-distribution
 
-# Temurin 25.0.5+8 (the October 2026 OpenJDK security release), each tag pinned
-# to the index it resolved to on 3 November 2026, so a rebuild cannot silently
-# pick up different base content (docs/deployment.md, F11).
-FROM eclipse-temurin:25.0.5_8-jdk-noble@sha256:95e350ad1eb738f943e141640f7e3d797e483359a3b33c3864255bfd1ad71f8a AS jdk
+# Temurin 25.0.5.1+2, the November 2026 security-only CSPU, fixes the OpenJDK
+# 17 November advisories, including CVE-2026-114938 on x64. Keep Java 25 LTS
+# and Noble; immutable official-image indexes bind both compiler and runtime.
+FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS jdk
 
 FROM jdk AS maven-bootstrap
 WORKDIR /build
@@ -118,18 +118,18 @@ public final class VerifyTrustStore {
 JAVA
 RUN javac -d /truststore-verifier /truststore-verifier/VerifyTrustStore.java
 
-# The runtime base was re-pinned on 23 November 2026 to the same tag's
-# 20 November index: the same Temurin 25.0.5+8 JRE (identical cacerts file) on
-# refreshed Ubuntu 24.04 packages, which fix the previous base's two HIGH APT
-# findings (apt and libapt-pkg6.0t64 2.8.4ubuntu0.1) and its libc6, libpcre2
-# and perl-base MEDIUM findings (docs/deployment.md, "DP01 release image
-# security remediation"). The build stage does not ship and keeps its pin.
-FROM eclipse-temurin:25.0.5_8-jre-noble@sha256:23481dc33a759b79d62814ceb1ec27a0d1a84da9d7aab0609577427176fbb1b7 AS runtime
+# The matching security-only JRE update retains Ubuntu 24.04 and the exact APT
+# repair mechanism below. Maven's donor supplies only its verified distribution;
+# its JDK never runs or ships (docs/deployment.md, backend image maintenance).
+FROM eclipse-temurin:25.0.5.1_2-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd AS runtime
 
 # Same-ABI Noble security revisions only; apt verifies the configured signed
 # repositories and refuses unavailable exact versions. No unbounded upgrade.
 RUN apt-get update -o APT::Update::Error-Mode=any \
     && apt-get install -y --no-install-recommends --only-upgrade \
+        libc6=2.39-0ubuntu8.13 libc-bin=2.39-0ubuntu8.13 \
+        locales=2.39-0ubuntu8.13 libzstd1=1.5.5+dfsg2-2ubuntu0.1 \
+        tar=1.35+dfsg-3ubuntu0.5 \
         libexpat1=2.6.1-2ubuntu0.9 libssl3t64=3.0.13-0ubuntu3.18 \
         openssl=3.0.13-0ubuntu3.18 bsdutils=1:2.39.3-9ubuntu6.7 \
         libblkid1=2.39.3-9ubuntu6.7 libmount1=2.39.3-9ubuntu6.7 \
@@ -141,7 +141,7 @@ RUN apt-get update -o APT::Update::Error-Mode=any \
 # passwd and similar binaries lose those bits.
 # The Java trust store must hold none of the four roots OpenJDK lists for the
 # compromised eMudhra intermediates (CVE-2026-91403, CVE-2026-114820;
-# https://openjdk.org/emudhra). Temurin 25.0.5+8 still ships "emSign Root CA -
+# https://openjdk.org/emudhra). Temurin 25.0.5.1+2 still ships "emSign Root CA -
 # G1", which OpenJDK's fix also removes; the check fails the build if any of the
 # four is present (docs/deployment.md, "DP01 final security remediation", F11).
 RUN groupadd --system codemastery \

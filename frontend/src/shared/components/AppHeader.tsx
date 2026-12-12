@@ -484,7 +484,7 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
             {navItems.length === 0 && <Box data-header-spacer sx={{ display: { xs: 'none', md: 'block' }, flex: 1 }} />}
             {search && <Box sx={{ flex: '0 1 320px', minWidth: 0, display: { xs: 'none', md: 'block' } }}>{search}</Box>}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: .5, sm: denseNavigation ? .5 : 1 }, flex: '0 0 auto', minWidth: 0, ml: { xs: 'auto', md: 0 },
-                ...(denseNavigation ? { '& [data-account-menu]': { gap: .5, pr: 1 } } : {}) }}>
+                ...(denseNavigation ? { '& [data-account-menu]': { pr: 1 } } : {}) }}>
                 {/* DESIGN r15: Theme → page utilities → session actions, in visual and keyboard order. */}
                 {desktop && <ThemeControl />}{utilities}{actions}
             </Box>
@@ -526,15 +526,15 @@ export function AccountMenu({ userId, displayName, role, renderItems }: AccountM
     return <>
         <ButtonBase data-account-menu aria-haspopup="menu" aria-expanded={!!anchor} aria-label={`Account menu, ${displayName}, ${role}`}
             onClick={(event) => setAnchor(event.currentTarget)}
-            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: { xs: 52, md: 'min-content' }, flexShrink: { xs: 0, md: 1 }, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: roles.text.onChrome,
-                '&:hover': { bgcolor: roles.chrome.raised } }}>
+            sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: { xs: 52, md: 'min-content' }, flexShrink: { xs: 0, md: 1 }, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: roles.text.onChrome,
+                '&:hover, &[aria-expanded="true"]': { bgcolor: roles.chrome.raised } }}>
             <Monogram name={displayName} userId={userId} />
-            <Box sx={{ display: { xs: 'none', md: 'block' }, textAlign: 'left', width: 180, minWidth: 'min-content', maxWidth: 180, flex: '1 1 auto' }}>
-                {/* The role supplies the minimum width; a long name may use the existing ellipsis. */}
-                <Typography component="span" sx={{ display: 'block', width: 0, minWidth: '100%', fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</Typography>
+            <Box sx={{ display: { xs: 'none', md: 'block' }, textAlign: 'left', minWidth: 'min-content', maxWidth: 180, flex: '0 1 auto' }}>
+                {/* Intrinsic identity width groups short names; the cap ellipsizes long names. */}
+                <Typography component="span" sx={{ display: 'block', maxWidth: 180, fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</Typography>
                 <Typography component="span" sx={{ display: 'block', fontSize: '0.8125rem', fontWeight: 500, color: roles.text.onChromeMuted, lineHeight: 1.3, whiteSpace: 'nowrap' }}>{role}</Typography>
             </Box>
-            <PresentationIcon name="chevron-down" sx={{ fontSize: 18, display: { xs: 'none', md: 'block' } }} />
+            <PresentationIcon name="chevron-down" sx={{ fontSize: 16, flexShrink: 0, color: roles.text.onChromeMuted, display: { xs: 'none', md: 'block' } }} />
         </ButtonBase>
         <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
             slotProps={{ paper: { sx: { minWidth: 220 } } }}>

@@ -167,10 +167,14 @@ function field(label: string, scope: ParentNode = document) {
     if (!input) throw new Error(`No field "${label}"`);
     return input;
 }
-async function type(label: string, value: string, scope: ParentNode = document) {
+function setFieldValue(label: string, value: string, scope: ParentNode = document) {
     const input = field(label, scope);
     const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    await scopedAct(async () => { Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+async function type(label: string, value: string, scope: ParentNode = document) {
+    await scopedAct(async () => setFieldValue(label, value, scope));
 }
 async function choose(label: string, option: string, scope: ParentNode = document) {
     // MUI renders a select's label as a div with the InputLabel class.
@@ -2024,8 +2028,13 @@ describe('FE16-IR Course refusal in production composition', () => {
     async function createWithLesson() {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
         await mountApp(`/teach/courses/${courseId}/assignments/new`);
-        await type('Assignment title', 'Private creation'); await type('Instructions', '# Private draft');
-        await type('Deadline', '2027-01-02T12:30'); await choose('Related lesson', 'While Loops');
+        // These independent inputs can share one render; preserve their real DOM input events.
+        await act(async () => {
+            for (const [label, value] of [['Assignment title', 'Private creation'], ['Instructions', '# Private draft'], ['Deadline', '2027-01-02T12:30']]) {
+                setFieldValue(label, value);
+            }
+        });
+        await choose('Related lesson', 'While Loops');
         await click('Create assignment');
     }
     it.each([403, 404])('retains a protected read-only draft after the Course GET returns %s', async status => {
@@ -2044,13 +2053,18 @@ describe('FE16-IR Course refusal in production composition', () => {
         expect(location).toBe('/courses'); expect(createAssignment).toHaveBeenCalledTimes(1);
     });
     it.each(['missing', 'present', 'network', 'protocol', '503'])('classifies a %s Course reread without inventing refusal', async outcome => {
-        vi.mocked(getOwnedCourse).mockResolvedValueOnce(ownedCourseFixture());
-        if (outcome === 'missing') vi.mocked(getOwnedCourse).mockResolvedValueOnce(ownedCourseFixture({ chapters: [] }));
-        else if (outcome === 'present') vi.mocked(getOwnedCourse).mockResolvedValueOnce(ownedCourseFixture());
-        else vi.mocked(getOwnedCourse).mockRejectedValueOnce(outcome === '503' ? http(503) : new ApiError(outcome as 'network' | 'protocol', 'Unavailable'));
+        const reread = pendingCourse();
+        vi.mocked(getOwnedCourse).mockResolvedValueOnce(ownedCourseFixture()).mockReturnValueOnce(reread.promise);
         vi.mocked(createAssignment).mockRejectedValue(http(404));
-        await createWithLesson(); await settle(3);
+        await createWithLesson();
         expect(getOwnedCourse).toHaveBeenCalledTimes(2); expect(createAssignment).toHaveBeenCalledTimes(1);
+        expect((find('Create assignment') as HTMLButtonElement).disabled).toBe(true);
+        // Settle the actual recovery read, rather than guessing how many timer turns it needs.
+        await act(async () => {
+            if (outcome === 'missing') reread.resolve(ownedCourseFixture({ chapters: [] }));
+            else if (outcome === 'present') reread.resolve(ownedCourseFixture());
+            else reread.reject(outcome === '503' ? http(503) : new ApiError(outcome as 'network' | 'protocol', 'Unavailable'));
+        });
         expect(field('Instructions').disabled).toBe(false); expect(field('Instructions').value).toBe('# Private draft');
         expect(text()).not.toContain("This course isn't available."); expect(text()).not.toContain("You don't have access");
         if (outcome === 'missing') {

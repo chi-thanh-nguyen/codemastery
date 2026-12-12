@@ -70,16 +70,17 @@ const key = async (target: Element, keyName: string) => act(async () => { target
 async function click(node: Element | null) { expect(node).not.toBeNull(); await act(async () => node!.dispatchEvent(new MouseEvent('click', { bubbles: true }))); }
 
 describe('FE01 presentation contracts', () => {
-    it('PR359 route destinations retain exact hrefs, current-page semantics and native modified clicks', async () => {
+    it.each(['outlined', 'pill-track'] as const)('route destinations retain hrefs, current-page semantics and native modified clicks with %s presentation', async presentation => {
         const change = vi.fn(), options = [{ value: 'content', label: 'Content', href: '/teach/courses/course%2Fid' }, { value: 'settings', label: 'Settings', href: '/teach/courses/course%2Fid/settings' }];
-        await render(<RouteNavigation label="Course sections" value="content" options={options} onChange={change} />);
+        await render(<RouteNavigation label="Course sections" value="content" options={options} onChange={change} presentation={presentation} />);
         const navigation = host.querySelector('nav[aria-label="Course sections"]')!;
         const links = [...navigation.querySelectorAll<HTMLAnchorElement>('a')];
         expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
             ['Content', '/teach/courses/course%2Fid'], ['Settings', '/teach/courses/course%2Fid/settings'],
         ]);
         expect(navigation.querySelector('[aria-current="page"]')).toBe(links[0]);
-        expect(links.every(link => link.classList.contains('MuiButton-outlined'))).toBe(true);
+        expect(links.every(link => link.classList.contains('MuiButton-outlined'))).toBe(presentation === 'outlined');
+        expect(navigation.getAttribute('data-route-presentation')).toBe(presentation === 'pill-track' ? 'pill-track' : null);
         expect(navigation.querySelector('[aria-pressed], [aria-controls], [role="tab"]')).toBeNull();
         for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
             const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...init });
@@ -557,7 +558,7 @@ describe('Lit Path design-system primitives', () => {
         expect(courseLanguage({ title: 'Introduction to Programming', description: 'Demo course for the Interim catalogue' })).toBeNull();
         expect(courseLanguage({ title: 'Computational Thinking', description: null })).toBeNull();
         expect(courseLanguage({ title: 'Python and Java side by side' })).toBeNull();
-        expect(courseLanguage({ title: 'JavaScript Essentials' })).toBeNull();
+        expect(courseLanguage({ title: 'JavaScript Essentials' })).toBe('javascript');
         expect(courseLanguage({ title: 'C++ for Python programmers' })).toBeNull();
         expect(courseLanguage({ title: 'Pythonic patterns' })).toBeNull();
         expect(courseLanguage({ title: 'Course 01', description: 'Practice course number 1 for catalogue paging.' })).toBeNull();
@@ -612,7 +613,8 @@ describe('Lit Path design-system primitives', () => {
         expect(host.innerHTML).not.toContain(id);
     });
     it('sizes each logo optically: the visible artwork fills its own share of the container, centred, unstretched', async () => {
-        await render(<><CourseMark title="Python Fundamentals" /><CourseMark title="TypeScript Basics" /><CourseMark title="Python Fundamentals" size={32} /><CourseMark title="C Programming" /><CourseMark title="C++ Fundamentals" size={32} /></>);
+        const titles = ['Python Fundamentals', 'TypeScript Basics', 'C Programming', 'C++ Fundamentals', 'C# Fundamentals', 'Java Fundamentals', 'JavaScript Fundamentals', 'SQL Fundamentals'];
+        await render(<>{[32, 48].flatMap(size => titles.map(title => <CourseMark key={size + title} title={title} size={size} />))}</>);
         for (const mark of host.querySelectorAll<HTMLElement>('[data-course-mark]')) {
             const spec = COURSE_LOGOS[mark.dataset.courseMark as keyof typeof COURSE_LOGOS];
             const size = parseFloat(getComputedStyle(mark).width), img = mark.querySelector('img')!, style = getComputedStyle(img);
@@ -622,7 +624,11 @@ describe('Lit Path design-system primitives', () => {
             expect(Math.max(art.w, art.h)).toBeCloseTo(spec.scale * size, 6);
             expect(left + (spec.art.x + spec.art.w / 2) * width).toBeCloseTo(size / 2, 6);
             expect(top + (spec.art.y + spec.art.h / 2) * height).toBeCloseTo(size / 2, 6);
-            expect(top + height).toBeLessThanOrEqual(size); // Python's soft shadow stays inside the container.
+            expect(left + spec.art.x * width).toBeGreaterThanOrEqual(0);
+            expect(top + spec.art.y * height).toBeGreaterThanOrEqual(0);
+            expect(left + (spec.art.x + spec.art.w) * width).toBeLessThanOrEqual(size);
+            expect(top + (spec.art.y + spec.art.h) * height).toBeLessThanOrEqual(size);
+            if (mark.dataset.courseMark === 'python') expect(top + height).toBeLessThanOrEqual(size); // Retain the official soft shadow.
         }
         // A solid square is set smaller than an open mark so the two read at the same size.
         expect(COURSE_LOGOS.typescript.scale).toBeLessThan(COURSE_LOGOS.python.scale);

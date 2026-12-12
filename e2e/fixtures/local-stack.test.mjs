@@ -6,7 +6,8 @@
 // entry point (E2E_VITE_BIN) and its preview API a stub module (E2E_VITE_MODULE), so no real container, network,
 // image, Vite build or browser is touched.
 // Run from e2e/ (Node 22.18+ or 24, which load the TypeScript fixture natively): node --test fixtures/*.test.mjs
-import { after, before, beforeEach, describe, test } from 'node:test';
+import { reserveRegistryRecord } from './registry-test-helper.mjs';
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -134,6 +135,7 @@ export async function preview(options) {
 `;
 
 let stub = '';
+const registryRecords = [];
 const saved = { ...process.env };
 const calls = () => readFileSync(join(stub, 'calls.log'), 'utf8').trim().split('\n').filter(Boolean);
 before(() => {
@@ -152,6 +154,7 @@ beforeEach(() => {
     writeFileSync(join(stub, 'calls.log'), '');
     for (const name of ['inspects', 'preview-stopped', 'resources.json', 'secret', 'hosts.log', 'build-progress', 'storage-secret', 'generated-secrets']) rmSync(join(stub, name), { force: true });
 });
+afterEach(() => { for (const record of registryRecords.splice(0)) record.dispose(); });
 after(() => { process.env = saved; rmSync(stub, { recursive: true, force: true }); });
 
 /** An HTTP server on a free loopback port; `handler` answers every request. */
@@ -292,21 +295,22 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
 
     /** The record the lifecycle coordinator would have written before starting Playwright. */
     function admit(runnerPatch = {}) {
-        const host = hostIdentity(), inventory = join(stub, 'run.json');
+        const fixture = reserveRegistryRecord(), host = hostIdentity(), inventory = fixture.file;
+        registryRecords.push(fixture);
         writeInventory(inventory, {
             schema: 'codemastery-e2e-inventory/1', contract: 'CT34-FIXTURES-2026-11-10-r2', runId: 'cm-e2e-ls', state: 'active',
-            ownerUid: process.getuid(), lockKey: '1-2', fence: 1, revision: 1, host: { hostname: host.hostname, boot: host.boot, pidNamespace: host.pidNamespace, system: host.system },
+            ownerUid: process.getuid(), lockKey: fixture.key, fence: 1, revision: 1, host: { hostname: host.hostname, boot: host.boot, pidNamespace: host.pidNamespace, system: host.system },
             // The coordinator is this runner's parent, exactly as when lifecycle.py starts Playwright, and it
             // has already recorded this process as the runner (intent before the spawn, identity after it).
             processes: {
                 supervisor: { pid: process.ppid, birth: null, role: 'coordinator', state: 'live' },
                 runner: { pid: process.pid, birth: processIdentity(process.pid).birth, birthSource: 'test', role: 'playwright-runner', state: 'live', spawned: true, group: process.pid, ...runnerPatch },
             },
-            checkout: { path: stub, dev: 0, ino: 0 }, outputs: [], docker: null, temp: null, intents: [], observations: [],
+            checkout: { path: fixture.checkout, dev: fixture.dev, ino: fixture.ino }, outputs: [], docker: null, temp: null, intents: [], observations: [],
         });
         Object.assign(process.env, {
             CODEMASTERY_E2E_INVENTORY: inventory, CODEMASTERY_E2E_RUN_ID: 'cm-e2e-ls', CODEMASTERY_E2E_SOCKETS: stub,
-            CODEMASTERY_E2E_LOCK_KEY: '1-2', CODEMASTERY_E2E_SUPERVISOR: String(process.ppid), CODEMASTERY_E2E_FENCE: '1', E2E_VITE_BIN: join(stub, 'vite.cjs'), E2E_VITE_MODULE: join(stub, 'vite-preview.mjs'),
+            CODEMASTERY_E2E_LOCK_KEY: fixture.key, CODEMASTERY_E2E_SUPERVISOR: String(process.ppid), CODEMASTERY_E2E_FENCE: '1', E2E_VITE_BIN: join(stub, 'vite.cjs'), E2E_VITE_MODULE: join(stub, 'vite-preview.mjs'),
         });
         delete process.env.CODEMASTERY_E2E_REGISTRY;
         return inventory;
@@ -441,10 +445,10 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         assert.ok(calls().indexOf('rm -f ctr-cm-e2e-ls-postgres') < calls().indexOf(`volume rm ${ANON}`));
     });
     test('a process the coordinator did not record as the runner creates nothing', async () => {
-        admit({ pid: 999_999, birth: 'x-starttime:1' });
+        const inventory = admit({ pid: 999_999, birth: 'x-starttime:1' });
         await assert.rejects(globalSetup(), /The run record names runner 999999, not this process/);
         assert.deepEqual(calls(), [], 'no Docker call was made');
-        assert.equal(readInventory(join(stub, 'run.json')).intents.length, 0, 'nothing was recorded');
+        assert.equal(readInventory(inventory).intents.length, 0, 'nothing was recorded');
     });
     test('a runner whose coordinator is gone (it was reparented) creates and writes nothing', async () => {
         const inventory = admit();

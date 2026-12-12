@@ -652,6 +652,38 @@ describe('the runner is owned from before its spawn until its whole process grou
     });
 });
 
+describe('commit-record confines writes to the account registry', () => {
+    for (const spelling of ['outside', 'parent traversal', 'symlinked ancestor', 'malformed key']) {
+        test(`refuses ${spelling} before creating a lock or changing a file`, () => {
+            const checkout = fakeCheckout('record-boundary');
+            const directory = join(checkout.root, 'private', 'records');
+            mkdirSync(directory, { recursive: true, mode: 0o700 });
+            const key = spelling === 'malformed key' ? 'not-a-device-inode' : checkout.key;
+            const file = join(directory, `${key}.json`);
+            const record = {
+                schema: 'codemastery-e2e-inventory/1', ownerUid: process.getuid(), runId: 'cm-e2e-boundary',
+                state: 'active', lockKey: key, fence: 1, revision: 1,
+                checkout: { path: checkout.root, dev: 1, ino: 2 }, outputs: [], processes: {}, intents: [],
+            };
+            const original = JSON.stringify(record);
+            writeFileSync(file, original, { mode: 0o600 });
+            let supplied = file;
+            if (spelling === 'parent traversal') supplied = `${directory}/../records/${key}.json`;
+            if (spelling === 'symlinked ancestor') {
+                symlinkSync(join(checkout.root, 'private'), join(checkout.root, 'alias'));
+                supplied = join(checkout.root, 'alias', 'records', `${key}.json`);
+            }
+            const attempted = spawnSync(python,
+                [launcherOf(checkout.root), 'commit-record', supplied, record.runId, key, '1', '1'],
+                { input: original, encoding: 'utf8', timeout: 60_000 });
+            assert.equal(attempted.status, EXIT.fail, attempted.stdout + attempted.stderr);
+            assert.match(attempted.stderr, /canonical account registry record/);
+            assert.equal(readFileSync(file, 'utf8'), original);
+            assert.deepEqual(readdirSync(directory), [`${key}.json`], 'no foreign lock or temporary file');
+        });
+    }
+});
+
 describe('malformed records are refused cleanly, never half-interpreted', () => {
     const malformed = (key) => {
         extraKeys.push(key);
