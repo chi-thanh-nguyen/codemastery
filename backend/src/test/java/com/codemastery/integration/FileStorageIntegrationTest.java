@@ -72,7 +72,6 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
-import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -1440,8 +1439,8 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             Exception cleanup = retire ? retireBeforeClose(pool, lease) : null;
             try { lease.close(); } // A marked entry is removed by Hikari's recycle; a lease never returns twice.
             catch (java.sql.SQLException | RuntimeException failure) { cleanup = merge(cleanup, failure); }
-            if (primary == null && cleanup == null) return;
-            Exception thrown = primary == null ? cleanup : merge(primary, cleanup);
+            Exception thrown = merge(primary, cleanup);
+            if (thrown == null) return;
             // Unsettled retirement may have left the role-switched session reusable: fail closed across classes.
             if (retire && cleanup != null) recordIsolationLoss(thrown);
             if (thrown instanceof java.sql.SQLException sql) throw sql;
