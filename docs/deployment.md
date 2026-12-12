@@ -14,8 +14,8 @@ verification.
 The team operates the public application free of charge for
 [non-commercial academic use](credits.md#project-context). Production controls
 still apply. The [CT15 demonstration exception](decisions/verification-and-evaluation.md#ct15-demo-transfer)
-expired with the one-time VM replacement. This runbook grants no authority
-to repeat it or run seed SQL on the VM.
+has expired. This runbook grants no authority to repeat the VM replacement
+or run seed SQL on the VM.
 
 ## Prerequisites and authorization boundaries
 

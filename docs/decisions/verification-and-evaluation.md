@@ -3782,10 +3782,12 @@ is authorized.
 
 ### CT15 academic demonstration data transfer exception — 5 December 2026
 
-**Expired.** The single VM import ended the exception, as recorded in the
-external toolkit’s 6 December change log. The other expiry conditions were
-a superseding Leader decision or the end of Semester 261 demonstration and
-grading, whichever came first. Further use requires a new Leader decision.
+**Term.** The exception expires when the single authorized VM import completes,
+the Leader supersedes the decision or Semester 261 demonstration and grading
+end, whichever comes first. Further use requires a new explicit Leader decision.
+
+**Expired.** The [execution records](#ct15-replacement-evidence) confirm
+completion of the authorized import on 6 December 2026.
 
 Both Project Leader instructions carry `LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION`.
 Claude Code recorded the original transfer decision in [PR #348](https://github.com/chi-thanh-nguyen/codemastery/pull/348).
@@ -3856,10 +3858,10 @@ intervening application changes. Each qualified point needs one
 
 The Leader authorized replacement of all test rows, including accounts, activity,
 audit history and authentication state, and removal of old application objects
-only if necessary. The driver refused any existing object at initial admission
-and never deleted old objects. The replacement used a fresh verified localhost
-export without re-materialization. The driver is pinned to `v0.1.0-rc.3`
-and rejects the later [V014 tables](runtime-and-storage.md#ct17-p6-r21--transactional-auth-email-7-december-2026).
+only if necessary. The authorization required a fresh verified localhost export
+without re-materialization. The driver is pinned to `v0.1.0-rc.3`, requires an empty
+bucket at initial admission and never deletes old objects. It rejects the later
+[V014 tables](runtime-and-storage.md#ct17-p6-r21--transactional-auth-email-7-december-2026).
 
 1. Before mutation, verify independent and Azure copies of a fresh coordinated
    point with the full receipt above. Keep writers stopped, automatic restart
@@ -3880,6 +3882,16 @@ and rejects the later [V014 tables](runtime-and-storage.md#ct17-p6-r21--transact
    release and all five image identities. Qualify a post-import point in both
    destinations with its own full receipt. Retain the pre-import point and
    its exact restore artifacts.
+
+<a id="ct15-replacement-evidence"></a>
+
+**Execution evidence.** The external toolkit entry and the `IMPORTED_AND_VERIFIED`
+receipt identify this replacement. Both originals remain in operator custody.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| `codemastery-automation/CHANGELOG.md`, “6 December 2026 — One-time VM replacement driver” (heading through the last nonblank line, including its LF) | `89802e2a0168b671119557c6700fc450eb3f907133c936aa75b866cc2f6c7886` |
+| `import-result.json` for `CT15-DEMO-REPLACEMENT-2026-12-06-r1` (file bytes) | `fc17a4b8aaadb3c11c74cc28589877f7994d628ac1a77ad05d2641ebf6641f29` |
 
 **Standing limits.** The external toolkit leaves [T1](#adr002-t1--ct15target-guard-trusted-disposable-target-verification),
 cluster-bound attestation and the [ADR013 seed SQL restriction](#adr013-demonstration-seeding-limitation)

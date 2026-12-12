@@ -996,8 +996,7 @@ L01 slides through Step 6; `04` adds the Assessment dataset below.
   target attested as disposable ([Step 2](#step-2--identify-and-attest-the-disposable-target)),
   which must not be set on a shared, staging or production database. The
   [ADR013 execution limit](../docs/decisions/verification-and-evaluation.md#adr013-demonstration-seeding-limitation)
-  still applies. The [CT15 academic demonstration exception](../docs/decisions/verification-and-evaluation.md#ct15-demo-transfer)
-  covered a portable package and expired with the one-time VM replacement.
-  It left the seed SQL and its guards unchanged.
+  still applies. The expired [CT15 demonstration exception](../docs/decisions/verification-and-evaluation.md#ct15-demo-transfer)
+  covered a portable package and left the seed SQL and its guards unchanged.
   Credentials are handed to the lecturer only through a Leader-controlled secure
   location.
