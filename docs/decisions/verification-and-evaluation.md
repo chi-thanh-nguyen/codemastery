@@ -1136,6 +1136,8 @@ separately authorized compatible procedure; do not bypass T1 or describe it as a
 available deployment step. Credential custody and demonstration-seeding permission
 remain separate Leader/operator gates. *(Consolidation clarification, not an ADR013
 decision: derived from the unchanged T1 guard and seed SQL; it grants no approval.)*
+The expired [academic demonstration exception](#ct15-demo-transfer) used a
+portable package for VM import and left T1 and the seed SQL unchanged.
 
 Excluded: actual credential values, their custody and rotation/lock after grading
 (operator and Leader actions), production seeding authorization and any new loader
@@ -3775,3 +3777,128 @@ exclusive to the Leader; all other ownership is restored from before `fa060a6`.
 The content corrections in `04d8426` remain unchanged. No merge, auto-merge,
 protection change, fabricated approval, deployment or full runtime repetition
 is authorized.
+
+<a id="ct15-demo-transfer"></a>
+
+### CT15 academic demonstration data transfer exception — 5 December 2026
+
+**Term.** The exception expires when the single authorized VM import completes,
+the Leader supersedes the decision or Semester 261 demonstration and grading
+end, whichever comes first. Further use requires a new explicit Leader decision.
+
+**Expired.** The [execution records](#ct15-replacement-evidence) confirm
+completion of the authorized import on 6 December 2026.
+
+Both Project Leader instructions carry `LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION`.
+Claude Code recorded the original transfer decision in [PR #348](https://github.com/chi-thanh-nguyen/codemastery/pull/348).
+
+| Record | Authority and scope |
+| --- | --- |
+| [`CT15-DEMO-TRANSFER-2026-12-05-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/0331652eceab3f307c0afbda5426ed0c4eed3229/docs/decisions/verification-and-evaluation.md#L3784-L3881) | Local materialization and portable transfer for the non-commercial CO3103 demonstration. The deployment VM required separate execution authority. |
+| [`CT15-DEMO-REPLACEMENT-2026-12-06-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/0331652eceab3f307c0afbda5426ed0c4eed3229/docs/decisions/verification-and-evaluation.md#L3883-L3928) | One replacement and its data loss on the verified `vm-codemastery` deployment serving `https://codemastery.app`. Only the non-empty target and VM deletion exclusions were superseded for that operation. |
+
+**Local scope.** The operator could repeatedly replace synthetic data in
+the same local `codemastery` Compose project with qualified
+[`expanded-v1`](#ct15-sd05-dataset-management-modernization--4-december-2026).
+Only `codemastery_postgres-data` and `codemastery_minio-data` were in scope.
+Verify checkout, local Unix-socket daemon and volume ownership, stop writers,
+retain a verified cold backup and journal intent durably before removal.
+Recheck backup digests before restoration.
+
+**Portable package.** Keep source writers quiescent from before the single
+`REPEATABLE READ` snapshot until all referenced MinIO objects are captured.
+Refuse unclassified tables or missing objects. Publish only a verified package.
+
+- Export eligible rows as PostgreSQL `COPY` text in primary-key order, parents
+  first and self-references by depth. Preserve timestamps, deadlines and history.
+  Distinguish authored UUIDv5 rows from application activity. Include only
+  consistent synthetic `audit_logs`.
+- Package object bytes with a manifest of format, source revision and provenance,
+  schema and table fingerprints, row counts and each object’s key, media type,
+  metadata, length and SHA-256. Flyway history is compatibility metadata only.
+- Exclude raw volumes, schema DDL, migration rows, roles, ACLs, MinIO IAM,
+  disposable attestation, `.env`, JWT and storage secrets, custody, journals,
+  `refresh_sessions`, `refresh_tokens` and `password_reset_tokens`. Replace
+  source password hashes with a placeholder.
+- Before each import, generate a distinct high-entropy password per account on
+  the trusted machine. Use the [BCrypt helper](../../sample-data/tooling/Credentials.java)
+  (`$2b$`, cost 14). Keep the rotation staged until the matching import has
+  committed and passed verification.
+- Keep packages and plaintext credentials in private operator custody (directories
+  `0700`, files `0600`), outside GitHub and CI. Use only the
+  [Leader-controlled handoff](#adr013-ct15f-admin-account--trial-accounts-per-role)
+  for lecturer credentials.
+
+**Ordinary import.** Require a migrated target with matching schema fingerprint
+and Flyway history, empty application tables and no foreign or conflicting bucket
+objects. Write objects with the application storage identity and verify by
+readback. The table-owning migrator inserts all rows in one transaction.
+Commit is the cutover. Verify rows, credential hashes, objects and unchanged
+schema and privilege fingerprints before restarting writers. If the outcome
+is unknown, keep writers stopped and reconcile by read-only inspection.
+Never replay a committed transaction.
+
+**VM admission.** Rehearsals were limited to verified, isolated targets.
+The deployment VM required explicit Leader execution authority, a compatible
+release and operator SSH with a pinned host key. Verify the root-only package
+against the trusted digest and remove the VM copy after import.
+
+On each run, including resume, take the operations lock and stop application
+writers before checking the target and recovery set. Keep writers excluded
+through commit and verification. Recheck the pinned target fingerprint,
+release images, package digest, execution authority and recovery set.
+
+Require a qualified pre-import set staged on that target, signed by the pinned
+producer and acknowledged against the exact set and manifest digest, with no
+intervening application changes. Each qualified point needs one
+[full restore receipt](../recovery.md#publish-and-acknowledge) with `PASS` for
+`postgres`, `minio_boot`, `minio_objects` and `minio_iam`.
+
+#### One-time deployment data replacement — 6 December 2026
+
+The Leader authorized replacement of all test rows, including accounts, activity,
+audit history and authentication state, and removal of old application objects
+only if necessary. The authorization required a fresh verified localhost export
+without re-materialization. The driver is pinned to `v0.1.0-rc.3`, requires an empty
+bucket at initial admission and never deletes old objects. It rejects the later
+[V014 tables](runtime-and-storage.md#ct17-p6-r21--transactional-auth-email-7-december-2026).
+
+1. Before mutation, verify independent and Azure copies of a fresh coordinated
+   point with the full receipt above. Keep writers stopped, automatic restart
+   disabled and PostgreSQL fenced across capture, publication and import.
+   The durable hold preserves writer exclusion while acknowledgement needs the lock.
+2. Record mutation intent durably. Upload and verify objects first. In one
+   transaction, clear only the classified application and authentication tables,
+   check emptiness, then insert. No separate reset, `CASCADE` or Flyway change.
+3. On interruption, retain the hold and reconcile the journal against complete
+   row and object fingerprints. SQL rollback leaves uploaded objects in place.
+   Retry SQL only within the same bound operation after verifying the exact
+   original rows, absence of other database sessions and identical objects.
+   Never restart writers on unsettled stores or restore automatically.
+   A coordinated restore requires a
+   [separate Leader decision](release-and-deployment.md#adr017-remaining-gates-none-is-granted-by-this-record),
+   a verified point and [explicit loss disposition](../recovery.md#prerequisites-and-authorization-boundaries).
+4. Restart only after verification, including the matching rotation, deployed
+   release and all five image identities. Qualify a post-import point in both
+   destinations with its own full receipt. Retain the pre-import point and
+   its exact restore artifacts.
+
+<a id="ct15-replacement-evidence"></a>
+
+**Execution evidence.** The external toolkit entry and the `IMPORTED_AND_VERIFIED`
+receipt identify this replacement. Both originals remain in operator custody.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| `codemastery-automation/CHANGELOG.md`, “6 December 2026 — One-time VM replacement driver” (heading through the last nonblank line, including its LF) | `89802e2a0168b671119557c6700fc450eb3f907133c936aa75b866cc2f6c7886` |
+| `import-result.json` for `CT15-DEMO-REPLACEMENT-2026-12-06-r1` (file bytes) | `fc17a4b8aaadb3c11c74cc28589877f7994d628ac1a77ad05d2641ebf6641f29` |
+
+**Standing limits.** The external toolkit leaves [T1](#adr002-t1--ct15target-guard-trusted-disposable-target-verification),
+cluster-bound attestation and the [ADR013 seed SQL restriction](#adr013-demonstration-seeding-limitation)
+intact. No production seeding or disposable VM attestation was authorized.
+The exception left architecture, APIs, persistence, startup, Compose, CI,
+release workflows, CT17-P6, roles, grants, IAM, secrets, port exposure,
+ingress, TLS, SSH restrictions, release trust, infrastructure, cloud resources
+and recovery history unchanged. It granted no CODEOWNER approval, protected
+integration, direct `main` push, merge, auto-merge, deployment or release.
+Independent review, QA13/CT36, academic and operational acceptance remain separate.

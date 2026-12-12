@@ -1113,6 +1113,11 @@ learner implementations were rejected in favour of shared composition.
 
 Delegated technical approval by Claude Code under the Project Leader's explicit authorization for this task, “CodeMastery — Design Alignment Standardization, Contract Reconciliation & Issue Publication” (8 November 2026). It is not personal Leader review, CODEOWNER approval, implementation authorization, protected integration or runtime verification; those gates stay independent. No owner was consulted during this run; the owners named below review the record afterwards.
 
+**Historical scope.** The linked r6 screen title reflects the terminology of
+8 November. D38-2 retires its external comparison criterion. For the activity
+exclusion in §4 below, see [CT16-UP-NEXT-RESOURCES](#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1)
+for the later, bounded addition of Deadlines, Results and Replies.
+
 **Scope.** Which parts of [S6 Learner home](https://github.com/chi-thanh-nguyen/codemastery/blob/4eb5b70be0c98df14e162b34d2c0314b02ab47b5/DESIGN.md#s6-learner-home--implemented-active-courses--preview-full-design-high-fidelity) enter Final and from which owners, under CT16.final-state (F1: routes compose features; no cross-feature internal import or shared store). It approves no API of another contract.
 
 1. **Your courses** stays the implemented list of active memberships (`GET /api/me/courses`). Each row may add the progress line ("N of M lessons · P%") and the canonical next lesson only when CT22.progress/CT22.resume approve a learner-scoped read that returns them for the listed memberships in one request. The page never loops one request per course.
@@ -2179,9 +2184,10 @@ verification, including failed runs and environmental limits. Current themes and
 UI obligations are in [DESIGN.md](../../DESIGN.md). The existing self-hosted Google
 Sans Flex, JetBrains Mono and Poppins fonts retain their OFL notices in
 `frontend/public/`; official Python and TypeScript marks identify course languages
-and retain their respective trademark provenance. Visual inspiration and known
-AI-assisted work are disclosed in DESIGN.md and the root README; no product AI
-service follows from development assistance.
+and retain their respective trademark provenance. The [complete asset credits](../credits.md#third-party-assets-and-notices)
+distinguish all externally sourced language marks from the project's SQL identifier.
+See [design and development provenance](#historical-design-and-development-provenance)
+for the current inspiration decision and the separate roles of coding agents.
 
 Historical FE03/FE07 implementation transcripts, obsolete runtime capability tables,
 repeated feature handoffs and branch-integration narration are consolidated into
@@ -2295,19 +2301,34 @@ author self-audit under the Leader's authorization; no AI runtime is introduced.
 
 | Record | Authority and scope |
 | --- | --- |
+| [DESIGN-2026-12-12-r38, D38-1–D38-3](../../DESIGN.md#design-decisions-of-r38-12-december-2026) | Direct Project Leader instruction for [PR #348](https://github.com/chi-thanh-nguyen/codemastery/pull/348) on 12 December 2026. Design authority, academic purpose and documentation only. CT16, OpenAPI, implementation and acceptance gates are unchanged. |
 | [Historical design and development provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1324-L1345) | Historical provenance; no affiliation, asset-copy or product-AI claim. |
 
-The 6 November 2026 redesign studied [E-learning Platform — Learning Plan Dashboard
-by Bogdan Nikitin for Nixtio](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard); its composition, screens and assets
-were not copied, and no affiliation is implied. The earlier FE01 work studied
-[LMS Admin Dashboard UI/UX Design for EdTech SaaS Platforms by Rakibul Ism / Panze
-UX Design Studio](https://dribbble.com/shots/27183809-LMS-Admin-Dashboard-UI-UX-Design-for-EdTech-SaaS-Platforms)
-as general dashboard guidance, with independent implementation and no proprietary
-asset or full composition reuse. The primary reference author/title were checked
-directly on Dribbble on 12 December 2026 under the Leader-authorized README
-showcase task. This attribution clarification changes no design or contract;
-credit grants no asset license or reuse permission. [Detailed credits](../credits.md)
-preserve the academic and AI disclosures.
+**Current decision.** CodeMastery uses its own design system for its
+[non-commercial academic application](../credits.md#project-context).
+The Leader retains [E-learning Platform — Learning Plan Dashboard](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard)
+by Bogdan Nikitin for Nixtio as the sole external UI inspiration. Its title
+and attribution were checked on Dribbble on 12 December 2026 for PR #367.
+Implementation follows the applicable [CodeMastery specification](../../DESIGN.md#design-quality-standards)
+and approved technical contracts. No external resemblance test applies.
+Credit implies no affiliation, endorsement, license or asset reuse permission.
+
+**Historical provenance.** FE01 studied [LMS Admin Dashboard UI/UX Design for EdTech SaaS Platforms](https://dribbble.com/shots/27183809-LMS-Admin-Dashboard-UI-UX-Design-for-EdTech-SaaS-Platforms)
+by Rakibul Ism / Panze UX Design Studio as general dashboard guidance.
+The Leader retired that source on 12 December 2026. The 6 November redesign
+studied the Nixtio dashboard. The [former analysis and similarity target](https://github.com/chi-thanh-nguyen/codemastery/blob/15a847a5875ea6e5391ed8a0de0224decc3295be/DESIGN.md#L669-L738)
+and the tracing and events-column descriptions are superseded by r38.
+The project recorded independent implementation without reuse of either
+dashboard's proprietary assets or complete screen composition.
+
+**Development assistance.** The Leader confirms that OpenAI Codex assisted
+with project-authored frontend algorithms, component logic, custom icon paths,
+geometry and SVG generation, including work on Canvas Reach. The
+[November implementation](https://github.com/chi-thanh-nguyen/codemastery/blob/882751e0d16556e665cc4cf53dda22ebf9dc7ba6/frontend/src/shared/components/AppHeader.tsx)
+already contains the mathematical path generator. The Leader describes its
+curve as different from the dashboard's. This is a provenance statement.
+PR #348 includes no visual comparison or change to the curve. Codex assisted
+with the r38 source audit and documentation update.
 
 OpenAI Codex assisted FE01 implementation, verification preparation and
 documentation reconciliation. Anthropic Claude Code (Claude Opus 5.5) authored

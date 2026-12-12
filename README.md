@@ -191,15 +191,16 @@ notices. See [license scope and retained credits](docs/credits.md#license-scope)
 ## Academic context and credits
 
 The [CodeMastery contributors](https://github.com/chi-thanh-nguyen/codemastery/graphs/contributors)
-developed this project for **CO3103 – Programming Integration Project, Semester
-261, HCMUT**. See [academic context](docs/credits.md#academic-context-and-credits)
-for deliverables, language requirements and evaluation criteria.
+developed CodeMastery independently for **CO3103 – Programming Integration
+Project, Semester 261** at Ho Chi Minh City University of Technology (HCMUT).
+The application is free to use. The team operates it solely for
+[non-commercial academic purposes](docs/credits.md#project-context),
+with no change to the MIT license.
 
-**Design inspiration** · [E-learning Platform — Learning Plan Dashboard](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard)
-by **Bogdan Nikitin for Nixtio**. The team implemented CodeMastery’s
-interface independently. [Design provenance](docs/credits.md#design-inspiration)
-includes the earlier Panze reference. Credit implies no affiliation, endorsement
-or permission to reuse assets.
+**Design inspiration** · The team built its own [design system](DESIGN.md).
+The sole retained external UI inspiration is [E-learning Platform — Learning Plan Dashboard](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard)
+by **Bogdan Nikitin for Nixtio**. This [acknowledgment](docs/credits.md#design-inspiration)
+implies no affiliation, endorsement, license or permission to reuse assets.
 
 ## AI and third-party service disclosure
 

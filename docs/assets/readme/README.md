@@ -144,12 +144,13 @@ appears here for academic documentation. See the
 [CourseMark registry](../../../frontend/src/shared/components/CourseMark.tsx)
 and adjacent SVG notices. MIT does not relicense third-party materials.
 [Credits](../../credits.md) preserve license exclusions and actual AI/tool use.
-No asset from the Nixtio or Panze design references is included.
+The screenshots contain no assets from external UI design studies. See the
+[design credit](../../credits.md#design-inspiration) for the project's visual inspiration.
 
 ## Presentation research
 
-The original implementation drew on these upstream READMEs on 12 December
-2026. No external layout or promotional asset was copied.
+The team studied these upstream READMEs on 12 December 2026 for documentation
+structure and presentation only. No external layout or promotional asset was copied.
 
 - [Immich](https://github.com/immich-app/immich#readme) — Establish identity and a real product image early and make documentation easy to reach.
 - [Plane](https://github.com/makeplane/plane#readme) — Show recognizable workspaces and connect feature descriptions to product screens.
