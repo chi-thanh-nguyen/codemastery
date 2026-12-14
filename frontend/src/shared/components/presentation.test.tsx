@@ -127,6 +127,23 @@ describe('UI audit regressions', () => {
             expect(document.activeElement).toBe(interrupted ? document.body : trigger.current);
         });
 
+    it('ignores an earlier exit after a new confirmation has taken ownership', async () => {
+        const trigger = createRef<HTMLButtonElement>();
+        let focus!: ReturnType<typeof useConfirmationFocus>;
+        function Publication() {
+            focus = useConfirmationFocus(trigger, false);
+            return <button ref={trigger}>Publish assignment</button>;
+        }
+        await render(<StrictMode><Publication /></StrictMode>);
+        await act(async () => { focus.begin(); });
+        const previousExit = focus.onExited;
+        await act(async () => { focus.begin(); });
+        await act(async () => previousExit());
+        expect(document.activeElement).toBe(document.body);
+        await act(async () => focus.onExited());
+        expect(document.activeElement).toBe(trigger.current);
+    });
+
     it.each(['disabled', 'removed', 'unmounted', 'interrupted'])('ignores a late exit when focus recovery is %s', async outcome => {
         const trigger = createRef<HTMLButtonElement>();
         let focus!: ReturnType<typeof useConfirmationFocus>;
@@ -367,6 +384,27 @@ describe('FE01 presentation contracts', () => {
         const actions = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
         expect(actions[0].disabled).toBe(false); expect(actions[1].disabled).toBe(true);
         await key(actions[0], 'Escape'); expect(cancel).toHaveBeenCalledTimes(1);
+    });
+    it('ignores actions during dialog exit after Escape and accepts a fresh confirmation on reopen', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            const cancel = vi.fn(), confirm = vi.fn();
+            const dialog = (open: boolean) => <StrictMode><ConfirmDialog open={open} title="Publish assignment?"
+                message="Review the assignment." onConfirm={confirm} onCancel={cancel} /></StrictMode>;
+            await render(dialog(true));
+            const [back, submit] = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button');
+            await key(submit, 'Escape');
+            expect(cancel).toHaveBeenCalledOnce();
+            await render(dialog(false));
+            expect(submit.isConnected).toBe(true);
+            await act(async () => { submit.click(); back.click(); });
+            await key(back, 'Escape');
+            expect(confirm).not.toHaveBeenCalled();
+            expect(cancel).toHaveBeenCalledOnce();
+            await render(dialog(true));
+            await act(async () => document.querySelector<HTMLButtonElement>('[role="dialog"] button:last-child')!.click());
+            expect(confirm).toHaveBeenCalledOnce();
+        } finally { vi.useRealTimers(); }
     });
     it('locks explicit non-cancellable dialogs and calls exit only after closure', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

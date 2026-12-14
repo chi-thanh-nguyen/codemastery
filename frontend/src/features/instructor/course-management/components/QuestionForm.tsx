@@ -6,7 +6,7 @@ import { useNavigationGuard } from '../../../../layouts/DashboardLayout';
 import { isPlainClick } from '../../../../shared/components/SidebarNav';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
-import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
+import { ConfirmDialog, useConfirmationFocus } from '../../../../shared/components/ConfirmDialog';
 import { radius, roles, shadow } from '../../../../app/theme/theme';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import type { QuestionDraft, SkillOption } from '../types/courseManagementTypes';
@@ -216,6 +216,9 @@ export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, 
     const questionId = question?.id ?? null;
     const [snapshot, setSnapshot] = useState<B3Question | null>(null);
     const [reading, setReading] = useState(questionId !== null);
+    // The sheet owns a refused deletion. Only the bank can restore focus after the sheet unmounts.
+    const deleteButton = useRef<HTMLButtonElement>(null);
+    const deleteFocus = useConfirmationFocus(deleteButton, editor.busy || reading);
     const [gone, setGone] = useState(false);
     const [noAccess, setNoAccess] = useState(false);
     const [draft, setDraft] = useState<QuestionFormDraft>(() => question ? draftFromQuestion(question) : emptyQuestionDraft());
@@ -392,7 +395,7 @@ export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, 
     const status = reading ? 'Loading the question…' : editor.busy ? 'Saving…' : null;
     return <QuestionSheet open paperRef={sheet} title={questionId === null ? 'New question' : 'Edit question'} onClose={requestClose} closeDisabled={editor.busy}
         footer={<>
-            {editing && <Button variant="outlined" color="error" onClick={() => setConfirm('delete')} disabled={editor.busy || awaitingRead} startIcon={<PresentationIcon name="trash" />}>Delete question</Button>}
+            {editing && <Button ref={deleteButton} variant="outlined" color="error" onClick={() => setConfirm('delete')} disabled={editor.busy || awaitingRead} startIcon={<PresentationIcon name="trash" />}>Delete question</Button>}
             <Box sx={{ flex: 1 }} />
             {status && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{status}</Typography>}
             <Button variant="outlined" onClick={requestClose} disabled={editor.busy}>Cancel</Button>
@@ -414,7 +417,8 @@ export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, 
                 pendingNavigation.current = null; setConfirm(null); proceed();
             }} />
         <ConfirmDialog open={confirm === 'delete'} isDestructive title="Delete this question?" message="This can't be undone." confirmLabel="Delete question"
-            onCancel={() => setConfirm(null)} onConfirm={() => void trackDeletion(remove)} />
+            onExited={deleteFocus.onExited} onCancel={() => setConfirm(null)}
+            onConfirm={() => { deleteFocus.begin(sheet.current); void trackDeletion(remove); }} />
     </QuestionSheet>;
 }
 
