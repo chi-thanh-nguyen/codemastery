@@ -1,36 +1,46 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FocusEvent, ReactNode, RefObject } from 'react';
 import { Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Button, useMediaQuery, useTheme } from '@mui/material';
+
+function watchForInterruption(cancel: () => void, sheet: HTMLElement | null = null) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const capture = { signal, capture: true };
+    document.addEventListener('pointerdown', cancel, capture);
+    document.addEventListener('keydown', event => {
+        if (!event.repeat && !['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) cancel();
+    }, capture);
+    // A nested dialog can return focus to its enclosing sheet while the
+    // trigger is disabled. Only that sheet's own focus trap is expected.
+    document.addEventListener('focusin', event => {
+        if (event.target !== sheet) cancel();
+    }, capture);
+    window.addEventListener('blur', cancel, { signal });
+    window.addEventListener('pagehide', cancel, { signal });
+    window.addEventListener('popstate', cancel, { signal });
+    return () => controller.abort();
+}
 
 // A confirmed write can disable or replace the trigger during MUI's normal
 // focus restoration. Wait for both the exit and the write, in either order.
 export function useConfirmationFocus(target: RefObject<HTMLElement | null> | null, pending: boolean) {
-    const [phase, setPhase] = useState<'closing' | 'waiting' | null>(null);
+    const [phase, setPhase] = useState<{ closingSheet: HTMLElement | null } | 'waiting' | null>(null);
+    // Stop before MUI's passive cleanup restores the old Edit button during
+    // sheet removal. Resume after that cleanup while the bank reloads.
+    useLayoutEffect(() => {
+        if (phase && phase !== 'waiting') return watchForInterruption(() => setPhase(null), phase.closingSheet);
+    }, [phase]);
     useEffect(() => {
-        if (!phase) return;
-        if (phase === 'waiting' && !pending) {
-            setPhase(null);
-            const element = target?.current;
-            if (element?.isConnected && document.activeElement === document.body
-                && !element.closest('[aria-hidden="true"], [inert], :disabled')) element.focus();
-            return;
-        }
-        const cancel = () => setPhase(null);
-        const key = (event: KeyboardEvent) => {
-            if (!event.repeat && !['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) cancel();
-        };
-        document.addEventListener('pointerdown', cancel, true);
-        document.addEventListener('keydown', key, true);
-        return () => {
-            document.removeEventListener('pointerdown', cancel, true);
-            document.removeEventListener('keydown', key, true);
-        };
+        if (phase !== 'waiting') return;
+        if (pending) return watchForInterruption(() => setPhase(null));
+        setPhase(null);
+        const element = target?.current;
+        if (element?.isConnected && document.activeElement === document.body
+            && !element.closest('[aria-hidden="true"], [inert], :disabled')) element.focus();
     }, [phase, pending, target]);
     return {
-        begin: () => setPhase('closing'),
-        // Row editors unmount their dialog immediately on confirmed deletion.
-        removed: () => setPhase('waiting'),
-        onExited: () => setPhase(current => current === 'closing' ? 'waiting' : null),
+        begin: (closingSheet: HTMLElement | null = null) => setPhase({ closingSheet }),
+        onExited: () => setPhase(current => current ? 'waiting' : null),
     };
 }
 

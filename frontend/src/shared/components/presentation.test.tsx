@@ -95,13 +95,13 @@ describe('UI audit regressions', () => {
         } finally { vi.unstubAllGlobals(); }
     });
 
-    it.each(['exit first', 'write first', 'keyboard cancellation', 'pointer cancellation'])(
+    it.each(['exit first', 'write first', 'keyboard', 'pointer', 'focus', 'blur', 'pagehide', 'popstate'])(
         'recovers a failed confirmation only after exit and settlement with no intervening input (%s)', async order => {
             const trigger = createRef<HTMLButtonElement>();
             let focus!: ReturnType<typeof useConfirmationFocus>;
             function Publication({ pending }: { pending: boolean }) {
                 focus = useConfirmationFocus(trigger, pending);
-                return <button ref={trigger} disabled={pending}>Publish assignment</button>;
+                return <><button ref={trigger} disabled={pending}>Publish assignment</button><a href="/">Back</a></>;
             }
             await render(<Publication pending />);
             await act(async () => focus.begin());
@@ -111,11 +111,39 @@ describe('UI audit regressions', () => {
             const last = order === 'write first' ? exit : settle;
             await first();
             expect(document.activeElement).toBe(document.body);
-            if (order === 'keyboard cancellation') await key(document.body, 'Tab');
-            if (order === 'pointer cancellation') await act(async () => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+            if (order === 'keyboard') await key(document.body, 'Tab');
+            if (order === 'pointer') await act(async () => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+            if (order === 'focus') await act(async () => {
+                const link = host.querySelector('a')!;
+                link.focus();
+                expect(document.activeElement).toBe(link);
+                link.blur();
+            });
+            if (['blur', 'pagehide', 'popstate'].includes(order)) {
+                await act(async () => { window.dispatchEvent(new Event(order)); });
+            }
             await last();
-            expect(document.activeElement).toBe(order.endsWith('cancellation') ? document.body : trigger.current);
+            const interrupted = order !== 'exit first' && order !== 'write first';
+            expect(document.activeElement).toBe(interrupted ? document.body : trigger.current);
         });
+
+    it.each(['disabled', 'removed', 'unmounted', 'interrupted'])('ignores a late exit when focus recovery is %s', async outcome => {
+        const trigger = createRef<HTMLButtonElement>();
+        let focus!: ReturnType<typeof useConfirmationFocus>;
+        function Publication({ ready = false }) {
+            focus = useConfirmationFocus(trigger, false);
+            return !ready && outcome === 'removed' ? null : <button disabled={!ready} ref={trigger}>Publish</button>;
+        }
+        await render(<Publication />);
+        await act(async () => focus.begin());
+        const exit = focus.onExited;
+        if (outcome === 'unmounted') await render(null);
+        if (outcome === 'interrupted') await act(async () => { window.dispatchEvent(new Event('blur')); });
+        if (outcome === 'interrupted' || outcome === 'unmounted') await render(<Publication ready />);
+        await act(async () => exit());
+        await render(<Publication ready />);
+        expect(document.activeElement).toBe(document.body);
+    });
 });
 
 describe('FE01 presentation contracts', () => {

@@ -283,11 +283,12 @@ function QuestionsView({ courseId, page, createButton, createRequest, onPage, sk
         {editing && <QuestionEditorSheet key={editing.key} courseId={courseId} question={editing.question} skills={skills} ensureSkills={ensure}
             skillsHref={skillsPath(courseId)}
             onClose={() => setEditing(null)}
+            onDeleteStart={sheet => {
+                deletionFocus.begin(sheet);
+                return deletionFocus.onExited;
+            }}
             onDone={(outcome) => {
-                if (outcome === 'deleted') {
-                    setDeletedFrom(data);
-                    deletionFocus.removed();
-                }
+                if (outcome === 'deleted') setDeletedFrom(data);
                 setEditing(null);
                 onNotice(outcome === 'saved' ? 'Question saved.' : 'Question deleted.');
                 bank.reload();

@@ -1440,6 +1440,35 @@ describe('U4: deleting the only question on the last page moves to the last page
         expect(document.activeElement).toBe(find('New question'));
         expect(vi.mocked(listQuestions).mock.calls.map((call) => call[1])).toEqual([0, 0]);
     });
+
+    it.each(['slow delete', 'retry read', 'window blur'])('respects focus while the last question is being deleted (%s)', async scenario => {
+        vi.mocked(listQuestions).mockResolvedValueOnce(questionPage([q(1)])).mockResolvedValue(questionPage([]));
+        vi.mocked(readQuestion).mockResolvedValueOnce(q(1));
+        let complete!: () => void;
+        if (scenario === 'retry read') {
+            vi.mocked(deleteUnusedQuestion).mockRejectedValueOnce(http(500));
+            vi.mocked(readQuestion).mockRejectedValueOnce(http(503))
+                .mockImplementationOnce(() => new Promise((_, reject) => { complete = () => reject(http(404)); }));
+        } else {
+            vi.mocked(deleteUnusedQuestion).mockImplementationOnce(() => new Promise(resolve => { complete = () => resolve(q(1)); }));
+        }
+        await mount(`/teach/courses/${courseId}/assessments`);
+        const edit = find('Edit question: Question 1');
+        edit.focus();
+        await click('Edit question: Question 1');
+        const sheet = dialog();
+        await click('Delete question', sheet);
+        await click('Delete question', confirmDialog('Delete this question?'));
+        if (scenario === 'retry read') await click('Try again', sheet);
+        // Model MUI's automatic focus containment after the inner dialog exits.
+        await act(async () => { sheet.blur(); sheet.focus(); });
+        expect(document.activeElement).toBe(sheet);
+        if (scenario === 'window blur') await act(async () => { window.dispatchEvent(new Event('blur')); });
+        await act(async () => complete());
+        expect(text()).toContain('No questions yet');
+        expect(deleteUnusedQuestion).toHaveBeenCalledTimes(1);
+        expect(document.activeElement === find('New question')).toBe(scenario !== 'window blur');
+    });
 });
 
 
