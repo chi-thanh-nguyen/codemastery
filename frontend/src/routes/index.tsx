@@ -23,7 +23,8 @@ import { ProductionContentReportQueuePage } from '../features/admin/content-repo
 import { LiveDiscussion } from '../features/interaction/components/DiscussionPanel';
 import { LessonReportAction } from '../features/interaction/components/ReportContentDialog';
 import { LiveLessonQaPage } from '../features/instructor/course-management/pages/LessonQaPage';
-import { LiveCourseLearningPage } from '../features/learning/pages/CourseLearningPage';
+import { CURRENT_DOC_INSTANCE } from '../features/assessment/hooks/useQuizSummary';
+import { LiveCourseLearningPage, type NavigateGuidance } from '../features/learning/pages/CourseLearningPage';
 import { LiveLessonPage } from '../features/learning/pages/LessonPage';
 import type { LearningReaders } from '../features/learning/hooks/useCourseLearning';
 import { b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../features/mastery/api/masteryApi';
@@ -46,7 +47,7 @@ import { isDestinationLive, WORKSPACE_ROUTES, ROUTE_PATHS, PUBLIC_SEARCH_PAGES, 
 import { NavigationHistoryProvider, useReturnLink } from '../shared/hooks/useNavigationHistory';
 import type { WorkspaceHandle } from './routePaths';
 import { generatePath, Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
-import { Alert, Box, Button, ListItemIcon, MenuItem, Typography } from '@mui/material';
+import { Alert, Box, Button, ListItemIcon, MenuItem, Skeleton, Typography } from '@mui/material';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { RegisterPage } from '../features/auth/pages/RegisterPage';
 import { ProfilePage } from '../features/auth/pages/ProfilePage';
@@ -147,7 +148,7 @@ function Workspace() {
     const brand = auth.isAuthenticated ? auth.startPath : ROUTE_PATHS.HOME;
     // Primary navigation and the home link ask a mounted editor with unsaved edits before leaving (S19).
     const shell = useShellNavigationRegistry();
-    if (focus) return <Box component="main" id="main-content" tabIndex={-1} sx={{ minHeight: '100dvh' }}><Outlet /></Box>;
+    if (focus) return <Box component="main" id="main-content" tabIndex={-1} sx={{ minHeight: '100dvh', bgcolor: roles.bg.canvas }}><Outlet /></Box>;
     return <ShellNavigationContext.Provider value={shell}><DashboardLayout navItems={navItems} selectedNavId={currentSection(location.pathname, role)}
         onNavSelect={(path) => shell.attempt(() => navigate(path))}
         headerUtilities={notificationsAvailable(role) ? <NotificationBell unread={notifications.unreadCount ?? 0} href={ROUTE_PATHS.NOTIFICATIONS}
@@ -274,9 +275,18 @@ function LearningRoute({lesson=false}:{lesson?:boolean}) {
         },
     }),[learnerId]);
     const key=`${courseId}:${lessonId??''}:${auth.generation}:${location.key}`;
-    return lesson?<LiveLessonPage key={key} activity={<LearnerResourceActivity courseId={courseId!} />} courseId={courseId!} lessonId={lessonId!} readers={readers}
+    // Only same-document practice activation carries hints. History and the summary remain authoritative.
+    const navigateGuidance: NavigateGuidance = (href, practice) => {
+        if (!auth.isCurrent(auth.generation)) return;
+        if (!practice) return void navigate(href);
+        void navigate(href, { state: {
+            docInstance: CURRENT_DOC_INSTANCE, sessionGeneration: auth.generation, userId: learnerId,
+            courseId, quizId: practice.quizId, provisionalTitle: practice.quizTitle, difficulty: practice.difficulty,
+        } });
+    };
+    return lesson?<LiveLessonPage key={key} navigateGuidance={navigateGuidance} activity={<LearnerResourceActivity courseId={courseId!} />} courseId={courseId!} lessonId={lessonId!} readers={readers}
         discussion={admitted => <LiveDiscussion key={key} courseId={courseId!} lessonId={admitted.id} lessonTitle={admitted.title} />}
-        reportAction={<LessonReportAction key={key} courseId={courseId!} lessonId={lessonId!} />}/>:<LiveCourseLearningPage key={key} activity={<LearnerResourceActivity courseId={courseId!} />} courseId={courseId!} readers={readers}
+        reportAction={<LessonReportAction key={key} courseId={courseId!} lessonId={lessonId!} />}/>:<LiveCourseLearningPage key={key} navigateGuidance={navigateGuidance} activity={<LearnerResourceActivity courseId={courseId!} />} courseId={courseId!} readers={readers}
         renderPlacement={(skipHref,onSkip)=>{const href=`/courses/${encodeURIComponent(courseId!)}/diagnostic`;
             return isDestinationLive(href,'Learner')?<PlacementPrompt startHref={href} skipHref={skipHref} onStart={()=>void navigate(href)} onSkip={onSkip}/>:null;}}/>;
 }
@@ -309,7 +319,12 @@ function Landing() {
     if (auth.isAuthenticated) return <StartPage />;
     // The landing shell keeps its Theme button while the restore runs (D9-1; FE34 with FE03).
     if (auth.restoring) return <LandingRestoringView />;
-    return <LandingPage exampleMap={<Suspense fallback={<Box role="status" aria-label="Loading the example map" sx={{ minHeight: 360 }} />}><ExampleMasteryMap /></Suspense>} />;
+    return <LandingPage exampleMap={<Suspense fallback={
+        <Box role="status" aria-label="Loading the example map" sx={{ minHeight: 360 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Loading the example map…</Typography>
+            <Skeleton variant="rounded" height={300} />
+        </Box>
+    }><ExampleMasteryMap /></Suspense>} />;
 }
 function NotFound() {
     return <Page><SystemStateView icon="search" title="Page not found" message="Check the address, or continue from the catalogue."
@@ -367,7 +382,7 @@ function workspaceRouteElements(routes: RouteObject[], elements: Record<string, 
 function QuizRoute({ screen }: { screen: 'intro' | 'attempt' | 'history' | 'result' }) {
     const { courseId = '', quizId = '', attemptId = '' } = useParams(), auth = useAuth(), location = useLocation();
     const key = `${auth.generation}|${courseId}|${quizId}|${attemptId}|${location.key}`;
-    if (screen === 'intro') return <LiveQuizIntroPage key={key} courseId={courseId} quizId={quizId} courseTitle="Course" />;
+    if (screen === 'intro') return <LiveQuizIntroPage key={key} courseId={courseId} quizId={quizId} />;
     if (screen === 'attempt') return <LiveQuizAttemptPage key={key} courseId={courseId} quizId={quizId} />;
     if (screen === 'history') return <LiveAttemptHistoryPage key={key} courseId={courseId} quizId={quizId} />;
     return <LiveQuizResultPage key={key} courseId={courseId} attemptId={attemptId} readGuidance={b6ReadAdaptiveGuidance}

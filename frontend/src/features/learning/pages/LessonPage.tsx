@@ -20,7 +20,7 @@ import { useCourseLearning } from '../hooks/useCourseLearning';
 import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
 import { Link, useNavigate } from 'react-router';
 import { isDestinationLive } from '../../../routes/routePaths';
-import { createLearningGuidance, LearningAdviceFeedback } from './CourseLearningPage';
+import { createLearningGuidance, LearningAdviceFeedback, type NavigateGuidance } from './CourseLearningPage';
 import { ApiError } from '../../../shared/types/apiTypes';
 export interface PrerequisiteWarningView { skillName: string; reviewLessonTitle?: string; reviewHref?: string; onReview?: () => void }
 export interface LessonPageProps {
@@ -181,7 +181,7 @@ function RenderedVisit({record,lessonId,attempted}:{record:(id:string)=>Promise<
     useEffect(()=>{ if(!attempted.current){attempted.current=true;void record(lessonId);} },[record,lessonId]);
     return null;
 }
-export function LiveLessonPage({courseId,lessonId,readers,discussion,reportAction,activity}:{activity?:ReactNode;courseId:string;lessonId:string;readers:LearningReaders;discussion?:ReactNode|((lesson:LearnerLesson)=>ReactNode);reportAction?:ReactNode}) {
+export function LiveLessonPage({courseId,lessonId,readers,navigateGuidance,discussion,reportAction,activity}:{navigateGuidance?:NavigateGuidance;activity?:ReactNode;courseId:string;lessonId:string;readers:LearningReaders;discussion?:ReactNode|((lesson:LearnerLesson)=>ReactNode);reportAction?:ReactNode}) {
     const auth=useAuth(),generation=auth.generation,navigate=useNavigate();
     const learning=useCourseLearning(courseId,readers,lessonId);
     const identity=`${courseId.toLowerCase()}:${lessonId.toLowerCase()}:${generation}`;
@@ -244,7 +244,7 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
         skillFeedback={<LearningAdviceFeedback loading={learning.projectionLoading} error={learning.projectionError} retry={learning.refreshProjection}
             practiceLoading={learning.practiceLoading} practiceError={learning.practiceError} retryPractice={learning.refreshPractice}/>}
         activity={activity}
-        guidance={createLearningGuidance(courseId,course,projection,learning.practice,path=>void navigate(path),skills.length===0)}
+        guidance={createLearningGuidance(courseId,course,projection,learning.practice,navigateGuidance ?? (path => void navigate(path)),skills.length===0)}
         remedialReason={projection?.recommendation?.kind==='remedial' && projection.recommendation.lessonId.toLowerCase()===lesson.id.toLowerCase()?projection.recommendation.reason:undefined}
         remedialCompleted={projection?.recommendation?.targetCompleted}
         prerequisiteSkills={prerequisiteSkills} chapters={chapters} lessonHref={href} onOpenLesson={open}

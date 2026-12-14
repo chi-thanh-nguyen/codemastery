@@ -1437,6 +1437,7 @@ describe('U4: deleting the only question on the last page moves to the last page
         await click('Delete question', confirmDialog('Delete this question?'));
         await settle();
         expect(text()).toContain('No questions yet');
+        expect(document.activeElement).toBe(find('New question'));
         expect(vi.mocked(listQuestions).mock.calls.map((call) => call[1])).toEqual([0, 0]);
     });
 });

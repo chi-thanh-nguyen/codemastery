@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Ref } from 'react';
 import { Box, FormControl, FormHelperText, InputLabel, InputBase } from '@mui/material';
-import { radius, roles } from '../../../app/theme/theme';
+import { focusRing, radius, roles } from '../../../app/theme/theme';
 
 /** Six visual positions, one native text input: paste, AutoFill, selection and caret remain browser-owned. */
 export function VerificationCodeField({ value, onChange, inputRef, error, readOnly }: {
@@ -16,15 +16,16 @@ export function VerificationCodeField({ value, onChange, inputRef, error, readOn
     };
     return <FormControl fullWidth required error={error}>
         <InputLabel htmlFor="register-code">Verification code</InputLabel>
-        <Box data-verification-code sx={{ position: 'relative', containerType: 'inline-size', borderRadius: `${radius.md}px`,
-            '&:focus-within': { outline: `2px solid ${roles.focus.ring}`, outlineOffset: 4 } }}>
+        <Box data-verification-code sx={{ position: 'relative', containerType: 'inline-size' }}>
             <Box aria-hidden="true" sx={{ position: 'relative', zIndex: 1, bgcolor: roles.bg.surface, display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 1, pointerEvents: 'none' }}>
                 {Array.from({ length: 6 }, (_, index) => {
                     const selected = focused && selection.start <= index && selection.end > index;
-                    const caret = focused && !readOnly && selection.start === selection.end && Math.min(selection.start, 5) === index;
+                    const active = focused && Math.min(selection.start, 5) === index;
+                    const caret = active && !readOnly && selection.start === selection.end;
                     return <Box key={index} sx={{ height: 56, minHeight: '2em', fontSize: '1.5rem', fontVariantNumeric: 'tabular-nums', borderRadius: `${radius.sm}px`,
                         position: 'relative', display: 'grid', placeItems: 'center', bgcolor: roles.bg.field,
-                        border: `1.5px solid ${error ? roles.tone.rose.strong : roles.line.strong}`, boxSizing: 'border-box' }}>
+                        border: `1.5px solid ${error ? roles.tone.rose.strong : roles.line.strong}`, boxSizing: 'border-box',
+                        ...(active && { ...focusRing, '@media (forced-colors: active)': { outlineColor: 'Highlight' } }) }}>
                         <Box component="span" data-verification-digit sx={{ borderRadius: `${radius.xs}px`, bgcolor: selected ? roles.selection.background : undefined,
                             color: selected ? roles.selection.text : roles.text.primary,
                             '@media (forced-colors: active)': selected ? { bgcolor: 'Highlight', color: 'HighlightText', forcedColorAdjust: 'none' } : {} }}>{value[index] ?? '\u00a0'}</Box>

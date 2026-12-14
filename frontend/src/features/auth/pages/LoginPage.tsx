@@ -70,7 +70,7 @@ export function LoginPage({ notice }: { notice?: ReactNode } = {}) {
         onPasswordBlur={() => afterBlur(() => setFailure(current => clearCorrectedField(current, 'password', () => { if (!(form.current?.elements.namedItem('password') as HTMLInputElement | null)?.value) throw new Error('required'); })))}
         onEmailBlur={() => afterBlur(() => setFailure(current => clearCorrectedField(current, 'email', () => canonicalEmail((form.current?.elements.namedItem('email') as HTMLInputElement | null)?.value ?? ''))))}
         recovery={<TextLink component={Link} to="/forgot-password" sx={recoveryLinkSx}>Forgot password?</TextLink>}
-        registerLink={<TextLink component={Link} to="/register" sx={{ fontWeight: 600 }}>Create an account</TextLink>}
+        registerLink={<TextLink component={Link} to="/register" sx={recoveryLinkSx}>Create an account</TextLink>}
         onSubmit={async (event) => {
             event.preventDefault(); if (loading || work.current) return;
             setFailure(null);

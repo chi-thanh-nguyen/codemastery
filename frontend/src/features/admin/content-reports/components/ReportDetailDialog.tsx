@@ -69,7 +69,7 @@ export function ReportDetailDialog({ report, onClose, onHide, onDismiss, busy = 
                 ]} />
             </Box>
             {report.status === 'open' ? <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', flexShrink: 0 }}>
-                <Button variant="contained" color="error" disabled={busy} onClick={() => begin('hide')} startIcon={<PresentationIcon name="eye-off" />}>Hide content</Button>
+                <Button variant="outlined" disabled={busy} onClick={() => begin('hide')} startIcon={<PresentationIcon name="eye-off" />}>Hide content</Button>
                 <Button variant="outlined" disabled={busy} onClick={() => begin('dismiss')}>Dismiss report</Button>
             </Box> : <Typography sx={{ color: 'text.secondary' }}>This report is closed.</Typography>}
         </Box>}

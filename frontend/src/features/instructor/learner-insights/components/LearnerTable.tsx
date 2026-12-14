@@ -16,7 +16,7 @@ export function LearnerTable({ rows, onOpen, sort, learnerHref }: { rows: Learne
 /** Live S22 Learner Table (DESIGN.md r12): Membership pill, Progress, Mastery counts, Latest recommendation (no Latest score column). */
 export function LiveLearnerTable({ rows, onOpen, learnerHref }: { rows: LearnerRow[]; onOpen: (id: string) => void; learnerHref?: (id: string) => string }) {
     // Reserve space for both the label and the mastery values in stacked rows.
-    return <Box sx={{ '& dl': { gridTemplateColumns: 'minmax(96px, 1fr) minmax(0, 1fr)' }, '& dt': { overflowWrap: 'anywhere' } }}>
+    return <Box sx={{ minWidth: 0, '& dl': { gridTemplateColumns: 'minmax(96px, 1fr) minmax(0, 1fr)' }, '& dt': { overflowWrap: 'anywhere' } }}>
         <DataTable
             label="Learners"
             rows={rows}
@@ -33,7 +33,7 @@ export function LiveLearnerTable({ rows, onOpen, learnerHref }: { rows: LearnerR
                     key: 'name',
                     header: 'Learner',
                     primary: true,
-                    render: (row) => <Typography sx={{ fontWeight: 600 }}>{row.name}</Typography>,
+                    render: (row) => <Typography sx={{ fontWeight: 600, minWidth: { sm: '15ch' } }}>{row.name}</Typography>,
                 },
                 {
                     key: 'membership',
@@ -61,7 +61,7 @@ export function LiveLearnerTable({ rows, onOpen, learnerHref }: { rows: LearnerR
                     key: 'mastery',
                     header: 'Mastery',
                     render: (row) => (
-                        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', minWidth: { sm: '15ch' } }}>
                             {masteryOrder.map((state) => (
                                 <Box key={state} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap', maxWidth: '100%' }}>
                                     <MasteryTag state={state} />

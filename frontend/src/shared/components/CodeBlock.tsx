@@ -20,8 +20,8 @@ export const syntaxSx = {
 const SyntaxCode=lazy(()=>import('./codeHighlight').then(module=>({default:module.HighlightedCode}),()=>({default:({code}:{code:string})=>code})));
 const syntaxLanguages=new Set(['bash','sh','shell','c','h','cpp','c++','cc','csharp','c#','cs','css','java','jsp','javascript','js','jsx','js-nolint','json','python','py','gyp','sql','typescript','ts','tsx','xml','html','xhtml','svg','rss','atom','xsd','xsl','plist','wsf']);
 /** Code panel (DESIGN.md › Code and Markdown content). Syntax spans only; nothing is executed. */
-export function CodeBlock({ code, caption, language, reserveCopySpace }: {
-    code: string; caption?: string; language?: string; reserveCopySpace?: boolean;
+export function CodeBlock({ code, caption, language }: {
+    code: string; caption?: string; language?: string;
 }) {
     const name=language?.trim().toLowerCase().split(/\s+/)[0];
     const eligible=!!name && syntaxLanguages.has(name) && code.length<=50_000;
@@ -64,7 +64,7 @@ export function CodeBlock({ code, caption, language, reserveCopySpace }: {
     };
     return <Box component="figure" sx={{ m: 0, my: 3, minWidth: 0, maxWidth: '100%' }}>
         <Box sx={{ position: 'relative', bgcolor: roles.bg.code, borderRadius: `${radius.sm}px`, color: roles.text.code, boxShadow: `inset 0 0 0 1px ${roles.line.code}` }}>
-            <Box component="pre" ref={sample} tabIndex={0} aria-label={caption ? `Code: ${caption}` : 'Code sample'} sx={{ ...syntaxSx, m: 0, p: 2.5, ...(reserveCopySpace ? { mr: 7 } : { pr: 7 }), overflowX: 'auto', fontFamily: codeFontStack, fontSize: '0.9375rem', lineHeight: 1.6,
+            <Box component="pre" ref={sample} tabIndex={0} aria-label={caption ? `Code: ${caption}` : 'Code sample'} sx={{ ...syntaxSx, m: 0, p: 2.5, mr: 7, overflowX: 'auto', fontFamily: codeFontStack, fontSize: '0.9375rem', lineHeight: 1.6,
                 '&:focus-visible': { outline: `2px solid ${roles.focus.onChrome}`, outlineOffset: 2 } }}><code>{eligible ? <Suspense fallback={code}><SyntaxCode code={code} language={name}/></Suspense> : code}</code></Box>
             <Tooltip title={copied ? 'Copied' : 'Copy code'} onClose={dismissFeedback}>
                 <ButtonBase aria-label={copied ? 'Code copied' : 'Copy code'} aria-busy={busy || undefined} onClick={() => void copy()}
@@ -142,7 +142,7 @@ export function FencedText({ source, children }: { source: string; children: (le
         const [first, ...rest] = splitFencedText(source);
         return [first, rest.map((part, index) => typeof part === 'string'
             ? <Typography key={index} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 2 }}>{part}</Typography>
-            : <CodeBlock key={index} {...part} reserveCopySpace />)] as const;
+            : <CodeBlock key={index} {...part} />)] as const;
     }, [source]);
     return <>{children(lead)}{content}</>;
 }

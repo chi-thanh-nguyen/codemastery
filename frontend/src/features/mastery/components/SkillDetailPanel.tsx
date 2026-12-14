@@ -25,7 +25,7 @@ const progressText = { 'Not started': 'Not started', Completed: 'Completed', Mas
 const lessonSx = { display: 'grid', justifyContent: 'stretch', justifyItems: 'start', alignContent: 'center', gap: .75, width: '100%', minWidth: 0,
     minHeight: 44, textAlign: 'left', color: roles.accent.link, borderRadius: `${radius.xs}px`,
     '&:hover [data-lesson-title]': { textDecoration: 'underline' } } as const;
-const lessonTagSx = { height: 'auto', minHeight: 28, py: .5, whiteSpace: 'normal',
+export const lessonTagSx = { height: 'auto', minHeight: 28, py: .5, whiteSpace: 'normal',
     '& > span': { minWidth: 0, overflow: 'visible', textOverflow: 'clip', overflowWrap: 'anywhere' } } as const;
 
 /** S14 selected evidence and lesson groups; secondary relationship navigation shares one disclosure. */

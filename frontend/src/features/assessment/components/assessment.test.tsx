@@ -107,6 +107,20 @@ describe('assessment presentation', () => {
         await act(async () => label.click());
         expect(host.querySelector('output')?.textContent).toBe('x');
     });
+    it('announces the rounded minute count only on a change of warning level', async () => {
+        const tick = async (remaining: number, total = 300) => {
+            await render(<QuizTimer remainingSeconds={remaining} totalSeconds={total} />);
+            return host.querySelector('[role="status"]')?.textContent;
+        };
+        expect(await tick(61)).toBe('');
+        expect(await tick(60)).toBe('1 minute left.');
+        expect(host.querySelector('[role="timer"]')?.textContent).toBe('01:00');
+        expect(await tick(59)).toBe('1 minute left.');
+        expect(await tick(30)).toBe('Less than a minute left.');
+        expect(await tick(121, 600)).toBe('');
+        expect(await tick(120, 600)).toBe('2 minutes left.');
+        expect(await tick(61, 600)).toBe('2 minutes left.');
+    });
     it('formats the clock and exposes it as a timer with a readable name', async () => {
         expect(formatClock(600)).toBe('10:00'); expect(formatClock(59.2)).toBe('01:00'); expect(formatClock(3725)).toBe('1:02:05'); expect(formatClock(-3)).toBe('00:00');
         await render(<QuizTimer remainingSeconds={45} totalSeconds={600} />);

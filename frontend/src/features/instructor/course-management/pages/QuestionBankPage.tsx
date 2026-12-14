@@ -3,9 +3,10 @@ import { gradingPath } from '../../grading/hooks/useSubmissions';
 import { exactDeadlineUtc, parseAssignmentDeadline } from '../api/assessmentAuthoringApi';
 import { isDestinationLive } from '../../../../routes/routePaths';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Alert, Box, Button, Skeleton, Typography } from '@mui/material';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useConfirmationFocus } from '../../../../shared/components/ConfirmDialog';
 import { DataTable, PaginationBar } from '../../../../shared/components/DataTable';
 import { EmptyView, ErrorView, SystemStateView } from '../../../../shared/components/StatusViews';
 import { StatusPill } from '../../../../shared/components/StatusPill';
@@ -192,6 +193,7 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
     }, [location, navigate]);
     const [refusal, setRefusal] = useState<number | undefined>(undefined);
     // "New question" sits in the view toolbar; each press asks the Questions view to open an empty form.
+    const createButton = useRef<HTMLButtonElement>(null);
     const [newQuestion, setNewQuestion] = useState(0);
     const onRefused = useCallback((status: number | undefined) => setRefusal(status), []);
     if (refusal !== undefined) return <CourseUnavailable status={refusal} />;
@@ -209,7 +211,7 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
                     { value: 'assignments', label: 'Assignments', icon: 'assignment' },
                 ]} />
             {view === 'questions'
-                ? <Button variant="contained" onClick={() => setNewQuestion((value) => value + 1)} startIcon={<PresentationIcon name="plus" />}>New question</Button>
+                ? <Button ref={createButton} variant="contained" onClick={() => setNewQuestion((value) => value + 1)} startIcon={<PresentationIcon name="plus" />}>New question</Button>
                 : view === 'quizzes'
                     ? <Button component={Link} to={quizPath(courseId, 'new')} variant="contained" startIcon={<PresentationIcon name="plus" />}>New quiz</Button>
                     : <Button component={Link} to={assignmentPath(courseId, 'new')} variant="contained" startIcon={<PresentationIcon name="plus" />}>New assignment</Button>}
@@ -217,7 +219,7 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
         {notice && <Typography role="status" sx={{ color: 'text.secondary' }}>{notice}</Typography>}
         <Box id="assessments-view" sx={{ minWidth: 0 }}>
             {view === 'questions'
-                ? <QuestionsView key={courseId} courseId={courseId} page={page} createRequest={newQuestion} onPage={(next) => setPaging({ view, page: next })} skills={skills} onNotice={setNotice} onRefused={onRefused} />
+                ? <QuestionsView key={courseId} courseId={courseId} page={page} createButton={createButton} createRequest={newQuestion} onPage={(next) => setPaging({ view, page: next })} skills={skills} onNotice={setNotice} onRefused={onRefused} />
                 : view === 'quizzes'
                     ? <QuizzesView key={courseId} courseId={courseId} page={page} onPage={(next) => setPaging({ view, page: next })} onRefused={onRefused} />
                     : <AssignmentsView key={courseId} courseId={courseId} page={page} onPage={(next) => setPaging({ view, page: next })} courseContext={resolvedCourse} onRefused={onRefused} />}
@@ -234,7 +236,7 @@ function useReconcilePage({ data, error, loading }: OwnerRead<B3Page<unknown>>, 
     return correcting;
 }
 
-function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice, onRefused }: { courseId: string; page: number; createRequest: number; onPage: (page: number) => void; skills: SkillSource;
+function QuestionsView({ courseId, page, createButton, createRequest, onPage, skills, onNotice, onRefused }: { courseId: string; page: number; createButton: RefObject<HTMLButtonElement | null>; createRequest: number; onPage: (page: number) => void; skills: SkillSource;
     onNotice: (notice: string | null) => void; onRefused: (status: number | undefined) => void }) {
     const refreshSkillsIfStale = useCourseEditorContext()?.refreshSkillsIfStale;
     const bank = useQuestionBank(courseId, page);
@@ -244,6 +246,15 @@ function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice
     useEffect(() => { if (data) ensure(data.content.map((question) => question.skillId)); }, [data, ensure]);
     useEffect(() => { if (courseRefused(error)) onRefused(failureStatus(error)); }, [error, onRefused]);
     const correcting = useReconcilePage(bank, page, onPage);
+    // reload() retains the current page until the new read completes.
+    const [deletedFrom, setDeletedFrom] = useState<typeof data>(null);
+    const deletionFocus = useConfirmationFocus(
+        !editing && !error && data?.totalElements === 0 ? createButton : null,
+        !editing && !error && (bank.loading || correcting || (!!deletedFrom && data === deletedFrom)),
+    );
+    useEffect(() => {
+        if (deletedFrom && (error || editing || data !== deletedFrom)) setDeletedFrom(null);
+    }, [deletedFrom, data, error, editing]);
     const open = useCallback((question: B3Question | null) => {
         refreshSkillsIfStale?.();
         onNotice(null);
@@ -272,7 +283,15 @@ function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice
         {editing && <QuestionEditorSheet key={editing.key} courseId={courseId} question={editing.question} skills={skills} ensureSkills={ensure}
             skillsHref={skillsPath(courseId)}
             onClose={() => setEditing(null)}
-            onDone={(outcome) => { setEditing(null); onNotice(outcome === 'saved' ? 'Question saved.' : 'Question deleted.'); bank.reload(); }} />}
+            onDone={(outcome) => {
+                if (outcome === 'deleted') {
+                    setDeletedFrom(data);
+                    deletionFocus.removed();
+                }
+                setEditing(null);
+                onNotice(outcome === 'saved' ? 'Question saved.' : 'Question deleted.');
+                bank.reload();
+            }} />}
     </Box>;
 }
 

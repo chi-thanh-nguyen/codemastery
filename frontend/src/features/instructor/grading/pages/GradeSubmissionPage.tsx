@@ -6,7 +6,7 @@ import { Page, useNavigationGuard, useStickyBarFocusClearance } from '../../../.
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../../shared/components/PageHeader';
-import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
+import { ConfirmDialog, useConfirmationFocus } from '../../../../shared/components/ConfirmDialog';
 import { FactList, Tile } from '../../../../shared/components/Tile';
 import { FileDownloadButton } from '../../../../shared/components/FileUploadField';
 import { ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
@@ -39,9 +39,12 @@ export function GradeSubmissionPage({ submission, onSave, onDownload, download, 
     const draft = controlled ?? local, change = onDraftChange ?? setLocal;
     const [errors, setErrors] = useState<Record<string, string>>({}), [confirm, setConfirm] = useState(false);
     const formId = useId(), saveBar = useStickyBarFocusClearance();
+    const saveButton = useRef<HTMLButtonElement>(null), recoveryNotice = useRef<HTMLDivElement>(null);
+    const focus = useConfirmationFocus(locked ? recoveryNotice : saveButton, !!busy);
     const gradeInput = useRef<HTMLInputElement>(null), feedbackInput = useRef<HTMLTextAreaElement>(null);
     return <Page width="reading"><Box sx={{ minWidth: 0 }}>
-        <PageHeader title={submission.assignmentTitle} subtitle={submission.learnerName} back={back} />{notice}
+        <PageHeader title={submission.assignmentTitle} subtitle={submission.learnerName} back={back} />
+        {locked && notice ? <Box ref={recoveryNotice} tabIndex={-1}>{notice}</Box> : notice}
         <Box sx={{ display: 'grid', gap: 3, minWidth: 0 }}>
             <Tile padding={{ xs: 3, sm: 4 }}><FactList columns={2} items={[{ label: 'Learner', value: submission.learnerName }, { label: 'Submitted', value: submission.submittedAtLabel }]} />
                 <Box sx={{ mt: 3, display: 'flex', alignItems: 'center', gap: 1.5, p: 1.5, borderRadius: `${radius.md}px`, bgcolor: roles.bg.canvas, flexWrap: 'wrap' }}>
@@ -61,10 +64,10 @@ export function GradeSubmissionPage({ submission, onSave, onDownload, download, 
         <Box ref={saveBar} role="region" aria-label="Save grade" sx={{ position: 'sticky', bottom: 16, zIndex: 5, mt: 3,
             bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2,
             display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
-            <Button type="submit" form={formId} variant="contained" disabled={busy || locked} aria-busy={busy || undefined}>{busy ? 'Saving grade…' : submission.graded ? 'Update grade' : 'Save grade'}</Button>
+            <Button ref={saveButton} type="submit" form={formId} variant="contained" disabled={busy || locked} aria-busy={busy || undefined}>{busy ? 'Saving grade…' : submission.graded ? 'Update grade' : 'Save grade'}</Button>
         </Box>
         <ConfirmDialog open={confirm && !locked} title="Save grade?" message="The learner will see this grade and feedback on the assignment page." confirmLabel={submission.graded ? 'Update grade' : 'Save grade'} cancelLabel="Keep editing" busy={busy}
-            onCancel={() => setConfirm(false)} onConfirm={() => { if (!busy && !locked) { setConfirm(false); onSave(Number(draft.grade), draft.feedback); } }} />
+            onExited={focus.onExited} onCancel={() => setConfirm(false)} onConfirm={() => { if (!busy && !locked) { focus.begin(); setConfirm(false); onSave(Number(draft.grade), draft.feedback); } }} />
     </Box></Page>;
 }
 const UNKNOWN_LOOKUP = "We couldn't find this submission in the current list. The list may have changed, for example because the learner replaced the file.";

@@ -4,7 +4,7 @@ import { DataTable } from '../../../../shared/components/DataTable';
 import { radius, roles } from '../../../../app/theme/theme';
 
 export interface BarDatum { id: string; label: string; value: number | null }
-export interface BarChartProps { title: string; definition: string; data: BarDatum[]; max?: number; format: (value: number) => string; valueHeader: string; headingId: string }
+export interface BarChartProps { title: string; definition: string; data: BarDatum[] | null; max?: number; format: (value: number) => string; valueHeader: string; headingId: string }
 
 /**
  * Horizontal bar chart in semantic HTML (no chart dependency): sorted bars, value
@@ -13,6 +13,8 @@ export interface BarChartProps { title: string; definition: string; data: BarDat
  */
 export function EnrolmentChart({ title, definition, data, max, format, valueHeader, headingId }: BarChartProps) {
     const [table, setTable] = useState(false);
+    // Preserve the user's chart/table choice across list reads. Only a decoded page can be empty.
+    if (data === null) return null;
     const sorted = [...data].sort((a, b) => (b.value ?? -1) - (a.value ?? -1)), top = max ?? Math.max(1, ...data.map((item) => item.value ?? 0));
     return <Box component="section" aria-labelledby={headingId} sx={{ minWidth: 0, bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px`, p: { xs: 2.5, sm: 3 } }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap', mb: 2.5 }}>

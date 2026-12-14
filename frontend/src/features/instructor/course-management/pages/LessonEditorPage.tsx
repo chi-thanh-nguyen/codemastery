@@ -102,7 +102,10 @@ export function ProductionLessonEditorPage() {
     if (ctx.course.error && courseRefused(ctx.course.error)) return <Page><CourseUnavailable status={failureStatus(ctx.course.error)} /></Page>;
     if (!ctx.course.data) return <Page>{ctx.course.status === 'error'
         ? <ErrorView headingLevel="h1" title="We couldn't load this course." message={errorMessage(ctx.course.error)} onRetry={ctx.course.reload} />
-        : <Box role="status" aria-label="Loading lesson"><Skeleton height={48} /><Skeleton height={240} /></Box>}</Page>;
+        : <Box role="status" aria-label="Loading lesson">
+            <Typography variant="body2" color="text.secondary">Loading lesson…</Typography>
+            <Skeleton height={48} /><Skeleton height={240} />
+        </Box>}</Page>;
     const lesson = ctx.course.data.chapters.flatMap((chapter) => chapter.lessons).find((item) => item.id.toLowerCase() === lessonId?.toLowerCase());
     if (!lesson) return <Page><SystemStateView icon="search" title="Lesson not available" message="This lesson doesn't exist or isn't published." /></Page>;
     return <ProductionLessonForm key={lesson.id} lesson={lesson} />;

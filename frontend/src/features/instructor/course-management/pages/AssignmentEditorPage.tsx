@@ -10,7 +10,7 @@ import { Tile } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
 import { PageHeader, useCrumbLink } from '../../../../shared/components/PageHeader';
-import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
+import { ConfirmDialog, useConfirmationFocus } from '../../../../shared/components/ConfirmDialog';
 import { MarkdownRenderer } from '../../../../shared/components/MarkdownRenderer';
 import { radius, roles, shadow } from '../../../../app/theme/theme';
 import { ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
@@ -187,6 +187,8 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [alert, setAlert] = useState<AssignmentAlert | null>(null);
     const [notice, setNotice] = useState<string | null>(() => (location.state as { notice?: unknown } | null)?.notice === CREATED ? CREATED : null);
+    const publicationButton = useRef<HTMLButtonElement>(null);
+    const publicationFocus = useConfirmationFocus(publicationButton, editor.busy || courseReadPending);
     const [confirm, setConfirm] = useState<'publish' | 'hide' | 'leave' | null>(null);
     const [leaveTo, setLeaveTo] = useState<{ go: () => void } | null>(null);
     const [preview, setPreview] = useState(false);
@@ -423,6 +425,7 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
     async function publication(targetStatus: AssignmentPublicationStatus) {
         setConfirm(null);
         if (!assignment || noAccess || gone || editor.busy || courseReadPending || course?.assignmentWritesBlocked?.()) return;
+        publicationFocus.begin();
         setAlert(null); setNotice(null);
         try {
             const updated = await editor.setPublication(assignment.id, targetStatus);
@@ -540,8 +543,8 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
                 {!gone && !noAccess && isDestinationLive('/teach/grading', 'Instructor') && <Button component={Link} to={gradingPath(courseId, assignment.id)} variant="outlined" size="small" onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); go(gradingPath(courseId, assignment.id)); } }}>Open grading</Button>}
             </Box>}
             actions={assignment && !gone && !noAccess && (published
-                ? <Button variant="outlined" onClick={() => setConfirm('hide')} disabled={editor.busy || courseReadPending} startIcon={<PresentationIcon name="eye-off" />}>Hide assignment</Button>
-                : <Button variant="contained" onClick={() => setConfirm('publish')} disabled={editor.busy || courseReadPending || dirty} startIcon={<PresentationIcon name="eye" />}>Publish assignment</Button>)} />
+                ? <Button ref={publicationButton} variant="outlined" onClick={() => setConfirm('hide')} disabled={editor.busy || courseReadPending} startIcon={<PresentationIcon name="eye-off" />}>Hide assignment</Button>
+                : <Button ref={publicationButton} variant="contained" onClick={() => setConfirm('publish')} disabled={editor.busy || courseReadPending || dirty} startIcon={<PresentationIcon name="eye" />}>Publish assignment</Button>)} />
         {/* The header owns its 32 px separation; the form sections keep their 24 px rhythm. The save bar follows the
             sections but stays a child of this column, so its sticky range starts at the header and it is reachable at
             the first viewport whatever the title's height. */}
@@ -626,10 +629,10 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
                 : <Button variant="contained" onClick={() => void save()} disabled={editor.busy || courseReadPending || !dirty} aria-busy={editor.busy || courseReadPending || undefined}>Save changes</Button>)}
             {status && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{status}</Typography>}
         </Box>
-        <ConfirmDialog open={confirm === 'publish'} title="Publish assignment?"
+        <ConfirmDialog onExited={publicationFocus.onExited} open={confirm === 'publish'} title="Publish assignment?"
             message="Learners in this course will see this assignment and can submit until the deadline."
             confirmLabel="Publish assignment" onCancel={() => setConfirm(null)} onConfirm={() => void publication('published')} />
-        <ConfirmDialog open={confirm === 'hide'} title="Hide assignment?"
+        <ConfirmDialog onExited={publicationFocus.onExited} open={confirm === 'hide'} title="Hide assignment?"
             message="Learners will no longer see this assignment. Their submissions and grades are kept."
             confirmLabel="Hide assignment" onCancel={() => setConfirm(null)} onConfirm={() => void publication('hidden')} />
         <ConfirmDialog open={confirm === 'leave'} isDestructive title="Leave without saving?" message="Your changes will be lost."

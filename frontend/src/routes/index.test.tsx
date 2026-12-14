@@ -1507,7 +1507,7 @@ describe('FE12 production Mastery Map and FE09 diagnostic activation', () => {
 describe('FE09 live route composition',()=>{
     const first='00000000-0000-4000-8000-000000000051',second='00000000-0000-4000-8000-000000000052',skill='00000000-0000-4000-8000-000000000053',quiz='00000000-0000-4000-8000-000000000054';
     let offered:boolean,enabled:boolean,mapEnabled:boolean,historyReads:number;
-    function install(){fetcher.mockImplementation(async(url:string,init:RequestInit={})=>{
+    function install(quizList?: Promise<Response>){fetcher.mockImplementation(async(url:string,init:RequestInit={})=>{
         const u=new URL(url),p=u.pathname;
         if(p==='/api/me/notifications/unread-count')return json({unreadCount:0});
         if(p===`/api/courses/${id}`)return json({...detail,syllabus:[{id,title:'Chapter',position:1,lessons:[{id:first,title:'First canonical',position:1},{id:second,title:'Second target',position:2}]}]});
@@ -1517,7 +1517,12 @@ describe('FE09 live route composition',()=>{
         if(p===`/api/courses/${id}/adaptive-guidance`)return json({courseId:id,adaptiveEnabled:enabled,placementOffered:enabled&&offered,placementQuizId:enabled&&offered?quiz:null,currentRecommendation:enabled&&!offered?{type:'continue',targetLessonId:second,reason:'Server guidance verbatim',recommendedAt:'2026-10-24T10:00:00Z',targetCompleted:false}:null,lessons:[first,second].map(lessonId=>({lessonId,unmasteredPrerequisiteSkillIds:[]}))});
         if(p.endsWith('/practice-recommendation'))return json({courseId:id,lessonId:p.split('/').at(-2),adaptiveEnabled:enabled,recommendation:enabled&&!offered?{quizId:quiz,quizTitle:'Server practice',difficulty:'medium',targetDifficulty:'medium',fallback:false,skillId:skill,skillName:'Server skill',skillState:'learning',reason:'Verbatim practice'}:null});
         if(p===`/api/courses/${id}/lessons/${first}`)return json({id:first,courseId:id,chapterId:id,title:'First canonical',contentMarkdown:'Actual production reader',materials:[]});
-        if(p===`/api/courses/${id}/quizzes/${quiz}/attempts`&&init.method==='GET'){historyReads++;expect(u.searchParams.get('page')).toBe('0');expect(u.searchParams.get('size')).toBe('1');return json({content:[],page:0,size:1,totalElements:0,totalPages:0});}
+        if(quizList && p===`/api/courses/${id}/quizzes`)return quizList;
+        if(p===`/api/courses/${id}/quizzes/${quiz}/attempts`&&init.method==='GET'){
+            const size=quizList?20:1;
+            historyReads++;expect(u.searchParams.get('page')).toBe('0');expect(u.searchParams.get('size')).toBe(String(size));
+            return json({content:[],page:0,size,totalElements:0,totalPages:0});
+        }
         return json({},404);
     });}
     beforeEach(()=>{offered=false;enabled=true;mapEnabled=true;historyReads=0;});
@@ -1530,6 +1535,27 @@ describe('FE09 live route composition',()=>{
         expect(fetcher.mock.calls.filter(([url])=>new URL(url).pathname.endsWith('/adaptive-guidance'))).toHaveLength(1);
         expect(fetcher.mock.calls.filter(([url])=>new URL(url).pathname.endsWith('/practice-recommendation')).at(-1)![0]).toContain(`/lessons/${second}/`);
         expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1); // Only the explicit login.
+    });
+    it.each(['learn', `lessons/${first}`])('practice from %s carries only hints until the authoritative summary arrives', async (source) => {
+        let finish!: (response: Response) => void;
+        const list = new Promise<Response>(resolve => { finish = resolve; });
+        await mount('/courses'); await login(); install(list); fetcher.mockClear();
+        await go(`/courses/${id}/${source}`);
+        await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Next entry"]')?.click());
+        const practice = host.querySelector<HTMLAnchorElement>(`a[href$="/quizzes/${quiz}"]`)!;
+        expect(practice.textContent).toContain('Start practice');
+        await act(async () => practice.click());
+        expect(host.querySelector('main h1')?.textContent).toBe('Server practice');
+        expect(Object.keys(history.state.usr).sort()).toEqual(['courseId', 'difficulty', 'docInstance', 'provisionalTitle', 'quizId', 'sessionGeneration', 'userId']);
+        expect(host.textContent).toContain('Medium');
+        await act(async () => finish(json({ page: 0, size: 100, totalElements: 1, totalPages: 1, content: [
+            { id: quiz, courseId: id, title: 'Authoritative practice', kind: 'practice', published: true, questionCount: 1, timeLimitSeconds: 300 },
+        ] })));
+        expect(host.querySelector('main h1')?.textContent).toBe('Authoritative practice');
+        expect(host.textContent).toContain('Medium');
+        expect([...host.querySelectorAll('dt')].map(term => term.textContent)).not.toContain('Course');
+        expect(historyReads).toBe(1);
+        expect(fetcher.mock.calls.some(([,init]) => init?.method === 'POST')).toBe(false);
     });
     it('S7 placement Skip follows progress canonical next, saves no preference and offers again on a later visit',async()=>{
         await mount('/courses');await login();offered=true;install();await go(`/courses/${id}/learn`);

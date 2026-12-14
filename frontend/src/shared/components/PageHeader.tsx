@@ -93,7 +93,7 @@ export function PageHeader({ title, subtitle, actions, search, breadcrumbs, back
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between', columnGap: 3, rowGap: 2 }}>
             <Box sx={{ minWidth: 0, flex: '1 1 320px' }}>
                 <Typography variant="h1" id={titleId} sx={{ overflowWrap: 'anywhere', textWrap: 'balance' }}>{title}</Typography>
-                {subtitle && <Typography sx={{ mt: 1, color: 'text.secondary', maxWidth: '65ch' }}>{subtitle}</Typography>}
+                {subtitle && <Typography sx={{ mt: 1, color: 'text.secondary', maxWidth: '65ch', overflowWrap: 'anywhere' }}>{subtitle}</Typography>}
                 {meta && <Box sx={{ mt: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>{meta}</Box>}
             </Box>
             {(actions || search) && <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, flex: { xs: '1 1 100%', md: '0 1 auto' }, minWidth: 0 }}>

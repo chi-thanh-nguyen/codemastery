@@ -180,7 +180,7 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
 
 function PairedSwatch({ name, light, dark, role }: { name: string; light: string; dark: string; role: string }) {
     return <Box component="li">
-        <Typography sx={{ mb: .75, fontWeight: 600 }}>{name}</Typography>
+        <Typography sx={{ mb: .75, fontWeight: 600, overflowWrap: 'anywhere' }}>{name.split('.').map((part, index) => <span key={index}>{index > 0 && <>.<wbr /></>}{part}</span>)}</Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: .75 }}>
             {([['Light', light], ['Dark', dark]] as const).map(([scheme, value]) => <Box key={scheme} sx={{ minWidth: 0 }}>
                 <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>{scheme}</Typography>

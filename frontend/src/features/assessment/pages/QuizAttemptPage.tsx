@@ -143,7 +143,7 @@ export function QuizAttemptPage({ quizTitle, questions, answers, currentIndex, o
     </Box>;
 }
 
-export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId: string; quizId: string; courseTitle: string }) {
+export function LiveQuizIntroPage({ courseId, quizId }: { courseId: string; quizId: string }) {
     const auth = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
@@ -302,7 +302,6 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
                         items={[
                             { label: 'Questions', value: summary.questionCount },
                             { label: 'Time limit', value: <span className="cm-tabular">{formatClock(summary.timeLimitSeconds)}</span> },
-                            { label: 'Course', value: courseTitle },
                             { label: 'Attempt', value: activeAttempt ? `Attempt ${activeAttempt.attemptNumber} (Active)` : `Attempt ${nextNumber}` },
                         ]}
                     />

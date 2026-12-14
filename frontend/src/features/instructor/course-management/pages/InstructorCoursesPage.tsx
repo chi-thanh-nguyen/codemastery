@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Skeleton, TextField } from '@mui/material';
+import { Alert, Box, Button, Skeleton, TextField, Typography } from '@mui/material';
 import { Link, useNavigate } from 'react-router';
 import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
@@ -41,6 +41,7 @@ export function TeachingHomePage({ attention }: { attention?: import('react').Re
             ? <ErrorView title="We couldn't load your courses." message={errorMessage(courses.error)} onRetry={courses.reload} />
             : !data
                 ? <Box role="status" aria-label="Loading your courses" sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', sm: 'repeat(2, minmax(0, 1fr))' } }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>Loading your courses…</Typography>
                     {[0, 1].map((item) => <Tile key={item} sx={{ display: 'grid', gap: 1.5 }}><Skeleton width="60%" height={28} /><Skeleton width="90%" /><Skeleton width="40%" /></Tile>)}
                 </Box>
                 : data.content.length === 0

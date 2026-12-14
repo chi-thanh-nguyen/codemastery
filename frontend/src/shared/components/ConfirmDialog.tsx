@@ -1,6 +1,38 @@
-import { useId, useRef } from 'react';
-import type { FocusEvent, ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { FocusEvent, ReactNode, RefObject } from 'react';
 import { Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Button, useMediaQuery, useTheme } from '@mui/material';
+
+// A confirmed write can disable or replace the trigger during MUI's normal
+// focus restoration. Wait for both the exit and the write, in either order.
+export function useConfirmationFocus(target: RefObject<HTMLElement | null> | null, pending: boolean) {
+    const [phase, setPhase] = useState<'closing' | 'waiting' | null>(null);
+    useEffect(() => {
+        if (!phase) return;
+        if (phase === 'waiting' && !pending) {
+            setPhase(null);
+            const element = target?.current;
+            if (element?.isConnected && document.activeElement === document.body
+                && !element.closest('[aria-hidden="true"], [inert], :disabled')) element.focus();
+            return;
+        }
+        const cancel = () => setPhase(null);
+        const key = (event: KeyboardEvent) => {
+            if (!event.repeat && !['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) cancel();
+        };
+        document.addEventListener('pointerdown', cancel, true);
+        document.addEventListener('keydown', key, true);
+        return () => {
+            document.removeEventListener('pointerdown', cancel, true);
+            document.removeEventListener('keydown', key, true);
+        };
+    }, [phase, pending, target]);
+    return {
+        begin: () => setPhase('closing'),
+        // Row editors unmount their dialog immediately on confirmed deletion.
+        removed: () => setPhase('waiting'),
+        onExited: () => setPhase(current => current === 'closing' ? 'waiting' : null),
+    };
+}
 
 export interface ConfirmDialogProps {
     open: boolean;
