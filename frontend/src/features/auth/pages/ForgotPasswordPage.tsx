@@ -153,7 +153,7 @@ const emailProblem = (value: string) => { try { canonicalEmail(value); return nu
  * (each link text is wider than 44 px). It extends only vertically, so it never covers text it does not own.
  */
 export const recoveryLinkSx = {
-    fontWeight: 600, position: 'relative',
+    fontWeight: 600, position: 'relative', display: 'inline-block', maxWidth: '100%',
     '&::before': { content: '""', position: 'absolute', left: 0, right: 0, top: '50%', height: 44, transform: 'translateY(-50%)' },
 } as const;
 

@@ -94,7 +94,8 @@ export function CourseLearningPage({ courseTitle, chapters, progress, view, onVi
 }
 
 /** Live S7 Course Workspace (Path): connects CT22 progress, resume, and canonical syllabus. */
-export function LiveCourseLearningPage({ courseId, readers, renderPlacement, activity }: { courseId: string; readers: LearningReaders; activity?: ReactNode; renderPlacement?: (skipHref: string | undefined, onSkip: () => void) => ReactNode }) {
+export type NavigateGuidance = (href: string, practice?: RecommendedPractice) => void;
+export function LiveCourseLearningPage({ courseId, readers, navigateGuidance, renderPlacement, activity }: { courseId: string; navigateGuidance?: NavigateGuidance; readers: LearningReaders; activity?: ReactNode; renderPlacement?: (skipHref: string | undefined, onSkip: () => void) => ReactNode }) {
     const navigate = useNavigate();
     const [diagnosticDismissed, setDiagnosticDismissed] = useState(false);
     // Path or Outline belongs to this history entry, so Back restores the reader's choice.
@@ -160,12 +161,12 @@ export function LiveCourseLearningPage({ courseId, readers, renderPlacement, act
         projectionFeedback={projectionLoading || projectionError || practiceLoading || practiceError ? <LearningAdviceFeedback loading={projectionLoading} error={projectionError} retry={refreshProjection}
             practiceLoading={practiceLoading} practiceError={practiceError} retryPractice={refreshPractice}/> : undefined}
         activity={activity}
-        guidance={createLearningGuidance(courseId, course, projection, practice, path=>void navigate(path))}
+        guidance={createLearningGuidance(courseId, course, projection, practice, navigateGuidance ?? (path => void navigate(path)))}
     />;
 }
 
 /** Learning-owned presentation of the route-composed advice; no client selects a target or Quiz. */
-export function createLearningGuidance(courseId:string, course:LearningCourseStructure, projection:LearningProjection|null, practice:RecommendedPractice|null, navigate:(href:string)=>void, includeMasteryStatement=true):GuidanceEntryData[] {
+export function createLearningGuidance(courseId:string, course:LearningCourseStructure, projection:LearningProjection|null, practice:RecommendedPractice|null, navigate:NavigateGuidance, includeMasteryStatement=true):GuidanceEntryData[] {
     if(!projection) return [];
     if(!projection.adaptiveEnabled) return [{id:'adaptive-off',tone:'sky',icon:'info',type:'Adaptive guidance',body:<Typography variant="body2">Adaptive guidance is off for this course. Follow the lessons in order.</Typography>}];
     const entries:GuidanceEntryData[]=[];
@@ -188,7 +189,7 @@ export function createLearningGuidance(courseId:string, course:LearningCourseStr
                 <Box><StatusPill tone="neutral" size="tag">{practice.difficulty[0].toUpperCase()+practice.difficulty.slice(1)}</StatusPill></Box>
                 <Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{practice.reason}</Typography>{statement}
                 {!isDestinationLive(href,'Learner') && <Typography variant="body2">Practice is not available yet.</Typography>}</Box>,
-            action:isDestinationLive(href,'Learner')?{label:'Start practice',href,onClick:()=>navigate(href)}:undefined});
+            action:isDestinationLive(href,'Learner')?{label:'Start practice',href,onClick:()=>navigate(href, practice)}:undefined});
     }
     return entries;
 }

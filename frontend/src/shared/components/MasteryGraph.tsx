@@ -2,7 +2,7 @@ import { forwardRef, memo, useCallback, useEffect, useId, useImperativeHandle, u
 import { ReactFlow, ReactFlowProvider, Handle, Position, MarkerType, BaseEdge, getSmoothStepPath, useReactFlow } from '@xyflow/react';
 import type { Edge, EdgeProps, Node, NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Box, ButtonBase, Typography } from '@mui/material';
+import { Box, ButtonBase, Typography, useMediaQuery } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import { masteryMeta } from './StatusPill';
 import type { MasteryState } from './StatusPill';
@@ -90,7 +90,12 @@ const edgeTypes = { smoothstep: SmoothStepPaint };
 const Canvas = forwardRef<MasteryGraphHandle, MasteryGraphProps>(function Canvas({ skills, selectedId, onSelect, updatedIds = [], label, height, zoom = 0.85, hideStates = false }, ref) {
     const flow = useReactFlow();
     const highlightedMarker = `${useId()}-arrowclosed-highlighted`;
-    useImperativeHandle(ref, () => ({ zoomIn: () => void flow.zoomIn({ duration: 200 }), zoomOut: () => void flow.zoomOut({ duration: 200 }), fit: () => void flow.fitView({ padding: 0.12, duration: 200 }) }), [flow]);
+    const duration = useMediaQuery('(prefers-reduced-motion: reduce)') ? 0 : 200;
+    useImperativeHandle(ref, () => ({
+        zoomIn: () => void flow.zoomIn({ duration }),
+        zoomOut: () => void flow.zoomOut({ duration }),
+        fit: () => void flow.fitView({ padding: 0.12, duration }),
+    }), [flow, duration]);
     const select = useCallback((id: string) => onSelect(id === selectedId ? null : id), [onSelect, selectedId]);
     const { nodes, edges, rows, extent: layoutExtent, positions: layoutPositions } = useMemo(() => {
         const positions = masteryGraphLayout(skills);

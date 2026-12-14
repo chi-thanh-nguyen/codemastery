@@ -7,7 +7,7 @@ import { ApiError } from '../../../shared/types/apiTypes';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { PasswordField } from './PasswordField';
 import { VerificationCodeField } from './VerificationCodeField';
-import { clearCorrectedField, pendingSubmitProps, PendingStatus, useBlurRevalidation, useSubmissionFocus } from '../pages/ForgotPasswordPage';
+import { clearCorrectedField, pendingSubmitProps, PendingStatus, recoveryLinkSx, useBlurRevalidation, useSubmissionFocus } from '../pages/ForgotPasswordPage';
 import { roles } from '../../../app/theme/theme';
 import { requestRegistrationEmail } from '../api/authApi';
 
@@ -183,6 +183,6 @@ export function RegisterForm({ onSuccess, onVerificationChange }: RegisterFormPr
         {loading && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <CircularProgress size={18} aria-labelledby="register-status" /><Typography id="register-status" variant="body2">{requestingCode ? 'Requesting your code…' : 'Verifying your code…'}</Typography>
         </Box>}
-        {!challenge && <Typography sx={{ color: 'text.secondary' }}>Already have an account? <TextLink component={Link} to="/login" sx={{ fontWeight: 600 }}>Sign in</TextLink></Typography>}
+        {!challenge && <Typography sx={{ color: 'text.secondary' }}>Already have an account? <TextLink component={Link} to="/login" sx={recoveryLinkSx}>Sign in</TextLink></Typography>}
     </Box><PendingStatus message={loading ? requestingCode ? 'Requesting your code…' : 'Verifying your code…' : undefined} /></>;
 }

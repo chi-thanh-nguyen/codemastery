@@ -42,12 +42,13 @@ export function LandingRestoringView() {
 
 /** S25 only: project identity and real destinations, without implying institutional sponsorship. */
 export function LandingFooter() {
-    const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 44, color: roles.text.onChromeMuted,
+    const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 44, maxWidth: '100%', overflowWrap: 'break-word', color: roles.text.onChromeMuted,
         textDecoration: 'none', '&:hover': { color: roles.text.onChrome, textDecoration: 'underline' } };
     return <Box component="footer" aria-label="About CodeMastery" sx={{ color: roles.text.onChrome, ...onChrome }}>
         <Box sx={{ maxWidth: 1440, mx: 'auto', px: { xs: 2, sm: 4 }, pt: 5, pb: 3, boxSizing: 'border-box' }}>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'minmax(0, 2fr) repeat(2, minmax(0, 1fr))' }, columnGap: 6, rowGap: 3 }}>
-                <Box sx={{ minWidth: 0, gridColumn: { sm: '1 / -1', md: 'auto' } }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'minmax(0, 2fr) repeat(2, minmax(min-content, 1fr))' }, columnGap: 6, rowGap: 3 }}>
+                <Box sx={{ minWidth: 0, gridColumn: { sm: '1 / -1', md: 'auto' },
+                    '& > span': { maxWidth: '100%', flexWrap: 'wrap' } }}>
                     <BrandWordmark size={32} />
                     <Typography variant="body2" sx={{ mt: 2, color: roles.text.onChromeMuted, maxWidth: '48ch' }}>Mastery-based programming learning, with course lessons, practice and explained recommendations.</Typography>
                     <Typography variant="body2" sx={{ mt: 1, color: roles.text.onChromeMuted, maxWidth: '48ch' }}>A Software Engineering project developed at Ho Chi Minh City University of Technology (HCMUT).</Typography>

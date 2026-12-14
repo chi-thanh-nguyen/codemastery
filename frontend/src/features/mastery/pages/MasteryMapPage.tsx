@@ -15,7 +15,7 @@ import { MasteryGraph } from '../../../shared/components/MasteryGraph';
 import type { MasteryGraphHandle } from '../../../shared/components/MasteryGraph';
 import { masteryGraphLayout, orderedSkillIds } from '../../../shared/utils/masteryGraphLayout';
 import { MasteryStateChip } from '../components/MasteryStateChip';
-import { SkillDetailPanel } from '../components/SkillDetailPanel';
+import { lessonTagSx, SkillDetailPanel } from '../components/SkillDetailPanel';
 import { PlacementPrompt } from '../components/PlacementPrompt';
 import { recommendationEntry } from '../components/NextRecommendedCard';
 import { useMasteryMap } from '../hooks/useMasteryMap';
@@ -92,10 +92,10 @@ export function MasteryMapPage({ courseTitle, skills, view, onViewChange, select
                                 }
                             },
                             {
-                                key: 'lessons', header: 'Related lessons', render: (skill) => skill.relatedLessons.length === 0 ? '—' : <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                                    {skill.relatedLessons.map((lesson) => <Box key={lesson.id} component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: .5 }}>
+                                key: 'lessons', header: 'Related lessons', render: (skill) => skill.relatedLessons.length === 0 ? '—' : <Box sx={{ display: 'grid', gap: 2, minWidth: { sm: '15ch' } }}>
+                                    {skill.relatedLessons.map((lesson) => <Box key={lesson.id} component="span" sx={{ display: 'grid', justifyItems: 'start', minWidth: 0, gap: .75 }}>
                                         <span>{lesson.title}</span>
-                                        {sameId(targetLessonId, lesson.id) && <StatusPill size="tag" tone="lilac" icon="route">Recommended</StatusPill>}
+                                        {sameId(targetLessonId, lesson.id) && <StatusPill size="tag" tone="lilac" icon="route" sx={lessonTagSx}>Recommended</StatusPill>}
                                     </Box>)}
                                 </Box>
                             },

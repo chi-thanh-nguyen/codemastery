@@ -131,7 +131,7 @@ function AssignmentSubmissions({ courseId, assignmentId, title }: { courseId: st
     }, [read.data, read.loading, read.error, page, courseId, assignmentId, setPaging]);
     if (courseRefused(read.error)) return <CourseUnavailable status={failureStatus(read.error)} />;
     return <Box component="section" aria-label="Assignment submissions" sx={{ minWidth: 0 }}>
-        <Typography variant="h2" sx={{ mb: 2 }}>{title}</Typography>
+        <Typography variant="h2" sx={{ mb: 2, overflowWrap: 'anywhere' }}>{title}</Typography>
         {!!read.error && <ErrorView title="Submissions couldn't be loaded." message={errorMessage(read.error)} onRetry={read.reload} />}
         {(read.data || read.loading || !read.error) && <SubmissionTable rows={(read.data?.content ?? []).map(r => toSubmissionRow(r, title))} loading={read.loading} emptyTitle="No submissions yet"
             submissionHref={id => !read.loading && !read.error && lifetime && auth.isCurrent(generation) ? gradingPath(courseId, assignmentId, id) : undefined}

@@ -27,11 +27,11 @@ export function ReportingDashboardPage({ courses, selectedCourseId, onCourseChan
         <PageHeader title="Platform overview" subtitle="Per-course snapshots, including hidden courses. Charts show the current page of courses. Left learners are excluded from rates."
             actions={notice} />
         <Box sx={{ display: 'grid', gap: 3, minWidth: 0, gridTemplateColumns: 'minmax(0,1fr)' }}>
-            <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', xl: 'minmax(0,1fr) minmax(0,1fr)' } }}>
+            <Box sx={{ display: listState == null ? 'grid' : 'none', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', xl: 'minmax(0,1fr) minmax(0,1fr)' } }}>
                 <EnrolmentChart headingId="metric-enrolments" title="Joined learners by course" definition={definitions.joined} valueHeader="Joined learners"
-                    data={courses.map(row => ({ id: row.courseId, label: row.courseTitle, value: row.enrolments }))} format={String} />
+                    data={listState == null ? courses.map(row => ({ id: row.courseId, label: row.courseTitle, value: row.enrolments })) : null} format={String} />
                 <EnrolmentChart headingId="metric-completion" title="Completion rate by course" definition={definitions.completion} valueHeader="Completion rate" max={100}
-                    data={courses.map(row => ({ id: row.courseId, label: row.courseTitle, value: row.completionRate }))} format={value => `${value}%`} />
+                    data={listState == null ? courses.map(row => ({ id: row.courseId, label: row.courseTitle, value: row.completionRate })) : null} format={value => `${value}%`} />
             </Box>
             {metrics && <Box ref={listRef} tabIndex={-1} component="section" aria-label="Per-course metrics" sx={{ minWidth: 0 }}>
                 {listState ?? <DataTable label="Per-course metrics" rows={metrics} getRowId={row => row.courseId} selectedId={selectedCourseId}

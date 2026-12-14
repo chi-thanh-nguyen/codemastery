@@ -1437,7 +1437,91 @@ describe('U4: deleting the only question on the last page moves to the last page
         await click('Delete question', confirmDialog('Delete this question?'));
         await settle();
         expect(text()).toContain('No questions yet');
+        expect(document.activeElement).toBe(find('New question'));
         expect(vi.mocked(listQuestions).mock.calls.map((call) => call[1])).toEqual([0, 0]);
+    });
+
+    it.each(['exit first', 'write first', 'interrupted'])('returns focus to the sheet trigger after a refused DELETE (%s)', async order => {
+        vi.mocked(readQuestion).mockResolvedValue(q(1));
+        let refuse!: () => void;
+        vi.mocked(deleteUnusedQuestion).mockImplementationOnce(() => new Promise((_, reject) => { refuse = () => reject(http(409)); }));
+        await mount(`/teach/courses/${courseId}/assessments`);
+        await click('Edit question: Question 1');
+        const sheet = dialog(), trigger = find('Delete question', sheet);
+        // Model the drawer's focus containment when MUI cannot refocus its disabled trigger.
+        await act(async () => sheet.focus());
+        await click('Delete question', sheet);
+        const confirm = confirmDialog('Delete this question?');
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            await act(async () => find('Delete question', confirm).click());
+            if (order === 'write first') await act(async () => refuse());
+            expect(document.activeElement).not.toBe(trigger);
+            await act(async () => vi.runOnlyPendingTimersAsync());
+            expect(confirm.isConnected).toBe(false);
+            if (order !== 'write first') {
+                await act(async () => sheet.focus());
+                if (order === 'interrupted') await act(async () => { window.dispatchEvent(new Event('blur')); });
+                await act(async () => refuse());
+            }
+            expect(deleteUnusedQuestion).toHaveBeenCalledOnce();
+            expect(text()).toContain("This question can't be deleted");
+            expect(document.activeElement).toBe(order === 'interrupted' ? sheet : trigger);
+        } finally { vi.useRealTimers(); }
+    });
+
+    it('rejects a second click during dialog exit after an unknown DELETE and retries only the read', async () => {
+        vi.mocked(listQuestions).mockResolvedValueOnce(questionPage([q(1)])).mockResolvedValue(questionPage([]));
+        vi.mocked(readQuestion).mockResolvedValueOnce(q(1)).mockRejectedValueOnce(http(503)).mockRejectedValueOnce(http(404));
+        vi.mocked(deleteUnusedQuestion).mockRejectedValue(http(500));
+        await mount(`/teach/courses/${courseId}/assessments`);
+        await click('Edit question: Question 1');
+        const sheet = dialog();
+        await click('Delete question', sheet);
+        const confirm = find('Delete question', confirmDialog('Delete this question?'));
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            await act(async () => confirm.click());
+            expect(text()).toContain("We couldn't confirm whether your changes were saved.");
+            expect(confirm.isConnected).toBe(true);
+            await act(async () => confirm.click());
+            expect(deleteUnusedQuestion).toHaveBeenCalledOnce();
+            expect(readQuestion).toHaveBeenCalledTimes(2);
+            await act(async () => vi.runOnlyPendingTimersAsync());
+        } finally { vi.useRealTimers(); }
+        await click('Try again', sheet);
+        expect(readQuestion).toHaveBeenCalledTimes(3);
+        expect(deleteUnusedQuestion).toHaveBeenCalledOnce();
+        expect(document.activeElement).toBe(find('New question'));
+    });
+
+    it.each(['slow delete', 'retry read', 'window blur'])('respects focus while the last question is being deleted (%s)', async scenario => {
+        vi.mocked(listQuestions).mockResolvedValueOnce(questionPage([q(1)])).mockResolvedValue(questionPage([]));
+        vi.mocked(readQuestion).mockResolvedValueOnce(q(1));
+        let complete!: () => void;
+        if (scenario === 'retry read') {
+            vi.mocked(deleteUnusedQuestion).mockRejectedValueOnce(http(500));
+            vi.mocked(readQuestion).mockRejectedValueOnce(http(503))
+                .mockImplementationOnce(() => new Promise((_, reject) => { complete = () => reject(http(404)); }));
+        } else {
+            vi.mocked(deleteUnusedQuestion).mockImplementationOnce(() => new Promise(resolve => { complete = () => resolve(q(1)); }));
+        }
+        await mount(`/teach/courses/${courseId}/assessments`);
+        const edit = find('Edit question: Question 1');
+        edit.focus();
+        await click('Edit question: Question 1');
+        const sheet = dialog();
+        await click('Delete question', sheet);
+        await click('Delete question', confirmDialog('Delete this question?'));
+        if (scenario === 'retry read') await click('Try again', sheet);
+        // Model MUI's automatic focus containment after the inner dialog exits.
+        await act(async () => { sheet.blur(); sheet.focus(); });
+        expect(document.activeElement).toBe(sheet);
+        if (scenario === 'window blur') await act(async () => { window.dispatchEvent(new Event('blur')); });
+        await act(async () => complete());
+        expect(text()).toContain('No questions yet');
+        expect(deleteUnusedQuestion).toHaveBeenCalledTimes(1);
+        expect(document.activeElement === find('New question')).toBe(scenario !== 'window blur');
     });
 });
 

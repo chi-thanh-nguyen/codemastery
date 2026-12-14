@@ -48,7 +48,190 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 return node && getComputedStyle(node).fontSize === `${size * scale}px`;
             }), { scale, samples });
     };
+    const checkCodeFocus = async (page, index) => {
+        // Wait for the native selection and the rendered caret, including WebKit's outline transition.
+        await page.waitForFunction(expected => {
+            const field = document.querySelector('[data-verification-code]');
+            const slots = [...field.querySelector('[aria-hidden="true"]').children];
+            return slots.length === 6 && slots.every((slot, i) => {
+                const css = getComputedStyle(slot);
+                return i === expected
+                    ? css.outlineStyle === 'solid' && css.outlineWidth === '2px' && css.outlineOffset === '2px'
+                        && slot.querySelector('[data-verification-caret]')
+                    : css.outlineStyle === 'none' && !slot.querySelector('[data-verification-caret]');
+            });
+        }, index);
+        const focus = await page.locator('#register-code').evaluate(input => {
+            const field = input.closest('[data-verification-code]');
+            const group = [field, field.firstElementChild].flatMap(node =>
+                [null, '::before', '::after'].map(pseudo => getComputedStyle(node, pseudo).outlineStyle));
+            return { native: input === document.activeElement, group };
+        });
+        assert.equal(focus.native, index !== -1);
+        assert(focus.group.every(style => style === 'none'), 'no focus outline around the six positions');
+    };
     try {
+        await run('UI audit: long chapter keeps Add chapter reachable', 390, 'light', 'Instructor', async ({ page, api, open }) => {
+            const title = 'Chapter ' + 'W'.repeat(92);
+            api.course.chapters[0].title = title;
+            await open(`/teach/courses/${api.ids.course}/content`);
+            const chapter = page.getByRole('heading', { name: `Chapter ${api.course.chapters[0].position}: ${title}`, exact: true });
+            await chapter.waitFor();
+            assert(await chapter.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+            const add = page.getByRole('button', { name: 'Add chapter' });
+            await add.click({ trial: true });
+            await add.press('Enter');
+            await page.getByRole('dialog').waitFor();
+            await page.keyboard.press('Escape');
+            await page.getByRole('dialog').waitFor({ state: 'detached' });
+            assert(await add.evaluate(el => el === document.activeElement));
+            return noOverflow(page);
+        });
+        await run('UI audit: learner names and last action share a bounded scroller', 600, 'dark', 'Instructor', async ({ page, api, open }) => {
+            await open(`/teach/courses/${api.ids.course}/learners`);
+            const name = 'Synthetic learner with a realistic full name';
+            const label = page.getByText(name, { exact: true });
+            await label.waitFor();
+            const rows = await label.evaluate(el => el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight));
+            assert(rows <= 4, 'the name fits on word boundaries');
+            const table = page.getByRole('table', { name: 'Learners' });
+            for (const scale of [1, 2]) {
+                await applyTextScale(page, scale, []);
+                assert(await table.evaluate(el => {
+                    const viewport = el.parentElement;
+                    viewport.scrollLeft = viewport.scrollWidth;
+                    return viewport.getBoundingClientRect().right <= innerWidth;
+                }));
+                await page.getByLabel('Open ' + name).click({ trial: true });
+            }
+            return { rows };
+        });
+        for (const width of [320, 768]) await run(`UI audit: recommended lesson title and tag at ${width}px`, width, 'dark', 'Learner', async ({ page, api, open }) => {
+            const title = 'Tracing decisions in a program with nested conditions and repeated input';
+            await page.route(url => url.pathname === `/api/courses/${api.ids.course}`, route => api.handle({
+                request: () => route.request(), fulfill: response => {
+                    const course = JSON.parse(response.body);
+                    course.syllabus[0].lessons[0].title = title;
+                    return route.fulfill({ ...response, body: JSON.stringify(course) });
+                },
+            }));
+            await open(`/courses/${api.ids.course}/mastery`);
+            const list = page.getByRole('button', { name: 'List view', exact: true });
+            if (await list.count()) await list.click();
+            const cell = page.locator('dd,td').filter({ hasText: title });
+            const lesson = cell.getByText(title, { exact: true });
+            const tag = cell.getByText('Recommended', { exact: true });
+            await tag.waitFor();
+            await lesson.scrollIntoViewIfNeeded();
+            const bounds = await cell.boundingBox(), label = await lesson.boundingBox(), badge = await tag.boundingBox();
+            assert(label.y + label.height < badge.y, 'the title wraps above its recommendation');
+            for (const box of [label, badge]) {
+                assert(box.x >= bounds.x - 1 && box.x + box.width <= bounds.x + bounds.width + 1);
+            }
+            assert(await lesson.evaluate(el => el.scrollWidth <= el.clientWidth + 1
+                && el.clientHeight <= 8 * Number.parseFloat(getComputedStyle(el).lineHeight)), 'title retains readable line lengths');
+            return noOverflow(page);
+        });
+        await run('UI audit: long grading subtitle and locked recovery focus', 320, 'light', 'Instructor', async ({ page, api, open }) => {
+            const { course, assignment, submission } = api.ids;
+            const name = 'W'.repeat(100);
+            api.submission.learnerDisplayName = name;
+            api.assignment.publicationStatus = 'published';
+            let writes = 0;
+            await page.route(`**/submissions/${submission}/grade`, route => {
+                assert.equal(route.request().method(), 'PUT');
+                writes++;
+                api.submission.submittedAt = '2026-12-03T07:15:02.123457Z';
+                return route.fulfill({ status: 409, contentType: 'application/problem+json', body: JSON.stringify({
+                    type: 'about:blank', title: 'Conflict', status: 409, detail: 'Submission replaced.', instance: new URL(route.request().url()).pathname,
+                }) });
+            });
+            await open(`/teach/grading/${submission}?courseId=${course}&assignmentId=${assignment}`);
+            const text = page.locator('main h1 + p').filter({ hasText: name });
+            await text.waitFor();
+            assert(await text.evaluate(node => {
+                const box = node.getBoundingClientRect();
+                return node.scrollWidth <= node.clientWidth + 1 && box.left >= 0 && box.right <= innerWidth;
+            }), 'the entire unbroken learner name stays within the header');
+            await page.getByLabel('Grade (0–100)').fill('82.25');
+            await page.getByRole('textbox', { name: /^Feedback/ }).fill('Review loops.');
+            const save = page.getByRole('button', { name: 'Save grade', exact: true });
+            await save.press('Enter');
+            await page.getByRole('dialog').getByRole('button', { name: 'Save grade', exact: true }).press('Enter');
+            await page.getByRole('dialog').waitFor({ state: 'detached' });
+            const review = page.getByRole('button', { name: 'I have reviewed the new file' });
+            await review.waitFor();
+            await page.waitForFunction(button => document.activeElement !== document.body && document.activeElement.contains(button), await review.elementHandle());
+            assert(await review.isDisabled() && await save.isDisabled());
+            await page.keyboard.press('Tab');
+            assert(await page.getByRole('button', { name: 'Download', exact: true }).evaluate(node => node === document.activeElement));
+            assert.equal(writes, 1);
+            return noOverflow(page);
+        });
+        await run('UI audit: table shadows track overflow and resizing', 600, 'system', 'Administrator', async ({ page, open }) => {
+            await open('/admin/users');
+            await page.getByText('Synthetic learner with a realistic full name', { exact: true }).waitFor();
+            const edges = (left, right) => page.waitForFunction(([l, r]) => {
+                const table = document.querySelector('main table');
+                const painted = el => getComputedStyle(el, '::after').boxShadow !== 'none';
+                return painted(table.querySelector('th')) === l && painted(table.parentElement.parentElement) === r;
+            }, [left, right]);
+            await edges(false, true);
+            await page.locator('main table').evaluate(el => { el.parentElement.scrollLeft = el.scrollWidth; });
+            await edges(true, false);
+            await page.setViewportSize({ width: 1280, height: 900 });
+            await edges(false, false);
+            return noOverflow(page);
+        });
+        await run('UI audit: enlarged Auth headline stays inside the brand panel', 900, 'system', null, async ({ page, open }) => {
+            await open('/login');
+            const headline = page.getByText('Learn programming at the pace of what you actually know.', { exact: true });
+            await headline.waitFor();
+            await applyTextScale(page, 2, []);
+            await page.waitForFunction(node => getComputedStyle(node).fontSize === '80px', await headline.elementHandle());
+            const lines = await headline.evaluate(async node => {
+                await document.fonts.ready;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                const box = node.getBoundingClientRect();
+                const rects = [...range.getClientRects()];
+                return { font: getComputedStyle(node).fontSize, count: rects.length,
+                    overhang: Math.max(...rects.map(rect => Math.max(box.left - rect.left, rect.right - box.right))) };
+            });
+            assert.equal(lines.font, '80px');
+            assert(lines.count > 1 && lines.overhang <= 1, JSON.stringify(lines));
+            await noOverflow(page);
+            return lines;
+        });
+        await run('UI audit: text resizing preserves Auth links and Theme', 320, 'light', null, async ({ page, open }) => {
+            await open('/login');
+            for (const link of await page.locator('main a').all()) {
+                assert(await link.evaluate(el => {
+                    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+                    const b = el.getBoundingClientRect();
+                    return b.width >= 44 && [-21, 21].every(d => el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2 + d)));
+                }), 'link has a usable vertical hit area');
+            }
+            await applyTextScale(page, 2, []);
+            await page.waitForFunction(() => document.querySelector('[data-wordmark]').getBoundingClientRect().width <= 1);
+            await page.getByRole('button', { name: /^Theme/ }).click();
+            await page.keyboard.press('Escape');
+            return noOverflow(page);
+        });
+        await run('UI audit: Lesson code scrolls clear of Copy', 360, 'dark', 'Learner', async ({ page, api, open }) => {
+            const line = 'const values = [' + '1, '.repeat(80) + '2];';
+            api.lesson.contentMarkdown = ['~~~js', line, '~~~'].join('\n');
+            await open(`/courses/${api.ids.course}/lessons/${api.ids.lesson}`);
+            const sample = page.locator('main [data-markdown] pre');
+            await sample.locator('.hljs-keyword').first().waitFor();
+            assert(await sample.evaluate(el => {
+                el.scrollLeft = el.scrollWidth;
+                return el.scrollLeft > 0 && el.getBoundingClientRect().right <= el.parentElement.querySelector('button').getBoundingClientRect().left - 2;
+            }));
+            await page.getByRole('button', { name: 'Copy code' }).click();
+            assert.equal(await page.evaluate(() => window.__copiedCode), line);
+            return noOverflow(page);
+        });
         const code = 'int values[4] = {5, 6};';
         const long = '    ' + 'x'.repeat(240) + ' <img src="/unwanted">';
         const quizPrompt = ['What is values[2]?', '```c', code, '```', 'Compare:', '```unknown', long, '```'].join('\n');
@@ -1208,6 +1391,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             assert(selection.active); assert.equal(selection.digits.length, 6); assert.equal(selection.digits.map(digit => digit.text).join(''), '001234'); assert(selection.digits.every(digit => digit.visible && digit.background === selection.expected.background && digit.color === selection.expected.color), JSON.stringify(selection));
             await code.press('ArrowRight'); assert.equal(await code.evaluate(node => node.selectionStart), 6);
             assert.equal(await page.locator('[data-verification-caret]').count(), 1);
+            await checkCodeFocus(page, 5);
             await page.screenshot({ path: path.join(dir, 'PR359-audit-OTP-forced-colours.png'), fullPage: true });
             return selection;
         });
@@ -1293,10 +1477,18 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 const code=page.locator('#register-code'); await code.waitFor();
                 await page.getByRole('heading',{name:'Verify your email',exact:true}).waitFor();
                 assert.equal(await page.locator('[data-verification-code] input').count(),1);
+                await code.focus();
+                await checkCodeFocus(page, 0);
+                await code.press('Tab');
+                await checkCodeFocus(page, -1);
+                await page.keyboard.press('Shift+Tab');
+                await checkCodeFocus(page, 0);
                 assert.equal(await code.getAttribute('autocomplete'),'one-time-code'); assert.equal(await code.getAttribute('inputmode'),'numeric');
                 await code.press('ControlOrMeta+A'); await page.keyboard.insertText('001234');
                 assert.equal(await code.inputValue(),'001234'); assert.equal(creates,0,'six digits never submit automatically');
                 await code.press('ArrowLeft'); assert.equal(await code.evaluate(node=>node.selectionStart),5,'native caret movement');
+                await checkCodeFocus(page, 5);
+                await code.press('ArrowLeft'); await checkCodeFocus(page, 4);
                 await code.evaluate(node=>node.setSelectionRange(2,4)); await code.press('Backspace');
                 assert.equal(await code.inputValue(),'0034'); await page.keyboard.insertText('12'); assert.equal(await code.inputValue(),'001234');
                 const geometry=await code.evaluate(input=>{

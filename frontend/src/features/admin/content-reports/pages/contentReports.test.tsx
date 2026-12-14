@@ -206,7 +206,11 @@ describe('S24 presentation and preview containment', () => {
     });
     it('requires an explicit hide confirmation and submits only once', async () => {
         await mount(<ProductionContentReportQueuePage />); await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="Review report"]')!.click());
+        const hideButton = (root: ParentNode) => [...root.querySelectorAll('button')].find(node => node.textContent === 'Hide content')!;
+        expect(hideButton(document).classList.contains('MuiButton-outlined')).toBe(true);
         await click('Hide content'); expect(writes()).toHaveLength(0); const confirmation = [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
+        expect(hideButton(confirmation).classList.contains('MuiButton-contained')).toBe(true);
+        expect(hideButton(confirmation).classList.contains('MuiButton-colorError')).toBe(true);
         expect(confirmation.textContent).toContain('This hides the post (or lesson) from learners and resolves every open report about it.');
         expect(document.activeElement?.textContent).toBe('Cancel');
         fetcher.mockResolvedValueOnce(json(outcome())).mockResolvedValueOnce(json(page([]))); await click('Hide content', confirmation);

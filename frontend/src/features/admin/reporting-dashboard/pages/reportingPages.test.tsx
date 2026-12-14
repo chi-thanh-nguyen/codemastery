@@ -44,6 +44,22 @@ describe('FE23 S23/S24 presentation and correction paths', () => {
         expect(host.textContent).toContain('Joined learners by course'); expect(host.textContent).not.toContain('Average quiz score by course'); expect(host.textContent).toContain('No joined learners');
         expect(listCourseMetrics).toHaveBeenCalledTimes(1); expect(readCourseMetrics).not.toHaveBeenCalled();
     });
+    it('reserves empty charts for a successful empty page and preserves chart choices across a failed refresh', async () => {
+        await render();
+        await press('Show as table');
+        let fail!: (error: Error) => void;
+        vi.mocked(listCourseMetrics).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+        await press('Refresh');
+        expect(host.textContent).toContain('Loading course metrics…');
+        expect(host.textContent).not.toContain('No data for this selection.');
+        expect(host.textContent).not.toContain('Joined learners by course');
+        await act(async () => fail(new ApiError('network', 'offline')));
+        expect(host.textContent).toContain("Couldn't load metrics");
+        expect(host.textContent).not.toContain('No data for this selection.');
+        await press('Try again');
+        expect(host.querySelector('caption')?.textContent).toBe('Joined learners by course');
+        expect(document.activeElement?.getAttribute('aria-label')).toBe('Per-course metrics');
+    });
     it('offers equivalent numbers for both charts and four-state mastery', async () => {
         await render(); await press('A hidden course'); const toggles = [...host.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === 'Show as table'); expect(toggles).toHaveLength(3);
         await act(async () => { for (const toggle of toggles) toggle.click(); });
@@ -56,7 +72,7 @@ describe('FE23 S23/S24 presentation and correction paths', () => {
     });
     it('reports no skills and no courses as separate empty states', async () => {
         vi.mocked(readCourseMetrics).mockResolvedValue({ ...row, masteryDistribution: [] }); await render(); await press('A hidden course'); expect(host.textContent).toContain('No skills in this course.');
-        vi.mocked(listCourseMetrics).mockResolvedValue({ ...page, content: [], totalPages: 0, totalElements: 0 }); await press('Refresh'); expect(host.textContent).toContain('No courses yet'); expect(host.textContent).not.toContain('Course for mastery distribution');
+        vi.mocked(listCourseMetrics).mockResolvedValue({ ...page, content: [], totalPages: 0, totalElements: 0 }); await press('Refresh'); expect(host.textContent).toContain('No courses yet'); expect(host.textContent?.match(/No data for this selection\./g)).toHaveLength(2); expect(host.textContent).not.toContain('Course for mastery distribution');
     });
     it('preserves full audit precision, the approved fallback, labels and code typography', async () => {
         await render('audit'); expect(host.textContent).toContain('Unknown user'); expect(host.querySelector('time')?.textContent).toBe('2026-12-03T12:34:56.123456Z');

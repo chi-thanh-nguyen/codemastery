@@ -171,13 +171,14 @@ export function CourseEditorFrame() {
     }
     if (course.status === 'loading' && !course.data) {
         return <Page>
-            <Box role="status" aria-label="Loading course" sx={{ display: 'grid', gap: 2.5 }}>
+            <Box role="status" aria-label="Loading course" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
+                <Typography variant="body2" color="text.secondary">Loading course…</Typography>
                 <Skeleton width={96} height={24} />
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                     <Skeleton width="45%" height={44} />
                     <Skeleton width={140} height={38} />
                 </Box>
-                <Skeleton width={320} height={40} />
+                <Skeleton width="min(320px, 100%)" height={40} />
                 <Tile sx={{ display: 'grid', gap: 1.5 }}><Skeleton width="35%" height={28} /><Skeleton width="80%" /><Skeleton width="65%" /></Tile>
             </Box>
         </Page>;
@@ -380,7 +381,7 @@ export function CourseContentTab() {
                 action={<Button variant="contained" onClick={(event) => { chapterFocus.capture(event.currentTarget); setEditingChapter(null); setChapterTitle(''); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>} />
             : data.chapters.map((chapter, chapterIndex) => <Box component="section" key={chapter.id} aria-labelledby={`chapter-${chapter.id}`} sx={{ display: 'grid', gap: 1.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
-                    <Typography id={`chapter-${chapter.id}`} component="h3" variant="h3">Chapter {chapter.position}: {chapter.title}</Typography>
+                    <Typography id={`chapter-${chapter.id}`} component="h3" variant="h3" sx={{ overflowWrap: 'anywhere' }}>Chapter {chapter.position}: {chapter.title}</Typography>
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                     <Button disabled={locked} onClick={(event) => { chapterFocus.capture(event.currentTarget); setEditingChapter(chapter.id); setChapterTitle(chapter.title); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }}>Edit chapter</Button>
                     <CircleAction label={`Move ${chapter.title} up`} icon="move-up" variant="plain" disabled={locked || chapterIndex === 0} onClick={() => void moveChapter(chapter.id, -1)} />

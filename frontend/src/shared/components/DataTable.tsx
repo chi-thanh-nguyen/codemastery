@@ -1,7 +1,7 @@
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Box, ButtonBase, Pagination, Skeleton, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { interactionTransition, radius, roles } from '../../app/theme/theme';
+import { interactionTransition, radius, roles, shadow } from '../../app/theme/theme';
 
 export interface Column<T> {
     key: string;
@@ -61,7 +61,7 @@ export function DataTable<T>({ label, columns, rows, getRowId, loading = false, 
                         {actions && <Box sx={{ mt: 1.5, display: 'flex', flexWrap: 'wrap', gap: 1 }}>{actions(row)}</Box>}
                     </Box>)}
             </Box>
-            : <TableContainer sx={{ overflowX: 'auto', position: 'relative' }}>
+            : <ScrollTable>
                 <Table aria-labelledby={captionId} aria-busy={loading || undefined} sx={{ minWidth: Math.max(560, columns.length * 140) }}>
                     <caption id={captionId} className="cm-visually-hidden">{label}</caption>
                     <TableHead><TableRow>
@@ -80,10 +80,36 @@ export function DataTable<T>({ label, columns, rows, getRowId, loading = false, 
                             </TableRow>)}
                     </TableBody>
                 </Table>
-            </TableContainer>}
+            </ScrollTable>}
         {footer && !showEmpty && <Box sx={{ borderTop: `1px solid ${roles.line.hairline}`, px: { xs: 2, sm: 3 }, py: 1.5 }}>{footer}</Box>}
     </Box>;
 }
+// Keep the edge cues outside the scrolling content and off the pagination bar.
+function ScrollTable({ children }: { children: ReactNode }) {
+    const viewport = useRef<HTMLDivElement>(null);
+    const [left, setLeft] = useState(false), [right, setRight] = useState(false);
+    useLayoutEffect(() => {
+        const node = viewport.current!;
+        const measure = () => {
+            setLeft(node.scrollLeft > 0);
+            setRight(Math.ceil(node.scrollLeft) + node.clientWidth < node.scrollWidth);
+        };
+        measure();
+        node.addEventListener('scroll', measure);
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+        observer?.observe(node);
+        if (node.firstElementChild) observer?.observe(node.firstElementChild);
+        return () => { observer?.disconnect(); node.removeEventListener('scroll', measure); };
+    }, []);
+    const edge = { content: '""', position: 'absolute', insetBlock: 0, width: 16, boxShadow: shadow.raised, pointerEvents: 'none' };
+    return <Box sx={{ position: 'relative', overflow: 'hidden',
+        '&::after': right ? { ...edge, left: '100%' } : undefined,
+        '& tr > th:first-child::after': left ? { ...edge, right: 0, clipPath: 'inset(0 -16px 0 100%)' } : undefined,
+    }}>
+        <TableContainer ref={viewport} sx={{ overflowX: 'auto', position: 'relative' }}>{children}</TableContainer>
+    </Box>;
+}
+
 // The sticky first cell inherits the row background so hover and selection stay continuous.
 const stickyFirst = { position: 'sticky', left: 0, zIndex: 1, backgroundColor: 'inherit', fontWeight: 600 } as const;
 
