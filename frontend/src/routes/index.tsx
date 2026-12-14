@@ -260,7 +260,7 @@ const isWorkspacePath = (pathname: string) => !!matchRoutes(WORKSPACE_ROUTES, pa
 /** CT16 F1: route owner composes the existing catalogue and mastery clients. */
 function LearningRoute({lesson=false}:{lesson?:boolean}) {
     const {courseId,lessonId}=useParams(), auth=useAuth(), location=useLocation(), navigate=useNavigate();
-    const learnerId=auth.user!.id;
+    const learnerId = auth.user!.id, sessionGeneration = auth.generation;
     const readers=useMemo<LearningReaders>(()=>({
         readCourse:getPublishedCourseById,
         readProjection:async (id,options)=>{
@@ -274,13 +274,13 @@ function LearningRoute({lesson=false}:{lesson?:boolean}) {
                 skills:map.skills,lessons:guidance.lessons};
         },
     }),[learnerId]);
-    const key=`${courseId}:${lessonId??''}:${auth.generation}:${location.key}`;
+    const key=`${courseId}:${lessonId??''}:${sessionGeneration}:${location.key}`;
     // Only same-document practice activation carries hints. History and the summary remain authoritative.
     const navigateGuidance: NavigateGuidance = (href, practice) => {
-        if (!auth.isCurrent(auth.generation)) return;
+        if (!auth.isCurrent(sessionGeneration)) return;
         if (!practice) return void navigate(href);
         void navigate(href, { state: {
-            docInstance: CURRENT_DOC_INSTANCE, sessionGeneration: auth.generation, userId: learnerId,
+            docInstance: CURRENT_DOC_INSTANCE, sessionGeneration, userId: learnerId,
             courseId, quizId: practice.quizId, provisionalTitle: practice.quizTitle, difficulty: practice.difficulty,
         } });
     };

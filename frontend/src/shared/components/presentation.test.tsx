@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, startTransition, StrictMode, Suspense, useLayoutEffect, useState } from 'react';
+import { act, createRef, startTransition, StrictMode, Suspense, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
@@ -12,7 +12,9 @@ import type { RouteObject } from 'react-router';
 import { PresentationIcon } from './PresentationIcon';
 import { SidebarNav, isPlainClick } from './SidebarNav';
 import { LoadingView, EmptyView, ErrorView } from './StatusViews';
-import { ConfirmDialog } from './ConfirmDialog';
+import { ConfirmDialog, useConfirmationFocus } from './ConfirmDialog';
+import { MasteryGraph } from './MasteryGraph';
+import type { MasteryGraphHandle } from './MasteryGraph';
 import { PageHeader } from './PageHeader';
 import { AccountMenu, AppHeader, HeaderIconButton, Monogram, REACH_MASK, canvasReachPath, nextReachShape, ThemeControl, useStickyHeaderScrollPadding } from './AppHeader';
 import { BrandLogo, BrandWordmark } from './BrandLogo';
@@ -30,6 +32,11 @@ import { CircleAction, CircleAffordance, CourseTile, ProgressLine, TileTitleLink
 import { COURSE_LOGOS, CourseMark, courseLanguage } from './CourseMark';
 import { LearnerHomePage } from '../../features/learning/pages/LearnerHomePage';
 
+const mapControls = vi.hoisted(() => ({ zoomIn: vi.fn(), zoomOut: vi.fn(), fitView: vi.fn() }));
+vi.mock('@xyflow/react', async original => {
+    const flow = await original<typeof import('@xyflow/react')>();
+    return { ...flow, useReactFlow: () => ({ ...flow.useReactFlow(), ...mapControls }) };
+});
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 /** Deep Logo Blue (brand-700) as the browser serialises it. */
 const BRAND_700 = 'rgb(6, 82, 196)';
@@ -68,6 +75,48 @@ async function render(node: ReactNode) { await act(async () => root.render(<Test
 const themeStatus = (scope: ParentNode = document) => [...scope.querySelectorAll('[role="status"]')].map((node) => node.textContent).filter(Boolean).join('|');
 const key = async (target: Element, keyName: string) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true })); });
 async function click(node: Element | null) { expect(node).not.toBeNull(); await act(async () => node!.dispatchEvent(new MouseEvent('click', { bubbles: true }))); }
+
+describe('UI audit regressions', () => {
+    it.each([true, false])('uses the motion preference for all map controls (reduced = %s)', async reduced => {
+        vi.stubGlobal('matchMedia', (media: string) => ({ matches: reduced && media.includes('prefers-reduced-motion'),
+            media, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }));
+        vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+        const ref = createRef<MasteryGraphHandle>();
+        const { zoomIn, zoomOut, fitView } = mapControls;
+        for (const command of Object.values(mapControls)) command.mockClear();
+        try {
+            await render(<MasteryGraph ref={ref} label="Map" selectedId={null} onSelect={vi.fn()}
+                skills={[{ id: 'loops', name: 'Loops', state: 'learning', prerequisiteIds: [] }]} />);
+            ref.current!.zoomIn(); ref.current!.zoomOut(); ref.current!.fit();
+            const duration = reduced ? 0 : 200;
+            expect(zoomIn).toHaveBeenCalledWith({ duration });
+            expect(zoomOut).toHaveBeenCalledWith({ duration });
+            expect(fitView).toHaveBeenCalledWith({ duration, padding: 0.12 });
+        } finally { vi.unstubAllGlobals(); }
+    });
+
+    it.each(['exit first', 'write first', 'keyboard cancellation', 'pointer cancellation'])(
+        'recovers a failed confirmation only after exit and settlement with no intervening input (%s)', async order => {
+            const trigger = createRef<HTMLButtonElement>();
+            let focus!: ReturnType<typeof useConfirmationFocus>;
+            function Publication({ pending }: { pending: boolean }) {
+                focus = useConfirmationFocus(trigger, pending);
+                return <button ref={trigger} disabled={pending}>Publish assignment</button>;
+            }
+            await render(<Publication pending />);
+            await act(async () => focus.begin());
+            const exit = () => act(async () => focus.onExited());
+            const settle = () => render(<Publication pending={false} />);
+            const first = order === 'write first' ? settle : exit;
+            const last = order === 'write first' ? exit : settle;
+            await first();
+            expect(document.activeElement).toBe(document.body);
+            if (order === 'keyboard cancellation') await key(document.body, 'Tab');
+            if (order === 'pointer cancellation') await act(async () => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+            await last();
+            expect(document.activeElement).toBe(order.endsWith('cancellation') ? document.body : trigger.current);
+        });
+});
 
 describe('FE01 presentation contracts', () => {
     it.each(['outlined', 'pill-track'] as const)('route destinations retain hrefs, current-page semantics and native modified clicks with %s presentation', async presentation => {

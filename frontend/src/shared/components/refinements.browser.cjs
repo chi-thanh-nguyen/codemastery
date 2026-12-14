@@ -92,7 +92,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             const name = 'Synthetic learner with a realistic full name';
             const label = page.getByText(name, { exact: true });
             await label.waitFor();
-            const rows = await label.evaluate(el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+            const rows = await label.evaluate(el => el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight));
             assert(rows <= 4, 'the name fits on word boundaries');
             const table = page.getByRole('table', { name: 'Learners' });
             for (const scale of [1, 2]) {
@@ -105,6 +105,68 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
                 await page.getByLabel('Open ' + name).click({ trial: true });
             }
             return { rows };
+        });
+        for (const width of [320, 768]) await run(`UI audit: recommended lesson title and tag at ${width}px`, width, 'dark', 'Learner', async ({ page, api, open }) => {
+            const title = 'Tracing decisions in a program with nested conditions and repeated input';
+            await page.route(url => url.pathname === `/api/courses/${api.ids.course}`, route => api.handle({
+                request: () => route.request(), fulfill: response => {
+                    const course = JSON.parse(response.body);
+                    course.syllabus[0].lessons[0].title = title;
+                    return route.fulfill({ ...response, body: JSON.stringify(course) });
+                },
+            }));
+            await open(`/courses/${api.ids.course}/mastery`);
+            const list = page.getByRole('button', { name: 'List view', exact: true });
+            if (await list.count()) await list.click();
+            const cell = page.locator('dd,td').filter({ hasText: title });
+            const lesson = cell.getByText(title, { exact: true });
+            const tag = cell.getByText('Recommended', { exact: true });
+            await tag.waitFor();
+            await lesson.scrollIntoViewIfNeeded();
+            const bounds = await cell.boundingBox(), label = await lesson.boundingBox(), badge = await tag.boundingBox();
+            assert(label.y + label.height < badge.y, 'the title wraps above its recommendation');
+            for (const box of [label, badge]) {
+                assert(box.x >= bounds.x - 1 && box.x + box.width <= bounds.x + bounds.width + 1);
+            }
+            assert(await lesson.evaluate(el => el.scrollWidth <= el.clientWidth + 1
+                && el.clientHeight <= 8 * Number.parseFloat(getComputedStyle(el).lineHeight)), 'title retains readable line lengths');
+            return noOverflow(page);
+        });
+        await run('UI audit: long grading subtitle and locked recovery focus', 320, 'light', 'Instructor', async ({ page, api, open }) => {
+            const { course, assignment, submission } = api.ids;
+            const name = 'W'.repeat(100);
+            api.submission.learnerDisplayName = name;
+            api.assignment.publicationStatus = 'published';
+            let writes = 0;
+            await page.route(`**/submissions/${submission}/grade`, route => {
+                assert.equal(route.request().method(), 'PUT');
+                writes++;
+                api.submission.submittedAt = '2026-12-03T07:15:02.123457Z';
+                return route.fulfill({ status: 409, contentType: 'application/problem+json', body: JSON.stringify({
+                    type: 'about:blank', title: 'Conflict', status: 409, detail: 'Submission replaced.', instance: new URL(route.request().url()).pathname,
+                }) });
+            });
+            await open(`/teach/grading/${submission}?courseId=${course}&assignmentId=${assignment}`);
+            const text = page.locator('main h1 + p').filter({ hasText: name });
+            await text.waitFor();
+            assert(await text.evaluate(node => {
+                const box = node.getBoundingClientRect();
+                return node.scrollWidth <= node.clientWidth + 1 && box.left >= 0 && box.right <= innerWidth;
+            }), 'the entire unbroken learner name stays within the header');
+            await page.getByLabel('Grade (0–100)').fill('82.25');
+            await page.getByRole('textbox', { name: /^Feedback/ }).fill('Review loops.');
+            const save = page.getByRole('button', { name: 'Save grade', exact: true });
+            await save.press('Enter');
+            await page.getByRole('dialog').getByRole('button', { name: 'Save grade', exact: true }).press('Enter');
+            await page.getByRole('dialog').waitFor({ state: 'detached' });
+            const review = page.getByRole('button', { name: 'I have reviewed the new file' });
+            await review.waitFor();
+            await page.waitForFunction(button => document.activeElement !== document.body && document.activeElement.contains(button), await review.elementHandle());
+            assert(await review.isDisabled() && await save.isDisabled());
+            await page.keyboard.press('Tab');
+            assert(await page.getByRole('button', { name: 'Download', exact: true }).evaluate(node => node === document.activeElement));
+            assert.equal(writes, 1);
+            return noOverflow(page);
         });
         await run('UI audit: table shadows track overflow and resizing', 600, 'system', 'Administrator', async ({ page, open }) => {
             await open('/admin/users');
@@ -120,6 +182,26 @@ module.exports = async ({ playwright, engine, baseUrl, out, createExploratoryApi
             await page.setViewportSize({ width: 1280, height: 900 });
             await edges(false, false);
             return noOverflow(page);
+        });
+        await run('UI audit: enlarged Auth headline stays inside the brand panel', 900, 'system', null, async ({ page, open }) => {
+            await open('/login');
+            const headline = page.getByText('Learn programming at the pace of what you actually know.', { exact: true });
+            await headline.waitFor();
+            await applyTextScale(page, 2, []);
+            await page.waitForFunction(node => getComputedStyle(node).fontSize === '80px', await headline.elementHandle());
+            const lines = await headline.evaluate(async node => {
+                await document.fonts.ready;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                const box = node.getBoundingClientRect();
+                const rects = [...range.getClientRects()];
+                return { font: getComputedStyle(node).fontSize, count: rects.length,
+                    overhang: Math.max(...rects.map(rect => Math.max(box.left - rect.left, rect.right - box.right))) };
+            });
+            assert.equal(lines.font, '80px');
+            assert(lines.count > 1 && lines.overhang <= 1, JSON.stringify(lines));
+            await noOverflow(page);
+            return lines;
         });
         await run('UI audit: text resizing preserves Auth links and Theme', 320, 'light', null, async ({ page, open }) => {
             await open('/login');

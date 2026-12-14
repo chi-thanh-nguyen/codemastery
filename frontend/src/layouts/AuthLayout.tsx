@@ -17,7 +17,7 @@ export function AuthLayout({ title = 'CodeMastery', subtitle = 'Mastery-based pr
     useLayoutEffect(() => {
         const row = brandRow.current;
         if (!row) return;
-        const measure = () => setCompact(row.clientWidth <= 16 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+        const measure = () => setCompact(row.clientWidth <= 16 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
         measure();
         if (typeof ResizeObserver === 'undefined') return;
         const observer = new ResizeObserver(measure);
@@ -53,7 +53,7 @@ export function AuthLayout({ title = 'CodeMastery', subtitle = 'Mastery-based pr
                 <ThemeControl />
             </Box>
             <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', flex: 1, justifyContent: 'center', gap: 5, maxWidth: 440 }}>
-                <Typography component="p" sx={{ fontSize: '2.5rem', fontWeight: 600, lineHeight: 1.1, letterSpacing: '-0.025em', textWrap: 'balance' }}>
+                <Typography component="p" sx={{ fontSize: '2.5rem', fontWeight: 600, lineHeight: 1.1, letterSpacing: '-0.025em', textWrap: 'balance', hyphens: 'auto', overflowWrap: 'anywhere' }}>
                     Learn programming at the pace of what you actually know.
                 </Typography>
                 <BrandPath />

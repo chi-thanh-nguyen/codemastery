@@ -1536,6 +1536,23 @@ describe('FE09 live route composition',()=>{
         expect(fetcher.mock.calls.filter(([url])=>new URL(url).pathname.endsWith('/practice-recommendation')).at(-1)![0]).toContain(`/lessons/${second}/`);
         expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1); // Only the explicit login.
     });
+    it('ignores a practice click from the previous generation before a same-user sign-in renders', async () => {
+        await mount('/courses'); await login(); install();
+        const path = `/courses/${id}/learn`;
+        await go(path);
+        await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Next entry"]')!.click());
+        const practice = host.querySelector<HTMLAnchorElement>(`a[href$="/quizzes/${quiz}"]`)!;
+        const generation = auth.generation;
+        fetcher.mockResolvedValueOnce(json(loginResponse()));
+        await act(async () => {
+            await auth.login({ email: 'learner@example.com', password: 'synthetic' });
+            expect(auth.generation).toBeGreaterThan(generation);
+            expect(practice.isConnected).toBe(true);
+            practice.click();
+        });
+        expect(location.pathname).toBe(path);
+        expect(history.state.usr?.quizId).toBeUndefined();
+    });
     it.each(['learn', `lessons/${first}`])('practice from %s carries only hints until the authoritative summary arrives', async (source) => {
         let finish!: (response: Response) => void;
         const list = new Promise<Response>(resolve => { finish = resolve; });
