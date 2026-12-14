@@ -126,6 +126,35 @@ describe('polling a concurrently archived lifecycle record', () => {
     });
 });
 
+describe('CI discovery forwards cancellation to its lifecycle owner', () => {
+    for (const signal of ['SIGINT', 'SIGTERM']) test(`${signal} reaches the admitted runner and completion precedes wrapper exit`, async () => {
+        const checkout = fakeCheckout('ci-discovery-signal');
+        const bin = join(checkout.root, 'node_modules', '.bin');
+        mkdirSync(bin, { recursive: true });
+        const ready = join(checkout.root, 'ready'), received = join(checkout.root, 'signal');
+        const runner = join(bin, 'playwright');
+        writeFileSync(runner, `#!${process.execPath}\nimport fs from 'node:fs';\n`
+            + `for(const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>{fs.writeFileSync(${JSON.stringify(received)},signal);process.exit(0)});\n`
+            + `fs.writeFileSync(${JSON.stringify(ready)},'ready');setTimeout(()=>process.exit(1),30000);\n`);
+        writeFileSync(join(checkout.root, 'package.json'), '{"type":"module"}');
+        chmodSync(runner, 0o755);
+        const module = pathToFileURL(join(here, 'ci-partitions.mjs')).href;
+        const child = spawn(process.execPath, ['--input-type=module', '-e',
+            `import {discover} from ${JSON.stringify(module)};try{await discover(${JSON.stringify(checkout.root)});process.exitCode=9}catch{process.exitCode=1}`],
+        { env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+        const done = settle(child), deadline = Date.now() + 15000;
+        while (!existsSync(ready) && Date.now() < deadline) await new Promise(next => setTimeout(next, 25));
+        assert.ok(existsSync(ready), 'the admitted runner is waiting before cancellation');
+        child.kill(signal);
+        assert.equal(await done, 1, 'interrupted discovery never publishes a successful inventory');
+        assert.equal(readFileSync(received, 'utf8'), signal);
+        const record = readRecord(checkout.key);
+        assert.equal(record.state, 'complete', 'the owner finalized before its wrapper returned');
+        assert.equal(record.processes.runner.state, 'exited');
+        assert.deepEqual(sentinels(checkout), ['SENTINEL', '{"sentinel":true}']);
+    });
+});
+
 describe('ownership is taken and persisted before the runner is entered', () => {
     test('the admitted runner already sees an active record naming its own run and output roots', () => {
         const checkout = fakeCheckout('admit');
@@ -623,6 +652,38 @@ describe('the runner is owned from before its spawn until its whole process grou
     });
 });
 
+describe('commit-record confines writes to the account registry', () => {
+    for (const spelling of ['outside', 'parent traversal', 'symlinked ancestor', 'malformed key']) {
+        test(`refuses ${spelling} before creating a lock or changing a file`, () => {
+            const checkout = fakeCheckout('record-boundary');
+            const directory = join(checkout.root, 'private', 'records');
+            mkdirSync(directory, { recursive: true, mode: 0o700 });
+            const key = spelling === 'malformed key' ? 'not-a-device-inode' : checkout.key;
+            const file = join(directory, `${key}.json`);
+            const record = {
+                schema: 'codemastery-e2e-inventory/1', ownerUid: process.getuid(), runId: 'cm-e2e-boundary',
+                state: 'active', lockKey: key, fence: 1, revision: 1,
+                checkout: { path: checkout.root, dev: 1, ino: 2 }, outputs: [], processes: {}, intents: [],
+            };
+            const original = JSON.stringify(record);
+            writeFileSync(file, original, { mode: 0o600 });
+            let supplied = file;
+            if (spelling === 'parent traversal') supplied = `${directory}/../records/${key}.json`;
+            if (spelling === 'symlinked ancestor') {
+                symlinkSync(join(checkout.root, 'private'), join(checkout.root, 'alias'));
+                supplied = join(checkout.root, 'alias', 'records', `${key}.json`);
+            }
+            const attempted = spawnSync(python,
+                [launcherOf(checkout.root), 'commit-record', supplied, record.runId, key, '1', '1'],
+                { input: original, encoding: 'utf8', timeout: 60_000 });
+            assert.equal(attempted.status, EXIT.fail, attempted.stdout + attempted.stderr);
+            assert.match(attempted.stderr, /canonical account registry record/);
+            assert.equal(readFileSync(file, 'utf8'), original);
+            assert.deepEqual(readdirSync(directory), [`${key}.json`], 'no foreign lock or temporary file');
+        });
+    }
+});
+
 describe('malformed records are refused cleanly, never half-interpreted', () => {
     const malformed = (key) => {
         extraKeys.push(key);
@@ -995,6 +1056,44 @@ print(json.dumps(l.group_members(4242)))`;
         assert.equal(record.state, 'complete');
         assert.equal(record.processes.runner.groupState, 'empty');
         assert.equal(coordinate(checkout, ['recover']).status, EXIT.ok, 'repeated recovery of a complete run stays complete');
+        assert.equal(readRecord(checkout.key).state, 'complete');
+    });
+});
+
+describe('FE26 persistence witness worker admission', () => {
+    test('admits only a live worker of this canonical checkout and refuses forged or stale hand-downs', () => {
+        const checkout = fakeCheckout('witness-admission');
+        const moduleUrl = pathToFileURL(join(here, 'host-identity.mjs')).href;
+        const probe = `
+            import assert from 'node:assert/strict';
+            import { admittedWorkerRecord, processIdentity, processGroup } from ${JSON.stringify(moduleUrl)};
+            const checkout = ${JSON.stringify(checkout.root)};
+            assert.equal(admittedWorkerRecord(checkout).state, 'active');
+            const denied = options => assert.throws(() => admittedWorkerRecord(checkout, options));
+            denied({ env: {} });
+            denied({ env: { ...process.env, CODEMASTERY_E2E_FENCE: '999999' } });
+            denied({ env: { ...process.env, CODEMASTERY_E2E_INVENTORY: '/tmp/forged-inventory.json' } });
+            denied({ env: { ...process.env, CODEMASTERY_E2E_RUN_ID: 'cm-e2e-wrong-run' } });
+            denied({ env: { ...process.env, CODEMASTERY_E2E_SUPERVISOR: '1' } });
+            denied({ ppid: 1 });
+            denied({ identity: pid => ({ ...processIdentity(pid), birth: 'reused-pid' }) });
+            denied({ identity: pid => ({ ...processIdentity(pid), reliable: false }) });
+            denied({ host: () => ({ boot: 'another-boot' }) });
+            denied({ group: () => ({ reliable: false, members: [] }) });
+            denied({ group: () => ({ reliable: true, members: [] }) });
+            assert.ok(processGroup(process.ppid).reliable);
+            console.log('WITNESS_ADMISSION_OK');
+        `;
+        const runner = `
+            import { spawnSync } from 'node:child_process';
+            import { confirmRecordedWriter } from ${JSON.stringify(moduleUrl)};
+            await confirmRecordedWriter(process.env.CODEMASTERY_E2E_INVENTORY, 'runner');
+            const child = spawnSync(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(probe)}], { encoding: 'utf8' });
+            process.stdout.write(child.stdout); process.stderr.write(child.stderr); process.exitCode = child.status ?? 1;
+        `;
+        const result = coordinate(checkout, ['run', '--', process.execPath, '--input-type=module', '-e', runner]);
+        assert.equal(result.status, 0, result.stderr + result.stdout);
+        assert.match(result.stdout, /WITNESS_ADMISSION_OK/);
         assert.equal(readRecord(checkout.key).state, 'complete');
     });
 });

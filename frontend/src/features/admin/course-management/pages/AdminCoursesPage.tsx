@@ -56,7 +56,7 @@ export function ProductionAdminCoursesPage() {
         onSearch={courses.search} onFilter={courses.filter} loading={courses.loading} busy={courses.busy} total={data?.totalElements}
         target={courses.target ? row(courses.target) : null} onHide={course => courses.select(course.id)} onCancel={courses.cancel} onConfirm={() => void courses.confirmHide()}
         notice={courses.notice && <Alert severity={courses.notice.severity} role={courses.notice.severity === 'error' ? 'alert' : 'status'} sx={{ mb: 3 }}>{courses.notice.message}</Alert>}
-        error={courses.error && <Box role="alert"><ErrorView title="Courses could not be loaded" message={courses.error.status === 400 || courses.error.kind === 'validation' ? 'Check your search and publication filter, then try again.' : courses.error.kind === 'protocol' ? 'The course response could not be verified. Try again.' : 'Check your connection and try again. Only refreshed courses can be managed.'} onRetry={courses.reload} /></Box>}
+        error={courses.error && <ErrorView title="Courses could not be loaded" message={courses.error.status === 400 || courses.error.kind === 'validation' ? 'Check your search and publication filter, then try again.' : courses.error.kind === 'protocol' ? 'The course response could not be verified. Try again.' : 'Check your connection and try again. Only refreshed courses can be managed.'} onRetry={courses.reload} />}
         footer={data && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={courses.setPage} noun="courses" nounOne="course" />} />;
 }
 

@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, TextField, Typography } from '@mui/material';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
+import { Page, useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
+import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../../shared/components/PageHeader';
-import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
+import { ConfirmDialog, useConfirmationFocus } from '../../../../shared/components/ConfirmDialog';
 import { FactList, Tile } from '../../../../shared/components/Tile';
 import { FileDownloadButton } from '../../../../shared/components/FileUploadField';
 import { ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
@@ -18,7 +19,7 @@ import { gradingPath, readReviewedState, useReviewedSubmission } from '../hooks/
 import { toSubmissionRow } from './SubmissionListPage';
 import type { SubmissionRow, SubmissionSummary } from '../types/gradingTypes';
 import { protocolError } from '../../../../shared/types/apiTypes';
-import { radius, roles } from '../../../../app/theme/theme';
+import { radius, roles, shadow } from '../../../../app/theme/theme';
 
 export interface GradingDraft { grade: string; feedback: string }
 export function gradeErrors(draft: GradingDraft) {
@@ -37,12 +38,13 @@ export function GradeSubmissionPage({ submission, onSave, onDownload, download, 
     const [local, setLocal] = useState<GradingDraft>({ grade: submission.graded ? String(submission.graded.grade) : '', feedback: submission.graded?.feedback ?? '' });
     const draft = controlled ?? local, change = onDraftChange ?? setLocal;
     const [errors, setErrors] = useState<Record<string, string>>({}), [confirm, setConfirm] = useState(false);
-    const formId = useId();
+    const formId = useId(), saveBar = useStickyBarFocusClearance();
+    const saveButton = useRef<HTMLButtonElement>(null), recoveryNotice = useRef<HTMLDivElement>(null);
+    const focus = useConfirmationFocus(locked ? recoveryNotice : saveButton, !!busy);
     const gradeInput = useRef<HTMLInputElement>(null), feedbackInput = useRef<HTMLTextAreaElement>(null);
-    return <Page width="reading">
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
-            <Button type="submit" form={formId} variant="contained" disabled={busy || locked}>{busy ? 'Saving grade…' : submission.graded ? 'Update grade' : 'Save grade'}</Button>
-        </Box><PageHeader title={submission.assignmentTitle} subtitle={submission.learnerName} back={back} />{notice}
+    return <Page width="reading"><Box sx={{ minWidth: 0 }}>
+        <PageHeader title={submission.assignmentTitle} subtitle={submission.learnerName} back={back} />
+        {locked && notice ? <Box ref={recoveryNotice} tabIndex={-1}>{notice}</Box> : notice}
         <Box sx={{ display: 'grid', gap: 3, minWidth: 0 }}>
             <Tile padding={{ xs: 3, sm: 4 }}><FactList columns={2} items={[{ label: 'Learner', value: submission.learnerName }, { label: 'Submitted', value: submission.submittedAtLabel }]} />
                 <Box sx={{ mt: 3, display: 'flex', alignItems: 'center', gap: 1.5, p: 1.5, borderRadius: `${radius.md}px`, bgcolor: roles.bg.canvas, flexWrap: 'wrap' }}>
@@ -59,9 +61,14 @@ export function GradeSubmissionPage({ submission, onSave, onDownload, download, 
                 <Alert severity="info">Assignment grades don't update skill mastery.</Alert>
             </Box></Tile>
         </Box>
+        <Box ref={saveBar} role="region" aria-label="Save grade" sx={{ position: 'sticky', bottom: 16, zIndex: 5, mt: 3,
+            bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2,
+            display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
+            <Button ref={saveButton} type="submit" form={formId} variant="contained" disabled={busy || locked} aria-busy={busy || undefined}>{busy ? 'Saving grade…' : submission.graded ? 'Update grade' : 'Save grade'}</Button>
+        </Box>
         <ConfirmDialog open={confirm && !locked} title="Save grade?" message="The learner will see this grade and feedback on the assignment page." confirmLabel={submission.graded ? 'Update grade' : 'Save grade'} cancelLabel="Keep editing" busy={busy}
-            onCancel={() => setConfirm(false)} onConfirm={() => { if (!busy && !locked) { setConfirm(false); onSave(Number(draft.grade), draft.feedback); } }} />
-    </Page>;
+            onExited={focus.onExited} onCancel={() => setConfirm(false)} onConfirm={() => { if (!busy && !locked) { focus.begin(); setConfirm(false); onSave(Number(draft.grade), draft.feedback); } }} />
+    </Box></Page>;
 }
 const UNKNOWN_LOOKUP = "We couldn't find this submission in the current list. The list may have changed, for example because the learner replaced the file.";
 export function ProductionGradeSubmissionPage() {
@@ -72,7 +79,7 @@ export function ProductionGradeSubmissionPage() {
         courseId={courseId.toLowerCase()} assignmentId={assignmentId.toLowerCase()} submissionId={submissionId.toLowerCase()} state={location.state} />;
 }
 function GradeController({ courseId, assignmentId, submissionId, state }: { courseId: string; assignmentId: string; submissionId: string; state: unknown }) {
-    const auth = useAuth(), navigate = useNavigate();
+    const auth = useAuth(), returnTo = useReturnTo();
     const [context] = useState(() => readReviewedState(state, auth.generation, courseId, assignmentId, submissionId));
     const read = useReviewedSubmission(courseId, assignmentId, submissionId, context?.row ?? null);
     const assignment = useOwnerRead(context?.title && context.title !== 'Assignment' ? null : `grading-title|${courseId}|${assignmentId}`, options => readOwnedAssignment(courseId, assignmentId, options));
@@ -105,7 +112,8 @@ function GradeController({ courseId, assignmentId, submissionId, state }: { cour
     const dirty = !!draft && !!row && (draft.grade !== (row.graded ? String(row.gradePercentage) : '') || draft.feedback !== (row.feedback ?? ''));
     useNavigationGuard(proceed => { if (!dirty && !operation.busy) return false; setLeave(() => proceed); return true; });
     const back = gradingPath(courseId, assignmentId);
-    const goBack = () => { if (dirty || operation.busy) setLeave(() => () => navigate(back)); else navigate(back); };
+    // The submission list is a return: a history step when grading was opened from it, keeping its selection.
+    const goBack = () => { if (dirty || operation.busy) setLeave(() => () => returnTo(back)); else returnTo(back); };
     useEffect(() => {
         if (!dirty && !operation.busy) return;
         const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };

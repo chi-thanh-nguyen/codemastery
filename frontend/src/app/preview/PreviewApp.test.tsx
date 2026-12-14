@@ -11,11 +11,12 @@ const userId = '00000000-0000-4000-8000-000000000001';
 const encode = (value: unknown) => btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 function loginResponse(name: string) {
     const iat = Math.floor(Date.now() / 1000);
-    return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: userId, iss: 'codemastery', aud: 'codemastery-api', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id: userId, displayName: name, role: 'Learner' } };
+    return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: userId, iss: 'codemastery', aud: 'codemastery-api', sid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id: userId, displayName: name, role: 'Learner' } };
 }
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
-async function typeInto(input: HTMLInputElement, value: string) {
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
+async function typeInto(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    await act(async () => { Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
 }
 
 class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
@@ -77,8 +78,120 @@ async function waitUntil(done: () => boolean, what: string, timeoutMs = 3000) {
     }
 }
 async function settle(ms: number) { await act(async () => { vi.advanceTimersByTime(ms); }); }
+/** Observe the app's decision, then suppress jsdom's unimplemented document navigation. */
+async function activateLink(link: HTMLAnchorElement, init: MouseEventInit = {}) {
+    let appPrevented: boolean | undefined;
+    const observe = (event: MouseEvent) => { appPrevented = event.defaultPrevented; event.preventDefault(); };
+    document.addEventListener('click', observe, { once: true });
+    try {
+        await act(async () => link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init })));
+    } finally { document.removeEventListener('click', observe); }
+    expect(appPrevented).toBeDefined();
+    return appPrevented;
+}
 
 describe('isolated design preview', () => {
+    it('preserves native directory destinations and routes a plain preview activation in the same document', async () => {
+        await mount();
+        const original = location.pathname + location.search;
+        for (const href of ['/courses', '/preview?screen=course']) {
+            const link = host.querySelector<HTMLAnchorElement>(`a[href="${href}"]`)!;
+            expect(link).not.toBeNull();
+            for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+                expect(await activateLink(link, init), `${href} ${JSON.stringify(init)}`).toBe(false);
+                expect(location.pathname + location.search).toBe(original);
+            }
+        }
+        expect(await activateLink(host.querySelector<HTMLAnchorElement>('a[href="/preview?screen=course"]')!)).toBe(true);
+        expect(location.pathname + location.search).toBe('/preview?screen=course');
+        expect(h1()).toBe('Introduction to Programming');
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('keeps preview notification links native for modified clicks and prevents plain-click document reloads', async () => {
+        await mount('?screen=learner-home');
+        const bell = host.querySelector<HTMLAnchorElement>('header a[aria-label^="Notifications"]')!;
+        expect(bell.getAttribute('href')).toBe('/preview?screen=notifications');
+        for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+            expect(await activateLink(bell, init), JSON.stringify(init)).toBe(false);
+            expect(location.search).toBe('?screen=learner-home');
+        }
+        const handled = (event: MouseEvent) => event.preventDefault();
+        document.addEventListener('click', handled, true);
+        try { expect(await activateLink(bell)).toBe(true); }
+        finally { document.removeEventListener('click', handled, true); }
+        expect(location.search).toBe('?screen=learner-home');
+        expect(await activateLink(bell)).toBe(true);
+        expect(location.search).toBe('?screen=notifications');
+        expect(h1()).toBe('Notifications');
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['teaching', 'a[data-tile-link]', '/preview?screen=course-editor&item=c-intro'],
+        ['teaching', 'a[data-guidance-action]', '/preview?screen=grading'],
+        ['grading', 'a[aria-label="Grade Linh Pham\'s submission"]', '/preview?screen=grade&item=s1'],
+        ['learners', 'a[aria-label="Open Linh Pham"]', '/preview?screen=learner&item=u-linh'],
+        ['course-editor&item=c-intro&tab=learners', 'a[aria-label="Open Linh Pham"]', '/preview?screen=learner&item=u-linh'],
+        ['course-editor&item=c-intro', 'a[aria-label="Edit What a Program Is"]', '/preview?screen=lesson-editor&item=l1'],
+        ['learner-home', 'section[aria-labelledby="home-continue"] a[data-tile-link]', '/preview?screen=lesson&item=l7'],
+        ['learner-home', 'ul[aria-label="Your active courses"] a[data-tile-link]', '/preview?screen=course'],
+        ['learner-home', 'a[data-guidance-action]', '/preview?screen=lesson&item=l5'],
+        ['course', 'a.MuiButton-contained', '/preview?screen=lesson&item=l7'],
+        ['course', 'a[data-tile-link]', '/preview?screen=lesson&item=l1'],
+        ['course', 'a[href="/preview?screen=diagnostic"]', '/preview?screen=diagnostic'],
+        ['course', 'a.MuiButton-fullWidth', '/preview?screen=mastery'],
+        ['lesson&item=l8', '.MuiAlert-action a', '/preview?screen=lesson&item=l7'],
+        ['mastery', 'ul[aria-label="Related lessons"] a', '/preview?screen=lesson&item=l7'],
+        ['mastery', 'a[data-guidance-action]', '/preview?screen=lesson&item=l5'],
+    ])('uses a genuine preview destination for %s %s', async (screen, selector, href) => {
+        await mount(`?screen=${screen}`);
+        const link = host.querySelector<HTMLAnchorElement>(selector)!;
+        expect(link).not.toBeNull();
+        expect(link.getAttribute('href')).toBe(href);
+        const original = location.pathname + location.search;
+        for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+            expect(await activateLink(link, init), JSON.stringify(init)).toBe(false);
+            expect(location.pathname + location.search).toBe(original);
+        }
+        expect(await activateLink(link)).toBe(true);
+        expect(location.pathname + location.search).toBe(href);
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('preserves genuine assignment and result Guidance destinations without changing local entry navigation', async () => {
+        await mount('?screen=learner-home');
+        for (const href of ['/preview?screen=assignment&item=as-trace', '/preview?screen=quiz-result']) {
+            const link = [...host.querySelectorAll<HTMLAnchorElement>('a[data-guidance-action]')].find(node => node.getAttribute('href') === href)!;
+            expect(link).not.toBeNull();
+            expect(await activateLink(link, { metaKey: true })).toBe(false);
+            expect(location.search).toBe('?screen=learner-home');
+        }
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('keeps the preview Lesson outline native while retaining its ordinary in-app close and navigation', async () => {
+        await mount('?screen=lesson&item=l8');
+        await press('Course outline');
+        const outline = document.querySelector('nav[aria-label="Course outline"]')!;
+        const links = [...outline.querySelectorAll<HTMLAnchorElement>('a')];
+        expect(links.map(link => link.getAttribute('href'))).toEqual(Array.from({ length: 12 }, (_, index) => `/preview?screen=lesson&item=l${index + 1}`));
+        expect(await activateLink(links[0], { ctrlKey: true })).toBe(false);
+        expect(location.search).toBe('?screen=lesson&item=l8');
+        expect(await activateLink(links[0])).toBe(true);
+        expect(location.search).toBe('?screen=lesson&item=l1');
+        expect(h1()).toBe('What a Program Is');
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('keeps Teaching attention course-led while preserving its sample task context', async () => {
+        await mount('?screen=teaching');
+        expect([...host.querySelectorAll('[data-guidance-title]')].map(node => node.textContent)).toEqual(Array(3).fill('Introduction to Programming'));
+        expect(host.textContent).toContain('Trace and fix three short programs');
+        expect(host.textContent).toContain('For Loops');
+        expect(host.textContent).toContain('Can I change the list while looping over it?');
+        expect(fetcher).not.toHaveBeenCalled();
+    });
     it('persists an explicit global preference and keeps it active when storage writes fail', async () => {
         await mountGlobalShell();
         const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Theme: System (currently Light)"]')!;
@@ -224,12 +337,57 @@ describe('isolated design preview', () => {
     it('lists every workspace on the index and never calls the network or writes storage', async () => {
         await mount();
         expect(h1()).toBe('CodeMastery design preview');
-        // Status pills: Live mint, Preview sky, Proposed dashed (lilac stays reserved for adaptive guidance).
+        // Delivered routes and isolated sample screens keep distinct status treatments.
         const pill = (text: string) => [...host.querySelectorAll<HTMLElement>('span')].find((node) => node.textContent === text && node.querySelector('span') !== null)!;
-        expect(pill('Proposed').dataset.tone).toBe('dashed');
+        expect(pill('Live').dataset.tone).toBe('mint'); expect(pill('Preview').dataset.tone).toBe('sky');
+        expect(host.textContent).not.toMatch(/contract[s]? pending|reads pending|definitions pending/i);
+        expect(host.textContent).toContain('CT02 sample states; mail delivery requires deployment binding');
         for (const group of ['Live screens', 'Learner', 'Instructor', 'Administrator', 'Public and account']) expect(host.textContent).toContain(group);
         for (const spec of ['S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S17', 'S18', 'S21', 'S22', 'S23', 'S24', 'S25', 'S26']) expect(host.textContent).toContain(spec);
         expect(fetcher).not.toHaveBeenCalled(); expect(localStorage.length + sessionStorage.length).toBe(0);
+    });
+
+    it('uses the same prompt source in quiz preview and omits sample answer keys from review', async () => {
+        await mount('?screen=quiz-result');
+        expect(host.querySelector('pre code')?.textContent).toBe('for i in range(3):\n    print(i * 2)');
+        expect(host.textContent).not.toMatch(/```|Correct answer:/);
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('CR02: focuses one validation summary on every failed question save, keeps field descriptions and saves only sample state', async () => {
+        await mount('?screen=course-editor&item=c-intro&tab=assessments');
+        await press('New question');
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="question-sheet-title"]')!;
+        const prompt = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+        await typeInto(prompt, 'Which value is correct?');
+        for (const [index, value] of ['One', 'Two'].entries()) await typeInto(dialog.querySelector<HTMLTextAreaElement>(`textarea[aria-label="Option ${index + 1}"]`)!, value);
+        const skill = dialog.querySelector<HTMLElement>('[role="combobox"]')!;
+        await act(async () => skill.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+        const choice = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((node) => node.textContent === 'Variables')!;
+        await act(async () => choice.click());
+        const save = buttons('Save question', dialog)[0];
+        const verifyFailure = async () => {
+            await act(async () => { save.focus(); save.click(); });
+            const alerts = dialog.querySelectorAll<HTMLElement>('[role="alert"]');
+            expect(alerts).toHaveLength(1);
+            expect(alerts[0].textContent).toBe('Fix the highlighted fields, then save again.');
+            expect(document.activeElement).toBe(alerts[0]);
+            for (const radio of dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]')) {
+                expect(radio.getAttribute('aria-invalid')).toBe('true');
+                const error = document.getElementById(radio.getAttribute('aria-describedby')!);
+                expect(error?.textContent).toBe('Mark exactly one correct option.');
+                expect(error?.closest('[role="alert"], [aria-live]')).toBeNull();
+            }
+        };
+        await verifyFailure();
+        await verifyFailure();
+        await act(async () => dialog.querySelector<HTMLInputElement>('input[type="radio"]')!.click());
+        expect(dialog.querySelector('[role="alert"]')).toBeNull();
+        await press('Save question', dialog);
+        await waitUntil(() => !document.querySelector('[role="dialog"][aria-labelledby="question-sheet-title"]'), 'the saved sample question sheet to close');
+        expect(host.textContent).toContain('Which value is correct?');
+        expect(fetcher).not.toHaveBeenCalled();
+        expect(localStorage.length + sessionStorage.length).toBe(0);
     });
 
     it('shows no preview chrome: screens look as in production and are opened by link', async () => {
@@ -268,7 +426,7 @@ describe('isolated design preview', () => {
         await press('Mark as complete'); expect(host.textContent).toContain('Saving…');
         await settle(800);
         expect(host.querySelector('[aria-label="Lesson actions"]')?.textContent).toContain('Lesson completed');
-        expect(host.textContent).toContain("Completing a lesson doesn't change skill mastery. Quizzes do.");
+        expect(host.textContent).toContain("Mastery states reflect the latest submitted quiz evidence for each skill.");
         expect(fetcher).not.toHaveBeenCalled();
     });
 
@@ -476,14 +634,15 @@ describe('isolated design preview', () => {
         expect(search.value).toBe(''); expect(fetcher).not.toHaveBeenCalled();
     });
 
-    it('associates the pressed course-editor section with the region it replaces', async () => {
+    it('uses native preview destinations and marks the current course-editor route', async () => {
         await mount('?screen=course-editor&item=c-intro');
         const region = host.querySelector<HTMLElement>('[role="region"][aria-label$=" section"]')!;
         expect(region.id).toBeTruthy();
         for (const label of ['Skills', 'Settings', 'Content']) {
-            const button = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Course editor sections"] button')].find((node) => node.textContent === label)!;
+            const button = [...host.querySelectorAll<HTMLAnchorElement>('[aria-label="Course editor sections"] a')].find((node) => node.textContent === label)!;
             await act(async () => button.click());
-            expect(button.getAttribute('aria-pressed')).toBe('true'); expect(button.getAttribute('aria-controls')).toBe(region.id);
+            expect(button.getAttribute('aria-current')).toBe('page'); expect(button.hasAttribute('aria-pressed')).toBe(false);
+            expect(button.getAttribute('href')).toBe(`/preview?screen=course-editor&item=c-intro&tab=${label.toLowerCase()}`);
             expect(document.getElementById(region.id)?.getAttribute('aria-label')).toBe(`${label} section`);
         }
         expect(fetcher).not.toHaveBeenCalled();

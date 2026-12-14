@@ -35,7 +35,7 @@ for row in \
   emsignrootcag1:40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367 \
   emsignrootcag2:1aa0c2709e831bd6e3b5129a00ba41f7eeef020872f1e6504bf0f6c3f24f3af3; do
   cert="${row%%:*}"; sha="${row#*:}"
-  curl -fsSL "https://raw.githubusercontent.com/openjdk/jdk25u/jdk-25.0.4.1%2B1/src/java.base/share/data/cacerts/${cert}" -o "${WORK}/${cert}"
+  curl --proto '=https' --proto-redir '=https' -fsSL "https://raw.githubusercontent.com/openjdk/jdk25u/jdk-25.0.4.1%2B1/src/java.base/share/data/cacerts/${cert}" -o "${WORK}/${cert}"
   actual="$(openssl x509 -in "${WORK}/${cert}" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f')"
   [[ "${actual}" == "${sha}" ]] || { echo "Wrong public certificate fixture: ${cert}" >&2; exit 1; }
 done
@@ -55,7 +55,7 @@ check_build() {  # accept|reject name base expected-log [Dockerfile setup on std
   passed=$((passed + 1)); printf 'ok %d - %s\n' "${passed}" "${name}"
 }
 check_build reject 'published Temurin contains prohibited G1' "${base}" 'Prohibited root certificate' </dev/null
-check_build accept 'final backend: complete inventory of 117 entries' "${IMAGE}" 'Verified 117 X.509' </dev/null
+check_build accept 'final backend: complete inventory of 116 entries' "${IMAGE}" 'Verified 116 X.509' </dev/null
 for cert in comodoaaaca emsigneccrootcag3 emsignrootcag1 emsignrootcag2; do
   check_build reject "introduced ${cert}" "${IMAGE}" 'Prohibited root certificate' <<EOF
 COPY ${cert} /fixture.pem
@@ -92,7 +92,7 @@ check_build reject 'unreadable trust store fails build' "${IMAGE}" 'exit code' <
 RUN chmod 000 "$JAVA_HOME/lib/security/cacerts"
 USER 999:999
 EOF
-check_build accept 'unrelated certificate with the same CN is accepted' "${IMAGE}" 'Verified 118 X.509' <<'EOF'
+check_build accept 'unrelated certificate with the same CN is accepted' "${IMAGE}" 'Verified 117 X.509' <<'EOF'
 RUN keytool -genkeypair -alias unrelated -dname 'CN=emSign Root CA - G1,O=CodeMastery Synthetic Test' -keyalg EC -keystore /tmp/unrelated.p12 -storepass changeit -validity 1 \
     && keytool -exportcert -alias unrelated -keystore /tmp/unrelated.p12 -storepass changeit -file /tmp/unrelated.crt \
     && keytool -importcert -noprompt -cacerts -storepass changeit -alias unrelated -file /tmp/unrelated.crt

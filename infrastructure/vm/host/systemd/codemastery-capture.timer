@@ -1,10 +1,11 @@
-# Every 8 hours at 00:00, 08:00 and 16:00 UTC; a missed run (VM off) runs once at boot,
-# never as a catch-up burst (ADR009 section 9.4). Installed disabled.
+# Every 8 hours at 05:00, 13:00 and 21:00 UTC; a missed run (VM off) runs once at boot,
+# never as a catch-up burst (ADR009 section 9.4). The last slot reserves three hours
+# before Azure 00:00 UTC shutdown, leaving one hour beyond the two-hour guard. Installed disabled.
 [Unit]
 Description=CodeMastery recovery capture every 8 hours (UTC)
 
 [Timer]
-OnCalendar=*-*-* 00,08,16:00:00 UTC
+OnCalendar=*-*-* 05,13,21:00:00 UTC
 Persistent=true
 RandomizedDelaySec=0
 AccuracySec=1min

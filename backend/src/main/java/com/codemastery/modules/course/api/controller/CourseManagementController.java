@@ -42,10 +42,10 @@ public class CourseManagementController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<OwnedCourse> createOwnedCourse(@RequestParam MultiValueMap<String, String> params,
                                                          @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-                                                         @RequestBody(required = false) String body) throws HttpMediaTypeNotSupportedException {
+                                                         @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
         CourseRequest.requireJson(contentType);
         CourseSearchRequest.noQuery(params);
-        var write = CourseRequest.courseWrite(body);
+        var write = CourseRequest.courseWrite(CourseRequest.utf8Body(body));
         if (write.isEmpty()) {
             management.requireActiveInstructor();
             throw CourseRequest.invalidBody();
@@ -66,11 +66,11 @@ public class CourseManagementController {
     public ResponseEntity<OwnedCourse> updateOwnedCourse(@PathVariable String courseId,
                                                          @RequestParam MultiValueMap<String, String> params,
                                                          @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-                                                         @RequestBody(required = false) String body) throws HttpMediaTypeNotSupportedException {
+                                                         @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
         CourseRequest.requireJson(contentType);
         CourseSearchRequest.noQuery(params);
         UUID course = CourseSearchRequest.parseCourseId(courseId);
-        var write = CourseRequest.courseWrite(body);
+        var write = CourseRequest.courseWrite(CourseRequest.utf8Body(body));
         if (write.isEmpty()) {
             access.requireCourseOwnership(course);
             throw CourseRequest.invalidBody();
@@ -84,11 +84,11 @@ public class CourseManagementController {
     public ResponseEntity<OwnedCourse> setOwnedCoursePublication(@PathVariable String courseId,
                                                                  @RequestParam MultiValueMap<String, String> params,
                                                                  @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-                                                                 @RequestBody(required = false) String body) throws HttpMediaTypeNotSupportedException {
+                                                                 @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
         CourseRequest.requireJson(contentType);
         CourseSearchRequest.noQuery(params);
         UUID course = CourseSearchRequest.parseCourseId(courseId);
-        var status = CourseRequest.publication(body);
+        var status = CourseRequest.publication(CourseRequest.utf8Body(body));
         if (status.isEmpty()) {
             access.requireCourseOwnership(course);
             throw CourseRequest.invalidBody();

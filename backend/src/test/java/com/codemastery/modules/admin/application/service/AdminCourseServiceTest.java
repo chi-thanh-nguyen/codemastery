@@ -53,11 +53,14 @@ class AdminCourseServiceTest {
     @Mock
     private AuditLogService audit;
 
+    @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactions;
+
     private AdminCourseService service;
 
     @BeforeEach
     void setUp() {
-        service = new AdminCourseService(courses, identities, audit);
+        service = new AdminCourseService(courses, identities, audit, transactions);
     }
 
     private void signedInAs(IdentityRole role) {

@@ -34,13 +34,13 @@ public final class CourseProgressResponse {
     }
 
     public record CourseProgressSummary(UUID courseId, String title, String membershipStatus, long completedLessons,
-            long totalLessons, int progressPercentage, boolean isComplete, UUID nextLessonId) {}
+            long totalLessons, int progressPercentage, boolean isComplete, UUID nextLessonId, String nextLessonTitle) {}
 
     public record CourseProgressPage(List<CourseProgressSummary> content, int page, int size, long totalElements, int totalPages) {
         public static CourseProgressPage from(LessonProgressService.CourseProgressPage result) {
             return new CourseProgressPage(result.content().stream().map(row -> new CourseProgressSummary(row.courseId(),
                     row.title(), row.membershipStatus(), row.completedLessons(), row.totalLessons(), row.progressPercentage(),
-                    row.isComplete(), row.nextLessonId())).toList(),
+                    row.isComplete(), row.nextLessonId(), row.nextLessonTitle())).toList(),
                     result.page(), result.size(), result.totalElements(), result.totalPages());
         }
     }

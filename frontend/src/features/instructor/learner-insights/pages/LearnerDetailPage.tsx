@@ -1,8 +1,10 @@
+import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Drawer, IconButton, Typography } from '@mui/material';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { Page } from '../../../../layouts/DashboardLayout';
+import { FencedText } from '../../../../shared/components/CodeBlock';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import type { Crumb } from '../../../../shared/components/PageHeader';
 import { SegmentedControl, ViewRail } from '../../../../shared/components/ViewRail';
@@ -51,31 +53,30 @@ const time = (value: string) => new Date(value).toLocaleString('en-US', { dateSt
 const masteryStatement = 'Mastery states reflect the latest submitted quiz evidence for each skill.';
 interface CourseSource { data: OwnedCourse | null; error: unknown; reload: () => void }
 
-/** The existing FE14 shell owns this Course read even on direct detail links and reloads (D12-3). */
-export function LiveLearnerDetailPage({ courseId, learnerId, course }: { courseId: string; learnerId: string; course: CourseSource }) {
+/** The owning workspace supplies one Course read, including on direct detail links and reloads. */
+export function LiveLearnerDetailPage({ courseId, learnerId, course, learnersPath = `/teach/courses/${encodeURIComponent(courseId)}/learners` }: { courseId: string; learnerId: string; course: CourseSource; learnersPath?: string }) {
     if (course.error && courseRefused(course.error)) return <Page><CourseUnavailable status={failureStatus(course.error)} /></Page>;
-    if (!course.data) return <Page>{course.error ? <ErrorView title="We couldn't load this course." message={errorMessage(course.error)} onRetry={course.reload} /> : <LoadingView message="Loading course…" />}</Page>;
-    return <LearnerDetail key={`${courseId}:${learnerId}`} courseId={courseId} learnerId={learnerId} course={course} />;
+    if (!course.data) return <Page>{course.error ? <ErrorView headingLevel="h1" title="We couldn't load this course." message={errorMessage(course.error)} onRetry={course.reload} /> : <LoadingView message="Loading course…" />}</Page>;
+    return <LearnerDetail key={`${courseId}:${learnerId}`} courseId={courseId} learnerId={learnerId} course={course} learnersPath={learnersPath} />;
 }
-function LearnerDetail({ courseId, learnerId, course }: { courseId: string; learnerId: string; course: CourseSource }) {
-    const [view, setView] = useState<LearnerDetailView>('progress');
-    const [mapView, setMapView] = useState<'graph' | 'list'>('graph');
+function LearnerDetail({ courseId, learnerId, course, learnersPath }: { courseId: string; learnerId: string; course: CourseSource; learnersPath: string }) {
+    const [view, setView] = useEntryState<LearnerDetailView>('learner-detail.view', 'progress');
+    const [mapView, setMapView] = useEntryState<'graph' | 'list'>('learner-detail.map-view', 'graph');
     const [selectedSkill, selectSkill] = useState<string | null>(null);
     const graph = useRef<MasteryGraphHandle>(null);
-    const navigate = useNavigate();
     const sheetTitle = useId(), sectionId = useId();
     const insights = useLearnerDetailInsights(courseId, learnerId);
     const resultTrigger = useRef<string | null>(null), sheetOpen = useRef(false), closeResult = useRef<HTMLButtonElement>(null);
     useLayoutEffect(() => { sheetOpen.current = insights.selectedAttempt !== null; }, [insights.selectedAttempt]);
     const triggerId = (attemptId: string) => `${sheetTitle}-open-${attemptId}`;
     const { learner, masteryMap } = insights;
-    const back = `/teach/courses/${encodeURIComponent(courseId)}/learners`;
+    const back = learnersPath;
     // A refusal in any learner-scoped read hides the entire personal view, including an open sheet.
     if (insights.errorStatus === 403 || insights.errorStatus === 404) return <Page><SystemStateView icon="search" title="Learner not available"
         message="This learner is not enrolled in this course, or the course is unavailable."
         actions={<><Button component={Link} to={back} variant="contained">Back to learners</Button><Button onClick={insights.refresh}>Try again</Button></>} /></Page>;
     if (insights.loading) return <Page><LoadingView message="Loading learner details…" /></Page>;
-    if (insights.errorMessage || !learner || !masteryMap) return <Page><ErrorView title="Couldn't load learner insights" message={insights.errorMessage ?? 'Please try again.'} onRetry={insights.refresh} /></Page>;
+    if (insights.errorMessage || !learner || !masteryMap) return <Page><ErrorView headingLevel="h1" title="Couldn't load learner insights" message={insights.errorMessage ?? 'Please try again.'} onRetry={insights.refresh} /></Page>;
     const name = learner.displayName ?? 'Name unavailable';
     const lessonTitles = new Map(course.data!.chapters.flatMap(ch => ch.lessons.map(l => [l.id.toLowerCase(), l.title] as const)));
     const title = (id: string) => lessonTitles.get(id.toLowerCase()) ?? 'Lesson unavailable';
@@ -85,7 +86,7 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
     const log = insights.recommendations.map(r => ({ id: r.id, atLabel: time(r.recommendedAt), type: r.type, targetLesson: title(r.targetLessonId), reason: r.reason }));
     const missingLesson = skills.some(s => s.relatedLessonIds.some(id => !lessonTitles.has(id.toLowerCase()))) || insights.recommendations.some(r => !lessonTitles.has(r.targetLessonId.toLowerCase()));
     return <Page>
-        <Box sx={{ overflowWrap: 'anywhere' }}><PageHeader title={name} subtitle={course.data!.title} back={{ label: 'Learners', href: back, onClick: () => navigate(back) }}
+        <Box sx={{ overflowWrap: 'anywhere' }}><PageHeader title={name} subtitle={course.data!.title} back={{ label: 'Learners', href: back, contextual: true }}
             meta={<StatusPill size="tag" tone={learner.membershipStatus === 'completed' ? 'mint' : 'neutral'}>{learner.membershipStatus === 'completed' ? 'Completed' : 'Active'}</StatusPill>}
             actions={<Button onClick={insights.refresh}>Refresh insights</Button>} /></Box>
         <CourseRefreshAlert course={course} />
@@ -170,18 +171,20 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
                 // Retry removes its own button. Keep keyboard focus on a persistent
                 // dialog control so Escape and traversal continue to reach the sheet.
                 closeResult.current?.focus(); insights.retryResult();
-            }} /> : insights.selectedAttemptResult && <Box sx={{ display: 'grid', gap: 2.5 }}>
+            }} /> : insights.selectedAttemptResult && <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
                 <Typography>Attempt {insights.selectedAttemptResult.attemptNumber} · Submitted {time(insights.selectedAttemptResult.submittedAt)}</Typography>
                 <StatusPill size="tag" tone="sky">Score: {insights.selectedAttemptResult.scorePercentage}%</StatusPill>
                 <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2 }}>
                     {insights.selectedAttemptResult.answers.map(answer => <Box component="li" key={answer.questionId}
-                        sx={{ p: 2, borderRadius: `${radius.md}px`, bgcolor: roles.bg.surface }}>
+                        sx={{ minWidth: 0, p: 2, borderRadius: `${radius.md}px`, bgcolor: roles.bg.surface }}>
                         <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1 }}>
                             <Typography variant="caption" sx={{ color: 'text.secondary' }}>Question {answer.position}</Typography>
                             <StatusPill size="tag" tone={answer.correct ? 'mint' : 'rose'} icon={answer.correct ? 'check-circle' : 'alert-circle'}>{answer.correct ? 'Correct' : 'Incorrect'}</StatusPill>
                         </Box>
-                        <Typography sx={{ fontWeight: 600, whiteSpace: 'pre-wrap', mb: 1 }}>{answer.prompt}</Typography>
-                        <Typography>Learner selected: <strong>{answer.options.filter((_, i) => answer.selectedOptions[i]).join(', ') || 'Not answered'}</strong></Typography>
+                        <FencedText source={answer.prompt}>{lead =>
+                            <Typography sx={{ fontWeight: 600, whiteSpace: 'pre-wrap', mb: 1 }}>{lead}</Typography>
+                        }</FencedText>
+                        <Typography sx={{ whiteSpace: 'pre-wrap' }}>Learner selected: <strong>{answer.options.filter((_, i) => answer.selectedOptions[i]).join(', ') || 'Not answered'}</strong></Typography>
                     </Box>)}
                 </Box>
             </Box>}

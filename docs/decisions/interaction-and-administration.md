@@ -98,7 +98,7 @@ Approve §3's prerequisite slices first, then the table order.
 | CP-070 | CT30.posts / #146 | `CT30-POSTS-2026-11-15-r1` | §6.2 | CP-066 |
 | CP-071 | CT30.reports / #146 | `CT30-REPORTS-2026-11-15-r1` | §6.3 | CP-066 |
 | CP-072 | CT31.read / #147 | `CT31-READ-2026-11-15-r1` | §7.3 | CP-067; §3.4 |
-| CP-073 | CT12.user / [#138](https://github.com/chi-thanh-nguyen/codemastery/issues/138) | `CT12-USER-2026-11-15-r2` | §10.1 | CP-067, CP-068; CT01 r1 |
+| CP-073 | CT12.user / [#138](https://github.com/chi-thanh-nguyen/codemastery/issues/138) | `CT12-USER-2026-11-15-r2`; r3 amendment in §10.1 | §10.1 | CP-067, CP-068; CT01 r1 |
 | CP-074 | CT13.metrics / [#139](https://github.com/chi-thanh-nguyen/codemastery/issues/139) | `CT13-METRICS-2026-11-15-r1` | §13.1 | CP-011 CT22.progress r1 |
 | CP-075 | CT26.event / [#142](https://github.com/chi-thanh-nguyen/codemastery/issues/142) | `CT26-EVENT-2026-11-15-r1` | §9.1 | CP-015 CT21.authoring r1 |
 | CP-076 | CT27.subscription / #143 | `CT27-SUBSCRIPTION-2026-11-15-r2` | §9.2 | CP-069, CP-064; §§3.2, 3.3 |
@@ -208,6 +208,53 @@ runtime configuration or `.env.example`.
 
 Original record: [ADR012 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#L246-L325).
 
+### CT11 destinations — 3 December 2026
+
+**`CT11-DESTINATIONS-2026-12-03-r1` — Leader-authorized amendment.** The Leader's
+explicit [PR #340](https://github.com/chi-thanh-nguyen/codemastery/pull/340)
+instruction authorizes structured notification destinations, the persistence and
+API changes they need and reconciliation of the restrictions below. Independent
+review, protected integration and runtime acceptance remain separate.
+
+It supersedes only CT11-READ-FIELDS-2026-11-08-r1's no-source/no-link field set,
+ADR012 §4.1's three-field `NewNotification`, §4.2's four-field response and the
+matching CT16/FE28 and DESIGN S15/F10 presentation restrictions. Messages remain
+plain text and are never parsed for destinations.
+
+Interaction owns an optional `destination` descriptor: `kind`, `courseId`,
+`resourceId`, plus `quizId` only for `QUIZ_RESULT`. Kinds are `COURSE`, `LESSON`,
+`ASSIGNMENT`, `QUIZ_RESULT` and `DISCUSSION`, plus `QUIZ` and `GRADING` from
+[CT11-ACTIVITY](#typed-activity-and-complete-assessment-producers--ct11-activity-2026-12-03-r1).
+Identifiers are canonical UUIDs; only `COURSE` has a null resource. Trusted
+producers supply the values from the same event or locked state as the message;
+there is no REST creation or caller-supplied URL. V010 adds three nullable columns,
+V011 the nullable Quiz context with a closed-shape check, and V012 corrects its
+null-kind branch. Validation is atomic, with no target foreign key or backfill;
+legacy rows keep no destination. Mark-read never changes metadata.
+
+| Producer | Recipient | Descriptor and canonical destination |
+| --- | --- | --- |
+| CT26 Lesson publication | Learner | `LESSON` → `/courses/:courseId/lessons/:lessonId` |
+| CT27 grade/regrade | Learner | `ASSIGNMENT` → `/courses/:courseId/assignments/:assignmentId` |
+| CT28 quiz submission | Learner | `QUIZ_RESULT` → `/courses/:courseId/attempts/:attemptId?quizId=:quizId` |
+| CT29 remedial or single Test-out | Learner | `LESSON` → the target Lesson (historical advice, not the current recommendation) |
+| CT29 aggregate Test-out | Learner | `COURSE` → `/courses/:courseId/learn` |
+| CT11 deadline reminder | Learner | `ASSIGNMENT` → that Assignment |
+| CT30 reply | Learner or owning Instructor | `DISCUSSION` → Lesson `#discussion`, or `/teach/courses/:courseId/qa?lessonId=:lessonId` |
+
+Navigation never starts an Attempt, performs a domain write, searches for a
+target or redirects externally. Routes come from CT16's registry; a role mismatch
+suppresses the link. Every target independently re-admits the current actor, and
+removed, hidden or foreign resources use that screen's refusal state.
+
+The API omits `destination` for legacy rows and returns the exact three-key object
+(four for `QUIZ_RESULT`) otherwise. Malformed metadata is a protocol failure, never
+a link. Older four-key clients reject extended rows, so the backend and frontend
+are deployed together after V010–V013 and open tabs reload. The current client
+accepts both shapes. Read state, recipients, IDs, deduplication, after-commit
+delivery and pagination are unchanged; native links support modified activation
+and opening one never marks it read.
+
 <a id="adr012-41-ct11create"></a>
 
 ### CT11.create
@@ -218,7 +265,10 @@ Interaction-internal creation operation in existing
 ```java
 public int create(Collection<NewNotification> notifications);
 public static UUID derivedId(String purpose, String... parts);
-public record NewNotification(UUID id, UUID recipientId, String message) {}
+public record NewNotification(UUID id, UUID recipientId, String message,
+        NotificationDestination destination, NotificationType type) {
+    public NewNotification(UUID id, UUID recipientId, String message) { /* legacy, untyped */ }
+}
 ```
 
 - **Audience.** Only Interaction components call it: `NotificationEventListener`
@@ -237,7 +287,7 @@ namespace UUID) of the UTF-8 string
   `id` order (r2), so two transactions creating overlapping ID sets (for example two
   application instances reminding the same Assignment) wait on the first common key
   instead of deadlocking on unique-index checks; the later one then inserts nothing
-  for those keys. No schema change: the V006 primary key is the
+  for those keys. The identity schema is unchanged: the V006 primary key is the
   de-duplication key. Predictable IDs disclose nothing because every read and
   mark-read is owner-scoped (§4.2).
 - **Row values.** `user_id` = recipient, `message` = the caller's fixed English
@@ -248,7 +298,8 @@ namespace UUID) of the UTF-8 string
   plain text, name the Course, Lesson or Assignment by title in double quotes where
   useful, and contain no URL, ID, email, score, feedback or post content. Titles are
   inserted verbatim as stored. The frontend renders them as plain text
-  (CT11-READ-FIELDS r1); no type, link or migration is added.
+  (CT11-READ-FIELDS r1). CT11 destinations r1 adds structured metadata through V010/V011, with V012 enforcing the same closed shape;
+  it supersedes the predecessor no-source/no-migration restriction only.
 - **Recipients.** A missing recipient violates the foreign key and fails the call. A
   locked recipient still receives the row and sees it after unlocking.
 - **Visibility precondition and admission point** (r2). Every creator reads §3.1's
@@ -266,14 +317,16 @@ namespace UUID) of the UTF-8 string
   authoring and progress wait on notification jobs (ADR005 §13.3). This is the
   contract's defined visibility guarantee, not an accepted risk; it adds no exposure
   class beyond the existing rule that rows created earlier stay when content is
-  hidden later (§11.2), and the frontend never links a notification to content.
+  hidden later (§11.2). Under CT11 destinations r1 a link never grants access;
+  the target independently rechecks current visibility, membership and ownership.
 
 <a id="adr012-42-ct11read"></a>
 
 ### CT11.read
 
-The CT11-READ-FIELDS r1 field set (identifier, message, read state, creation time)
-is retained unchanged. Operations, all for any authenticated active account and
+The original four fields (identifier, message, read state, creation time) are
+retained. CT11 destinations r1 adds the optional strict destination object specified
+above; legacy responses omit it. Operations, all for any authenticated active account and
 only on the caller's own rows (`NotificationController` → `NotificationService`):
 
 | Operation | Behavior |
@@ -503,7 +556,7 @@ behave differently by design:
 | Subscriber | Phase and transaction | Failure effect |
 | --- | --- | --- |
 | Adaptive `QuizSubmittedEventListener` (ADR011) | Plain `@EventListener`: same thread, **inside** the producer's transaction, invoked synchronously by `publishEvent` | Mandatory: any exception in ADR011 §4 steps 1–7 propagates out of `publishEvent` and rolls back the whole unit (quiz result, mastery, progress, recommendations), ADR011 §5 |
-| Interaction `NotificationEventListener` (this record) | `@TransactionalEventListener(AFTER_COMMIT)` + `REQUIRES_NEW`: runs only after that unit **committed**, in its own transaction | Best effort: its failure never rolls back or fails the committed unit |
+| Interaction `NotificationEventListener` (this record) | `@TransactionalEventListener(AFTER_COMMIT)` + admitted `REQUIRES_NEW`: runs only after that unit **committed**, in its own transaction | Best effort: its failure never rolls back or fails the committed unit |
 
 Spring's default multicaster (no executor is configured or approved) invokes
 listeners synchronously. For a plain listener, an exception propagates to the
@@ -517,10 +570,12 @@ AFTER_COMMIT phase from `afterCompletion` on `STATUS_COMMITTED`, and
 `TransactionSynchronizationUtils.invokeAfterCompletion` logs, not rethrows, its
 exceptions.)
 
-**Approved mechanism: after-commit subscription.** Every Batch 7 notification
-subscription is a method of Interaction's existing `NotificationEventListener`
-annotated `@TransactionalEventListener(phase = AFTER_COMMIT)` (default
-`fallbackExecution = false`) and `@Transactional(propagation = REQUIRES_NEW)`:
+**Approved mechanism: after-commit subscription.** `CT11-DELIVERY-ADMISSION-2026-12-04-r1`,
+under the Leader's [PR #340](https://github.com/chi-thanh-nguyen/codemastery/pull/340)
+review/remediation delegation, refines only connection admission. Each subscription
+keeps `@TransactionalEventListener(phase = AFTER_COMMIT)` with
+`fallbackExecution = false`; after non-waiting admission, a `TransactionTemplate`
+opens the independent `REQUIRES_NEW` transaction:
 
 - It runs only after the producer's transaction **committed**, so a rolled-back
   publication, grade, submission or recommendation never notifies.
@@ -533,21 +588,23 @@ annotated `@TransactionalEventListener(phase = AFTER_COMMIT)` (default
 - Producers publish only inside an active transaction, with
   `ApplicationEventPublisher.publishEvent`, after their rows are flushed. Registering
   the Interaction subscription adds no failure path to publishing and cannot change
-  the producer's outcome. For `ContentPublishedEvent`, `AssignmentGradedEvent` and
+  the producer's outcome. For `ContentPublishedEvent`, `AssignmentGradedEvent`, `AssessmentActivityEvent` and
   `RecommendationCreatedEvent`, Interaction's after-commit method is the **only**
   subscriber, so publishing them cannot throw because of a subscriber. For
   `QuizSubmittedEvent`, `publishEvent` still runs Adaptive's in-transaction listener
   and propagates its exceptions exactly as ADR011 §5 requires; this record neither
   catches nor weakens that. **No additional plain `@EventListener`** may subscribe to
-  any of the four events: it would join the producer transaction and could fail it.
-- The listener needs a second pooled connection while the producer's is still held.
-  If every pooled connection is held by a producer waiting in its listener, each
-  listener waits for the pool's acquisition timeout, the producer's response is
-  delayed by that timeout and the notification is lost (logged). Producers still
-  succeed, so ADR011 §4 holds, but latency depends on the subscriber. Qualification
-  item: the maximum pool size must exceed the maximum number of concurrent producer
-  threads (request and scheduler threads), recorded with the runtime inputs; no value
-  is selected here.
+  any of these events: it would join the producer transaction and could fail it.
+- Delivery still needs a second pooled connection while the producer's is held.
+  Across all notification subscriptions, at most `Hikari maximumPoolSize - 1`
+  deliveries may acquire or use it concurrently. Excess callbacks skip immediately;
+  a one-connection pool skips all delivery. This breaks the pool-only producer wait
+  cycle without selecting a larger pool, executor or queue. Admission is released
+  after success, acquisition failure or rollback; acquisition and commit failures
+  share the identifier-only failure handler. Skipped notifications are not retried.
+  Runtime qualification must still record pool capacity and request/scheduler load:
+  slow delivery, other database work and database faults can delay producers, and
+  overload can lose notifications. This is no latency or delivery guarantee.
 
 <a id="adr012-notification-events-and-subscriptions"></a>
 
@@ -698,10 +755,93 @@ public PageResponse<AdminUserView> searchUsers(String query, String role,
         String accountStatus, int page, int size);
 public UserChange changeRole(UUID userId, String newRole);
 public UserChange changeAccountStatus(UUID userId, String newStatus);
+public void requireUserForAdministration(UUID userId);
 public record AdminUserView(UUID userId, String email, String displayName, String role,
         String accountStatus) {}
 public record UserChange(AdminUserView user, boolean changed) {}
 ```
+
+**Effective amendment: `CT12-USER-2026-12-02-r3`.** Under the Project Leader's
+explicit full-scope implementation and contract-correction delegation for
+[PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334), r3 adds a
+transaction-scoped PostgreSQL advisory mutex, `pg_advisory_xact_lock(1129136468, 12)`,
+exclusive to Auth CT12.user mutations. Acquire it before discovering Administrator
+rows; issue the ordered row-lock SELECT as a **separate statement after mutex
+admission**, so READ COMMITTED observes promotions/demotions committed while waiting.
+The mutex remains held through account/session changes, audit insertion and commit
+or rollback. No session writer, read operation or other module acquires it.
+Administrator row locks can delay unrelated Administrator session issuance until
+the mutation finishes; CT12 defines no lock-wait deadline. Production availability
+qualification and any residual-risk acceptance remain separate operational gates.
+
+R2's row locks alone admit a membership cycle: a queued mutation's SELECT snapshots
+the old admin set; a lower-ID user is promoted before it resumes; a third mutation
+locks that new admin and waits on an old admin held by the queued mutation, which
+then waits on its newly promoted target. The PostgreSQL regression in PR #334
+reproduces the deadlock. Merely re-reading membership after the old locks would
+still acquire the new lower-ID row out of order. The mutex stabilizes membership
+before row-lock discovery without a schema change, broader privileges, stronger
+row locks, table-wide exclusion of ordinary Auth writes or application retries.
+It preserves r2's FOR NO KEY UPDATE protocol and every REST shape/protection;
+no residual deadlock risk is accepted. This supersedes only r2's sufficiency claim
+for changing admin membership; its remaining decisions and approval history stay.
+
+The same delegation adds `requireUserForAdministration`: an Administrator-only,
+credential-free existence check through Auth for stage-3 resource admission before
+body validation (§12). It takes no mutation locks; mutation still revalidates the
+target and actor under the locked protocol. IN11 JSON bodies use strict UTF-8: an
+explicit non-UTF-8 or unsupported charset is 415 at stage 2; malformed UTF-8 is 400
+at stage 4. This follows the existing streaming-parser convention without a new
+payload-size policy. Independent acceptance, protected integration and production
+operations remain outside this delegation.
+
+**`CT12-SESSION-2026-12-02-r1` — DELEGATED_TECHNICAL_APPROVAL;
+DELEGATED_APPROVED.** The Project Leader's explicit ADV-05 and all-IN completion
+instruction for [PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334)
+authorizes this narrow credential-recovery amendment. The three IN11 operations
+retain their existing admission. Only `changeRole` and `changeAccountStatus`
+add a protected session decision: after r3's mutex, ordered Administrator rows,
+target lock and fresh actor role/status check, Auth reads the originating session
+in a fresh READ COMMITTED statement. Its ID comes exclusively from the validated
+JWT principal, bound to that actor; CT01.identity's public shape is unchanged.
+Missing context, a missing/mismatched/revoked session or `expires_at <=` the fresh
+application time yields the generic CT18 401 with `WWW-Authenticate: Bearer` and
+`no-store`, before protections, no-op return, writes or audit. Actor demotion or
+locking still takes precedence here as 403; ordinary admission/body precedence
+is unchanged. Provider failures are safe 500 with rollback.
+
+Password reset's User `FOR UPDATE` and the mutation's actor `FOR NO KEY UPDATE`
+serialize: a reset committed before this decision is observed and refuses the
+queued mutation; a mutation holding its actor lock first may finish (including
+audit/commit) before reset revokes the old sessions. No extra session lock, schema,
+privilege, retry or independent transaction is needed. Same-account sign-in
+replacement and session-cap enforcement also serialize through the actor User lock.
+Session-only logout, replay, cross-account replacement and purge remain concurrent:
+their changes visible to the session-read statement are observed, but a later revocation may commit before this mutation
+commits. This is not a global cancellation guarantee. Session expiry is sampled
+at that protected decision; later expiry does not cancel the unit. Access-JWT
+expiry remains checked at initial admission only; refresh-token idle expiry is
+not a second access-JWT admission rule. Valid no-ops require the same session
+check and never audit. Other business endpoints are unchanged. Independent
+acceptance, protected integration and residual-risk acceptance remain separate.
+
+**Account-lock recovery — `CT02-LOCK-RECOVERY-2026-12-02-r1`
+(LEADER_APPROVED).** The Project Leader's combined closure/recovery instruction
+for [PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334) amends only
+actual `active → locked` effects. After existing admission, r3 mutex, ordered
+Administrator/target locks, fresh actor/session decisions and protections, Auth
+updates status, retires the target's outstanding reset capability, then revokes
+sessions; Admin appends the existing `user_locked` audit in that same physical
+transaction. Any storage/completion failure rolls back the entire unit. Retirement
+uses a bound user-ID DELETE inside Auth, with no extra read/lock/privilege or
+capability data exposed to Admin. Reset User `FOR UPDATE` conflicts with the
+existing `FOR NO KEY UPDATE`, preserving User-first order; no token/session writer
+acquires User afterwards. Valid no-ops, role changes and unlock retain their effects.
+Unlock cannot restore an old capability; newly eligible issuance is allowed.
+The [CT02 owning decision](authentication.md#capability-storage-and-confirmation-transaction)
+defines queued-request/delayed-email and PT1M-history limits. This newly selected
+policy supersedes no other r3/CT12-SESSION rule and claims no independent acceptance,
+operational risk acceptance or protection against arbitrary shared-runtime SQL.
 
 - **Authorization.** Each method first requires the current identity to be an
   active `admin` through CT01.identity; Admin's controller and service check it too.
@@ -713,8 +853,8 @@ public record UserChange(AdminUserView user, boolean changed) {}
   the existing API role vocabulary of `PublicUser` (ADR001 §11.3): `Learner`,
   `Instructor`, `Administrator`, mapped one to one; storage literals stay internal and
   in audit codes. **Status change.** `active` or `locked`. Same value → `changed = false`, nothing audited.
-- **Protections (r2).** An Administrator cannot change their own role or status
-  (409). Under concurrency, each mutation, before any other row lock or write, locks
+- **Protections (r3; r2 row-lock semantics retained).** An Administrator cannot change their own role or status
+  (409). Under concurrency, each mutation first acquires the r3 mutex and then, before any other row lock or write, locks
   every `admin` user row in `id` order and then the target row with
   **`FOR NO KEY UPDATE`** (one native statement each, as the existing
   `UserRepositoryImpl` locks; never `FOR UPDATE`), then, with new statements issued
@@ -888,9 +1028,14 @@ operation the first failing stage decides: (1) 401 authentication; (2) 415 reque
 media type and 400 malformed path or query values; (3) 403 role, then CT03 Lesson
 admission or resource lookup (404 concealed or missing); (4) 400 body shape and
 field rules; (5) 409 lifecycle or protection rules under lock; (6) 500 provider,
-integrity, clock or transaction failure with rollback. One explicit exception: the
-403 for an Administrator who lost the role while waiting (§10.1) is decided under
-lock at stage 5.
+integrity, clock or transaction failure with rollback. Under-lock exceptions at stage 5 (§10.1) are the existing actor-role/status 403,
+then the originating-session 401 of `CT12-SESSION-2026-12-02-r1`, before lifecycle
+or protection decisions. Transaction acquisition follows decidable syntax and
+role admission. Moderation's non-locking report admission and deferred body
+validation precede mutation acquisition; that lookup may require its own read
+transaction, and its provider failure cannot be deferred past the lookup.
+Read-only REPEATABLE READ list operations reject an incompatible existing caller
+transaction rather than silently inherit its isolation or write mode.
 
 <a id="adr012-ct13-reporting"></a>
 
@@ -986,7 +1131,9 @@ module, service, dependency, file, migration or architecture change is introduce
 
 Original record: [ADR012 §16 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#L964-L980).
 
-No effective approval is amended or superseded (re-checked for the §21 corrections: ADR001's `instructorDisplayNames` scope is now respected rather than widened, ADR010 §10's writer lock order is joined by a compatible shared reader, ADR006 CT22.resume is enabled by the ceiling, and ADR011 §§4–5 are restated, not changed). CT11-READ-FIELDS r1 is completed
+At ADR012’s original approval, no effective approval was amended or superseded
+(the bounded CT11 destinations r1 amendment above now supersedes its field restriction).
+The original compatibility check for the §21 corrections stated: ADR001's `instructorDisplayNames` scope is now respected rather than widened, ADR010 §10's writer lock order is joined by a compatible shared reader, ADR006 CT22.resume is enabled by the ceiling, and ADR011 §§4–5 are restated, not changed. CT11-READ-FIELDS r1 is completed
 without change; CT03 U04 is consumed as approved; CT21 publication semantics, CT22
 reconciliation and ADR005's lock order are reused; ADR010 grading and
 ADR011's unit, single in-transaction subscriber and recommendation rules are unchanged
@@ -1014,16 +1161,20 @@ this record — Interaction and Admin @tihh647-ui, Course @TamiaoNguyen, Assessm
 on `main`. Then the Leader's implementation-start confirmation (§1) applies within each
 Issue's scope.
 
-**Still required:** IN06/IN07/IN08/IN10/IN11/IN12/IN15/IN20/IN21, CO06 (admin slice),
+**Consumer gates at the 15 November 2026 baseline:** IN06/IN07/IN08/IN10/IN11/IN12/IN15/IN20/IN21, CO06 (admin slice),
 CO12, CO16, AS09 (event), AS12 (unchanged), AS17, AD14 (event), AD16 (reporting),
 FE13/FE20–FE23/FE28 implementation and tests; QA06 execution of [§15](verification-and-evaluation.md#adr012-acceptance-oracles--specified-not_run) (including B7-O14–O18, §21); runtime database
 grants within the §19.2 ceiling, added per consumer as dated CT17-P6 matrix
 revisions: the four deferred Interaction/Admin tables, `users` UPDATE (role,
-account_status) for CT12.user (r2 currently denies both), `courses`/`lessons`
+account_status) for CT12.user (r2 denied both at that baseline), `courses`/`lessons`
 UPDATE (publication_status) for Administrator hiding and the cross-module SELECTs
 the reminder and CT13 reads need; operator-recorded reminder inputs (§3.5); pool
 sizing for after-commit listeners (§8); the two integration suites of §19.3. LD-09 stays open; LD-02 is resolved (§19.4). No implementation,
 deployment, migration execution or risk acceptance is implied.
+
+IN11's implementation and runtime-column extension are recorded in PR #334 and
+CT17-P6 r20; independent acceptance and protected integration remain separate gates.
+All unaffected consumer and operational gates above are retained.
 
 <a id="adr012-ld-02--notification-scope"></a>
 
@@ -1249,7 +1400,9 @@ runtime grants and implementation remain gates.
 
 Delegated technical approval by Claude Code under the Project Leader's explicit authorization for this task, “CodeMastery — Design Alignment Standardization, Contract Reconciliation & Issue Publication” (8 November 2026). It is not personal Leader review, CODEOWNER approval, implementation authorization, protected integration or runtime verification; those gates stay independent. No owner was consulted during this run; the owners named below review the record afterwards.
 
-**Decision.** The notification representation keeps the approved V006 baseline: message, read state and creation time (with the identifier that CT11.read selects). No `type` and no `link`/source field are added, and no migration is required. Messages are plain text written by the creating module through CT11.create and name the course or lesson in words where useful. The frontend renders them as plain text and never infers a type or link from the text.
+**Predecessor decision (8 November 2026).** CT11 destinations r1 supersedes only
+this record’s no-source/no-link field restriction; its historical partial approval
+and alternatives remain attributable. The original decision kept the V006 baseline: message, read state and creation time (with the identifier that CT11.read selects). No `type` and no `link`/source field are added, and no migration is required. Messages are plain text written by the creating module through CT11.create and name the course or lesson in words where useful. The frontend renders them as plain text and never infers a type or link from the text.
 
 **Effect on DESIGN r6 S15.** Final notification rows are message-only with one neutral glyph and the unread indicator; the per-type tint circles and source links stay Preview.
 
@@ -1288,3 +1441,84 @@ ADR012 §3 approves only the smallest prerequisite slice each checkpoint needs. 
 ## Related records
 
 [Current guides](../deployment.md) · [Decision index](README.md)
+
+### Typed activity and complete assessment producers — CT11-ACTIVITY-2026-12-03-r1
+
+Authorized by the Leader's PR #340 completion instruction of 3 December 2026,
+including the necessary contract additions; independent review and protected
+integration remain pending. It extends CT11 destinations r1 with Quiz/Assignment
+publication and Instructor grading-task notifications. Existing CT11 creation,
+mark-read, isolation, idempotence, visibility, failure-isolation and privacy rules
+remain effective.
+
+- **Type.** Optional `type`: `CONTENT`, `DEADLINE`, `RESULT`, `REPLY`,
+  `RECOMMENDATION` or `GRADING`, supplied explicitly by producers. Legacy rows keep
+  no type and are never parsed or backfilled. V013 adds nullable
+  `notification_type` and checks type/destination pairs. `QUIZ` and `GRADING`
+  destinations use the Quiz and Assignment as `resourceId` and open the learner
+  quiz introduction and `/teach/grading?courseId=&assignmentId=` respectively.
+- **Activity read.** `GET /api/me/notifications/activity?page=&size=` returns the
+  CT18 page of the caller's own **unread** `CONTENT`, `DEADLINE`, `RESULT`, `REPLY`
+  and `GRADING` rows, newest `createdAt` then `id` first, in one read-only
+  REPEATABLE READ snapshot. `RECOMMENDATION` and untyped rows are omitted. Unknown
+  or duplicate query keys are invalid. No read mutation, cache, polling or target
+  lookup.
+- **Producers.** Assessment publishes `AssessmentActivityEvent` (event UUID, kind,
+  Course and resource UUIDs) inside the successful write transaction for actual
+  hidden→published Quiz/Assignment transitions and for Submission creation or
+  replacement; idempotent publication or rollback creates nothing. Interaction
+  consumes it AFTER_COMMIT in REQUIRES_NEW, logs only identifiers and the exception
+  class on failure and never fails the producer. IDs derive from event and
+  recipient, so redelivery is harmless. Publication notices go to current joined
+  Learners of the still-published Course with a visible resource and bound Lesson;
+  submission notices go only to the current owning Instructor. They are historical
+  task updates; current pending counts are separate.
+- **Allowlists.** Only `NotificationEventListener` may call
+  `QuizService.readPublishedQuizTitle` (title of a published same-Course Quiz) and
+  `CourseCatalogueService.readNotificationInstructor` (scalar current owner).
+  Assignment admission keeps `lockNotificationState` as the first row lock. No
+  Course-root lock, event store, retry queue or delivery guarantee is added.
+- **Teaching questions.** `GET /api/me/teaching/questions` counts visible root
+  questions by someone other than the current Instructor with no visible reply from
+  that Instructor, using a scalar Course/Chapter/Lesson ownership join approved only
+  for this read. Hidden posts and replies do not count.
+
+The subscriptions keep READ COMMITTED statement-snapshot admission, not a
+linearizable permission fence; target APIs reauthorize independently.
+
+### Existing-resource Up next — CT16-UP-NEXT-RESOURCES-2026-12-03-r1
+
+Interaction's slice of the [existing-resource Up next contract](frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1):
+the Learner-only `GET /api/me/up-next/replies` returns visible replies by someone
+else to the current Learner's own visible root question in a published Lesson and
+Course, with current active or completed membership, newest first. The body is
+plain text and the action opens the Lesson discussion. Notification state does not
+affect admission and no write occurs.
+
+
+### Notification inbox presentation — CT11-PRESENTATION-2026-12-06-r1
+
+**DELEGATED_APPROVED** under the Leader's explicit PR #344 F–J continuation of
+6 December 2026. [DESIGN D18-5](../../DESIGN.md#design-decisions-of-r18-6-december-2026)
+selects category icons/labels from existing authoritative `type`, normal-weight
+plain messages, explicit read-state text (refined by r2 below) and separate contextual destination/read
+actions. It supersedes only the earlier neutral-bell, bold-unread and whole-message
+link presentation. Destinations still come exclusively from the decoded descriptor,
+CT16 route registry and current role; no body parsing, extra target requests, API,
+persistence, recipient, producer, read-state or security-policy change is authorized.
+All/Unread filters, day grouping, paging, counters, cancellation/session ownership
+and explicit Mark as read / Mark all as read remain. Navigation never acknowledges
+read. Legacy/unreachable rows stay readable without invented destinations. Preview
+uses its own explicit fixture kind for categories and creates no production links.
+Independent review, protected integration and release remain separate.
+
+**CT11-PRESENTATION-2026-12-09-r2 — DELEGATED_APPROVED.** The Leader's
+explicit PR #359 F16–F26 delegation narrowly refines r1 acknowledgement
+presentation through [DESIGN D25-4](../../DESIGN.md#design-decisions-of-r25-9-december-2026):
+unread has a visible solid dot and category emphasis; read has neither the dot
+nor a redundant caption. Explicit Read/Unread text remains programmatically
+available. Presence/absence survives forced colours; hidden text is not the
+visible cue. This bounded acknowledgement-state exception changes no
+authorization, error, mastery or other domain-state disclosure. All r1
+metadata, message, destination, recipient, read/write, grouping/filter/paging,
+session and protected-acceptance constraints remain.

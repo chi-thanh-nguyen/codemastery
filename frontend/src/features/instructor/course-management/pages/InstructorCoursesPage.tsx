@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Skeleton, TextField } from '@mui/material';
+import { Alert, Box, Button, Skeleton, TextField, Typography } from '@mui/material';
 import { Link, useNavigate } from 'react-router';
 import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
+import { useEntryState, useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import { GuidanceStack } from '../../../../shared/components/GuidanceStack';
 import type { GuidanceEntryData } from '../../../../shared/components/GuidanceStack';
 import { CourseTile, Tile } from '../../../../shared/components/Tile';
@@ -13,16 +14,16 @@ import { PresentationIcon } from '../../../../shared/components/PresentationIcon
 import { PublicationPill } from '../components/PublishToggle';
 import type { InstructorCourseView } from '../types/courseManagementTypes';
 import { ApiError } from '../../../../shared/types/apiTypes';
-import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown } from '../hooks/useAssessmentEditor';
+import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringValidation } from '../hooks/useAssessmentEditor';
 import { useCourseCreation, useOwnedCourses } from '../hooks/useCourseEditor';
 import { errorMessage } from './QuestionBankPage';
 
 export const courseEditorPath = (courseId: string) => `/teach/courses/${encodeURIComponent(courseId)}`;
 
 /** S17 Teaching home (production): owned courses with publication pills, create action and pagination. */
-export function TeachingHomePage() {
+export function TeachingHomePage({ attention }: { attention?: import('react').ReactNode } = {}) {
     const navigate = useNavigate();
-    const [page, setPage] = useState(0);
+    const [page, setPage] = useEntryState('teaching.coursePage', 0);
     const courses = useOwnedCourses(page);
     const status = failureStatus(courses.error);
 
@@ -33,13 +34,14 @@ export function TeachingHomePage() {
     }
 
     const data = courses.data;
-    return <Page>
+    return <Page aside={attention} asideLabel="Needs attention">
         <PageHeader title="Teaching"
             actions={<Button component={Link} to="/teach/courses/new" variant="contained" startIcon={<PresentationIcon name="plus" />}>Create course</Button>} />
         {courses.error
             ? <ErrorView title="We couldn't load your courses." message={errorMessage(courses.error)} onRetry={courses.reload} />
             : !data
                 ? <Box role="status" aria-label="Loading your courses" sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', sm: 'repeat(2, minmax(0, 1fr))' } }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>Loading your courses…</Typography>
                     {[0, 1].map((item) => <Tile key={item} sx={{ display: 'grid', gap: 1.5 }}><Skeleton width="60%" height={28} /><Skeleton width="90%" /><Skeleton width="40%" /></Tile>)}
                 </Box>
                 : data.content.length === 0
@@ -71,7 +73,7 @@ export function CreateCoursePage() {
     const [description, setDescription] = useState('');
     const [prerequisites, setPrerequisites] = useState('');
     const [dirty, setDirty] = useState(false);
-    const [errors, setErrors] = useState<Record<string, string>>({});
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
     const [alert, setAlert] = useState<{ kind: 'unknown' | 'error'; message?: string } | null>(null);
     // The pending navigation that "Leave" completes. Back, Cancel and the shell's own destinations (primary
     // navigation, the home link and account-menu links, U3) share this one confirmation; sign-out and session end
@@ -92,9 +94,10 @@ export function CreateCoursePage() {
         return () => window.removeEventListener('beforeunload', warn);
     }, [dirty]);
 
+    const returnTo = useReturnTo();
     const goBack = () => {
-        if (dirtyRef.current) setLeaveTarget({ go: () => navigate('/teach') });
-        else navigate('/teach');
+        if (dirtyRef.current) setLeaveTarget({ go: () => returnTo('/teach') });
+        else returnTo('/teach');
     };
 
     async function submit() {
@@ -132,7 +135,7 @@ export function CreateCoursePage() {
         }
     }
 
-    return <Page width="reading">
+    return <Page width="form">
         <PageHeader title="Create course" back={{ label: 'Teaching', href: '/teach', onClick: goBack }} />
         {alert?.kind === 'unknown' && <Alert severity="warning" sx={{ mb: 3 }}
             action={<Button size="small" variant="text" onClick={goBack}>Go to Teaching</Button>}>
@@ -142,6 +145,7 @@ export function CreateCoursePage() {
         <Tile padding={{ xs: 3, sm: 4 }}>
             <Box component="form" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}
                 sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
+                {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then create the course again.</Alert>}
                 <TextField label="Course title" value={title} required disabled={creation.busy}
                     onChange={(event) => { setTitle(event.target.value); setDirty(true); setErrors({}); }}
                     error={!!errors.title} helperText={errors.title} />
@@ -165,17 +169,17 @@ export function CreateCoursePage() {
 
 // --- Design preview (fixture-backed, `/preview` only; never routed in production) ---
 
-export interface InstructorCoursesPageProps { instructorName: string; courses: InstructorCourseView[]; attention: GuidanceEntryData[]; onOpen: (courseId: string) => void; onCreate: () => void }
+export interface InstructorCoursesPageProps { instructorName: string; courses: InstructorCourseView[]; attention: GuidanceEntryData[]; onOpen: (courseId: string) => void; courseHref: (courseId: string) => string; onCreate: () => void }
 
 /** S17 Teaching home preview component. */
-export function InstructorCoursesPage({ instructorName, courses, attention, onOpen, onCreate }: InstructorCoursesPageProps) {
+export function InstructorCoursesPage({ instructorName, courses, attention, onOpen, courseHref, onCreate }: InstructorCoursesPageProps) {
     return <Page aside={<GuidanceStack title="Needs attention" entries={attention} emptyText="Nothing else needs your attention." />} asideLabel="Needs attention">
         <PageHeader title="Teaching" subtitle={`Courses you own, ${instructorName}. Learners see only published content.`}
             actions={<Button variant="contained" onClick={onCreate} startIcon={<PresentationIcon name="plus" />}>Create course</Button>} />
         {courses.length === 0 ? <EmptyView icon="book" title="You don't own a course yet" message="Create a course, add chapters and lessons, then publish it when it's ready." action={<Button variant="outlined" onClick={onCreate}>Create course</Button>} />
             : <Box component="ul" aria-label="Your courses" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', sm: 'repeat(2, minmax(0, 1fr))' } }}>
                 {courses.map((course) => <Box component="li" key={course.id} sx={{ minWidth: 0 }}>
-                    <CourseTile title={course.title} description={course.description} href={`#course-${course.id}`} onOpen={() => onOpen(course.id)}
+                    <CourseTile title={course.title} description={course.description} href={courseHref(course.id)} onOpen={() => onOpen(course.id)}
                         byline={`${course.lessonCount} lessons${course.learnerCount !== undefined ? ` · ${course.learnerCount} enrolled learners` : ''}`}
                         status={<PublicationPill publication={course.publication} />} />
                 </Box>)}

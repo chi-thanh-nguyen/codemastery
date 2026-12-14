@@ -1,11 +1,18 @@
 import { request } from '../../../shared/api/httpClient';
-import { ApiError, isRecord, protocolError } from '../../../shared/types/apiTypes';
+import { ApiError, fixedPageQuery, isRecord, protocolError } from '../../../shared/types/apiTypes';
+
+export type NotificationDestination =
+    | { kind: 'COURSE'; courseId: string; resourceId: null }
+    | { kind: 'LESSON' | 'ASSIGNMENT' | 'QUIZ' | 'GRADING' | 'DISCUSSION'; courseId: string; resourceId: string }
+    | { kind: 'QUIZ_RESULT'; courseId: string; resourceId: string; quizId: string };
 
 export interface NotificationItemModel {
     id: string;
     message: string;
     read: boolean;
     createdAt: string;
+    destination?: NotificationDestination;
+    type?: 'CONTENT' | 'DEADLINE' | 'RESULT' | 'REPLY' | 'RECOMMENDATION' | 'GRADING';
 }
 
 export interface NotificationPage {
@@ -59,8 +66,24 @@ function timestamp(value: unknown): value is string {
         Number.isFinite(Date.parse(value.toUpperCase()));
 }
 
+function decodeDestination(value: unknown): NotificationDestination {
+    const row = object(value, ['kind', 'courseId', 'resourceId', ...(isRecord(value) && value.kind === 'QUIZ_RESULT' ? ['quizId'] : [])]);
+    if (typeof row.courseId !== 'string' || !uuid.test(row.courseId)) throw protocolError();
+    if (row.kind === 'COURSE' && row.resourceId === null) return { kind: row.kind, courseId: row.courseId, resourceId: null };
+    if (row.kind === 'QUIZ_RESULT' && typeof row.resourceId === 'string' && uuid.test(row.resourceId) && typeof row.quizId === 'string' && uuid.test(row.quizId)) {
+        return { kind: row.kind, courseId: row.courseId, resourceId: row.resourceId, quizId: row.quizId };
+    }
+    if (['LESSON', 'ASSIGNMENT', 'QUIZ', 'GRADING', 'DISCUSSION'].includes(row.kind as string) &&
+        typeof row.resourceId === 'string' && uuid.test(row.resourceId)) {
+        return { kind: row.kind as 'LESSON' | 'ASSIGNMENT' | 'QUIZ' | 'GRADING' | 'DISCUSSION', courseId: row.courseId, resourceId: row.resourceId };
+    }
+    throw protocolError();
+}
+
 function decodeNotification(value: unknown): NotificationItemModel {
-    const row = object(value, ['id', 'message', 'read', 'createdAt']);
+    const hasDestination = isRecord(value) && Object.hasOwn(value, 'destination');
+    const hasType = isRecord(value) && Object.hasOwn(value, 'type');
+    const row = object(value, ['id', 'message', 'read', 'createdAt', ...(hasDestination ? ['destination'] : []), ...(hasType ? ['type'] : [])]);
     if (
         typeof row.id !== 'string' ||
         !uuid.test(row.id) ||
@@ -71,11 +94,17 @@ function decodeNotification(value: unknown): NotificationItemModel {
     ) {
         throw protocolError();
     }
+    const destination = hasDestination ? decodeDestination(row.destination) : undefined;
+    const allowed: Record<string, string[]> = { CONTENT: ['COURSE', 'LESSON', 'ASSIGNMENT', 'QUIZ'], DEADLINE: ['ASSIGNMENT'],
+        RESULT: ['ASSIGNMENT', 'QUIZ_RESULT'], REPLY: ['DISCUSSION'], RECOMMENDATION: ['COURSE', 'LESSON'], GRADING: ['GRADING'] };
+    if (hasType && (typeof row.type !== 'string' || !Object.hasOwn(allowed, row.type) || !destination || !allowed[row.type].includes(destination.kind))) throw protocolError();
     return {
         id: row.id,
         message: row.message,
         read: row.read,
         createdAt: row.createdAt,
+        ...(destination ? { destination } : {}),
+        ...(hasType ? { type: row.type as NotificationItemModel['type'] } : {}),
     };
 }
 
@@ -130,6 +159,19 @@ export function listMyNotifications(
         },
         query,
     });
+}
+
+/** Typed, unread, owner-scoped task activity (CT11); reading never acknowledges a notification. */
+export const ACTIVITY_PAGE_SIZE = 5;
+export async function readNotificationActivity(page = 0, options: NotificationRequestOptions = {}): Promise<NotificationPage> {
+    return request('/me/notifications/activity', { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200,
+        query: fixedPageQuery(page, ACTIVITY_PAGE_SIZE),
+        decode: value => {
+            const result = decodeNotificationPage(value);
+            if (result.page !== page || result.size !== ACTIVITY_PAGE_SIZE
+                || result.content.some(row => row.read || !row.type || row.type === 'RECOMMENDATION')) throw protocolError();
+            return result;
+        } });
 }
 
 export function countUnreadNotifications(

@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Box, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
+import { Box, Button, ButtonBase, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
+import { isPlainClick } from './SidebarNav';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
-import { control, focusRing, radius, roles, shadow } from '../../app/theme/theme';
+import { control, focusRing, interactionTransition, radius, roles, shadow } from '../../app/theme/theme';
 import { CircleAction } from './Tile';
 
 export interface SegmentOption<T extends string> { value: T; label: string; count?: number; icon?: PresentationIconName }
@@ -27,8 +28,8 @@ function exposeSegment(track: HTMLElement, button: Element | null) {
     else if (target.right + 4 > viewport.right) track.scrollLeft += Math.ceil(target.right + 4 - viewport.right);
 }
 
-/** Pill segmented control: single-select toggle group with aria-pressed items (DESIGN.md › Tabs and segmented filters). */
-export function SegmentedControl<T extends string>({ label, value, options, onChange, fullWidth, controls }: SegmentedControlProps<T>) {
+/** Reflow reveals selection; keyboard focus takes priority without moving pointer targets. */
+function useSelectionTrack(value: string, selected: string, watchItems = false) {
     const track = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
         const element = track.current;
@@ -36,15 +37,72 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
         const reveal = () => {
             const focused = element.ownerDocument.activeElement;
             const keyboardTarget = focused?.parentElement === element && focused.matches(':focus-visible') ? focused : null;
-            exposeSegment(element, keyboardTarget ?? element.querySelector('[aria-pressed="true"]'));
+            exposeSegment(element, keyboardTarget ?? element.querySelector(selected));
         };
         // Direct links and reflow must expose the selected destination. This runs
         // after commit, so pointer-down cannot move a target before its click.
         reveal();
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal);
         observer?.observe(element);
+        // A text-size/font change may resize links while the scroll viewport stays the same size.
+        if (watchItems) for (const item of element.children) observer?.observe(item);
         return () => observer?.disconnect();
-    }, [value]);
+    }, [value, selected, watchItems]);
+    return track;
+}
+
+interface RouteNavigationProps<T extends string> {
+    label: string; value?: T; options: (SegmentOption<T> & { href: string })[]; onChange: (value: T) => void;
+    /** Presentation only; destinations always retain native link semantics. */
+    presentation?: 'outlined' | 'pill-track';
+}
+/** Page destinations; the owner retains its router and unsaved-edit guard. */
+export function RouteNavigation<T extends string>(props: RouteNavigationProps<T>) {
+    const { label, value, options, onChange, presentation = 'outlined' } = props;
+    if (presentation === 'pill-track') return <PillRouteNavigation {...props} />;
+    return <Box component="nav" aria-label={label}
+        sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>
+        {options.map(option => <Button key={option.value} component="a" href={option.href} variant="outlined"
+            aria-current={option.value === value ? 'page' : undefined}
+            startIcon={option.icon && <PresentationIcon name={option.icon} />}
+            onClick={event => { if (!isPlainClick(event)) return; event.preventDefault(); if (option.value !== value) onChange(option.value); }}
+            sx={{ maxWidth: '100%', whiteSpace: 'normal',
+                // A thicker real border survives forced colours; compensate padding to keep link widths stable.
+                '&[aria-current="page"], &[aria-current="page"]:hover': { bgcolor: roles.bg.fill, borderColor: roles.text.primary, borderWidth: 2, px: '19px' },
+                '@media (forced-colors: active)': { '&[aria-current="page"]': { borderColor: 'CanvasText' } } }}>
+            {option.label}
+        </Button>)}
+    </Box>;
+}
+
+/** Course Editor's pre-PR359 visual track, with links rather than local toggle controls. */
+function PillRouteNavigation<T extends string>({ label, value, options, onChange }: RouteNavigationProps<T>) {
+    const track = useSelectionTrack(value ?? '', '[aria-current="page"]', true);
+    return <Box component="nav" ref={track} aria-label={label} data-route-presentation="pill-track"
+        onFocusCapture={event => { if (event.target.matches(':focus-visible')) exposeFocusedSegment(event.currentTarget); }}
+        onKeyDownCapture={event => { if (event.key === 'Enter') exposeFocusedSegment(event.currentTarget); }}
+        sx={{ display: 'inline-flex', bgcolor: roles.bg.fill, gap: .5, maxWidth: '100%', minWidth: 0, overflowX: 'auto', py: 0, px: '4px',
+            borderRadius: '22px', flexWrap: { xs: 'nowrap', sm: 'wrap' }, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+        {options.map(option => <ButtonBase key={option.value} component="a" href={option.href}
+            aria-current={option.value === value ? 'page' : undefined}
+            onClick={event => { if (!isPlainClick(event)) return; event.preventDefault(); if (option.value !== value) onChange(option.value); }}
+            sx={{ position: 'relative', zIndex: 0, flexShrink: 0, minWidth: 44, minHeight: 44, py: .5, px: 2, gap: .75,
+                typography: 'button', whiteSpace: 'nowrap', borderRadius: `${radius.pill}px`, color: roles.text.secondary,
+                '&::before': { content: '\"\"', position: 'absolute', zIndex: -1, inset: '4px 0', transition: interactionTransition, borderRadius: `${radius.pill}px` },
+                '&:hover': { '&::before': { bgcolor: roles.bg.hover } },
+                '&[aria-current="page"], &[aria-current="page"]:hover': { color: roles.text.primary, '&::before': { bgcolor: roles.bg.raised, boxShadow: shadow.control } },
+                '&.Mui-focusVisible, &:focus-visible': { outline: 'none', '&::before': focusRing,
+                    '@media (forced-colors: active)': { '&::before': { outlineColor: 'Highlight' } } },
+                '@media (forced-colors: active)': { '&[aria-current="page"]::before': { border: '2px solid CanvasText' } },
+                '& svg': { fontSize: 18 } }}>
+            {option.icon && <PresentationIcon name={option.icon} />}{option.label}
+        </ButtonBase>)}
+    </Box>;
+}
+
+/** Pill segmented control: single-select toggle group with aria-pressed items (DESIGN.md › Tabs and segmented filters). */
+export function SegmentedControl<T extends string>({ label, value, options, onChange, fullWidth, controls }: SegmentedControlProps<T>) {
+    const track = useSelectionTrack(value, '[aria-pressed="true"]');
     return <ToggleButtonGroup ref={track} exclusive value={value} aria-label={label} onChange={(_, next: T | null) => { if (next !== null) onChange(next); }}
         onFocusCapture={(event) => {
             // Pointer focus must not move the target between pointer-down and click.
@@ -69,7 +127,7 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
         {options.map((option) => <ToggleButton key={option.value} value={option.value} disableRipple aria-controls={controls}
             sx={{ position: 'relative', zIndex: 0, flexShrink: 0, minWidth: 44, minHeight: 44, py: .5, gap: .75,
                 // Full-height, non-overlapping buttons own the 44px track; only the visual pill is inset.
-                '&::before': { content: '\"\"', position: 'absolute', zIndex: -1, inset: '4px 0', borderRadius: `${radius.pill}px` },
+                '&::before': { content: '\"\"', position: 'absolute', zIndex: -1, inset: '4px 0', transition: interactionTransition, borderRadius: `${radius.pill}px` },
                 '&:hover': { bgcolor: 'transparent', '&::before': { bgcolor: roles.bg.hover } },
                 '&.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent', boxShadow: 'none', '&::before': { bgcolor: roles.bg.raised, boxShadow: shadow.control } },
                 // Frame the inset visible pill so the scroll track contains the entire focus ring.

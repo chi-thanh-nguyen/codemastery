@@ -6,6 +6,43 @@ CT16 records are scoped technical decisions. ADR004 establishes the effectivenes
 
 ## Decision and revision map
 
+<a id="auth-response-timing--ct16-auth-clock-2026-12-08-r1"></a>
+
+### Auth response timing — CT16-AUTH-CLOCK-2026-12-08-r2
+
+The Leader's 8 December PR #360 instruction authorizes verification and repair of
+device-dependent sign-in refusal after registration. This bounded clarification
+refines only the frontend receipt/expiry projection; backend JWT validation,
+PT15M lifetime, zero skew, session authority and API representations stay unchanged.
+The Leader's subsequent PR #360 focused security/integration review with remediation
+also authorizes this r2 correction: it supersedes only r1's wall-clock projection,
+retaining its request-bound budget and precision deduction. Remediation verification
+is author-side; independent acceptance remains separate.
+
+Successful login/refresh issues a fresh token. The browser validates its fixed
+profile and `exp - iat = expiresIn = 900`, without comparing server epochs with
+the device wall clock. A private monotonic deadline starts before request dispatch;
+its budget deducts one second for the issuer's whole-second truncation. Network,
+body and coordination time consume that budget. Installation and all eligibility,
+expiry, renewal and retry checks retain that monotonic coordinate; changing the
+device wall clock never changes the budget. It never restarts at receipt or
+installation. An exhausted budget is refused. Visible focus, pageshow and visibility
+wake signals revalidate through the existing single-flight refresh, including on
+platforms whose monotonic clock pauses during sleep; overlapping wake signals share
+work. A cookie-operation response crossing a known wake is revalidated once with
+the resulting cookie under the same operation lock before installation. A further
+wake during that confirmation refuses the response; credentials are never replayed
+and confirmation cannot loop. The required canonical session UUID is checked before installation. No timing
+metadata enters the wire DTO or persistent storage. Backend signature, future-iat,
+expiry and current-session checks remain authoritative for every protected call.
+
+The Leader's focused PR #360 closure delegation also clarifies the failure boundary:
+explicit sign-in confirmation must retain the credential response's user and `sid`,
+including without Web Locks. An accepted exchange whose confirmation fails or is
+cancelled ends the local session without background cookie adoption. A current
+protected 401 racing wake validation may join that same refresh as restoration;
+it never replays the protected request, and later sign-out/sign-in still wins.
+
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
 | [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
@@ -97,6 +134,34 @@ Source references: [YouTube embed/privacy mode](https://support.google.com/youtu
 [embedded-client identification](https://developers.google.com/youtube/terms/required-minimum-functionality).
 Actual browser/player behavior, content rights and deployment frame policy remain
 verification gates; this task performs no playback or media-rights acceptance.
+
+### Native lazy player — CT37-EMBED-2026-12-06-r2
+
+**DELEGATED_APPROVED.** The Leader's explicit PR #344 F–J continuation of
+6 December 2026 authorizes replacing explicit activation with native lazy loading
+and the necessary pre-play third-party requests. This supersedes only r1's Load
+control and prohibition on provider requests before activation. The fixed provider,
+canonical stored/validated URL, exact iframe src, no query/autoplay/JS API, title,
+fullscreen, referrer policy and no completion/mastery side effect remain binding.
+
+A React-created `loading="lazy"` privacy-enhanced YouTube iframe reserves a 16:9
+region with a 200 px minimum height and is emitted only when both measured dimensions
+meet the provider's 200 px minimum. Native lazy loading is browser-scheduled, not a
+promise of no pre-visibility requests. The native provider owns its real thumbnail,
+branding, controls, error UI and captions. The validated watch link remains visible
+for unavailable/non-embeddable videos or blocked requests. No unreliable cross-origin
+error inference, simulated player, parent-page thumbnail request, SDK or preconnect
+is added. Other Markdown image/HTML policies, trusted API origins and deployment
+security controls are unchanged; this permits only the existing provider frame and
+its required third-party resources. Privacy-enhanced mode does not mean zero data
+collection before Play. Actual playback/content rights remain verification gates.
+
+Alternatives: keep explicit activation (rejected for the authorized pre-play player
+requirement), manually fetch thumbnails (adds parent requests and imitates provider
+UI), or load a player SDK (unnecessary for native controls). References: the existing
+[YouTube privacy-mode](https://support.google.com/youtube/answer/171780?hl=en) and
+[player requirements](https://developers.google.com/youtube/player_parameters).
+Independent review, protected integration and release are separate.
 
 <a id="adr010-13-ct37widget"></a>
 
@@ -519,7 +584,7 @@ checks is required because abort can race with already-resolved promises.
 | --- | --- |
 | [CT16.auth — memory session and concurrency](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1743-L1790) | CT16-2026-10-24-r1; the original no-cookie/no-refresh/client-local-logout scope is superseded only by ADR014. |
 
-AuthProvider owns the memory-only access token and validated user snapshot; useAuth exposes it to features. Each authenticated request captures a monotonic generation and may publish data or invalidate authentication only while that generation remains current. Features also reject superseded same-session request identities. Login attempts use increasing identifiers: only the latest live attempt may install a validated response; a failed replacement login preserves an unrelated valid session. Logout invalidates pending work immediately. No token/user snapshot enters persistent storage, URL, history or logs. Conservative UI expiry is the earlier of receipt time plus expiresIn and decoded exp, checked before sends and on resume; only the backend authorizes. AUTH-SESSION/CT16-SESSION below provide the later cookie bootstrap/renewal/logout mechanism and F04/F05/N02/A01 precedence; all other generation, cancellation and privacy obligations remain.
+AuthProvider owns the memory-only access token and validated user snapshot; useAuth exposes it to features. Each authenticated request captures a monotonic generation and may publish data or invalidate authentication only while that generation remains current. Features also reject superseded same-session request identities. Login attempts use increasing identifiers: only the latest live attempt may install a validated response; a failed replacement login preserves an unrelated valid session. Logout invalidates pending work immediately. No token/user snapshot enters persistent storage, URL, history or logs. Conservative UI expiry uses the request-bound budget above, checked before sends and on resume; only the backend authorizes. AUTH-SESSION/CT16-SESSION below provide the later cookie bootstrap/renewal/logout mechanism and F04/F05/N02/A01 precedence; all other generation, cancellation and privacy obligations remain.
 
 The bearer must be valid at dispatch. Response/body completion checks the live
 expiry of the same session generation: in-place renewal can preserve pending
@@ -596,6 +661,108 @@ a protocol failure. Show loading per current operation, safe errors with explici
 retry for reads, and empty states distinct from failures. Clean up subscriptions,
 abort work and suppress obsolete callbacks on navigation/unmount. Never hide a
 backend denial by routing to a fabricated success view.
+
+### PR #340 UI refinement — CT16-UI-REFINEMENT-2026-12-03-r1
+
+**DELEGATED_APPROVED.** The Project Leader's explicit PR #340 instructions of
+3 December 2026 authorize these presentation amendments;
+[DESIGN r15](../../DESIGN.md#design-decisions-of-r15-3-december-2026) (D15-1–D15-16)
+owns the exact specification. Author verification does not establish independent
+acceptance, protected integration or deployment authorization.
+
+- **CT16.shell / FE28:** desktop utilities read Theme → Notifications (when the
+  role has that destination) → Account menu; Landing Catalogue sits beside the
+  wordmark. Supersedes D13-2/D13-3 and FE28's bell-first order only.
+- **CT16.profile-data / CT30:** the decoded session `user.id` and discussion
+  `authorId` seed the shared, local deterministic avatar palette. Names and roles
+  never seed colour; nothing is added to markup, storage, telemetry or requests.
+- **S4 membership:** one primary course action, a secondary My courses link and a
+  Course actions overflow (Assessments, confirmed Leave course); other roles see no
+  membership notice. Server membership, mutation recovery and confirmation are unchanged.
+- **Theme:** System, Light and Dark keep radio semantics; the effective System
+  scheme is an accessible description, not a visible caption.
+- **Guidance and hover:** every entry keeps its family tint and soft layers;
+  Remedial and Recommended practice share Lilac. Guidance pills, action-bearing
+  cards, rows, notification links, graph nodes and quiz navigator circles use the
+  existing hover tokens, with reduced motion dropping movement.
+- **Notification destinations (FE28, S15, F10):** a validated CT11 descriptor
+  renders one native link through the route registry and role guards. An
+  Instructor reply opens the course Q&A with its `lessonId` selector; a Learner
+  reply opens the Lesson `#discussion` fragment, focused by the route focus owner.
+  Legacy rows stay plain text, opening never marks read and target APIs
+  reauthorize. Supersedes the message-only restriction only; preview keeps
+  message-only sample rows.
+- **Interaction quality:** clipboard outcomes stay local to the current sample;
+  question-sheet drafts keep the existing confirmation, unload and native-link
+  rules; headers reflow at enlarged text with skip links clipped until focused;
+  the grading save bar is sticky with caret clearance; audit timestamps wrap at
+  the date/time boundary.
+- **Course editor tabs** use canonical route constants; the course Learners
+  section stays distinct from the global `/teach/learners` selector.
+
+No public REST, persistence, security policy, dependency or route change is
+selected by this slice.
+
+### PR #345 navigation — CT16-NAVIGATION-2026-12-05-r1
+
+**DELEGATED_APPROVED.** The Project Leader's explicit PR #345 instruction of
+5 December 2026 authorizes this CT16.shell refinement;
+[DESIGN r16](../../DESIGN.md#design-decisions-of-r16-5-december-2026) (D16-1–D16-5)
+and [Navigation semantics](../../DESIGN.md#navigation-semantics) own the behavior.
+Author verification does not establish independent acceptance, protected
+integration or deployment authorization.
+
+- **One owner, memory only.** `shared/hooks/useNavigationHistory.tsx` records, for
+  each history entry of the current document, its in-app origin entry, presentation
+  state and scroll position. `AppRouter` provides it keyed by the Auth generation
+  and user, so a session change clears it. Nothing is written to the URL, history
+  state or storage; a reload starts empty. The declarative `BrowserRouter`
+  (CT16.shell) is kept: no data router, blocker or new dependency.
+- **Returns.** `PageHeader` back links and breadcrumbs, and workflow returns
+  (`useReturnTo`) after their unsaved-edit confirmation, navigate in the
+  application. They take `navigate(-n)` only to a recorded origin entry that still
+  exists (a replaced entry is dropped) and React Router's history indices prove it
+  lies exactly `n` entries back. The current native key and index are checked again
+  at activation; missing or inconsistent indices use the canonical path. Only one
+  history step may be outstanding; repeated activations during it are ignored. A delayed confirmation cannot navigate after
+  session end/replacement or role change; a stale contextual origin falls back to
+  the canonical destination. A canonical push is an upward step that records no origin.
+  Contextual targets come from the route
+  registry (`returnPlace`): live for the role, same `courseId`, outside the current
+  page's lineage and never an attempt, form or editor. Labels come from that
+  registry, not from history data; only same-origin application paths qualify.
+  Authored Markdown links (`MarkdownRenderer`) navigate in the application on a
+  plain primary click only for a workspace route; API, file, asset and external
+  destinations stay native. Link activations (back links and breadcrumbs without
+  their own `onClick`, Markdown links) go through the shell navigation guard, so a
+  mounted editor with unsaved edits asks first; workflow returns run after their own
+  confirmation. `CircleAction` and every such link keep native modified, middle and
+  new-tab clicks, with the same query and fragment as the plain-click destination.
+- **Restoration.** `useEntryState` keeps plain presentation values per entry; pages
+  read their server data again. A page that stays mounted adopts the returned
+  entry's value in the same render (render-time checks see it), keeps its on-screen
+  value for a new entry and starts from its initial value in a new session. Setters
+  belong to their entry/session; obsolete async settlements cannot update another
+  entry. Grading lists reconcile restored pagination with authoritative result bounds.
+  Entries the browser discards on a new navigation are forgotten. While the provider is mounted,
+  `history.scrollRestoration` is `manual`: a pushed page scrolls to the top, and
+  Back/Forward re-apply the saved position while the page renders, until it
+  settles, the reader scrolls or presses a key, or a bounded time passes. Same-path
+  PUSH/REPLACE entries retain visible scroll through query changes and short loading
+  states; an explicit fragment keeps its own scroll intent. Session end cancels restoration.
+  Route focus keeps its intent rules and focuses the heading with `preventScroll`
+  (the `#discussion` fragment still scrolls to its target).
+- **Shell rendering.** The canvas outline is written to the element in its
+  ResizeObserver callback (before paint) instead of through React state. The
+  canvas reach is a small state machine (`nextReachShape`): slide, in-place rise
+  (closed at the target, style flushed, then raised) and in-place sink by mask
+  height with a proportional edge overlap, a sink freezing the painted position of
+  an interrupted slide; jumps for first placement, layout,
+  breakpoint and navigation-set changes; no transition with reduced motion.
+
+Timed Quiz and Diagnostic identity, answer durability, cancellation, session
+generations and unsaved-editor guards are unchanged. No public REST,
+persistence, security policy, dependency or route path is added.
 
 <a id="ct16-delegated-technical-approval--24-october-2026"></a>
 
@@ -870,7 +1037,7 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 | `/courses/:courseId/mastery` | S14 Mastery Map | Learner | My courses | FE12 |
 | `/courses/:courseId/assessments` | S10 | Learner | My courses | FE10 (quizzes), FE11 (assignments) |
 | `/courses/:courseId/quizzes/:quizId`, `…/quizzes/:quizId/attempt`, `…/quizzes/:quizId/history` | Quiz intro, S11, S12 history | Learner | My courses | FE10 |
-| `/courses/:courseId/attempts/:attemptId` | S12 result | Learner | My courses | FE10 |
+| `/courses/:courseId/attempts/:attemptId?quizId=:quizId` | S12 result | Learner | My courses | FE10 |
 | `/courses/:courseId/assignments/:assignmentId` | S13 | Learner | My courses | FE11 |
 | `/notifications` | S15 | Learner, Instructor (only where CT11 grants the read) | bell (current) | FE28 |
 | `/teach` | S17 Teaching home | Instructor | Teaching | FE14 |
@@ -881,7 +1048,7 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 | `/teach/courses/:courseId/assignments/:assignmentId` | S19 assignment editor | Instructor | Teaching | FE16 |
 | `/teach/courses/:courseId/qa` | Lesson Q&A | Instructor | Teaching | FE13 |
 | `/teach/courses/:courseId/learners`, `…/learners/:learnerId` | S22 | Instructor | Teaching | FE19 |
-| `/teach/learners` | S22 entry (choose an owned course) | Instructor | Learners | FE19 |
+| `/teach/learners`, `/teach/learners/:courseId`, `…/:learnerId` | S22 global workspace (PR #366 amendment below) | Instructor | Learners | FE19 |
 | `/teach/grading`, `/teach/grading/:submissionId` | S21 | Instructor | Grading | FE17 |
 | `/admin` | S23 Platform overview | Administrator | Overview | FE23 |
 | `/admin/users`, `/admin/courses`, `/admin/reports`, `/admin/audit` | S24 | Administrator | Users, Courses, Reports, Audit log | FE20, FE21, FE22, FE23 |
@@ -902,9 +1069,54 @@ Creation screens use the literal segment `new` in the identifier position (for e
 
 **Owners for review.** Frontend lane CODEOWNER; Leader. **Unlocks.** Removes the route/navigation gate from FE06, FE08–FE23 and FE28 (each stays gated on its own contracts); consumed by FE32. **Retained gates.** Repository record in `docs/setup.md`, implementation authorization, CODEOWNER review, protected integration and verification.
 
+### Instructor workspaces — CT16-INSTRUCTOR-WORKSPACES-2026-12-11-r1
+
+**DELEGATED_APPROVED.** The Leader’s explicit “Instructor Workspace UX Investigation,
+Remediation and Contract Reconciliation — PR #366” instruction authorizes the reported
+UX remediation and necessary bounded frontend navigation/presentation amendments.
+[DESIGN r34 D34-1–D34-2](../../DESIGN.md#design-decisions-of-r34-11-december-2026)
+owns presentation; [PR #366](https://github.com/chi-thanh-nguyen/codemastery/pull/366)
+owns implementation pending protected integration, independently reviewed acceptance and release.
+
+- Global Learners is a workspace: `/teach/learners` chooses an owned Course;
+  `/teach/learners/:courseId` retains the chooser and displays that Course’s
+  learners; `…/:learnerId` reuses the existing learner detail. All activate
+  **Learners**. The global detail’s canonical return is its global Course list.
+- Existing `/teach/courses/:courseId/learners` and `…/:learnerId` still activate
+  **Teaching**, retain FE14’s shared Course and their existing canonical return.
+  No route is redirected and no delivered functionality is removed.
+- Both contexts reuse FE19’s decoded list/detail and session-owned hooks. The
+  global parent shares one `getOwnedCourse` read across its list/detail without
+  authoring/skill-editor reads. Each learner operation still reauthorizes on the
+  server. Course selection is URL-owned; pagination is server-owned and its
+  presentation state stays with the history entry. A selected Course outside the
+  current selector page retains its admitted owner-read label. There is no eager
+  Course scan, automatic selection, fallback to another Course or durable cache.
+- Register the global paths, guard composition, active item and return lineage
+  together. CT16-NAVIGATION r1 and the existing focus-intent rules continue to own
+  native links, modified clicks, direct entry/reload and Back/Forward restoration.
+  List/detail return targets have the same Course scope in either workspace.
+- Grading retains FE17’s exact query identities, reviewed-version context,
+  protected download and conflict/unknown-outcome recovery. D34-2 adds an explicit
+  unselected prompt and instructional state, with its existing Course/Assignment
+  reads only; Teaching attention remains on S17.
+
+This supersedes only CT16.routes’ selector-only global entry, its absent global
+Course/detail registrations and the corresponding S22/F12 presentation. The
+Course-specific Teaching mapping, role guards, privacy, backend/API/domain rules,
+mutation/leave guards, dependencies and independent protected gates are unchanged.
+A misleading active-item override and an announced transfer into Teaching were
+rejected because neither retains the global Course-switching workspace. Duplicated
+learner implementations were rejected in favour of shared composition.
+
 ### `CT16.learner-home` — CT16-LEARNER-HOME-2026-11-08-r1 — DELEGATED_APPROVED
 
 Delegated technical approval by Claude Code under the Project Leader's explicit authorization for this task, “CodeMastery — Design Alignment Standardization, Contract Reconciliation & Issue Publication” (8 November 2026). It is not personal Leader review, CODEOWNER approval, implementation authorization, protected integration or runtime verification; those gates stay independent. No owner was consulted during this run; the owners named below review the record afterwards.
+
+**Historical scope.** The linked r6 screen title reflects the terminology of
+8 November. D38-2 retires its external comparison criterion. For the activity
+exclusion in §4 below, see [CT16-UP-NEXT-RESOURCES](#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1)
+for the later, bounded addition of Deadlines, Results and Replies.
 
 **Scope.** Which parts of [S6 Learner home](https://github.com/chi-thanh-nguyen/codemastery/blob/4eb5b70be0c98df14e162b34d2c0314b02ab47b5/DESIGN.md#s6-learner-home--implemented-active-courses--preview-full-design-high-fidelity) enter Final and from which owners, under CT16.final-state (F1: routes compose features; no cross-feature internal import or shared store). It approves no API of another contract.
 
@@ -920,6 +1132,59 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 
 **Exclusions.** Cross-course adaptive learning remains a non-goal; no CT22/CT33 shape is approved. **Owners for review.** Course (CT22), Adaptive (CT33/CT07), frontend lane, Leader. **Unlocks.** FE33 (still gated on the CT22/CT33 reads).
 
+### FE33 composition binding — 2 December 2026
+
+Under the Leader's explicit PR #330 completion and bounded upstream delegation,
+Home uses the existing CT22 filtered progress operation once for the visible
+membership IDs (page 0, size 100). Join by Course ID; a missing row or changed title
+is a retryable snapshot mismatch, never completion. Keep the membership list usable
+and offer a fresh membership read. Traversing every progress page or assuming
+independent snapshots share offsets would add requests or silently misjoin rows.
+
+The mastery client and `useMyRecommendations` in `useMasteryMap.ts` own the CT33
+learner page; the route passes its presentation into Learning. Up next pages keep
+the returned order and null semantics, without intersecting, ranking or reconciling
+them against another endpoint's snapshot. The original deliberate, one-page-at-a-
+time read policy is refined by CT16 Guidance r4's bounded adjacent prefetch below;
+no endpoint promises a shared version across requests. This bounded missing
+FE09/FE12 binding leaves course guidance, diagnostic and Map behavior unchanged.
+Learning owns its single public syllabus read for resume titles. Each owner read
+and enrichment has independent cancellation, session ownership and retry.
+
+This applies the existing CT16, CT22 and CT33 contracts; it amends no payload,
+adaptive rule, approval or exposure policy. Alternatives rejected: per-Course
+fan-out, client-selected resume/recommendations and a new aggregate Home endpoint.
+Implementation-side verification and pending integration are recorded in
+[PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330); independent
+review, operational-risk acceptance and deployment remain separate.
+
+### Quiz prompt fences — CT16-QUIZ-CODE-2026-12-12-r1
+
+**DELEGATED_APPROVED.** The Project Leader's 12 December 2026 instruction for
+[PR #369](https://github.com/chi-thanh-nguyen/codemastery/pull/369), sections 1, 4–5
+and 8, delegates this presentation decision and implementation to OpenAI Codex.
+It supersedes only the blanket plain-text restriction for complete blocks in
+Quiz prompts in DESIGN r38. [D39-1](../../DESIGN.md#design-decisions-of-r39-12-december-2026)
+owns presentation. Independent review and protected integration remain separate.
+
+Recognize a line starting with exactly three backticks, an optional language
+identifier (ASCII letters, digits, `_`, `+`, `#`, `.` or `-`) and a closing line of
+three backticks. Allow spaces and tabs around the identifier and after the
+closing marker. Blocks do not nest. A new labelled opening leaves the previous
+unclosed fragment literal. Under the Leader's PR #369 follow-up (§4.2), a
+malformed opening outside code (including indentation or a longer marker)
+keeps the next bare fence literal as its close. An indented or longer bare
+close also ends this fragment. A valid labelled opening always starts fresh.
+Inside code, invalid marker lines are payload. Otherwise bare markers pair
+left to right. Preserve the nonblank payload between the two
+framing line breaks, including indentation and interior line endings.
+Empty, malformed and unclosed blocks stay literal. Apply
+[CT37 r2](#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2)
+only to the isolated code. General Markdown could reinterpret program text,
+create links and absorb an unclosed fence. All other text, including every
+option and selection, stays literal. CT23 source, CT04 masks, identity and
+key withholding, and the existing Markdown scopes are unchanged.
+
 ### `CT37.markdown` — CT37-MARKDOWN-2026-11-08-r1 — DELEGATED_APPROVED
 
 Delegated technical approval by Claude Code under the Project Leader's explicit authorization for this task, “CodeMastery — Design Alignment Standardization, Contract Reconciliation & Issue Publication” (8 November 2026). It is not personal Leader review, CODEOWNER approval, implementation authorization, protected integration or runtime verification; those gates stay independent. No owner was consulted during this run; the owners named below review the record afterwards.
@@ -930,7 +1195,7 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 - **No HTML path.** Source is parsed to a syntax tree and rendered as React elements in `frontend/src/shared/components/MarkdownRenderer.tsx`. Raw HTML in the source (block or inline) is never interpreted: it is displayed as literal text. No `dangerouslySetInnerHTML`, `innerHTML` or HTML-string rendering is used anywhere in the path, so no HTML sanitiser is needed.
 - **Links.** A link target is accepted only if it is (a) an absolute URL whose scheme is exactly `https` or `http`, or (b) a relative reference limited to a root-relative path (`/` followed by a character other than `/` or `\`) or an in-page fragment (`#…`). Everything else renders as plain text, including `javascript:`, `data:`, `vbscript:`, `file:` and any other scheme, protocol-relative `//host` and backslash forms (`\host`, `/\host`). The check runs after decoding character references and percent-encoding and removing whitespace and control characters, compares the scheme case-insensitively, and uses the standard URL parser rather than string prefixes, so encoded or obfuscated variants (for example `jav&#x61;script:` or `%6Aavascript:`) cannot pass. External links carry `rel="noopener noreferrer"`.
 - **Images.** Markdown images are not loaded; they render as a link labelled by their alt text whose target follows the same link rule (otherwise the alt text is plain text), so lesson text makes no third-party requests.
-- **Structure.** Markdown headings start at `h2` under the lesson's `h1`; fenced code renders with `CodeBlock` (no execution, no highlighting dependency); tables use the shared table style.
+- **Structure.** Markdown headings start at `h2` under the lesson's `h1`; fenced code renders with `CodeBlock` (no execution; the original no-highlighting restriction is superseded only by [r2](#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2)); tables use the shared table style.
 - **Backend.** Stores and returns Markdown source only; no server-side HTML rendering.
 - **Verification.** Renderer tests must cover `<script>`, event-handler attributes, raw HTML blocks, `javascript:` and `data:` links and images.
 
@@ -939,6 +1204,274 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 **Alternatives considered.** HTML string plus a sanitiser (rejected: keeps an HTML injection path and adds a dependency); plain text only (rejected: loses the approved text-material formatting); an in-house parser (not chosen here: maintenance and correctness risk; still allowed if it meets every rule above).
 
 **Owners for review.** Course (CO09), frontend lane, Leader. **Unlocks.** FE08 lesson rendering and the FE14 Markdown preview tab (still gated on their other contracts).
+
+## PR #344 local syntax highlighting — CT37-MARKDOWN-2026-12-06-r2
+
+**DELEGATED_APPROVED.** The Project Leader's explicit PR #344 instruction of
+6 December 2026, section 4, authorizes this bounded amendment and its implementation.
+It supersedes only r1's no-highlighting-dependency restriction. The earlier parser
+selection remains in force; its no-highlighter statement is a historical description.
+Independent review, CODEOWNERS, protected integration and release remain separate.
+
+Fenced code retains CommonMark's language identifier and source. `CodeBlock` uses
+`lowlight` 3.3.0 (MIT) with direct `highlight.js` 11.11.1 (BSD-3-Clause), exact
+manifest/lockfile versions compatible with lowlight's 11.11.x dependency and Node
+24/Vite. Only Bash, C, C++, C#, CSS, Java, JavaScript, JSON, Python, SQL,
+TypeScript and XML/HTML grammars are registered, including their aliases and the
+current content's `js-nolint` alias. Grammar metadata after the fenced language
+is not executable. Missing/unsupported languages, errors, source mismatch and
+samples over 50,000 UTF-16 units use complete plain text. This size prefilter is
+not a tokenization-time bound. Under the Leader's PR #344 independent-review and
+remediation delegation, tokenization runs in one same-origin module Worker at a
+time, with a 1,000 ms per-job budget including startup. Timeout or worker failure
+terminates that worker and retains plain source; no automatic retry of that sample.
+Unmount/replacement cancels queued or active work. Storage, display and Copy remain
+complete, and no new dependency, remote service, blob URL or code execution is added.
+
+[Lowlight](https://github.com/wooorm/lowlight) supplies a syntax tree. Only text and
+span classes are rendered as React elements; no raw HTML, injected attributes,
+automatic detection, execution, CDN, remote grammar or semantic-language service
+is used. The local engine is delivered in a same-origin lazy chunk only for supported, size-eligible blocks; pending or failed import/initialization leaves the full source visible. The source and Copy receipt lifecycle remain unchanged. URL admission,
+literal raw HTML, image-as-link policy, CSP, external-video policy (with only the
+activation clause subsequently superseded by CT37.embed r2 above), backend contracts and all other CT37 security/privacy invariants remain effective.
+
+A handwritten lexer was rejected for multi-language correctness and maintenance;
+HTML-string highlighters would violate the existing no-HTML path; TextMate/WASM
+editor engines add unnecessary assets and initialization for static lesson blocks.
+The selected grammars cover the checked-in course fences without bundling the full
+language catalogue. The Dark Modern palette is an approximation of grammar scopes;
+[DESIGN D17-4](../../DESIGN.md#design-decisions-of-r17-6-december-2026) owns presentation.
+Package licenses are distributed in `frontend/public/code-highlighting-NOTICES.txt`. This is a supporting frontend
+dependency decision, with no architecture, API, data ownership or adaptive change.
+
+**Lesson prose amendment — 6 December 2026.** The Leader's explicit PR #344
+follow-up delegates the Reader measure and supporting implementation. Under
+[DESIGN D19-1](../../DESIGN.md#design-decisions-of-r19-6-december-2026), the Lesson
+owner opts `MarkdownRenderer` into 80ch paragraphs, lists and quotes for its body
+and text materials. The shared default remains 70ch, including assignment and
+authoring previews; table-cell wrappers remain 8ch–70ch and rich content retains
+its column width. This is a presentation refinement only: parsing, source/Copy,
+HTML/URL/image security, API/data ownership and approval gates are unchanged.
+
+## PR #344 guidance presentation — CT16-GUIDANCE-2026-12-06-r1
+
+**DELEGATED_APPROVED** under the same bounded instruction. The r1 navigation
+clauses below are historical where superseded by r2; unaffected grouping, resource
+read and identity obligations remain effective. Frontend entry adapters
+name their functional group. Only adjacent entries with the same explicit group
+and semantic family share an outer card; absent group keys stay separate. Local
+entry selection never fetches, reorders or merges server pages.
+The current entry retains its original fields and action. Singleton groups omit
+controls; there is no timed rotation or cross-course ranking.
+
+CT16-UP-NEXT-RESOURCES and CT16-TEACHING-ATTENTION keep their original resource
+reads, sizes, ordering, independent paging/retry, cancellation and feature ownership.
+Recommendations and practice can share a Recommendations card; deadlines, results,
+replies, each teaching-attention kind and task notices stay distinct. Loading,
+errors and blocking warnings are not converted into hidden entries. Session/route
+ownership still remounts the consumer; server-page changes reset local selection.
+The same independent-review delegation clarifies local identity: surviving entry
+IDs, not family ordinals, match groups. A split follows its surviving selection;
+a merge prefers the focused group's surviving selection, then incoming source order.
+If a focused action/group disappears, the synchronous pre-mutation snapshot
+recovers to its surviving group content, the first remaining group, or the empty
+list. Prior blur, outside interaction, unmount or route replacement grants no
+later focus claim.
+
+**Navigation amendment — 6 December 2026.** The Leader's explicit PR #344
+Focused Independent Delta Closure instruction authorizes the presentation in
+[DESIGN D20-1](../../DESIGN.md#design-decisions-of-r20-6-december-2026): named
+chevrons with an Item count above local card content, and explicit Previous page /
+Next page buttons below the independent resource-page status. Home recommendations
+share the page-control pattern. Bounds stay focusable and guarded; singleton
+local groups omit controls, while filtered-empty pages retain available server
+paging. Entry actions have entry identity, separate from stable group/navigation
+identity, so removal cannot silently redirect a focused action. This refines
+[D17-3](../../DESIGN.md#design-decisions-of-r17-6-december-2026) without changing
+resource sizes, ordering, destination admission, retry or focus/session ownership.
+
+### Unified Guidance — CT16-GUIDANCE-2026-12-07-r2
+
+**DELEGATED_APPROVED** under the Leader’s explicit PR #343 comprehensive UI/UX
+remediation instruction of 7 December 2026. Supersedes only r1’s separate local
+Item toolbar/resource pager and page-reset presentation, together with DESIGN
+D20-1; [D21-1](../../DESIGN.md#design-decisions-of-r21-7-december-2026) owns the
+footer presentation. Within-page selection performs no read. At a boundary, the
+same control requests one adjacent owner page, selecting its first eligible entry
+for Next or last for Previous, retaining that direction through bounds recovery.
+Successful reads resolve selection to an entry ID that survives re-reads while
+still eligible. The Leader’s follow-up removes arrow hover tooltips; accessible
+names remain. The later compact-navigation follow-up changes only presentation:
+secondary circles and observed-height reservation. Its original current-page
+counter policy is superseded only by r3 below; r4 subsequently refines boundary
+loading and introduces bounded adjacent prefetch. Unaffected ordering and
+error/cancellation rules remain as specified. Empty filtered/null-recommendation pages keep their
+empty state and available directions; no eager crawl or invented global total.
+Task updates remain one owner-ordered stream; each selected notice retains its
+original semantic family and action. Separate resource groups stay independent.
+
+Forward reads cannot be repeated while pending; Previous may cancel and return.
+Failures permit explicit same-page retry or available Previous; shrinking bounds
+re-read the last valid page (zero for an empty population). Navigation identity
+survives reads; removal recovers to the group heading only for its current focus
+owner. Entry action identity stays separate. Replaced readers, routes and sessions
+invalidate stale work before commit. Resource APIs, sizes, ordering, decoders,
+destination admission, security and feature ownership are unchanged. Local-only
+Guidance Stack groups retain r1’s surviving-ID/split/merge selection rules.
+
+### Global Guidance position — CT16-GUIDANCE-2026-12-07-r3
+
+**DELEGATED_APPROVED** by the Leader’s comprehensive PR #343 root-cause audit and
+remediation instruction of 7 December 2026. Supersedes only r2’s current-page
+counter clause; [DESIGN D22-1](../../DESIGN.md#design-decisions-of-r22-7-december-2026)
+owns presentation. For one-to-one resource adapters (Deadlines, Results, Replies,
+Ungraded submissions, Unanswered questions), use the same decoded response’s page,
+size and totalElements for global position/total. The owner explicitly guarantees
+eligibility across all pages; the current adapter output must also retain every
+row. Never combine an old total with a new page or assume an immutable snapshot.
+Filtered/nullable streams (Home Recommendations, readiness, Task updates) expose
+no global total: multi-page navigation says “Browse items”; a complete single
+page may count its actual eligible entries. This counter amendment introduces no
+page accumulation, enlarged page size, eager crawl or extra request; r4 separately
+authorizes bounded adjacent caching/prefetch. All unaffected r2 lifecycle,
+resource/API/security and ownership rules remain binding.
+
+### Smooth Guidance reads — CT16-GUIDANCE-2026-12-07-r4
+
+**DELEGATED_APPROVED** by the Leader’s explicit PR #343 Guidance navigation /
+Your courses alignment follow-up of 7 December 2026, including necessary technical
+contract updates. [DESIGN D23-1](../../DESIGN.md#design-decisions-of-r23-7-december-2026)
+owns presentation. Supersedes only r2/r3’s boundary-only/no-extra-read policy,
+FE33 composition's matching one-page-at-a-time clause and replacement-card loading
+presentation; all unaffected clauses remain binding.
+
+D23-1 also refines r2's observed-height reservation: use the current entry's latest
+geometry plus the prior-card maximum, clearing old geometry on width/font changes.
+Same-entry revalidation/reflow may replace its height; transient layout samples
+must not become a permanent reservation. No hidden duplicate cards or clipping.
+
+The mounted resource owner (shared by Home Recommendations and paged Guidance
+consumers) may retain only the current and immediately adjacent decoded pages.
+After a foreground success, warm missing immediate neighbours within its returned
+bounds. Speculative completion never schedules more reads; speculative failure is
+quiet and explicit navigation/retry can read again. Do not enlarge page sizes,
+combine independent groups, persist snapshots, invent a TTL or infer immutability.
+
+Activate a cached page immediately and revalidate it in the background, reusing
+any in-flight read for that page. On a miss retain the selected card, announce
+loading and guard repeated forward reads. Previous may cancel the miss and resume
+a settled displayed snapshot without replaying its read; an interrupted activation
+must revalidate again. Fresh bounds that remove the displayed page prevent resuming
+it, but Previous may read an earlier page than the valid recovery target, even
+during pending or failed recovery. Fresh responses replace only
+their own page; use their own count/destination fields and preserve an eligible
+selected ID. Changed bounds invalidate incompatible cached neighbours and cancel
+out-of-bounds work; shrinking bounds recover to the last valid page with traversal
+direction preserved. Foreground errors retain explicit retry; 403/404 discards
+cached/displayed data. Session/route/Course/reader replacement or unmount aborts
+and discards the owner’s pages, with late completion guarded before cache/display
+commit. Same-session token renewal does not replace the resource owner. Local-only
+stacks, APIs, sizes, ordering, decoders, destination admission, mutation rules,
+security and feature ownership are unchanged.
+
+### Authentication feedback — CT16-AUTH-FEEDBACK-2026-12-07-r1
+
+**DELEGATED_APPROVED** by the same PR #343 instruction, within presentation only;
+[DESIGN D22-2 / F1](../../DESIGN.md#f1-create-account-sign-in-and-recover-access)
+owns copy and interaction. CT01/CT02/ADR014 predicates, generic credential
+refusals, account-enumeration protection, verification cost and session semantics
+are unchanged. Operation/status plus an admitted ProblemDetail envelope gate
+registration-conflict and server field feedback; only code-owned text is shown.
+Static alert summaries do not draw the shared control focus ring. Their actions
+retain keyboard indicators. The existing auth form helpers own guarded pending
+submit behavior, announcements outside busy forms and one relinquishable focus
+claim per submission, including recovery forms. No async response reacquires a
+claim after the user moves focus away.
+
+### Contextual scrolling — CT16-CONTEXTUAL-SCROLL-2026-12-07-r1
+
+**DELEGATED_APPROVED** by the same PR #343 instruction. Shared Page contextual
+content uses native overflow/sticky behavior at the existing 1200 px aside
+breakpoint; DESIGN D21-3 owns geometry, short-viewport fallback and accessibility.
+Course/Lesson single-column aside grids use zero-minimum tracks so enlarged text
+wraps inside that column instead of creating hidden horizontal overflow.
+The existing CT16 Navigation history/session memory also holds its numeric scroll
+offset per location and aside. Restoration shares the document’s bounded wait and
+user-cancellation policy, waits for asynchronously loaded content and stops on
+session replacement. New history entries start at zero; Back/Forward may restore
+only that entry’s offset. Breakpoint and short-viewport reflow preserve the saved
+offset when nested scrolling is temporarily disabled. No storage, navigation provider, wheel interception,
+server-data cache or competing restoration system is added. The document, Lesson
+action bar and Course Outline retain their owners.
+
+### PR #359 consistency — CT16-UI-CONSISTENCY-2026-12-09-r1
+
+**DELEGATED_APPROVED** under the Leader’s explicit F01–F15 PR #359 instruction,
+including necessary task-scoped design, technical and structural refinements.
+[DESIGN D24-1–D24-6](../../DESIGN.md#design-decisions-of-r24-9-december-2026)
+owns the presentation rules. This narrowly refines CT16-AUTH-FEEDBACK r1’s
+registration feedback/resend/recovery presentation and CT16-CONTEXTUAL-SCROLL
+r1’s external viewport gutters. Native scrolling, history/session restoration,
+Guidance paging/cache/height ownership and independent resource ordering remain.
+
+One Auth-owned native OTP input supplies value, selection, caret, paste and
+supported AutoFill to six decorative positions; no extra credential store,
+dependency, endpoint or automatic submission is introduced. Public feedback stays
+operation/envelope-gated; only code-owned refusals clear on code editing.
+The Theme menu remains non-modal and body-portalled, using end alignment, fixed
+top/left coordinates and existing collision/flip handling. Focus/dismissal,
+theme persistence, header behavior and assessment state retain their owners.
+Shared foreground and Guidance/notification hierarchy changes preserve semantic
+backgrounds, Never-Alone cues, DTO fidelity, destinations and explicit read writes.
+No domain, API, security policy or route activation changes; independent acceptance,
+protected integration and deployment remain separate.
+
+### PR #359 supplementary consistency — CT16-UI-CONSISTENCY-2026-12-09-r2
+
+**DELEGATED_APPROVED** under the Leader's explicit F16–F26 continuation.
+[DESIGN D25-1–D25-7](../../DESIGN.md#design-decisions-of-r25-9-december-2026)
+owns the bounded presentation refinements. CT11 presentation r2 narrows its
+visible acknowledgement rule; other r1 contracts remain. CourseMark adds two
+locally attributed/permitted assets and conservative language resolution;
+it adds no metadata or per-course mapping. The auth-owned AutoFill paint
+preserves native controls and declares its platform limits. Alert baseline and
+dismiss styling remain shared; unrelated IconButtons retain their states.
+No backend, public API, schema, dependency, architecture, route activation,
+credential storage, mutation replay or security-policy change. F01–F15 state,
+cancellation/focus, recovery, contextual-scroll and Theme-positioning ownership,
+independent acceptance, protected integration and release remain unchanged.
+
+### S25 refinement and public illustration — 7 December 2026
+
+The Leader’s PR #343 delegation and follow-ups authorize DESIGN D21-4. All six
+original skills, including Conditionals, remain; the latest follow-up omits the
+visible illustration subtitle. Graph/list rendering, shared graph/layout,
+viewport and selection follow `main` (`8b998ff5`), with the Mastery Map title and
+Show list / Show map. The read-only list is automatic below 600 px.
+
+The latest quiz-journey refinement supersedes the independent uniform-state deck.
+A scripted seven-step illustration starts with the original mixed snapshot:
+later submitted quizzes improve Loops from Weak to Learning to Mastered, then
+Conditionals from Learning to Mastered; Functions stays Unknown until assessed,
+then moves to Learning and Mastered. Unassessed skills retain their states, as
+CT06.production requires. Existing prerequisite relationships contextualize the
+sequence without hard-blocking access. A “Replay:” prefix in the first caption
+identifies the return to
+the initial illustration; it is not automatic mastery decay. No Lesson completion,
+score, threshold, client calculation, learner read/write or recommendation is
+invented. This changes public presentation only, not quiz-owned mastery policy.
+
+DESIGN S25 owns the sliding state explanation, synchronized graph/step position,
+reserved caption/list height, remaining-time and transition pause/resume, reduced
+motion and document/viewport visibility. The latest copy follow-up omits the general
+mastery footnote and visible journey counter, retaining the per-state explanation.
+The two-column Hero, exact headline, main graph geometry and selection remain effective.
+
+The Leader’s separate header follow-up omits S25’s Catalogue link because the
+Hero CTA already opens `/courses`; the footer and application navigation retain
+their Catalogue links. Session restoration, lazy loading, public destinations, academic origin, licensing
+and route activation remain effective. Author implementation and verification do
+not constitute independent acceptance, protected integration or release.
 
 <a id="batch-1-conditional-settings-client-handoff--f1f4"></a>
 
@@ -1678,9 +2211,10 @@ verification, including failed runs and environmental limits. Current themes and
 UI obligations are in [DESIGN.md](../../DESIGN.md). The existing self-hosted Google
 Sans Flex, JetBrains Mono and Poppins fonts retain their OFL notices in
 `frontend/public/`; official Python and TypeScript marks identify course languages
-and retain their respective trademark provenance. Visual inspiration and known
-AI-assisted work are disclosed in DESIGN.md and the root README; no product AI
-service follows from development assistance.
+and retain their respective trademark provenance. The [complete asset credits](../credits.md#third-party-assets-and-notices)
+distinguish all externally sourced language marks from the project's SQL identifier.
+See [design and development provenance](#historical-design-and-development-provenance)
+for the current inspiration decision and the separate roles of coding agents.
 
 Historical FE03/FE07 implementation transcripts, obsolete runtime capability tables,
 repeated feature handoffs and branch-integration narration are consolidated into
@@ -1710,7 +2244,7 @@ session, expiry, 401 handling, guards and every API call are unchanged.
 
 | Component | Disposition | Basis |
 | --- | --- | --- |
-| S25 landing page at `/` | Activated | Static content; public navigation (Catalogue, Sign in, Create account) and skip link; the example map is a fixed illustration labelled “Illustration · not learner data” in its own lazily loaded chunk (`ExampleMasteryMap`), below 600 px as a list. A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
+| S25 landing page at `/` | Activated route; PR #343 refinements await protected integration | The existing public route, authentication destinations, skip link and lazy illustration remain activated. PR #343 refines the header, Hero and illustration, including its title, manual list toggle and quiz journey (DESIGN S25 / D21-4); these refinements are implemented on that PR, not yet integrated. A signed-in visitor is redirected to `/home` (Learner) or `/courses`. |
 | Public navigation | Activated | Logo → `/` for visitors, → start page when signed in; Catalogue for everyone; Sign in / Create account (drawer footer below 900 px); the sign-in and registration logo links to `/`. |
 | S6 Learner home at `/home` | Activated (active memberships only) | Learner-only guard; reads `GET /api/me/courses?status=active` (CT22.membership). Rows link to course detail. Resume, progress and Up next are not rendered: CT22 progress/resume, Adaptive, Assessment and Interaction are pending; the full design stays in `/preview`. |
 | F2 session-ended notice | Activated | After a session present in this tab ends without signing out (timer, resume/focus checks or a current-session 401), `/login` shows “Your session ended. Sign in again to continue.” once. Observed in the router from `useAuth()`; the provider and session policy are untouched. Not shown after sign-out or for a fresh document. |
@@ -1763,10 +2297,13 @@ not protected integration or independent acceptance.
   silently hides the badge and leaves the bell available; unknown count is not zero.
 - The bell retains native modified-link clicks; plain clicks use the existing
   unsaved-editor interceptor. It is current on the notification page and uses
-  DESIGN r13 ordering: bell, Theme, account. S15/F10 rows are plain-text messages
-  with preserved line breaks, neutral glyph, timestamp, explicit Mark as read,
+  the r15 ordering, Theme, bell, account (CT16-UI-REFINEMENT-2026-12-03-r1 supersedes the original bell, Theme, account order). S15/F10 rows are plain-text messages
+  with preserved line breaks, neutral glyph (superseded for typed rows by
+  [CT11 presentation r1](interaction-and-administration.md#notification-inbox-presentation--ct11-presentation-2026-12-06-r1)), timestamp, explicit Mark as read,
   day groups in one surface, server pagination and semantic theme roles.
-- Preview uses the same message-only row presentation with preview-owned state;
+- Production adds metadata-only native destinations under CT11 destinations r1;
+  this supersedes this handoff’s message-only navigation restriction only.
+- Preview uses message-only row presentation with preview-owned state;
   explicit sample mark-read replaces its obsolete type-based destination navigation.
   No sample data or preview state enters production.
 
@@ -1791,15 +2328,34 @@ author self-audit under the Leader's authorization; no AI runtime is introduced.
 
 | Record | Authority and scope |
 | --- | --- |
+| [DESIGN-2026-12-12-r38, D38-1–D38-3](../../DESIGN.md#design-decisions-of-r38-12-december-2026) | Direct Project Leader instruction for [PR #348](https://github.com/chi-thanh-nguyen/codemastery/pull/348) on 12 December 2026. Design authority, academic purpose and documentation only. CT16, OpenAPI, implementation and acceptance gates are unchanged. |
 | [Historical design and development provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1324-L1345) | Historical provenance; no affiliation, asset-copy or product-AI claim. |
 
-The 6 November 2026 redesign studied [E-learning Platform — Learning Plan Dashboard
-by Nixtio](https://dribbble.com/shots/23956256); its composition, screens and assets
-were not copied, and no affiliation is implied. The earlier FE01 work studied
-[LMS Admin Dashboard UI/UX Design for EdTech SaaS Platforms by Rakibul Ism / Panze
-UX Design Studio](https://dribbble.com/shots/27183809-LMS-Admin-Dashboard-UI-UX-Design-for-EdTech-SaaS-Platforms)
-as general dashboard guidance, with independent implementation and no proprietary
-asset or full composition reuse.
+**Current decision.** CodeMastery uses its own design system for its
+[non-commercial academic application](../credits.md#project-context).
+The Leader retains [E-learning Platform — Learning Plan Dashboard](https://dribbble.com/shots/23956256-E-learning-Platform-Learning-Plan-Dashboard)
+by Bogdan Nikitin for Nixtio as the sole external UI inspiration. Its title
+and attribution were checked on Dribbble on 12 December 2026 for PR #367.
+Implementation follows the applicable [CodeMastery specification](../../DESIGN.md#design-quality-standards)
+and approved technical contracts. No external resemblance test applies.
+Credit implies no affiliation, endorsement, license or asset reuse permission.
+
+**Historical provenance.** FE01 studied [LMS Admin Dashboard UI/UX Design for EdTech SaaS Platforms](https://dribbble.com/shots/27183809-LMS-Admin-Dashboard-UI-UX-Design-for-EdTech-SaaS-Platforms)
+by Rakibul Ism / Panze UX Design Studio as general dashboard guidance.
+The Leader retired that source on 12 December 2026. The 6 November redesign
+studied the Nixtio dashboard. The [former analysis and similarity target](https://github.com/chi-thanh-nguyen/codemastery/blob/15a847a5875ea6e5391ed8a0de0224decc3295be/DESIGN.md#L669-L738)
+and the tracing and events-column descriptions are superseded by r38.
+The project recorded independent implementation without reuse of either
+dashboard's proprietary assets or complete screen composition.
+
+**Development assistance.** The Leader confirms that OpenAI Codex assisted
+with project-authored frontend algorithms, component logic, custom icon paths,
+geometry and SVG generation, including work on Canvas Reach. The
+[November implementation](https://github.com/chi-thanh-nguyen/codemastery/blob/882751e0d16556e665cc4cf53dda22ebf9dc7ba6/frontend/src/shared/components/AppHeader.tsx)
+already contains the mathematical path generator. The Leader describes its
+curve as different from the dashboard's. This is a provenance statement.
+PR #348 includes no visual comparison or change to the curve. Codex assisted
+with the r38 source audit and documentation update.
 
 OpenAI Codex assisted FE01 implementation, verification preparation and
 documentation reconciliation. Anthropic Claude Code (Claude Opus 5.5) authored
@@ -1985,7 +2541,7 @@ explicit consent arrangement, and the authenticated pusher is the Leader.
 
 The effective basis is DESIGN-2026-11-21-r13, D9-4/D12-1, and CT16.routes:
 query parameters belong to the screen-owning Issue. Use **`quizId`** on every
-`/courses/:courseId/attempts/:attemptId` result link and **`attemptId`** on every
+`/courses/:courseId/attempts/:attemptId?quizId=:quizId` result link and **`attemptId`** on every
 `/courses/:courseId/quizzes/:quizId/attempt` link. Values are UUIDs. This is a
 compatible internal URL decision under the above delegated technical authority,
 not a REST/path/schema amendment or a claim that `heizseung` personally confirmed
@@ -2267,6 +2823,113 @@ provide that navigation's first session; ordinary updates never create another
 intent. There is no repeating focus timer. Activation, Profile return, backend
 admission and no-mutation-replay rules are unchanged.
 
+## PR #359 navigation semantics — 9 December 2026
+
+The Leader's explicit application-wide navigation audit/remediation instruction
+authorizes the bounded presentation/consumer clarification in DESIGN r32 D32-1.
+The Leader's “Application-wide Navigation Design Reconciliation and UX/UI
+Consistency Audit (PR #359)” instruction of 10 December 2026 authorizes
+[DESIGN r33 D33-1](../../DESIGN.md#design-decisions-of-r33-10-december-2026), which
+supersedes only D32-1's shared pill-track treatment of page destinations and
+mandatory persistent Learner Course sibling navigation. DESIGN's owning
+[control rules](../../DESIGN.md#tabs-and-segmented-filters) specify presentation.
+
+Local view/filter/mode changes within one logical page retain segmented controls
+or the established local View Rail, including when they change a query or request
+data. Independent page destinations retain native hrefs and current-page semantics
+where applicable. Course Path is the Learner Course hub; Mastery Map and
+Assessments retain contextual returns without sibling groups. Instructor Course
+editor section access stays persistent. Production and preview retain their own
+destinations, ordinary in-app routing/unsaved-edit confirmation and native modified
+clicks. CT16-NAVIGATION r1 still owns contextual returns and entry restoration.
+No route registration, role policy, API, data router, durable state or protected
+acceptance is changed or inferred.
+
 ## Related references
 
 [Decision index](README.md) · [Architecture](../architecture.md) · [Implementation and verification](../testing.md)
+
+
+<a id="fe23-audit-calendar-days"></a>
+
+## FE23 audit calendar days
+
+**`FE23-AUDIT-DATES-2026-12-03-r1` — delegated technical decision.** Authority:
+the Project Leader's FE23 full-scope completion instruction for
+[PR #328](https://github.com/chi-thanh-nguyen/codemastery/pull/328), §7.
+CT31 defines inclusive/exclusive RFC 3339 instants but no browser calendar timezone;
+CT37 formatting leaves timezone selection to the caller. For S24 audit only, label
+and interpret From/To as UTC calendar dates. Send From at UTC midnight and To at
+the following UTC midnight, so a same-day range includes that whole day. Validate
+calendar dates and ordering before sending. Render the returned timestamp verbatim
+with its offset and microseconds. UTC avoids browser-zone/DST-dependent searches;
+browser-local days were considered but would give the same visible dates different
+boundaries across Administrators. This selects frontend presentation only:
+CT31 filters, precision, ordering, paging and server authorization are unchanged;
+no prior contract clause is superseded. Date-boundary regressions live in
+`reportingPages.test.tsx`; independent acceptance remains separate.
+
+### Teaching attention — CT16-TEACHING-ATTENTION-2026-12-03-r1
+
+**Authorization.** The Project Leader's explicit PR #340 completion instruction
+(3 December 2026) authorizes the missing frontend parts and their necessary
+contract additions. This is task-scoped implementation authorization, not
+CODEOWNER review, independent acceptance, protected integration, release or merge.
+It supersedes only S17's withdrawn Needs attention composition.
+
+Teaching composes three Instructor-only owner reads and one Interaction read:
+
+- Assessment `GET /api/me/teaching/grading`: ungraded Submissions per owned Course.
+- Interaction `GET /api/me/teaching/questions`: visible root questions by another
+  author without a visible reply from the owning Instructor.
+- Adaptive `GET /api/me/teaching/readiness`: existing enablement-readiness
+  problems per owned Course, including ready Courses with no problems.
+- Interaction `GET /api/me/notifications/activity`: unread typed task updates
+  (CT11-ACTIVITY), shown as historical notices, never as current counts.
+
+Count reads page only positive-count Courses; readiness pages up to five owned
+Courses. All order by Course title `COLLATE "C"`, then UUID. The UI requests five
+rows per group; count reads accept CT18 sizes 1–100 and readiness caps size at
+five. No client totals across pages, metrics endpoint or shared feature store.
+Each group loads, fails, retries and pages independently, with stale-session
+cancellation and native links.
+
+### Existing-resource Up next — CT16-UP-NEXT-RESOURCES-2026-12-03-r1
+
+**Authorization.** The same instruction and the Leader's explicit follow-up to
+populate Up next from existing deadlines, results and replies. It supersedes only
+CT16.learner-home §4's exclusion of that activity. Recommendation ordering, no
+cross-course adaptive ranking and CT16 F1 feature ownership remain unchanged.
+
+Assessment owns `GET /api/me/up-next/deadlines` and `GET /api/me/up-next/results`;
+Interaction owns `GET /api/me/up-next/replies`. Each is authenticated, Learner-only,
+no-store and one read-only REPEATABLE READ snapshot for rows and count. Query:
+optional strict UUID `courseId` and CT18 `page`/`size` (defaults 0/3, maximum 100);
+unknown or duplicate keys are invalid. Every branch filters the actor's current
+active or completed Enrollment, the published Course and any applicable published
+same-Course Lesson or resource before count and paging. A foreign or missing
+Course filter returns an empty own page. Scalar Course and Enrollment
+ownership/visibility joins are authorized solely for these projections.
+
+- **Deadlines:** future published Assignments with no own Submission, compared
+  with the transaction `CURRENT_TIMESTAMP`; no reminder window. Due time, kind,
+  UUID ascending.
+- **Results:** the latest submitted Attempt per published Quiz by attemptNumber
+  (an active newer Attempt is ignored) and own graded Submissions to visible
+  published Assignments. Result time descending, kind ascending, UUID descending.
+  Reading never finalizes an Attempt.
+- **Replies:** visible replies by someone else to the Learner's own visible root
+  question in a published Lesson. Created time, then UUID, descending.
+
+Rows are closed objects: `id`, `courseId`, `courseTitle`, `resourceId`, `quizId`,
+`kind`, `title`, `occurredAt`, `scorePercentage`, `body`. Kinds are `DEADLINE`,
+`QUIZ_RESULT`, `ASSIGNMENT_RESULT` and `REPLY`; `resourceId` is the Assignment,
+Attempt, Assignment or Lesson respectively. `quizId` is non-null only for
+`QUIZ_RESULT`, `scorePercentage` only for results, and `body` holds reply text or
+Assignment feedback. Links reuse the notification destination policy: Assignment,
+the specific Attempt with `quizId`, or Lesson `#discussion`.
+
+No notification table, read flag, message matching, backfill, seed data, migration
+or write participates. Three fixed, independently paged groups are route-composed
+inside Up next on Home (all Courses) and admitted Course and Lesson pages (that
+Course); no per-Course browser fan-out or shared feature store.

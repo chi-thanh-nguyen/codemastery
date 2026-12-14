@@ -15,6 +15,7 @@ env file, a credential or a rendered Compose model.
 """
 import argparse
 import base64
+from contextlib import contextmanager, ExitStack
 import datetime
 import fcntl
 import hashlib
@@ -24,6 +25,7 @@ import re
 import shutil
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -42,6 +44,7 @@ STATE = os.environ.get("CODEMASTERY_STATE_DIR", "/var/lib/codemastery")
 RUN_DIR = os.environ.get("CODEMASTERY_RUN_DIR", "/run/codemastery")
 SOURCE_ROOT = os.environ.get("CODEMASTERY_SOURCE_ROOT", "/opt/codemastery/releases")
 FREEZE = "/etc/codemastery/freeze"
+SYSTEMD_DIR = "/etc/systemd/system"
 # Test harness overrides only: sudo's env_reset removes them from every real invocation.
 PROJECT = os.environ.get("CODEMASTERY_PROJECT", "codemastery")
 RECIPIENT_CERT = os.environ.get("CODEMASTERY_RECIPIENT_CERT", recovery.VM_RECIPIENT_CERT)
@@ -63,6 +66,7 @@ CONF_KEYS = {"origin", "env_file", "wait_timeout", "tls_dir", "tls_backup_root",
 DEFAULT_CAPACITY = {"image_expansion_factor": 3, "margin_bytes": 1 << 30, "min_free_inodes": 100000}
 TLS_RENEW_DAYS = 30           # ADR009 section 9.3: attempt renewal at <= 30 days
 TLS_WARN_DAYS = (30, 14, 7)   # warnings at 30/14/7 days
+TLS_STAGING = "/etc/codemastery/renewal-staging"
 
 
 def log(message):
@@ -86,6 +90,20 @@ def config():
     cap.update(cfg.get("capacity") or {})
     cfg["capacity"] = cap
     return cfg
+
+
+def check_shutdown_window(cfg, operation, now=None):
+    """Also guard operator/persistent-timer paths before any writer is stopped."""
+    shutdown = cfg.get("shutdown_utc")
+    if not isinstance(shutdown, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", shutdown):
+        refuse("shutdown_utc must be an explicit HH:MM UTC time")
+    now = now or utc_now()
+    hour, minute = map(int, shutdown.split(":"))
+    end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if end < now:
+        end += datetime.timedelta(days=1)
+    if (end - now).total_seconds() <= 7200:
+        refuse("%s needs more than two hours before the recorded VM shutdown; this operation did not stop writers" % operation)
 
 
 class Lock(object):
@@ -508,9 +526,16 @@ def deploy_sh(source_dir):
     return os.path.join(source_dir, "infrastructure", "vm", "deploy.sh")
 
 
-def preflight_args(cfg, source_dir):
-    return ["bash", deploy_sh(source_dir), "preflight", "--env-file", cfg["env_file"], "--origin", cfg["origin"],
+def preflight_args(cfg, source_dir, release=None):
+    args = ["bash", deploy_sh(source_dir), "preflight", "--env-file", cfg["env_file"], "--origin", cfg["origin"],
             "--compose-override", os.path.join(source_dir, "infrastructure", "vm", "docker-compose.vm.yml")]
+    limit = ((release or {}).get("compatibility") or {}).get("upload_max_bytes")
+    if limit is not None:
+        require_limit = str(limit)
+        if type(limit) is not int or not 1 <= limit <= 2147483647:
+            refuse("release upload_max_bytes is malformed")
+        args += ["--expected-upload-size-bytes", require_limit]
+    return args
 
 
 def run_logged(argv, log_path, timeout=None):
@@ -519,6 +544,62 @@ def run_logged(argv, log_path, timeout=None):
         f.write(("\n$ %s\n" % " ".join(a if not a.startswith("--") else a for a in argv[:3])).encode("utf-8"))
         r = subprocess.run(argv, stdout=f, stderr=subprocess.STDOUT, timeout=timeout)
     return r.returncode
+
+
+@contextmanager
+def deployment_environment(cfg, source_dir, release, log_path):
+    """Pin execution to private, revalidated bytes before committing a held update."""
+    with tempfile.TemporaryDirectory(prefix="deploy-env-", dir=RUN_DIR) as directory:
+        path = os.path.join(directory, "runtime.env")
+        write_private(path, read_private_environment(cfg["env_file"]))
+        execution = dict(cfg, env_file=path)
+        if run_logged(preflight_args(execution, source_dir, release), log_path, timeout=600):
+            refuse("execution configuration preflight failed; the hold was not released")
+        yield execution
+
+
+@contextmanager
+def private_directory(path, what):
+    """Hold an admitted owner-only directory, using the deployment custody policy."""
+    uid = os.geteuid()
+    parent = os.path.realpath(os.path.abspath(path))
+    directory = None
+    try:
+        directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        for part in parent.split(os.sep):
+            current = os.fstat(directory)
+            if current.st_uid not in (0, uid) or (current.st_mode & 0o022 and not current.st_mode & stat.S_ISVTX):
+                refuse("%s custody requires operator-controlled ancestors" % what)
+            if part:
+                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                dir_fd=directory)
+                os.close(directory)
+                directory = child
+        current = os.fstat(directory)
+        if current.st_uid != uid or stat.S_IMODE(current.st_mode) != 0o700:
+            refuse("%s custody requires an owner-only 0700 directory" % what)
+        yield directory
+    except OSError:
+        refuse("%s custody could not be verified" % what)
+    finally:
+        if directory is not None:
+            os.close(directory)
+
+
+def read_private_environment(path, modes=(0o600,), what="runtime environment"):
+    """Validate custody and copy from the same non-following file descriptor."""
+    with private_directory(os.path.dirname(os.path.abspath(path)), what) as directory:
+        descriptor = os.open(os.path.basename(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                             dir_fd=directory)
+        try:
+            current = os.fstat(descriptor)
+            if (not stat.S_ISREG(current.st_mode) or current.st_uid != os.geteuid()
+                    or stat.S_IMODE(current.st_mode) not in modes or current.st_nlink != 1):
+                refuse("%s custody requires a regular file with an admitted mode and one link" % what)
+            with os.fdopen(descriptor, "rb", closefd=False) as handle:
+                return handle.read()
+        finally:
+            os.close(descriptor)
 
 
 def tail(path, n=40):
@@ -532,7 +613,7 @@ def tail(path, n=40):
 def evaluate(cfg, release, release_dir, source_dir, log_path):
     """All read-only gates: deploy.sh preflight, image store, compatibility, volumes, capacity."""
     report = {"version": release["version"], "source_revision": release["source_revision"]}
-    rc = run_logged(preflight_args(cfg, source_dir), log_path, timeout=600)
+    rc = run_logged(preflight_args(cfg, source_dir, release), log_path, timeout=600)
     report["preflight"] = "PASS" if rc == 0 else "FAIL"
     report["image_store"] = image_store()
     with open(deploy_sh(source_dir)) as f:
@@ -661,6 +742,7 @@ def op_plan(args):
 
 def op_prepare(args):
     cfg = config()
+    check_shutdown_window(cfg, "prepare")
     log_path = new_log("prepare")
     with Lock("prepare"):
         release, release_dir = stage_release(args.version, args.release_json_sha256, full=True)
@@ -681,6 +763,7 @@ def op_prepare(args):
             report["result"] = "HOLD_EXISTS"
             report["hold"] = load_json(hold_path(), "hold")
             return emit(report, 3)
+        check_shutdown_window(cfg, "prepare")
         report["capture"] = recovery.capture("pre-update", True, backup_root=state("backup"),
                                              recipient_cert=RECIPIENT_CERT, producer_key=PRODUCER_KEY,
                                              project=PROJECT, tar_mode=cfg["tar_mode"],
@@ -716,9 +799,10 @@ def decode_context(blob):
 
 def op_deploy(args):
     cfg = config()
+    check_shutdown_window(cfg, "deploy")
     ctx = decode_context(args.context)
     log_path = new_log("deploy")
-    with Lock("deploy"):
+    with Lock("deploy"), ExitStack() as stack:
         release_dir = state("releases", args.version)
         release = read_release(os.path.join(release_dir, "release.json"), args.release_json_sha256)
         archive = os.path.join(release_dir, release["archive"]["name"])
@@ -742,9 +826,9 @@ def op_deploy(args):
         store = report["image_store"]
         images = expected_images(release_dir, store)
         q01 = "%s (release.json qualification Q01: exact initializer suite)" % release["candidate"]["run"]["url"]
-        argv = ["bash", deploy_sh(source_dir), "all", "--env-file", cfg["env_file"], "--origin", cfg["origin"],
-                "--compose-override", os.path.join(source_dir, "infrastructure", "vm", "docker-compose.vm.yml"),
-                "--archive", archive, "--archive-sha256", release["archive"]["sha256"],
+        argv = preflight_args(cfg, source_dir, release)
+        argv[2] = "all"
+        argv += ["--archive", archive, "--archive-sha256", release["archive"]["sha256"],
                 "--wait-timeout", str(cfg["wait_timeout"]), "--source-revision", release["source_revision"],
                 "--initializer-qualification", q01, "--provision-authorization", ctx["authorization"],
                 "--deployment-authorization", ctx["authorization"],
@@ -757,6 +841,10 @@ def op_deploy(args):
             argv += ["--recovery-artifact-verified", "--schema-image-compatibility-verified",
                      "--persistent-state-preserved", "--update-authorization",
                      "%s; recovery point %s (cut %s)" % (ctx["authorization"], gate["set_id"], gate["t_cut"])]
+        check_shutdown_window(cfg, "deploy")
+        cfg = stack.enter_context(deployment_environment(cfg, source_dir, release, log_path))
+        argv[argv.index("--env-file") + 1] = cfg["env_file"]
+        check_shutdown_window(cfg, "deploy")
         log("running deploy.sh all from %s (output in %s)" % (source_dir, log_path))
         if gate:
             hold = load_json(hold_path(), "hold")
@@ -942,6 +1030,7 @@ def op_resume(args):
 
 def op_capture(args):
     cfg = config()
+    check_shutdown_window(cfg, "capture")
     with Lock("capture"):
         result = recovery.capture(args.kind, False, backup_root=state("backup"), recipient_cert=RECIPIENT_CERT,
                                   producer_key=PRODUCER_KEY, project=PROJECT, tar_mode=cfg["tar_mode"],
@@ -963,6 +1052,8 @@ def op_status(args):
            "hold": load_json(hold_path(), "hold") if os.path.isfile(hold_path()) else None,
            "current_deployment": last_deployment(),
            "staged_sets": [{"set_id": s["set_id"], "complete": s["complete"],
+                            "manifest_sha256": s["manifest_sha256"],
+                            "restore_qualified": recovery.restore_qualified((s["acknowledged"] or {}).get("restore_test")),
                             "acknowledged": (s["acknowledged"] or {}).get("level")} for s in staged],
            "newest_acknowledged_point": {"state": age_state, "age_hours": hours and round(hours, 2)},
            "last_capture": (load_json(state("backup", "status.json"), "capture status")
@@ -984,9 +1075,10 @@ def tls_status(cfg):
     except (OSError, ssl.SSLError, ValueError) as exc:
         out["served"] = {"error": exc.__class__.__name__}
         out["served_matches_installed"] = False
-    days = leaf["days_left"]
-    out["state"] = "EXPIRED" if days < 0 else next(("WARN_%d" % w for w in reversed(TLS_WARN_DAYS) if days <= w), "OK")
-    out["renewal_due"] = days <= TLS_RENEW_DAYS
+    remaining = recovery.parse_iso(leaf["not_after"], "certificate expiry") - utc_now()
+    out["state"] = "EXPIRED" if remaining.total_seconds() < 0 else next(
+        ("WARN_%d" % w for w in reversed(TLS_WARN_DAYS) if remaining <= datetime.timedelta(days=w)), "OK")
+    out["renewal_due"] = remaining <= datetime.timedelta(days=TLS_RENEW_DAYS)
     findings = []
     home = cfg["acme_home"]
     if os.path.isdir(home):
@@ -1035,51 +1127,107 @@ def validate_pair(cfg, fullchain, key, staging=False):
         refuse("the renewed certificate is not valid for more than %d days" % TLS_RENEW_DAYS)
 
 
+def tls_pair_snapshot(cfg, work, chain, key):
+    """Validate and install the same private bytes, including on installation retries."""
+    pair = (os.path.join(work, "fullchain.pem"), os.path.join(work, "privkey.pem"))
+    for path, data in zip(pair, (chain, key)):
+        write_private(path, data)
+    validate_pair(cfg, *pair)
+    return pair
+
+
+def pending_tls_pair(cfg, installed, work):
+    """Only this tool's successful, validated production issuance can become pending."""
+    path = state("tls", "pending.json")
+    if not os.path.lexists(path):
+        return None
+    rec = recovery.load_json_bytes(read_private_environment(path, what="pending TLS issuance"), "pending TLS issuance")
+    if (not isinstance(rec, dict) or rec.get("schema") != "codemastery-tls-pending/v1"
+            or rec.get("origin") != cfg["origin"] or rec.get("source") != "validated-production-acme"
+            or installed["sha256"] not in (rec.get("previous_leaf"), rec.get("issued_leaf"))
+            or rec.get("previous_leaf") == rec.get("issued_leaf")):
+        refuse("pending TLS issuance provenance differs; inspect the private state before retrying")
+    try:
+        chain, key = (base64.b64decode(rec[name], validate=True) for name in ("fullchain", "private_key"))
+    except (KeyError, TypeError, ValueError):
+        refuse("pending TLS issuance has invalid pair encoding")
+    pair = tls_pair_snapshot(cfg, work, chain, key)
+    leaf = file_leaf(pair[0])["sha256"]
+    if leaf != rec.get("issued_leaf"):
+        refuse("pending TLS issuance identity differs")
+    return pair
+
+
+def sync_tls_path(path, directory=False):
+    """Order pair persistence before the pending issuance can be forgotten."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    if directory:
+        flags |= os.O_DIRECTORY
+    fd = os.open(path, flags)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def op_tls_renew(args):
     """ADR009 section 9.3: renew only when due, stopping only the frontend, atomic replacement, readback."""
     cfg = config()
-    status = tls_status(cfg)
-    if not status["renewal_due"] and not args.force and not args.staging:
-        return emit({"operation": "tls-renew", "result": "NOT_DUE", "days_left": status["installed"]["days_left"]})
-    if os.path.exists(FREEZE):
-        refuse("a demo/change freeze is active (%s); no challenge outage is allowed" % FREEZE)
-    host = cfg["origin"][len("https://"):]
-    acme = os.path.join(cfg["acme_home"], "acme.sh")
-    if not os.path.isfile(acme):
-        refuse("acme.sh is not installed at %s" % acme)
-    with Lock("tls-renew"):
+    with Lock("tls-renew"), ExitStack() as stack:
+        # Decide under the same lock as replacement: a queued caller must see
+        # a preceding renewal or a newly established change freeze.
+        status = tls_status(cfg)
+        has_pending = not args.staging and os.path.lexists(state("tls", "pending.json"))
+        if not status["renewal_due"] and not args.force and not args.staging and not has_pending:
+            return emit({"operation": "tls-renew", "result": "NOT_DUE", "days_left": status["installed"]["days_left"]})
+        if os.path.exists(FREEZE):
+            refuse("a demo/change freeze is active (%s); no challenge outage is allowed" % FREEZE)
+        pair = None
+        if not args.staging:
+            work = stack.enter_context(tempfile.TemporaryDirectory(prefix="cm-tls-pair-"))
+            pair = pending_tls_pair(cfg, status["installed"], work)
+            os.makedirs(state("tls"), mode=0o700, exist_ok=True)
+            # A custody refusal must not manufacture an unknown CA outcome or
+            # stop ingress. Use the same policy as pending and deployment reads.
+            with private_directory(state("tls"), "pending TLS issuance"):
+                pass
+        host = cfg["origin"][len("https://"):]
+        acme = os.path.join(cfg["acme_home"], "acme.sh")
+        if pair is None and not os.path.isfile(acme):
+            refuse("acme.sh is not installed at %s" % acme)
         found = recovery.Docker().project_containers(PROJECT)
         fe = found.get("frontend")
         if not fe or not recovery.Docker().state(fe).get("Running"):
             refuse("the frontend is not running; renewal never starts an absent ingress")
         work_home = None
-        argv = [acme, "--home", cfg["acme_home"], "--renew", "-d", host, "--ecc", "--server", "letsencrypt"]
+        # The due/freeze gates under this lock own the renewal window. acme.sh's separate
+        # schedule must not skip a due attempt after ingress has been stopped.
+        argv = [acme, "--home", cfg["acme_home"], "--renew", "-d", host, "--ecc", "--server", "letsencrypt", "--force"]
         if args.staging:
             work_home = tempfile.mkdtemp(prefix="cm-acme-staging-")
             argv = [acme, "--home", work_home, "--config-home", work_home, "--issue", "--alpn", "-d", host,
                     "--keylength", "ec-256", "--server", "letsencrypt_test", "--force"]
-        elif args.force:
-            argv.append("--force")
         staged = (os.path.join(work_home, host + "_ecc", "fullchain.cer"), os.path.join(work_home, host + "_ecc",
                                                                                          host + ".key")) \
-            if work_home else ("/etc/codemastery/renewal-staging/fullchain.pem",
-                               "/etc/codemastery/renewal-staging/privkey.pem")
+            if work_home else (os.path.join(TLS_STAGING, "fullchain.pem"), os.path.join(TLS_STAGING, "privkey.pem"))
         backup = os.path.join(cfg["tls_backup_root"], "tls-%s" % utc_now().strftime("%Y%m%dT%H%M%SZ"))
         live_chain, live_key = os.path.join(cfg["tls_dir"], "fullchain.pem"), os.path.join(cfg["tls_dir"], "privkey.pem")
         result = {"operation": "tls-renew", "staging": bool(args.staging)}
-        log("stopping only the frontend to free TCP 443 for the TLS-ALPN-01 challenge")
         replaced = False
         failure = None
+        new_files = []
 
         def restore_previous():
             for name in ("fullchain.pem", "privkey.pem"):
                 shutil.copy2(os.path.join(backup, name), os.path.join(cfg["tls_dir"], name + ".restore"))
+                sync_tls_path(os.path.join(cfg["tls_dir"], name + ".restore"))
                 os.rename(os.path.join(cfg["tls_dir"], name + ".restore"), os.path.join(cfg["tls_dir"], name))
             os.chown(live_key, 101, 0)
             os.chmod(live_key, 0o400)
+            sync_tls_path(live_key)
+            sync_tls_path(cfg["tls_dir"], directory=True)
 
-        def start_and_verify():
-            run(["docker", "start", fe])
+        def verify_frontend():
             recovery._wait(lambda: (recovery.Docker().state(fe).get("Health") or {}).get("Status") == "healthy",
                            cfg["wait_timeout"], "frontend health after renewal")
             rc, _ = frontend_exec(found, "nginx", "-t")
@@ -1090,34 +1238,99 @@ def op_tls_renew(args):
                 refuse("the frontend does not serve the installed certificate")
             return served
 
+        def start_and_verify():
+            run(["docker", "start", fe])
+            return verify_frontend()
+
+        def finish_pending():
+            # Also settle persistence after an interrupted older installation.
+            for path in (live_key, live_chain):
+                sync_tls_path(path)
+            sync_tls_path(cfg["tls_dir"], directory=True)
+            os.unlink(state("tls", "pending.json"))
+            sync_tls_path(state("tls"), directory=True)
+
+        if pair is not None and file_leaf(pair[0])["sha256"] == status["installed"]["sha256"]:
+            # Only acknowledgment is outstanding. Check the exact installed
+            # bytes too: a running nginx may still have an earlier key in RAM.
+            try:
+                for live, issued in zip((live_chain, live_key), pair):
+                    with open(live, "rb") as a, open(issued, "rb") as b:
+                        if a.read() != b.read():
+                            refuse("installed TLS pair differs from pending issuance; operator intervention required")
+                served = verify_frontend()
+                finish_pending()
+            except (OSError, ssl.SSLError, ValueError) as exc:
+                refuse("pending TLS completion failed (%s); ingress unchanged, inspect private state" % type(exc).__name__)
+            result.update({"result": "RENEWED", "served": served})
+            tls_status(cfg)
+            return emit(result)
+
+        log("stopping only the frontend for %s" % ("pending certificate installation" if pair else "the TLS-ALPN-01 challenge"))
         try:
             run(["docker", "stop", "--time", str(cfg["stop_timeout"]), fe])
-            r = subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
-            if r.returncode != 0:
-                refuse("acme.sh renewal failed (exit %d)" % r.returncode)
-            validate_pair(cfg, staged[0], staged[1], staging=bool(args.staging))
+            if pair is None:
+                if not args.staging:
+                    # An interrupted/failed ACME command can already have issued
+                    # a certificate. Never replay that external effect blindly.
+                    write_private(state("tls", "pending.json"), dump_json({
+                        "schema": "codemastery-tls-pending/v1", "origin": cfg["origin"],
+                        "source": "production-acme-outcome-unconfirmed",
+                        "previous_leaf": status["installed"]["sha256"]}))
+                    read_private_environment(state("tls", "pending.json"), what="pending TLS issuance")
+                r = subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+                if r.returncode != 0:
+                    refuse("acme.sh renewal failed (exit %d)" % r.returncode)
+                if args.staging:
+                    validate_pair(cfg, *staged, staging=True)
+                else:
+                    chain = read_private_environment(staged[0], modes=(0o600, 0o644), what="issued TLS chain")
+                    key = read_private_environment(staged[1], what="issued TLS key")
+                    pair = tls_pair_snapshot(cfg, work, chain, key)
+                    leaf = file_leaf(pair[0])["sha256"]
+                    if leaf == status["installed"]["sha256"]:
+                        refuse("production issuance did not produce a distinct certificate")
+                    # Persist only after successful ACME and full validation. This
+                    # private record survives local installation/rollback failures;
+                    # arbitrary files in renewal-staging are never retry evidence.
+                    write_private(state("tls", "pending.json"), dump_json({
+                        "schema": "codemastery-tls-pending/v1", "origin": cfg["origin"],
+                        "source": "validated-production-acme", "previous_leaf": status["installed"]["sha256"],
+                        "issued_leaf": leaf, "fullchain": base64.b64encode(chain).decode("ascii"),
+                        "private_key": base64.b64encode(key).decode("ascii")}))
             if not args.staging:
                 os.makedirs(backup, mode=0o700)
                 for src in (live_chain, live_key):
                     shutil.copy2(src, os.path.join(backup, os.path.basename(src)))
                 tmp_chain, tmp_key = live_chain + ".new", live_key + ".new"
-                shutil.copyfile(staged[0], tmp_chain)
+                new_files = [tmp_chain, tmp_key]
+                shutil.copyfile(pair[0], tmp_chain)
                 os.chown(tmp_chain, 0, 0)
                 os.chmod(tmp_chain, 0o644)
-                shutil.copyfile(staged[1], tmp_key)
+                shutil.copyfile(pair[1], tmp_key)
                 os.chown(tmp_key, 101, 0)
                 os.chmod(tmp_key, 0o400)
+                sync_tls_path(tmp_key)
+                sync_tls_path(tmp_chain)
                 # Both old files are backed up. Mark before the first rename so a
                 # failure between the two replacements also rolls the pair back.
                 replaced = True
                 os.rename(tmp_key, live_key)
                 os.rename(tmp_chain, live_chain)
+                sync_tls_path(cfg["tls_dir"], directory=True)
                 result["previous_pair"] = backup
         except (RecoveryError, OSError, subprocess.TimeoutExpired) as exc:
             failure = exc
         finally:
             if work_home:
                 shutil.rmtree(work_home, ignore_errors=True)
+            for path in new_files:
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
+                except OSError as exc:
+                    failure = failure or exc
         if failure is not None and replaced:
             restore_previous()
             replaced = False
@@ -1135,6 +1348,8 @@ def op_tls_renew(args):
             refuse("frontend recovery/readback failed (%s); renewal is not qualified" % type(exc).__name__)
         if failure is not None:
             refuse("renewal failed (%s); previous frontend health and TLS verified" % type(failure).__name__)
+        if not args.staging:
+            finish_pending()
         result.update({"result": "STAGING_CHALLENGE_PASS" if args.staging else "RENEWED", "served": served})
         tls_status(cfg)
         return emit(result)
@@ -1145,11 +1360,29 @@ def op_timers(args):
     if args.action == "status":
         r = run(["systemctl", "list-timers", "--all", "--no-pager"] + list(units), check=False)
         return emit({"operation": "timers", "status": r.stdout.decode("utf-8", "replace").splitlines()})
-    verb = ["enable", "--now"] if args.action == "enable" else ["disable", "--now"]
-    for unit in (args.unit,) if args.unit else units:
+    selected = (args.unit,) if args.unit else units
+    for unit in selected:
         if unit not in units:
             refuse("unknown timer")
-        run(["systemctl"] + verb + [unit])
+    if args.action == "enable":
+        if "codemastery-capture.timer" in selected:
+            shutdown = config().get("shutdown_utc")
+            if not isinstance(shutdown, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", shutdown):
+                refuse("record the effective Azure shutdown_utc in ops.conf before enabling capture")
+        # install-tooling changes the immutable tree, not bootstrap's unit copies.
+        # Refresh both files before restarting an already-active timer as well.
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "systemd")
+        for unit in selected:
+            for name in (unit, unit.replace(".timer", ".service")):
+                with open(os.path.join(source, name), "rb") as handle:
+                    write_private(os.path.join(SYSTEMD_DIR, name), handle.read(), 0o644)
+        run(["systemctl", "daemon-reload"])
+        for unit in selected:
+            run(["systemctl", "enable", unit])
+            run(["systemctl", "restart", unit])
+    else:
+        for unit in selected:
+            run(["systemctl", "disable", "--now", unit])
     return emit({"operation": "timers", "result": args.action})
 
 

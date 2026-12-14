@@ -77,7 +77,7 @@ test('FE13 learner and Instructor Q&A, reports, hidden Lesson ownership and repl
     await signOut(page, learner); await signIn(page, target.instructor!, 'teach');
     const ownerReads: string[] = []; page.on('request', request => { if (request.method() === 'GET' && new URL(request.url()).pathname === '/api' + base) ownerReads.push(request.url()); });
     await page.goto(`/teach/courses/${course.id}/qa?lessonId=${lesson.id}`);
-    await expect(page.getByRole('button', { name: 'Q&A', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Q&A', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { name: 'Questions', exact: true })).toBeVisible(); expect(ownerReads).toHaveLength(1);
     await page.getByRole('button', { name: 'Show more questions' }).click();
     const questionItem = section.locator('li').filter({ hasText: '<script>window.fe13Injected = true</script>' }).first();

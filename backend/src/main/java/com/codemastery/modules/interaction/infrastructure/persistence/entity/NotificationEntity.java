@@ -1,5 +1,7 @@
 package com.codemastery.modules.interaction.infrastructure.persistence.entity;
 
+import com.codemastery.modules.interaction.domain.model.NotificationDestination;
+import com.codemastery.modules.interaction.domain.model.NotificationType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -27,6 +29,31 @@ public class NotificationEntity {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @Column(name = "destination_kind")
+    private String destinationKind;
+
+    @Column(name = "destination_course_id")
+    private UUID destinationCourseId;
+
+    @Column(name = "destination_resource_id")
+    private UUID destinationResourceId;
+
+    @Column(name = "destination_quiz_id")
+    private UUID destinationQuizId;
+
+    @Column(name = "notification_type")
+    private String notificationType;
+
+    public NotificationType getType() {
+        return notificationType == null ? null : NotificationType.valueOf(notificationType);
+    }
+
+    public NotificationDestination getDestination() {
+        return destinationKind == null ? null : new NotificationDestination(
+                NotificationDestination.Kind.valueOf(destinationKind),
+                destinationCourseId, destinationResourceId, destinationQuizId);
+    }
 
     protected NotificationEntity() {
         // Required by JPA.

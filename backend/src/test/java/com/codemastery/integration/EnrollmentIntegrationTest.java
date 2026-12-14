@@ -28,6 +28,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -923,7 +924,6 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     // ---- CO08: CT22.progress / CT22.resume (ADR006 §§3, 4, 7.2) against real PostgreSQL, MVC and security
 
     private static final UUID L2 = id("lesson-2"), L3 = id("lesson-3"), SECOND_CHAPTER = id("second-chapter"), SECOND_LESSON = id("second-lesson");
-    private static final UUID HIDDEN_CHAPTER = id("hidden-chapter"), HIDDEN_COURSE_LESSON = id("hidden-course-lesson");
     private String completion(UUID course, UUID lesson) { return "/api/courses/" + course + "/lessons/" + lesson + "/completion"; }
     private String progressPath(UUID course) { return "/api/courses/" + course + "/progress"; }
     private String resumePath(UUID course) { return "/api/courses/" + course + "/resume"; }
@@ -1127,10 +1127,10 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     @Test void accountResumeSelectsTheLatestValidRecordedVisitWithDeterministicTieBreak() throws Exception {
         moreLessons(); secondCourseLesson();
         mvc.perform(as(get("/api/me/resume"), LEARNER)).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(content().json("{\"position\":null}", true));
+                .andExpect(content().json("{\"position\":null}", JsonCompareMode.STRICT));
         jdbc.update("INSERT INTO public.enrollments (id,user_id,course_id,status,resume_lesson_id,last_visited_at) VALUES (?,?,?,'active',?,NULL),(?,?,?,'active',?,NULL)",
                 ENROLLMENT, LEARNER, COURSE, LESSON, id("second-enrolment"), LEARNER, SECOND, SECOND_LESSON);
-        mvc.perform(as(get("/api/me/resume"), LEARNER)).andExpect(content().json("{\"position\":null}", true)); // legacy NULL times
+        mvc.perform(as(get("/api/me/resume"), LEARNER)).andExpect(content().json("{\"position\":null}", JsonCompareMode.STRICT)); // legacy NULL times
         jdbc.update("UPDATE public.enrollments SET last_visited_at=TIMESTAMPTZ '2026-11-16 01:00:00+00' WHERE id=?", ENROLLMENT);
         jdbc.update("UPDATE public.enrollments SET last_visited_at=TIMESTAMPTZ '2026-11-16 02:00:00.123456+00' WHERE id=?", id("second-enrolment"));
         mvc.perform(as(get("/api/me/resume"), LEARNER)).andExpect(jsonPath("$.position.courseId").value(SECOND.toString()))
@@ -1154,8 +1154,8 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
         }
         jdbc.update("UPDATE public.courses SET publication_status='hidden' WHERE id=?", SECOND);
         try {
-            mvc.perform(as(get("/api/me/resume"), LEARNER)).andExpect(content().json("{\"position\":null}", true));
-            mvc.perform(as(get("/api/me/resume"), OTHER)).andExpect(content().json("{\"position\":null}", true));
+            mvc.perform(as(get("/api/me/resume"), LEARNER)).andExpect(content().json("{\"position\":null}", JsonCompareMode.STRICT));
+            mvc.perform(as(get("/api/me/resume"), OTHER)).andExpect(content().json("{\"position\":null}", JsonCompareMode.STRICT));
             mvc.perform(as(get("/api/me/resume").param("courseId", COURSE.toString()), LEARNER)).andExpect(status().isBadRequest());
         } finally { jdbc.update("UPDATE public.courses SET publication_status='published' WHERE id=?", SECOND); }
     }

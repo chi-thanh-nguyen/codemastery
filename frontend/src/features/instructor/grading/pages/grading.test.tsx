@@ -2,7 +2,7 @@
 import { act, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@mui/material';
 import { appTheme } from '../../../../app/theme/theme';
@@ -14,6 +14,7 @@ import * as api from '../api/gradingApi';
 import { gradingPath, readReviewedState, reviewedState, useReviewedSubmission } from '../hooks/useSubmissions';
 import { ProductionGradeSubmissionPage, gradeErrors } from './GradeSubmissionPage';
 import { ProductionSubmissionListPage } from './SubmissionListPage';
+import { NavigationHistoryProvider } from '../../../../shared/hooks/useNavigationHistory';
 import { readOwnedAssignment, listOwnedAssignments } from '../../course-management/api/assessmentAuthoringApi';
 import { getOwnedCourse, listOwnedCourses } from '../../course-management/api/instructorCourseApi';
 vi.mock('../api/gradingApi', async original => ({ ...await original<typeof import('../api/gradingApi')>(), findSubmission: vi.fn(), listSubmissions: vi.fn(), gradeSubmission: vi.fn(), downloadSubmission: vi.fn() }));
@@ -27,7 +28,7 @@ const page = <T,>(content: T[]) => ({ content, page: 0, size: 20, totalElements:
 let root: Root, host: HTMLDivElement, auth: AuthContextValue;
 beforeEach(() => {
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    auth = { user: { id: c, displayName: 'Teacher', role: 'Instructor' }, isAuthenticated: true, generation: 1, restoring: false, isCurrent: g => g === auth.generation, login: vi.fn(), register: vi.fn(), logout: vi.fn(), rememberProfile: vi.fn(), startPath: '/teach', consumeReturn: () => '/teach' };
+    auth = { user: { id: c, displayName: 'Teacher', role: 'Instructor' }, isAuthenticated: true, generation: 1, sessionSignal: new AbortController().signal, restoring: false, isCurrent: g => g === auth.generation, login: vi.fn(), register: vi.fn(), logout: vi.fn(), rememberProfile: vi.fn(), startPath: '/teach', consumeReturn: () => '/teach' };
     vi.mocked(api.findSubmission).mockResolvedValue({ ...row }); vi.mocked(api.listSubmissions).mockResolvedValue(page([{ ...row }]));
     vi.mocked(readOwnedAssignment).mockResolvedValue(assignment); vi.mocked(listOwnedAssignments).mockResolvedValue(page([assignment]));
     vi.mocked(listOwnedCourses).mockResolvedValue(page([{ id: c, title: 'Course', description: 'Course', publicationStatus: 'published' }]));
@@ -39,7 +40,8 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); document.body.innerHTML = ''; vi.restoreAllMocks(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 let navigate: ReturnType<typeof useNavigate>;
-function NavigationProbe() { navigate = useNavigate(); return null; }
+let currentPath: string;
+function NavigationProbe() { navigate = useNavigate(); currentPath = useLocation().pathname; return null; }
 async function mount(path = gradingPath(c,a,s), state?: unknown) {
     await act(async () => root.render(<ThemeProvider theme={appTheme}><MemoryRouter initialEntries={[{ pathname: path.split('?')[0], search: path.includes('?') ? `?${path.split('?')[1]}` : '', state }]}><AuthContext.Provider value={auth}><NavigationProbe /><Routes><Route path="/teach/grading" element={<ProductionSubmissionListPage />} /><Route path="/teach/grading/:submissionId" element={<ProductionGradeSubmissionPage />} /></Routes></AuthContext.Provider></MemoryRouter></ThemeProvider>));
 }
@@ -64,10 +66,24 @@ it('prefills regrading and never promises notifications', async () => {
     await mount(); expect(field('Grade').value).toBe('0'); expect(field('Feedback').value).toBe('Original'); expect(button('Update grade')).toBeTruthy(); expect(text()).not.toMatch(/notif/i);
 });
 it('accepts only a current-document context with matching session and three identities', async () => {
-    const state = reviewedState({ generation: 1, courseId:c, assignmentId:a, row, title:'Context lab' });
+    const state = reviewedState({ generation: 1, courseId:c, assignmentId:a, row, title:'Context lab' }, auth.sessionSignal!);
     expect(readReviewedState({ gradingContext:'retained-history' },1,c,a,s)).toBeNull();
     expect(readReviewedState(state,2,c,a,s)).toBeNull(); expect(readReviewedState(state,1,s,a,s)).toBeNull(); expect(readReviewedState(state,1,c,a,c)).toBeNull();
     await mount(gradingPath(c,a,s), state); expect(api.findSubmission).not.toHaveBeenCalled(); expect(readOwnedAssignment).not.toHaveBeenCalled(); expect(text()).toContain('Context lab');
+});
+it('SEC02 opens an admitted list row with the existing session-bound context', async () => {
+    await mount(gradingPath(c,a));
+    const open = document.querySelector('a[aria-label="Grade Student\'s submission"]') as HTMLAnchorElement;
+    expect(open.getAttribute('href')).toBe(gradingPath(c,a,s));
+    await act(async () => open.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })));
+    expect(document.querySelector('form')).not.toBeNull(); expect(api.findSubmission).not.toHaveBeenCalled();
+});
+it('SEC02 refuses a retained list action after its session is no longer current', async () => {
+    await mount(gradingPath(c,a));
+    const open = document.querySelector('a[aria-label="Grade Student\'s submission"]') as HTMLAnchorElement;
+    auth.isCurrent = () => false;
+    await act(async () => open.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })));
+    expect(currentPath).toBe('/teach/grading'); expect(document.querySelector('form')).toBeNull(); expect(api.findSubmission).not.toHaveBeenCalled();
 });
 it('ignores retained or foreign navigation state and scans instead', async () => { await mount(gradingPath(c,a,s), { row, generation:1, gradingContext:'old-document' }); expect(api.findSubmission).toHaveBeenCalledOnce(); });
 it('treats an unsuccessful scan as unknown, with explicit retry and no grading', async () => {
@@ -103,7 +119,7 @@ it.each([false, true])('FE16-R-A02 keeps a boundary Assignment selected through 
     const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('owned-assignments?') ? responsePage : boundary),
         { status: 200, headers: { 'Content-Type': 'application/json' } }));
     vi.stubGlobal('fetch', fetcher);
-    const unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-boundary-token', expiresAt: Date.now() + 60000 }),
+    const unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-boundary-token', expiresAt: performance.now() + 60000 }),
         isCurrent: g => g === auth.generation, invalidate: vi.fn() });
     try {
         vi.mocked(listOwnedAssignments).mockImplementation(actual.listOwnedAssignments);
@@ -265,6 +281,10 @@ it('IR01: a pending replacement download cannot settle into a new session', asyn
 it('IR03: one external submit action retains native form association, validation and confirmation', async () => {
     await mount(); const save=button('Save grade'); expect(save.form).toBe(document.querySelector('form'));
     expect(document.querySelectorAll('button[type="submit"]')).toHaveLength(1);
+    const bar = document.querySelector<HTMLElement>('[role="region"][aria-label="Save grade"]')!;
+    expect(bar.contains(save)).toBe(true); expect(getComputedStyle(bar).position).toBe('sticky');
+    expect(document.querySelector('h1')!.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(field('Feedback').compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await click('Save grade'); expect(document.activeElement).toBe(field('Grade'));
     await draft(); await click('Save grade'); expect(document.querySelector('[role="dialog"]')).not.toBeNull(); expect(api.gradeSubmission).not.toHaveBeenCalled();
 });
@@ -294,6 +314,24 @@ it('IR02: visible selected summaries survive paging away without owner-tree read
     await mount(gradingPath(c,a)); await namedButton('Next page of courses'); await namedButton('Next page of assignments');
     expect(document.querySelector('[role="combobox"]')?.textContent).toBe('Course'); expect(document.querySelector('section h2')?.textContent).toBe('Lab');
     expect(getOwnedCourse).not.toHaveBeenCalled(); expect(readOwnedAssignment).not.toHaveBeenCalled();
+});
+it.each(['courses', 'assignments', 'submissions'].flatMap(resource => [false, true].map(empty => ({ resource, empty }))))('restored grading $resource page recovers when the authoritative result shrinks (empty=$empty)', async ({ resource, empty }) => {
+    let shrunk = false;
+    const result = <T,>(rows: T[], index: number) => shrunk ? { ...page(index || empty ? [] : rows), page: index, totalElements: empty ? 0 : rows.length, totalPages: empty ? 0 : 1 }
+        : { ...page(rows), page: index, totalElements: 21, totalPages: 2 };
+    vi.mocked(listOwnedCourses).mockImplementation(async (index = 0) => result([{ id: c, title: 'Course', description: 'Course', publicationStatus: 'published' as const }], index));
+    vi.mocked(listOwnedAssignments).mockImplementation(async (_course, index = 0) => result([assignment], index));
+    vi.mocked(api.listSubmissions).mockImplementation(async (_course, _assignment, index = 0) => result([row], index));
+    await act(async () => root.render(<ThemeProvider theme={appTheme}><MemoryRouter initialEntries={[gradingPath(c,a)]}><AuthContext.Provider value={auth}><NavigationHistoryProvider scope="s1" describe={() => null}><NavigationProbe /><Routes>
+        <Route path="/teach/grading" element={<ProductionSubmissionListPage />} /><Route path="/away" element={<div>Away</div>} />
+    </Routes></NavigationHistoryProvider></AuthContext.Provider></MemoryRouter></ThemeProvider>));
+    await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-label="Go to next page"]'))[['courses', 'assignments', 'submissions'].indexOf(resource)].click());
+    await act(async () => navigate('/away')); shrunk = true;
+    await act(async () => navigate(-1));
+    const calls = resource === 'courses' ? vi.mocked(listOwnedCourses).mock.calls.map(args => args[0])
+        : resource === 'assignments' ? vi.mocked(listOwnedAssignments).mock.calls.map(args => args[1]) : vi.mocked(api.listSubmissions).mock.calls.map(args => args[2]);
+    expect(calls.at(-1)).toBe(0);
+    expect(text()).not.toMatch(/Showing 21/);
 });
 it.each(['course','assignment'])('IR02: obsolete pending %s owner read cannot overwrite a new URL selection', async resource => {
     outsideSelection(); let done!: (v:any)=>void;
@@ -352,4 +390,36 @@ it('IR02: changing only Assignment while its summary is pending preserves Course
     expect(document.querySelector('[role="combobox"]')?.textContent).toBe('Selected course'); expect(document.querySelector('section h2')?.textContent).toBe('New selected assignment');
     expect(text()).not.toContain('OBSOLETE assignment'); expect(getOwnedCourse).toHaveBeenCalledOnce();
     expect(api.listSubmissions).toHaveBeenLastCalledWith(c,otherAssignment,0,20,expect.anything());
+});
+
+it.each([1, 2])('explains unselected grading for %s owned Courses without eager Assignment or Submission reads', async count => {
+    vi.mocked(listOwnedCourses).mockResolvedValue(page(Array.from({ length: count }, (_, i) => ({ id: i ? s : c, title: `Course ${i + 1}`, description: 'Description', publicationStatus: 'published' as const }))));
+    await mount('/teach/grading');
+    const select = document.querySelector('[role="combobox"]')!;
+    expect(select.textContent).toBe('Choose a course');
+    expect(select.getAttribute('aria-labelledby')).toBeTruthy();
+    expect(text()).toContain('Start with a course');
+    expect(text()).toContain('then open the submissions you want to grade');
+    expect(listOwnedAssignments).not.toHaveBeenCalled(); expect(api.listSubmissions).not.toHaveBeenCalled(); expect(getOwnedCourse).not.toHaveBeenCalled();
+    await act(async () => select.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+    expect(document.querySelector('[role="option"][aria-disabled="true"]')?.textContent).toBe('Choose a course');
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(node => node.textContent === 'Course 1')!.click());
+    expect(text()).not.toContain('Start with a course'); expect(text()).toContain('Lab');
+    expect(vi.mocked(listOwnedAssignments).mock.calls[0][0]).toBe(c);
+});
+it('distinguishes no owned Courses from the unselected grading instruction', async () => {
+    vi.mocked(listOwnedCourses).mockResolvedValue(page([])); await mount('/teach/grading');
+    expect(text()).toContain("You haven't created a course yet"); expect(text()).not.toContain('Start with a course');
+    expect(document.querySelector('[role="combobox"]')).toBeNull();
+    expect(document.querySelector('a[href="/teach"]')?.textContent).toBe('Go to Teaching');
+});
+it('does not present a pending selected Course as an unselected choice', async () => {
+    let release!: (value: Awaited<ReturnType<typeof getOwnedCourse>>) => void;
+    vi.mocked(listOwnedCourses).mockResolvedValue(page([]));
+    vi.mocked(getOwnedCourse).mockReturnValue(new Promise(resolve => { release = resolve; }));
+    await mount(gradingPath(c));
+    expect(document.querySelector('[role="combobox"]')?.textContent).toBe('Loading selected course…');
+    expect(text()).not.toContain('Choose a course above');
+    await act(async () => release({ id: c, title: 'Resolved course', description: 'Description', publicationStatus: 'published', prerequisiteDescription: null, chapters: [] }));
+    expect(document.querySelector('[role="combobox"]')?.textContent).toBe('Resolved course');
 });

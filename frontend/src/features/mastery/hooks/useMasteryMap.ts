@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useGuidancePages } from '../../../shared/components/PagedGuidanceGroup';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { ApiError } from '../../../shared/types/apiTypes';
 import type { MasteryState } from '../../../shared/components/StatusPill';
-import { b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../api/masteryApi';
+import { b6ListMyRecommendations, b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../api/masteryApi';
 import type {
     AdaptiveGuidanceResponse,
     LessonProgressLabel,
@@ -156,4 +157,16 @@ export function useMasteryMap(courseId: string, readers: MasteryMapReaders) {
             ? 'The course changed while your map was loading. Try again.' : "Couldn't load your Mastery Map. Try again.",
         refresh,
     };
+}
+
+/** Learner-level CT33 read, owned by Mastery and composed into /home by the route. */
+export function useMyRecommendations() {
+    const { generation, user, isAuthenticated, isCurrent: isSession } = useAuth();
+    const learnerId = user?.id ?? '', role = user?.role;
+    const isCurrent = useCallback(() => isAuthenticated && role === 'Learner' && isSession(generation), [isAuthenticated, role, isSession, generation]);
+    const read = useCallback((page: number, options: { signal: AbortSignal; isCurrent: () => boolean }) => b6ListMyRecommendations(page, 20, options), []);
+    const resource = useGuidancePages({ identity: `${generation}|${learnerId}`, read, isCurrent });
+    return { ...resource, paging: resource.pages > 1 || resource.previous ? {
+        page: resource.page, pages: resource.pages, refreshing: resource.refreshing, actionsUnavailable: resource.actionsUnavailable, previous: resource.previous, next: resource.next,
+    } : undefined };
 }

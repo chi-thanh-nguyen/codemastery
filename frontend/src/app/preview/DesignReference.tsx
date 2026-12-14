@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Box, Button, IconButton, MenuItem, TextField, Typography } from '@mui/material';
+import { Alert, AlertTitle, Box, Button, IconButton, MenuItem, TextField, Typography } from '@mui/material';
 import { Page } from '../../layouts/DashboardLayout';
 import { PageHeader, SearchPill } from '../../shared/components/PageHeader';
 import { StatusPill, MasteryLegend, RecommendationTag } from '../../shared/components/StatusPill';
@@ -14,6 +14,7 @@ import { EmptyView, ErrorView, LoadingView } from '../../shared/components/Statu
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
 import { CodeBlock } from '../../shared/components/CodeBlock';
 import { PresentationIcon } from '../../shared/components/PresentationIcon';
+import { isPlainClick } from '../../shared/components/SidebarNav';
 import { radius, roles, themeRoles } from '../theme/theme';
 import { usePreview } from './previewKit';
 
@@ -56,7 +57,7 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
                     <Box sx={{ px: 3, pt: 3, pb: 1.5 }}><Typography id={`dir-${group.title}`} variant="h3" component="h3">{group.title}</Typography><Typography variant="body2" sx={{ color: 'text.secondary', mt: .5 }}>{group.description}</Typography></Box>
                     <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
                         {group.entries.map((entry) => <Box component="li" key={entry.id} sx={{ borderTop: `1px solid ${roles.line.hairline}` }}>
-                            <Box component="a" href={entry.href ?? '#'} onClick={(event) => { if (entry.onOpen) { event.preventDefault(); entry.onOpen(); } }}
+                            <Box component="a" href={entry.href ?? '#'} onClick={(event) => { if (entry.onOpen && (!entry.href || isPlainClick(event))) { event.preventDefault(); entry.onOpen(); } }}
                                 sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 3, py: 1.5, color: 'inherit', textDecoration: 'none', minHeight: 56, '&:hover': { bgcolor: roles.bg.rowHover } }}>
                                 <Typography component="span" className="cm-tabular" sx={{ width: 34, color: 'text.secondary', fontWeight: 600, fontSize: '0.8125rem' }}>{entry.spec}</Typography>
                                 <Box sx={{ flex: 1, minWidth: 0 }}><Typography component="span" sx={{ display: 'block', fontWeight: 600 }}>{entry.title}</Typography>
@@ -72,14 +73,14 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
         <Section title="Colour" id="ref-colour">
             <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>Each semantic role with its exact value in the light and dark schemes, side by side and independent of the current theme.</Typography>
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: 'repeat(4, minmax(0,1fr))' } }}>
-                {swatches.map((swatch) => <PairedSwatch key={swatch.name} {...swatch} role="Semantic role" />)}
+                {swatches.map((swatch) => <PairedSwatch key={swatch.name} {...swatch} role={swatch.name.startsWith('identity.') ? 'Person identity (no status)' : 'Semantic role'} />)}
             </Box>
             <Typography variant="h4" component="h3" sx={{ mt: 4, mb: 2 }}>Semantic families</Typography>
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: 'repeat(3, minmax(0,1fr))', lg: 'repeat(5, minmax(0,1fr))' } }}>
                 {families.flatMap((family) => (['tint', 'soft', 'strong', 'text'] as const).map((token) =>
                     <PairedSwatch key={`${family}-${token}`} name={`${family[0].toUpperCase()}${family.slice(1)} · ${token}`}
                         light={themeRoles.light.tone[family][token]} dark={themeRoles.dark.tone[family][token]}
-                        role={`${familyPurpose[family]} · ${token === 'tint' ? 'family background' : token === 'soft' ? 'nested background' : token === 'strong' ? 'glyphs and small text' : 'text on tint'}`} />))}
+                        role={`${familyPurpose[family]} · ${token === 'tint' ? 'family background' : token === 'soft' ? 'supporting background' : token === 'strong' ? 'glyphs and small text' : 'text on tint'}`} />))}
             </Box>
             <Typography variant="h4" component="h3" sx={{ mt: 4, mb: 2 }}>Mastery and reporting data</Typography>
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: 'repeat(4, minmax(0,1fr))' } }}>
@@ -126,7 +127,12 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
                 <MasteryLegend />
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}><RecommendationTag type="continue" /><RecommendationTag type="skip" /><RecommendationTag type="remedial" />
                     <StatusPill tone="mint" icon="check-circle">Completed</StatusPill><StatusPill tone="dashed" icon="dashed-circle">Not started</StatusPill><StatusPill tone="butter" icon="alert-triangle">Prerequisite gap</StatusPill><StatusPill tone="rose" icon="lock">Locked</StatusPill></Box>
-                <Box sx={{ display: 'grid', gap: 1.5 }}><Alert severity="info">Information alert.</Alert><Alert severity="success">Success alert.</Alert><Alert severity="warning">You haven't mastered Loops yet. This lesson builds on it.</Alert><Alert severity="error">We couldn't reach CodeMastery. Check your connection and try again.</Alert></Box>
+                <Box sx={{ display: 'grid', gap: 1.5 }}><Alert severity="info">Information alert.</Alert><Alert severity="success">Success alert.</Alert><Alert severity="warning">You haven't mastered Loops yet. This lesson builds on it.</Alert><Alert severity="error">We couldn't reach CodeMastery. Check your connection and try again.</Alert>
+                    <Alert severity="info" action={<Button size="small" color="inherit" onClick={() => notify('Review action (sample).')}>Review sample</Button>}>
+                        <AlertTitle>Information with a title</AlertTitle>
+                        Supporting text keeps leading-line icon alignment when a message wraps or text is enlarged.
+                    </Alert>
+                </Box>
                 <ProgressLine completed={4} total={12} percent={33} />
                 <StatGroup label="Sample counts"><StatTile value={12} label="Lessons" tone="sky" /><StatTile value={4} label="Completed" tone="mint" /><StatTile value={8} label="Remaining" tone="dashed" /></StatGroup>
             </Tile>
@@ -137,9 +143,9 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
                     <CourseTile title="Introduction to Programming" description="Demo course for the Interim catalogue." byline="Instructor · Instructor Demo" href="#" onOpen={() => notify('Course tile (sample).')} headingLevel="h3" />
                     <Tile padding={{ xs: 3, sm: 4 }} sx={{ display: 'grid', gap: 2 }}>
                         <Typography variant="h4" component="h3">Course marks</Typography>
-                        <Typography variant="body2" sx={{ color: 'text.secondary', maxWidth: '60ch' }}>The official logo of the language a course names in its title or description, in one neutral container and sized by eye. Courses that name no single language show one Deep Logo Blue code glyph in the same container.</Typography>
+                        <Typography variant="body2" sx={{ color: 'text.secondary', maxWidth: '60ch' }}>Language artwork in one neutral container: Python, C, C++, C#, Java, JavaScript and TypeScript artwork, plus an original SQL identifier. Unsupported or ambiguous languages share one programming glyph.</Typography>
                         <Box component="ul" aria-label="Course mark samples" sx={{ m: 0, p: 0, listStyle: 'none', display: 'flex', flexWrap: 'wrap', gap: { xs: 2.5, sm: 4 } }}>
-                            {[{ title: 'Python Fundamentals', caption: 'Python' }, { title: 'TypeScript Basics', caption: 'TypeScript' }, { title: 'Introduction to Programming', caption: 'No language named' }].map((sample) =>
+                            {[{ title: 'Python Fundamentals', caption: 'Python' }, { title: 'TypeScript Basics', caption: 'TypeScript' }, { title: 'C Programming', caption: 'C · community mark' }, { title: 'C++ Fundamentals', caption: 'C++' }, { title: 'C# Fundamentals', caption: 'C#' }, { title: 'Introduction to Programming', caption: 'No language named' }].map((sample) =>
                                 <Box component="li" key={sample.title} sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                                     <CourseMark title={sample.title} /><CourseMark title={sample.title} size={32} />
                                     <Typography variant="caption" sx={{ color: 'text.secondary' }}>{sample.caption}</Typography>
@@ -151,10 +157,10 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
                         { id: 'b', node: 'current', content: <Tile><Typography variant="h4" component="p">Current lesson</Typography></Tile> },
                         { id: 'c', node: 'recommended', content: <Tile><Typography variant="h4" component="p">Recommended review</Typography></Tile> },
                         { id: 'd', node: 'todo', content: <Tile><Typography variant="h4" component="p">Not started</Typography></Tile> }] }]} />
-                    <CodeBlock code={'for i in range(3):\n    print(i)'} caption="Code block" />
+                    <CodeBlock language="python" code={'for i in range(3):\n    print(i)'} caption="Code block" />
                 </Box>
                 <Box>
-                    <GuidanceStack title="Guidance Stack" headingLevel="h3" entries={[{ id: 'g1', tone: 'lilac', icon: 'route', type: 'Recommended · Remedial', meta: 'Thu 5 Nov', body: <Typography>Review If Statements before continuing.</Typography>, action: { label: 'Open lesson', onClick: () => notify('Guidance action (sample).') } }]} />
+                    <GuidanceStack title="Guidance Stack" headingLevel="h3" entries={[{ id: 'g1', tone: 'lilac', icon: 'route', type: 'Recommended · Remedial', meta: 'Thu 5 Nov', title: 'If Statements', body: <Typography variant="body2">Review If Statements before continuing.</Typography>, action: { label: 'Open lesson', onClick: () => notify('Guidance action (sample).') } }]} />
                 </Box>
             </Box>
         </Section>
@@ -174,7 +180,7 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
 
 function PairedSwatch({ name, light, dark, role }: { name: string; light: string; dark: string; role: string }) {
     return <Box component="li">
-        <Typography sx={{ mb: .75, fontWeight: 600 }}>{name}</Typography>
+        <Typography sx={{ mb: .75, fontWeight: 600, overflowWrap: 'anywhere' }}>{name.split('.').map((part, index) => <span key={index}>{index > 0 && <>.<wbr /></>}{part}</span>)}</Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: .75 }}>
             {([['Light', light], ['Dark', dark]] as const).map(([scheme, value]) => <Box key={scheme} sx={{ minWidth: 0 }}>
                 <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>{scheme}</Typography>

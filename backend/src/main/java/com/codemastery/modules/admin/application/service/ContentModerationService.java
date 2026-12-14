@@ -18,8 +18,10 @@ import com.codemastery.modules.interaction.application.service.ContentReportServ
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -55,15 +57,22 @@ public class ContentModerationService {
     private final CourseCatalogueService catalogue;
     private final UserAccountService identities;
     private final AuditLogService audit;
+    private final TransactionTemplate snapshot;
+    private final TransactionTemplate writes;
 
     public ContentModerationService(ContentReportService reports, CourseManagementService courses,
                                     CourseCatalogueService catalogue, UserAccountService identities,
-                                    AuditLogService audit) {
+                                    AuditLogService audit, PlatformTransactionManager transactions) {
         this.reports = Objects.requireNonNull(reports);
         this.courses = Objects.requireNonNull(courses);
         this.catalogue = Objects.requireNonNull(catalogue);
         this.identities = Objects.requireNonNull(identities);
         this.audit = Objects.requireNonNull(audit);
+        this.snapshot = new TransactionTemplate(Objects.requireNonNull(transactions));
+        this.snapshot.setReadOnly(true);
+        this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.writes = new TransactionTemplate(transactions);
+        this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     /**
@@ -92,7 +101,6 @@ public class ContentModerationService {
      * before the role 403 (stage 3). One read-only REPEATABLE READ snapshot covers Interaction's page, Auth's names
      * and Course's titles.
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<ModerationReportItem> list(String status, Integer page, Integer size) {
         int pageNumber = page == null ? PageResponse.DEFAULT_PAGE : page;
         int pageSize = size == null ? PageResponse.DEFAULT_SIZE : size;
@@ -102,9 +110,11 @@ public class ContentModerationService {
         }
         requireAdministrator();
 
-        PageResponse<ModerationReport> result =
-                reports.listReportsForModeration(status == null ? OPEN : status, pageNumber, pageSize);
-        return new PageResponse<>(enrich(result.content()), result.page(), result.size(), result.totalElements());
+        return readSnapshot(() -> {
+            PageResponse<ModerationReport> result =
+                    reports.listReportsForModeration(status == null ? OPEN : status, pageNumber, pageSize);
+            return new PageResponse<>(enrich(result.content()), result.page(), result.size(), result.totalElements());
+        });
     }
 
     /**
@@ -117,7 +127,6 @@ public class ContentModerationService {
      * <p>The exact Interaction-owned lookup takes no locks. Mutations revalidate lifecycle under
      * content/root-first locks. Already-hidden content can still have open reports to resolve and audit.
      */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ModerationOutcome decide(UUID reportId, Supplier<String> decisionSource) {
         Objects.requireNonNull(reportId, "reportId");
         Objects.requireNonNull(decisionSource, "decisionSource");
@@ -131,6 +140,22 @@ public class ContentModerationService {
             throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid request body");
         }
 
+        // The exact non-locking admission lookup and deferred body decision precede
+        // mutation acquisition; every lifecycle decision is still repeated under owner locks.
+        return writes.execute(tx -> decideAdmitted(reportId, report, decision));
+    }
+
+    private <T> T readSnapshot(java.util.function.Supplier<T> read) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    || !Integer.valueOf(TransactionDefinition.ISOLATION_REPEATABLE_READ).equals(
+                            TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))) {
+            throw new IllegalStateException("Administration reads require a read-only REPEATABLE READ snapshot");
+        }
+        return snapshot.execute(tx -> read.get());
+    }
+
+    private ModerationOutcome decideAdmitted(UUID reportId, ModerationTarget report, String decision) {
         ModerationDecision result;
         AuditAction action;
         if ("dismiss".equals(decision)) {

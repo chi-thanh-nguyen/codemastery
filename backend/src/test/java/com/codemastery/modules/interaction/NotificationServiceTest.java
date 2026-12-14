@@ -27,6 +27,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -116,7 +117,7 @@ class NotificationServiceTest {
                 new NewNotification(id, USER, "Second wins nothing")));
 
         assertEquals(1, created);
-        ArgumentCaptor<List<Notification>> rows = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<Notification>> rows = ArgumentCaptor.captor();
         verify(repository).insertNew(rows.capture());
         assertEquals(1, rows.getValue().size());
         Notification row = rows.getValue().get(0);
@@ -136,7 +137,7 @@ class NotificationServiceTest {
 
         service.create(List.of(new NewNotification(high, USER, "A"), new NewNotification(low, USER, "B")));
 
-        ArgumentCaptor<List<Notification>> rows = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<Notification>> rows = ArgumentCaptor.captor();
         verify(repository).insertNew(rows.capture());
         assertEquals(List.of(low, high), rows.getValue().stream().map(Notification::getId).toList());
     }
@@ -223,4 +224,50 @@ class NotificationServiceTest {
 
         assertEquals(3, service.markAllRead(USER));
     }
+
+    @Test
+    void notificationSyntaxPrecedesTheRepeatedIdentityLookup() {
+        var accounts = org.mockito.Mockito.mock(com.codemastery.modules.auth.application.service.UserAccountService.class);
+        var controller = new com.codemastery.modules.interaction.api.controller.NotificationController(service, accounts);
+        var providerFailure = new IllegalStateException("Controlled identity provider failure");
+        when(accounts.requireCurrentIdentity()).thenThrow(providerFailure);
+        for (String[] invalid : List.of(new String[]{"unreadOnly", "invalid"}, new String[]{"page", "bad"},
+                new String[]{"page", "2147483648"}, new String[]{"size", "0"}, new String[]{"size", "101"})) {
+            var params = new org.springframework.util.LinkedMultiValueMap<String, String>();
+            params.add(invalid[0], invalid[1]);
+            assertThrows(BusinessRuleException.class, () -> controller.list(params));
+        }
+        var duplicate = new org.springframework.util.LinkedMultiValueMap<String, String>();
+        duplicate.add("page", "0"); duplicate.add("page", "1");
+        assertThrows(BusinessRuleException.class, () -> controller.list(duplicate));
+        assertThrows(BusinessRuleException.class, () -> controller.markRead("1-1-1-1-1"));
+        verifyNoInteractions(accounts, repository);
+        assertSame(providerFailure, assertThrows(IllegalStateException.class,
+                () -> controller.list(new org.springframework.util.LinkedMultiValueMap<>())));
+        verify(accounts).requireCurrentIdentity();
+    }
+
+    @Test
+    void destinationDtoSerializesExactlyTheLegacyAndAllowlistedExtendedContracts() {
+        var json = tools.jackson.databind.json.JsonMapper.builder().build();
+        var legacy = new Notification(UUID.randomUUID(), USER, "Legacy message", false, NOW_MICROS);
+        var old = json.readTree(json.writeValueAsString(
+                com.codemastery.modules.interaction.api.dto.InteractionResponses.NotificationResponse.from(legacy)));
+        assertEquals(4, old.size()); assertFalse(old.has("destination"));
+        for (var kind : com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.values()) {
+            UUID course = UUID.randomUUID(), resource = kind == com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.COURSE ? null : UUID.randomUUID();
+            UUID quiz = kind == com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.QUIZ_RESULT ? UUID.randomUUID() : null;
+            var destination = new com.codemastery.modules.interaction.domain.model.NotificationDestination(kind, course, resource, quiz);
+            var row = new Notification(UUID.randomUUID(), USER, "Same title", false, NOW_MICROS, destination, null);
+            var body = json.readTree(json.writeValueAsString(
+                    com.codemastery.modules.interaction.api.dto.InteractionResponses.NotificationResponse.from(row)));
+            assertEquals(5, body.size()); var target = body.get("destination");
+            assertEquals(quiz == null ? 3 : 4, target.size());
+            assertEquals(kind.name(), target.get("kind").asString()); assertEquals(course.toString(), target.get("courseId").asString());
+            if (resource == null) assertTrue(target.get("resourceId").isNull());
+            else assertEquals(resource.toString(), target.get("resourceId").asString());
+            assertEquals(quiz != null, target.has("quizId"));
+        }
+    }
+
 }

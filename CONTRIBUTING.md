@@ -145,7 +145,7 @@ guards never replace backend authorization.
 ### Database and migration guidelines
 
 Flyway owns schema evolution in `backend/src/main/resources/db/migration/`.
-V001–V009 are present. Never edit a migration that may already have been applied;
+V001–V014 are present. Never edit a migration that may already have been applied;
 use a new versioned migration for an authorized schema change. Keep migrations,
 JPA mappings, repositories, constraints and [the data model](docs/data-model.md)
 consistent. Test persistence, transactions and database privileges against
@@ -285,14 +285,20 @@ must not claim rights its author does not hold.
 ## Review and merge
 
 [CODEOWNERS](.github/CODEOWNERS) identifies reviewers by path. GitHub uses the last
-matching rule; not every path has an owner. Root policy files are owned by
-`@chi-thanh-nguyen`. A PR author cannot approve their own PR; where that prevents
+matching rule. The [5 December 2026 scoped Leader decision](docs/decisions/governance.md#sample-data-codeowner--5-december-2026)
+assigns all current and future `sample-data/` paths solely to `@chi-thanh-nguyen`.
+Rules outside `sample-data/` are restored exactly to the parent of `fa060a6`;
+other members' ownership and previously uncovered paths retain that baseline.
+Contributor attribution, module responsibilities and Issue assignees are unchanged.
+GitHub evaluates PR review ownership from the base branch, so this proposed map
+does not replace the rules on `main` before integration. A PR author cannot
+approve their own PR; where that prevents
 an eligible CODEOWNER review, raise the review-route blocker with the Project
 Leader. Do not count a self-review or a merge-authority bypass as approval.
 
 The active [main-quality-gates](https://github.com/chi-thanh-nguyen/codemastery/rules/24102200)
 and [main-merge-authority](https://github.com/chi-thanh-nguyen/codemastery/rules/25288301)
-rulesets were checked on 24 November 2026. Before merge, verify the live rules and
+rulesets were checked on 5 December 2026. Before merge, verify the live rules and
 checks again. They currently require:
 
 - A pull request, one approving review and CODEOWNER review where applicable,
@@ -302,7 +308,7 @@ checks again. They currently require:
   `Backend`, `Frontend`, `E2E`, `CodeQL`, `VM deployment PostgreSQL and containment tests`,
   `VM deployment containerd image store`, `VM deployment script`,
   `VM runtime privileges with the real backend`, `VM HTTPS ingress` and
-  `VM MinIO initializer qualification`.
+  `VM MinIO initializer qualification` and `VM continuous deployment and recovery`.
 - CodeQL scanning with the configured high-or-higher security alert and
   errors-and-warnings thresholds. Branch creation/deletion and force pushes are
   restricted on `main`; the separate update rule reserves integration to its

@@ -15,7 +15,7 @@ jobs:
     name: VM deployment script
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check VM test script syntax
         shell: bash
         run: |
@@ -55,7 +55,7 @@ jobs:
     name: VM deployment PostgreSQL and containment tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Exercise the runtime privilege matrix on the real schema and failure containment
         shell: bash
         run: exec bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
@@ -73,7 +73,7 @@ jobs:
     name: VM runtime privileges with the real backend
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # Source-free BuildKit layers only; PR cache writes remain scoped to the PR.
       - name: Restore Maven dependency layers
         id: maven-layer
@@ -127,7 +127,7 @@ jobs:
     name: VM deployment containerd image store
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Enable the containerd image store
         shell: bash
         run: |
@@ -160,7 +160,7 @@ jobs:
       FRONTEND_LOCAL_IMAGE: codemastery-ci/frontend:local
       BACKEND_IMAGE: codemastery-ci/backend:ingress-test
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Verify Maven distribution integrity offline
         shell: bash
         run: exec bash infrastructure/vm/tests/test-maven-bootstrap.sh
@@ -209,7 +209,7 @@ jobs:
     name: VM MinIO initializer qualification
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Pull the digest-pinned MinIO servers and client
         id: pull
         shell: bash
@@ -269,7 +269,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Unit tests of the SSH deployment and recovery tooling (OpenSSL 3 crypto cases included)

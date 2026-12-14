@@ -20,7 +20,9 @@ test('FE11 first upload, confirmed replacement, protected download, grading and 
     expect(created.status()).toBe(201);const assignment = await created.json(),owned = `${course}/owned-assignments/${assignment.id}`;
     expect((await request.put(url(`${owned}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);
     await signIn(page,learner,'home');await page.goto(new URL(course,target.base).href);
-    await page.getByRole('link',{name:'Assessments',exact:true}).click();await page.getByRole('link',{name:`Open assignment ${assignment.title}`}).click();
+    await page.getByRole('button',{name:'Course actions',exact:true}).click();
+    const assessments=page.getByRole('menuitem',{name:'Assessments',exact:true});await expect(assessments).toHaveAttribute('href',`${course}/assessments`);await assessments.click();
+    await expect(page).toHaveURL(new URL(`${course}/assessments`,target.base).href);await page.getByRole('link',{name:`Open assignment ${assignment.title}`}).click();
     await expect(page.locator('strong')).toHaveText('your work');
     const assertPrimary = async (name:string) => {
         const originalViewport = page.viewportSize();

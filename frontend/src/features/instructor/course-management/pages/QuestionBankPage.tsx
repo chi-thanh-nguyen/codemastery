@@ -1,24 +1,28 @@
+import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
 import { gradingPath } from '../../grading/hooks/useSubmissions';
 import { exactDeadlineUtc, parseAssignmentDeadline } from '../api/assessmentAuthoringApi';
 import { isDestinationLive } from '../../../../routes/routePaths';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Alert, Box, Button, Skeleton, Typography } from '@mui/material';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useConfirmationFocus } from '../../../../shared/components/ConfirmDialog';
 import { DataTable, PaginationBar } from '../../../../shared/components/DataTable';
 import { EmptyView, ErrorView, SystemStateView } from '../../../../shared/components/StatusViews';
 import { StatusPill } from '../../../../shared/components/StatusPill';
 import { CircleAction } from '../../../../shared/components/Tile';
+import { fencedTextExcerpt } from '../../../../shared/components/CodeBlock';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { formatDate } from '../../../../shared/utils/format';
 import { QuestionEditorSheet, QuestionForm, difficultyLabel, emptyQuestionDraft, questionKindLabel, useSkillLookup } from '../components/QuestionForm';
 import type { SkillSource } from '../components/QuestionForm';
 import type { QuestionDraft, SkillOption } from '../types/courseManagementTypes';
-import type { B3Question, B3QuizOwned, B5OwnedAssignment, QuizKind } from '../api/assessmentAuthoringApi';
+import type { B3Page, B3Question, B3QuizOwned, B5OwnedAssignment, QuizKind } from '../api/assessmentAuthoringApi';
 import type { OwnedCourse } from '../api/instructorCourseApi';
 import { useQuestionBank } from '../hooks/useQuestionBank';
 import { failureStatus, useOwnedAssignments, useOwnedQuizzes } from '../hooks/useAssessmentEditor';
+import type { OwnerRead } from '../hooks/useAssessmentEditor';
 import { useCourseEditorContext } from '../hooks/useCourseEditor';
 
 /*
@@ -52,7 +56,10 @@ export function formatTimeLimit(seconds: number) {
 export function PublicationPill({ published }: { published: boolean }) {
     return published ? <StatusPill tone="mint" icon="eye" size="tag">Published</StatusPill> : <StatusPill tone="neutral" icon="eye-off" size="tag">Hidden</StatusPill>;
 }
-const excerpt = (text: string) => text.length > 48 ? `${text.slice(0, 48).trimEnd()}…` : text;
+function excerpt(prompt: string) {
+    const text = fencedTextExcerpt(prompt);
+    return text.length > 48 ? `${text.slice(0, 48).trimEnd()}…` : text;
+}
 
 export function localTimeZone(): string {
     try {
@@ -162,9 +169,9 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
     const [params, setParams] = useSearchParams();
     const view = assessmentsViewFrom(params.get('view'));
     const location = useLocation(), navigate = useNavigate();
-    // Each view opens on its first page: a view change resets the page during render, before any read.
-    const [paging, setPaging] = useState<{ view: AssessmentsView; page: number }>({ view, page: 0 });
-    if (paging.view !== view) setPaging({ view, page: 0 });
+    // Each view opens on its first page; derive that page before any read, then retain it for this entry.
+    const [paging, setPaging] = useEntryState<{ view: AssessmentsView; page: number }>('authoring-assessments.paging', { view, page: 0 });
+    useEffect(() => { if (paging.view !== view) setPaging({ view, page: 0 }); }, [view, paging.view, setPaging]);
     const page = paging.view === view ? paging.page : 0;
     const setView = (next: AssessmentsView) => setParams((current) => {
         const updated = new URLSearchParams(current);
@@ -186,6 +193,7 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
     }, [location, navigate]);
     const [refusal, setRefusal] = useState<number | undefined>(undefined);
     // "New question" sits in the view toolbar; each press asks the Questions view to open an empty form.
+    const createButton = useRef<HTMLButtonElement>(null);
     const [newQuestion, setNewQuestion] = useState(0);
     const onRefused = useCallback((status: number | undefined) => setRefusal(status), []);
     if (refusal !== undefined) return <CourseUnavailable status={refusal} />;
@@ -203,7 +211,7 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
                     { value: 'assignments', label: 'Assignments', icon: 'assignment' },
                 ]} />
             {view === 'questions'
-                ? <Button variant="contained" onClick={() => setNewQuestion((value) => value + 1)} startIcon={<PresentationIcon name="plus" />}>New question</Button>
+                ? <Button ref={createButton} variant="contained" onClick={() => setNewQuestion((value) => value + 1)} startIcon={<PresentationIcon name="plus" />}>New question</Button>
                 : view === 'quizzes'
                     ? <Button component={Link} to={quizPath(courseId, 'new')} variant="contained" startIcon={<PresentationIcon name="plus" />}>New quiz</Button>
                     : <Button component={Link} to={assignmentPath(courseId, 'new')} variant="contained" startIcon={<PresentationIcon name="plus" />}>New assignment</Button>}
@@ -211,7 +219,7 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
         {notice && <Typography role="status" sx={{ color: 'text.secondary' }}>{notice}</Typography>}
         <Box id="assessments-view" sx={{ minWidth: 0 }}>
             {view === 'questions'
-                ? <QuestionsView key={courseId} courseId={courseId} page={page} createRequest={newQuestion} onPage={(next) => setPaging({ view, page: next })} skills={skills} onNotice={setNotice} onRefused={onRefused} />
+                ? <QuestionsView key={courseId} courseId={courseId} page={page} createButton={createButton} createRequest={newQuestion} onPage={(next) => setPaging({ view, page: next })} skills={skills} onNotice={setNotice} onRefused={onRefused} />
                 : view === 'quizzes'
                     ? <QuizzesView key={courseId} courseId={courseId} page={page} onPage={(next) => setPaging({ view, page: next })} onRefused={onRefused} />
                     : <AssignmentsView key={courseId} courseId={courseId} page={page} onPage={(next) => setPaging({ view, page: next })} courseContext={resolvedCourse} onRefused={onRefused} />}
@@ -219,7 +227,16 @@ export function AssessmentsPage({ courseId, skills, headingLevel = 'h1', courseC
     </Box>;
 }
 
-function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice, onRefused }: { courseId: string; page: number; createRequest: number; onPage: (page: number) => void; skills: SkillSource;
+/** Reconcile only this owner's completed read; retain loading until the valid page arrives. */
+function useReconcilePage({ data, error, loading }: OwnerRead<B3Page<unknown>>, page: number, onPage: (page: number) => void) {
+    const correcting = !!data && !error && data.page === page && page > 0 && page >= data.totalPages;
+    useEffect(() => {
+        if (correcting && !loading) onPage(Math.max(0, data.totalPages - 1));
+    }, [correcting, loading, data, onPage]);
+    return correcting;
+}
+
+function QuestionsView({ courseId, page, createButton, createRequest, onPage, skills, onNotice, onRefused }: { courseId: string; page: number; createButton: RefObject<HTMLButtonElement | null>; createRequest: number; onPage: (page: number) => void; skills: SkillSource;
     onNotice: (notice: string | null) => void; onRefused: (status: number | undefined) => void }) {
     const refreshSkillsIfStale = useCourseEditorContext()?.refreshSkillsIfStale;
     const bank = useQuestionBank(courseId, page);
@@ -228,14 +245,16 @@ function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice
     const { data, error } = bank, { ensure } = lookup;
     useEffect(() => { if (data) ensure(data.content.map((question) => question.skillId)); }, [data, ensure]);
     useEffect(() => { if (courseRefused(error)) onRefused(failureStatus(error)); }, [error, onRefused]);
-    // U4: a deletion can leave the current page past the last one (the server answers an empty page with the
-    // remaining total). Move to the last page the server reports, once per such answer; at page 0 an empty answer is
-    // the real empty state. Only a current, successful read of this page counts, so a stale copy, a failed re-read or
-    // a page the user has just left never moves the view, and each step strictly lowers the page.
+    const correcting = useReconcilePage(bank, page, onPage);
+    // reload() retains the current page until the new read completes.
+    const [deletedFrom, setDeletedFrom] = useState<typeof data>(null);
+    const deletionFocus = useConfirmationFocus(
+        !editing && !error && data?.totalElements === 0 ? createButton : null,
+        !editing && !error && (bank.loading || correcting || (!!deletedFrom && data === deletedFrom)),
+    );
     useEffect(() => {
-        if (!data || error || data.page !== page || page === 0) return;
-        if (data.content.length === 0 && data.totalElements > 0 && data.page >= data.totalPages) onPage(Math.max(0, data.totalPages - 1));
-    }, [data, error, page, onPage]);
+        if (deletedFrom && (error || editing || data !== deletedFrom)) setDeletedFrom(null);
+    }, [deletedFrom, data, error, editing]);
     const open = useCallback((question: B3Question | null) => {
         refreshSkillsIfStale?.();
         onNotice(null);
@@ -249,22 +268,28 @@ function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice
         {skills.status === 'error' && <Alert severity="error" action={<Button size="small" variant="text" onClick={skills.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert>}
         {bank.error && !courseRefused(bank.error)
             ? <ErrorView title="Questions couldn't be loaded." message={errorMessage(bank.error)} onRetry={bank.reload} />
-            : <DataTable label="Questions" loading={!data} rows={data?.content ?? []} getRowId={(question) => question.id}
+            : <DataTable label="Questions" loading={!data || correcting} rows={data?.content ?? []} getRowId={(question) => question.id}
                 empty={<EmptyView icon="quiz" title="No questions yet" message="Each question is tagged with a skill and a difficulty."
                     action={noSkillsYet ? <Button component={Link} to={skillsPath(courseId)} variant="outlined">Go to Skills</Button> : undefined} />}
                 columns={[
-                    { key: 'prompt', header: 'Question', primary: true, render: (question) => <Typography sx={{ fontWeight: 600, whiteSpace: 'pre-line', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{question.prompt}</Typography> },
+                    { key: 'prompt', header: 'Question', primary: true, render: (question) => <Typography sx={{ fontWeight: 600, whiteSpace: 'pre-line', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{fencedTextExcerpt(question.prompt)}</Typography> },
                     { key: 'kind', header: 'Kind', render: (question) => questionKindLabel[question.kind] },
                     { key: 'skill', header: 'Skill', render: skillCell },
                     // D8-7: difficulty tags are neutral.
                     { key: 'difficulty', header: 'Difficulty', render: (question) => <StatusPill size="tag" tone="neutral">{difficultyLabel[question.difficulty]}</StatusPill> },
                 ]}
                 actions={(question) => <CircleAction label={`Edit question: ${excerpt(question.prompt)}`} icon="edit" variant="fill" onClick={() => open(question)} />}
-                footer={data && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="questions" nounOne="question" />} />}
+                footer={data && !correcting && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="questions" nounOne="question" />} />}
         {editing && <QuestionEditorSheet key={editing.key} courseId={courseId} question={editing.question} skills={skills} ensureSkills={ensure}
             skillsHref={skillsPath(courseId)}
             onClose={() => setEditing(null)}
-            onDone={(outcome) => { setEditing(null); onNotice(outcome === 'saved' ? 'Question saved.' : 'Question deleted.'); bank.reload(); }} />}
+            onDeleteStart={deletionFocus.begin}
+            onDone={(outcome) => {
+                if (outcome === 'deleted') setDeletedFrom(data);
+                setEditing(null);
+                onNotice(outcome === 'saved' ? 'Question saved.' : 'Question deleted.');
+                bank.reload();
+            }} />}
     </Box>;
 }
 
@@ -273,18 +298,19 @@ function QuizzesView({ courseId, page, onPage, onRefused }: { courseId: string; 
     const { error } = quizzes;
     useEffect(() => { if (courseRefused(error)) onRefused(failureStatus(error)); }, [error, onRefused]);
     const data = quizzes.data;
+    const correcting = useReconcilePage(quizzes, page, onPage);
     if (quizzes.error && !courseRefused(quizzes.error)) return <ErrorView title="Quizzes couldn't be loaded." message={errorMessage(quizzes.error)} onRetry={quizzes.reload} />;
-    return <DataTable label="Quizzes" loading={!data} rows={data?.content ?? []} getRowId={(quiz) => quiz.id}
+    return <DataTable label="Quizzes" loading={!data || correcting} rows={data?.content ?? []} getRowId={(quiz) => quiz.id}
         empty={<EmptyView icon="list" title="No quizzes yet" message="Build a quiz from questions in the question bank." />}
         columns={[
-            { key: 'title', header: 'Title', primary: true, render: (quiz: B3QuizOwned) => <Typography component={Link} to={quizPath(courseId, quiz.id)} sx={{ fontWeight: 600, color: 'inherit' }}>{quiz.title}</Typography> },
+            { key: 'title', header: 'Title', primary: true, render: (quiz: B3QuizOwned) => <Typography component="span" sx={{ fontWeight: 600, color: 'inherit' }}>{quiz.title}</Typography> },
             { key: 'kind', header: 'Kind', render: (quiz) => <StatusPill size="tag" tone="neutral">{quizKindLabel[quiz.kind]}</StatusPill> },
             { key: 'questions', header: 'Questions', render: (quiz) => <span className="cm-tabular">{quiz.questionCount}</span> },
             { key: 'time', header: 'Time limit', render: (quiz) => <span className="cm-tabular">{formatTimeLimit(quiz.timeLimitSeconds)}</span> },
             { key: 'publication', header: 'Publication', render: (quiz) => <PublicationPill published={quiz.published} /> },
         ]}
         actions={(quiz) => <Button component={Link} to={quizPath(courseId, quiz.id)} variant="outlined" size="small" aria-label={`Open quiz: ${quiz.title}`}>Open</Button>}
-        footer={data && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="quizzes" nounOne="quiz" />} />;
+        footer={data && !correcting && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="quizzes" nounOne="quiz" />} />;
 }
 
 function AssignmentsView({ courseId, page, onPage, courseContext, onRefused }: {
@@ -297,6 +323,7 @@ function AssignmentsView({ courseId, page, onPage, courseContext, onRefused }: {
     const assignments = useOwnedAssignments(courseId, page);
     const lessonLookup = useLessonLookup(courseContext);
     const { data, error } = assignments;
+    const correcting = useReconcilePage(assignments, page, onPage);
     const { ensure } = lessonLookup;
     useEffect(() => { if (data) ensure(data.content.map((item) => item.lessonId)); }, [data, ensure]);
     useEffect(() => { if (courseRefused(error)) onRefused(failureStatus(error)); }, [error, onRefused]);
@@ -305,14 +332,14 @@ function AssignmentsView({ courseId, page, onPage, courseContext, onRefused }: {
         return <ErrorView title="Assignments couldn't be loaded." message={errorMessage(assignments.error)} onRetry={assignments.reload} />;
     }
 
-    return <DataTable label="Assignments" loading={!data} rows={data?.content ?? []} getRowId={(item) => item.id}
+    return <DataTable label="Assignments" loading={!data || correcting} rows={data?.content ?? []} getRowId={(item) => item.id}
         empty={<EmptyView icon="assignment" title="No assignments yet" message="Create an assignment with instructions and a deadline." />}
         columns={[
             {
                 key: 'title',
                 header: 'Title',
                 primary: true,
-                render: (assignment: B5OwnedAssignment) => <Typography component={Link} to={assignmentPath(courseId, assignment.id)} sx={{ fontWeight: 600, color: 'inherit' }}>{assignment.title}</Typography>,
+                render: (assignment: B5OwnedAssignment) => <Typography component="span" sx={{ fontWeight: 600, color: 'inherit' }}>{assignment.title}</Typography>,
             },
             {
                 key: 'deadline',
@@ -347,7 +374,7 @@ function AssignmentsView({ courseId, page, onPage, courseContext, onRefused }: {
             },
         ]}
         actions={(assignment) => <><Button component={Link} to={assignmentPath(courseId, assignment.id)} variant="outlined" size="small" aria-label={`Open assignment: ${assignment.title}`}>Open</Button>{assignment.submissionCount > 0 && isDestinationLive('/teach/grading', 'Instructor') && <Button component={Link} to={gradingPath(courseId, assignment.id)} variant="outlined" size="small" aria-label={`Grade: ${assignment.title}`}>Grade</Button>}</>}
-        footer={data && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="assignments" nounOne="assignment" />} />;
+        footer={data && !correcting && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={onPage} noun="assignments" nounOne="assignment" />} />;
 }
 
 /** F14 network and server wording; other refusals keep the safe client message. */
@@ -379,7 +406,7 @@ export function QuestionBankPage({ questions, skills, onSave, headingLevel = 'h2
         <DataTable label="Questions" rows={questions} getRowId={(question) => question.id}
             empty={<EmptyView icon="quiz" title="No questions yet" message="Each question is tagged with a skill and a difficulty." />}
             columns={[
-                { key: 'prompt', header: 'Question', primary: true, render: (question) => <Typography sx={{ fontWeight: 600, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{question.prompt}</Typography> },
+                { key: 'prompt', header: 'Question', primary: true, render: (question) => <Typography sx={{ fontWeight: 600, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{fencedTextExcerpt(question.prompt)}</Typography> },
                 { key: 'kind', header: 'Kind', render: (question) => questionKindLabel[question.kind] },
                 { key: 'skill', header: 'Skill', render: (question) => skillName(question.skillId) },
                 { key: 'difficulty', header: 'Difficulty', render: (question) => <StatusPill size="tag" tone="neutral">{difficultyLabel[question.difficulty]}</StatusPill> },

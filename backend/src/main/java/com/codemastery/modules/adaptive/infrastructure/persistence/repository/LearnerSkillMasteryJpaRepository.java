@@ -67,12 +67,13 @@ public interface LearnerSkillMasteryJpaRepository extends Repository<LearnerSkil
 
      /**
      * Bulk column projection of stored {@code (user_id, skill_id, state)} rows for multiple learners
-     * and skills. Reads only the columns granted by CT17-P6 r8 and loads no managed entity.
+     * and skills, bound as typed arrays to avoid cohort/graph-size parameter expansion.
+     * Reads only the columns granted by CT17-P6 r8 and loads no managed entity.
      */
     @Query(value = "SELECT user_id, skill_id, state FROM public.learner_skill_masteries "
-            + "WHERE user_id IN (:userIds) AND skill_id IN (:skillIds)",
+            + "WHERE user_id = ANY(CAST(:userIds AS uuid[])) AND skill_id = ANY(CAST(:skillIds AS uuid[]))",
             nativeQuery = true)
     List<Object[]> findStatesForLearners(
-            @Param("userIds") Collection<UUID> userIds,
-            @Param("skillIds") Collection<UUID> skillIds);
+            @Param("userIds") UUID[] userIds,
+            @Param("skillIds") UUID[] skillIds);
 }

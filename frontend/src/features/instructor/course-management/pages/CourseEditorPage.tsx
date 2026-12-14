@@ -1,11 +1,13 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Skeleton, TextField, Typography } from '@mui/material';
-import { Outlet, useLocation, useNavigate, useParams } from 'react-router';
+import { generatePath, Link, matchRoutes, Outlet, useLocation, useNavigate, useParams } from 'react-router';
+import { ROUTE_PATHS, WORKSPACE_ROUTES } from '../../../../routes/routePaths';
 import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
+import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../../shared/components/PageHeader';
-import { SegmentedControl } from '../../../../shared/components/ViewRail';
+import { RouteNavigation, SegmentedControl } from '../../../../shared/components/ViewRail';
 import { CircleAction, Tile } from '../../../../shared/components/Tile';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
 import { EmptyView, ErrorView } from '../../../../shared/components/StatusViews';
@@ -14,9 +16,10 @@ import { ChapterList } from '../components/ChapterList';
 import type { ChapterListProps } from '../components/ChapterList';
 import { PublicationPill, PublishToggle } from '../components/PublishToggle';
 import type { InstructorCourseView, Publication } from '../types/courseManagementTypes';
-import { radius, roles } from '../../../../app/theme/theme';
+import { presentationTokens, radius, roles } from '../../../../app/theme/theme';
+import { useAuth } from '../../../auth/hooks/useAuth';
 import { ApiError } from '../../../../shared/types/apiTypes';
-import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown } from '../hooks/useAssessmentEditor';
+import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringValidation } from '../hooks/useAssessmentEditor';
 import { CourseEditorContext, useCourseEditorContext, useCourseOperations, useSharedCourseState } from '../hooks/useCourseEditor';
 import type { SettingsAcknowledgment } from '../hooks/useCourseEditor';
 import type { CoursePublicationStatus, OwnedCourse } from '../api/instructorCourseApi';
@@ -31,6 +34,68 @@ import { CourseUnavailable, courseRefused, errorMessage } from './QuestionBankPa
 
 export type DeliveredCourseTab = 'content' | 'skills' | 'assessments' | 'learners' | 'qa' | 'settings';
 
+/** Dialog focus belongs to its opening route/session, including a deferred Course reconciliation. */
+export function useCourseDialogFocus(blocked: boolean) {
+    const location = useLocation(), auth = useAuth();
+    const owner = useRef<{ key: string; generation: number } | null>(null);
+    const intent = useRef<{ invoker: HTMLElement; main: HTMLElement; key: string; generation: number; restoring: boolean } | null>(null);
+    const frame = useRef<number | null>(null), attempt = useRef(0);
+    const cancel = useCallback(() => {
+        if (frame.current !== null) cancelAnimationFrame(frame.current);
+        attempt.current++;
+        frame.current = null; intent.current = null;
+        document.removeEventListener('pointerdown', cancel, true);
+        document.removeEventListener('keydown', cancel, true);
+        document.removeEventListener('focusin', preserveFocusIntent, true);
+    }, []);
+    const preserveFocusIntent = useCallback((event: FocusEvent) => {
+        const pending = intent.current;
+        if (pending && event.target !== pending.invoker && event.target !== pending.main.querySelector('h1')) cancel();
+    }, [cancel]);
+    useLayoutEffect(() => {
+        owner.current = { key: location.key, generation: auth.generation };
+        return () => { owner.current = null; cancel(); };
+    }, [location.key, auth.generation, cancel]);
+    const schedule = useCallback(() => {
+        const pending = intent.current;
+        if (!pending?.restoring) return;
+        if (frame.current !== null) cancelAnimationFrame(frame.current);
+        const scheduled = ++attempt.current;
+        // Wait until Modal has restored focus and removed background aria-hidden.
+        frame.current = requestAnimationFrame(() => {
+            if (intent.current !== pending || attempt.current !== scheduled) return;
+            frame.current = null;
+            if (owner.current?.key !== pending.key || owner.current.generation !== pending.generation ||
+                !auth.isCurrent(pending.generation) || !pending.main.isConnected) { cancel(); return; }
+            const active = document.activeElement;
+            if ([...document.querySelectorAll('[role="dialog"]')].some(dialog => !dialog.closest('[aria-hidden="true"]')) ||
+                active !== document.body && active !== pending.invoker && active !== pending.main.querySelector('h1')) { cancel(); return; }
+            const invoker = pending.invoker.isConnected && !pending.invoker.matches(':disabled') ? pending.invoker : null;
+            const recovery = pending.main.querySelector<HTMLElement>('[data-course-recovery] button:not(:disabled)');
+            const target = invoker ?? recovery ?? (!blocked ? pending.main.querySelector<HTMLElement>('h1') : null);
+            if (!target || target.closest('[aria-hidden="true"]')) return;
+            cancel(); target.focus({ preventScroll: true });
+        });
+    }, [auth.isCurrent, blocked, cancel]);
+    // Recheck after each owner commit: recovery may appear while `blocked` stays true.
+    // One frame per commit, only while an uncanceled restoration intent exists.
+    useEffect(schedule);
+    const capture = (invoker: HTMLElement) => {
+        cancel();
+        const main = invoker.closest('main'), current = owner.current;
+        if (main && current) intent.current = { invoker, main, ...current, restoring: false };
+    };
+    const restore = useCallback(() => {
+        if (!intent.current) return;
+        intent.current.restoring = true;
+        document.addEventListener('pointerdown', cancel, true);
+        document.addEventListener('keydown', cancel, true);
+        document.addEventListener('focusin', preserveFocusIntent, true);
+        schedule();
+    }, [cancel, schedule, preserveFocusIntent]);
+    return { capture, restore };
+}
+
 /**
  * A re-read of the course tree failed with an unknown outcome while an earlier copy is on screen (U2). The copy and
  * every open draft stay; this alert says the copy may be out of date and offers one deliberate re-read. Refusals
@@ -38,15 +103,15 @@ export type DeliveredCourseTab = 'content' | 'skills' | 'assessments' | 'learner
  */
 export function CourseRefreshAlert({ course }: { course: { data: OwnedCourse | null; error: unknown; reload: () => void } | undefined }) {
     const ctx = useCourseEditorContext();
-    if (ctx?.mutationPending) return <Alert severity="info" sx={{ mb: 2.5 }}
+    if (ctx?.mutationPending) return <Alert data-course-recovery severity="info" sx={{ mb: 2.5 }}
         action={<Button onClick={ctx.cancelMutation}>Stop waiting</Button>}>
         A sent change is still pending. It will be checked when the request settles. Stopping does not undo it.
     </Alert>;
-    if (course?.data && course.error && !courseRefused(course.error)) return <Alert severity="warning" sx={{ mb: 2.5 }}
+    if (course?.data && course.error && !courseRefused(course.error)) return <Alert data-course-recovery severity="warning" sx={{ mb: 2.5 }}
         action={<Button size="small" variant="text" onClick={course.reload}>Try again</Button>}>
         We couldn&apos;t load this course. The last loaded version is shown.
     </Alert>;
-    if (ctx?.mutationUncertain) return <Alert severity="warning" sx={{ mb: 2.5 }}
+    if (ctx?.mutationUncertain) return <Alert data-course-recovery severity="warning" sx={{ mb: 2.5 }}
         action={<Button onClick={() => { ctx.course.reload(); ctx.skillGraph.reload(); }}>Inspect current state</Button>}>
         A change had an unknown outcome. Review the current lesson, materials and skills before another explicit attempt.
         A resource read cannot prove that an unobserved server operation has stopped. Nothing is replayed automatically.
@@ -55,17 +120,20 @@ export function CourseRefreshAlert({ course }: { course: { data: OwnedCourse | n
 }
 
 function activeTabFrom(pathname: string): DeliveredCourseTab {
-    if (/\/learners\/?$/i.test(pathname)) return 'learners';
-    if (/\/qa\/?$/i.test(pathname)) return 'qa';
-    if (pathname.endsWith('/skills')) return 'skills';
-    if (pathname.endsWith('/assessments')) return 'assessments';
-    if (pathname.endsWith('/settings')) return 'settings';
+    const routeId = matchRoutes(WORKSPACE_ROUTES, pathname)?.at(-1)?.route.id;
+    if (routeId === 'course-learners') return 'learners';
+    if (routeId === 'course-qa') return 'qa';
+    if (routeId === 'course-skills') return 'skills';
+    if (routeId === 'course-assessments') return 'assessments';
+    if (routeId === 'course-settings') return 'settings';
     return 'content';
 }
 
 function tabPath(courseId: string, tab: DeliveredCourseTab) {
-    const base = `/teach/courses/${encodeURIComponent(courseId)}`;
-    return tab === 'content' ? base : `${base}/${tab}`;
+    const paths = { content: ROUTE_PATHS.TEACH_COURSE, skills: ROUTE_PATHS.TEACH_COURSE_SKILLS,
+        assessments: ROUTE_PATHS.TEACH_COURSE_ASSESSMENTS, learners: ROUTE_PATHS.TEACH_COURSE_LEARNERS,
+        qa: ROUTE_PATHS.TEACH_QA, settings: ROUTE_PATHS.TEACH_COURSE_SETTINGS };
+    return generatePath(paths[tab], { courseId: encodeURIComponent(courseId) });
 }
 
 export function CourseEditorShell() {
@@ -83,7 +151,7 @@ export function CourseEditorFrame() {
     const ctx = useCourseEditorContext()!;
     const { courseId, course, isTabDirty, setTabDirty } = ctx;
     const ops = useCourseOperations(courseId);
-    const location = useLocation(), navigate = useNavigate();
+    const location = useLocation(), navigate = useNavigate(), returnTo = useReturnTo();
     const tab = activeTabFrom(location.pathname);
     const regionId = `${useId()}-course-tab`;
     const [confirmPub, setConfirmPub] = useState<CoursePublicationStatus | null>(null);
@@ -103,20 +171,21 @@ export function CourseEditorFrame() {
     }
     if (course.status === 'loading' && !course.data) {
         return <Page>
-            <Box role="status" aria-label="Loading course" sx={{ display: 'grid', gap: 2.5 }}>
+            <Box role="status" aria-label="Loading course" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
+                <Typography variant="body2" color="text.secondary">Loading course…</Typography>
                 <Skeleton width={96} height={24} />
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                     <Skeleton width="45%" height={44} />
                     <Skeleton width={140} height={38} />
                 </Box>
-                <Skeleton width={320} height={40} />
+                <Skeleton width="min(320px, 100%)" height={40} />
                 <Tile sx={{ display: 'grid', gap: 1.5 }}><Skeleton width="35%" height={28} /><Skeleton width="80%" /><Skeleton width="65%" /></Tile>
             </Box>
         </Page>;
     }
     if (course.status === 'error' && !course.data) {
         return <Page>
-            <ErrorView title="We couldn't load this course." message={errorMessage(course.error)} onRetry={course.reload} />
+            <ErrorView headingLevel="h1" title="We couldn't load this course." message={errorMessage(course.error)} onRetry={course.reload} />
         </Page>;
     }
 
@@ -125,12 +194,14 @@ export function CourseEditorFrame() {
 
     const go = (to: string) => {
         if (to === location.pathname) return;
+        // Teaching is a return (a history step when the editor was opened from it); tabs are new entries.
+        const move = () => (to === '/teach' ? returnTo(to) : navigate(to));
         if (isTabDirty()) {
-            setLeaveTarget({ go: () => navigate(to) });
+            setLeaveTarget({ go: move });
         } else {
             setNotice(null);
             setAlert(null);
-            navigate(to);
+            move();
         }
     };
 
@@ -163,11 +234,10 @@ export function CourseEditorFrame() {
         {alert && <Alert severity="warning" sx={{ mb: 2.5 }}>{alert}</Alert>}
         <CourseRefreshAlert course={course} />
         <Box sx={{ mb: 4 }}>
-            <SegmentedControl
+            <RouteNavigation presentation="pill-track"
                 label="Course editor sections"
                 value={tab}
                 onChange={(next) => go(tabPath(courseId, next))}
-                controls={regionId}
                 options={[
                     { value: 'content', label: 'Content' },
                     { value: 'skills', label: 'Skills' },
@@ -175,7 +245,7 @@ export function CourseEditorFrame() {
                     { value: 'learners', label: 'Learners' },
                     { value: 'qa', label: 'Q&A' },
                     { value: 'settings', label: 'Settings' },
-                ]} />
+                ].map(option => ({ ...option, value: option.value as CourseEditorTab, href: tabPath(courseId, option.value as CourseEditorTab) }))} />
         </Box>
         <Box role="region" id={regionId} aria-label={tab === 'qa' ? 'Q&A section' : `${tab[0].toUpperCase()}${tab.slice(1)} section`}>
             <Outlet />
@@ -197,16 +267,19 @@ export function CourseContentTab() {
     const { courseId, course, skillGraph } = useCourseEditorContext()!;
     const ops = useCourseOperations(courseId), navigate = useNavigate();
     const locked = ops.busy || course.revalidating || !!course.error;
+    const chapterFocus = useCourseDialogFocus(locked), lessonFocus = useCourseDialogFocus(locked);
     const [editingChapter, setEditingChapter] = useState<string | null>(null);
     const [publication, setPublication] = useState<{ lessonId: string; next: CoursePublicationStatus } | null>(null);
     const data = course.data!;
     const [chapterModal, setChapterModal] = useState(false);
     const [chapterTitle, setChapterTitle] = useState('');
-    const [chapterError, setChapterError] = useState<string | null>(null);
+    const { errors: chapterErrors, setErrors: setChapterErrors, summaryRef: chapterSummary } = useAuthoringValidation();
+    const [chapterFailure, setChapterFailure] = useState<string | null>(null);
     const [lessonModal, setLessonModal] = useState<string | null>(null);
     const [lessonTitle, setLessonTitle] = useState('');
     const [lessonContent, setLessonContent] = useState('');
-    const [lessonError, setLessonError] = useState<string | null>(null);
+    const { errors: lessonErrors, setErrors: setLessonErrors, summaryRef: lessonSummary } = useAuthoringValidation();
+    const [lessonFailure, setLessonFailure] = useState<string | null>(null);
     const [statusLine, setStatusLine] = useState('');
     const [errorAlert, setErrorAlert] = useState<string | null>(null);
 
@@ -220,8 +293,8 @@ export function CourseContentTab() {
     }, [skillGraph.graph]);
 
     async function addChapter() {
-        if (!/\S/.test(chapterTitle)) { setChapterError('Enter a chapter title.'); return; }
-        setChapterError(null); setErrorAlert(null);
+        if (!/\S/.test(chapterTitle)) { setChapterErrors({ title: 'Enter a chapter title.' }); return; }
+        setChapterErrors({}); setChapterFailure(null); setErrorAlert(null);
         try {
             if (editingChapter) await ops.updateChapter(editingChapter, chapterTitle.trim());
             else await ops.createChapter(chapterTitle.trim());
@@ -229,15 +302,15 @@ export function CourseContentTab() {
             setStatusLine(editingChapter ? 'Chapter saved.' : 'Chapter added.');
         } catch (error) {
             if (isCancelled(error)) return;
-            setErrorAlert(outcomeUnknown(error) ? 'The change could not be confirmed. Check the refreshed course before trying again.' : errorMessage(error));
+            setChapterFailure(outcomeUnknown(error) ? 'The change could not be confirmed. Cancel to inspect the current course before trying again.' : errorMessage(error));
             if (courseRefused(error)) course.reload();
         }
     }
 
     async function addLesson() {
         if (!lessonModal) return;
-        if (!/\S/.test(lessonTitle)) { setLessonError('Enter a lesson title.'); return; }
-        setLessonError(null); setErrorAlert(null);
+        if (!/\S/.test(lessonTitle)) { setLessonErrors({ title: 'Enter a lesson title.' }); return; }
+        setLessonErrors({}); setLessonFailure(null); setErrorAlert(null);
         try {
             await ops.createLesson(lessonModal, {
                 title: lessonTitle.trim(),
@@ -247,7 +320,7 @@ export function CourseContentTab() {
             setStatusLine('Lesson added.');
         } catch (error) {
             if (isCancelled(error)) return;
-            setErrorAlert(outcomeUnknown(error) ? 'The change could not be confirmed. Check the refreshed course before trying again.' : errorMessage(error));
+            setLessonFailure(outcomeUnknown(error) ? 'The change could not be confirmed. Cancel to inspect the current course before trying again.' : errorMessage(error));
             if (courseRefused(error)) course.reload();
         }
     }
@@ -296,7 +369,7 @@ export function CourseContentTab() {
     return <Box sx={{ display: 'grid', gap: 3 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
             <Typography component="h2" variant="h2">Content</Typography>
-            <Button variant="outlined" onClick={() => { setEditingChapter(null); setChapterTitle(''); setChapterError(null); setChapterModal(true); }}
+            <Button variant="outlined" onClick={(event) => { chapterFocus.capture(event.currentTarget); setEditingChapter(null); setChapterTitle(''); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }}
                 disabled={locked} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>
         </Box>
         {errorAlert && <Alert severity="error">{errorAlert}</Alert>}
@@ -305,15 +378,15 @@ export function CourseContentTab() {
         {data.chapters.length === 0
             ? <EmptyView icon="book" headingLevel="h3" title="No chapters yet"
                 message="Add chapters and lessons to structure your course."
-                action={<Button variant="contained" onClick={() => setChapterModal(true)} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>} />
+                action={<Button variant="contained" onClick={(event) => { chapterFocus.capture(event.currentTarget); setEditingChapter(null); setChapterTitle(''); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>} />
             : data.chapters.map((chapter, chapterIndex) => <Box component="section" key={chapter.id} aria-labelledby={`chapter-${chapter.id}`} sx={{ display: 'grid', gap: 1.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
-                    <Typography id={`chapter-${chapter.id}`} component="h3" variant="h3">Chapter {chapter.position}: {chapter.title}</Typography>
+                    <Typography id={`chapter-${chapter.id}`} component="h3" variant="h3" sx={{ overflowWrap: 'anywhere' }}>Chapter {chapter.position}: {chapter.title}</Typography>
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                    <Button disabled={locked} onClick={() => { setEditingChapter(chapter.id); setChapterTitle(chapter.title); setChapterError(null); setChapterModal(true); }}>Edit chapter</Button>
+                    <Button disabled={locked} onClick={(event) => { chapterFocus.capture(event.currentTarget); setEditingChapter(chapter.id); setChapterTitle(chapter.title); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }}>Edit chapter</Button>
                     <CircleAction label={`Move ${chapter.title} up`} icon="move-up" variant="plain" disabled={locked || chapterIndex === 0} onClick={() => void moveChapter(chapter.id, -1)} />
                     <CircleAction label={`Move ${chapter.title} down`} icon="move-down" variant="plain" disabled={locked || chapterIndex === data.chapters.length - 1} onClick={() => void moveChapter(chapter.id, 1)} />
-                    <Button variant="text" disabled={locked} onClick={() => { setLessonTitle(''); setLessonContent(''); setLessonError(null); setLessonModal(chapter.id); }}
+                    <Button variant="text" disabled={locked} onClick={(event) => { lessonFocus.capture(event.currentTarget); setLessonTitle(''); setLessonContent(''); setLessonErrors({}); setLessonFailure(null); setLessonModal(chapter.id); }}
                         startIcon={<PresentationIcon name="plus" />}>Add lesson</Button></Box>
                 </Box>
                 {chapter.lessons.length === 0
@@ -338,7 +411,8 @@ export function CourseContentTab() {
                                 </Box>
                                 <PublicationPill publication={lesson.publicationStatus} />
                                 <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center', flexWrap: 'wrap' }}>
-                                    <Button size="small" variant="outlined" disabled={locked} onClick={() => navigate(`/teach/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lesson.id)}`)}>Edit</Button>
+                                    {locked ? <Button size="small" variant="outlined" disabled>Edit</Button>
+                                        : <Button size="small" variant="outlined" component={Link} to={`/teach/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lesson.id)}`}>Edit</Button>}
                                     <CircleAction label={`Move ${lesson.title} up`} icon="move-up" variant="plain"
                                         disabled={locked || index === 0} onClick={() => void moveLesson(chapter.id, lesson.id, -1)} />
                                     <CircleAction label={`Move ${lesson.title} down`} icon="move-down" variant="plain"
@@ -352,30 +426,34 @@ export function CourseContentTab() {
                         })}
                     </Box>}
             </Box>)}
-        <Dialog open={chapterModal} onClose={() => { if (!locked) setChapterModal(false); }} fullWidth maxWidth="xs" aria-labelledby="add-chapter-title">
+        <Dialog open={chapterModal} slotProps={{ transition: { onExited: chapterFocus.restore } }} onClose={() => { if (!ops.pending) setChapterModal(false); }} fullWidth maxWidth="xs" aria-labelledby="add-chapter-title">
             <DialogTitle id="add-chapter-title">{editingChapter ? 'Edit chapter' : 'Add chapter'}</DialogTitle>
-            <DialogContent>
+            <DialogContent sx={{ display: 'grid', gap: 2 }}>
+                {chapterFailure && <Alert severity="error">{chapterFailure}</Alert>}
+                {Object.keys(chapterErrors).length > 0 && <Alert ref={chapterSummary} tabIndex={-1} severity="error">Fix the highlighted field, then save the chapter again.</Alert>}
                 <TextField autoFocus fullWidth label="Chapter title" value={chapterTitle} sx={{ mt: 1 }} disabled={locked}
-                    onChange={(event) => { setChapterTitle(event.target.value); setChapterError(null); }}
-                    error={!!chapterError} helperText={chapterError} required />
+                    onChange={(event) => { setChapterTitle(event.target.value); setChapterErrors({}); setChapterFailure(null); }}
+                    error={!!chapterErrors.title} helperText={chapterErrors.title} required />
             </DialogContent>
             <DialogActions>
-                <Button variant="outlined" onClick={() => setChapterModal(false)} disabled={locked}>Cancel</Button>
+                <Button variant="outlined" onClick={() => setChapterModal(false)} disabled={ops.pending}>Cancel</Button>
                 <Button variant="contained" onClick={() => void addChapter()} disabled={locked}>{editingChapter ? 'Save chapter' : 'Add chapter'}</Button>
             </DialogActions>
         </Dialog>
-        <Dialog open={lessonModal !== null} onClose={() => { if (!locked) setLessonModal(null); }} fullWidth maxWidth="sm" aria-labelledby="add-lesson-title">
+        <Dialog open={lessonModal !== null} slotProps={{ transition: { onExited: lessonFocus.restore } }} onClose={() => { if (!ops.pending) setLessonModal(null); }} fullWidth maxWidth="sm" aria-labelledby="add-lesson-title">
             <DialogTitle id="add-lesson-title">Add lesson</DialogTitle>
             <DialogContent sx={{ display: 'grid', gap: 2 }}>
+                {lessonFailure && <Alert severity="error">{lessonFailure}</Alert>}
+                {Object.keys(lessonErrors).length > 0 && <Alert ref={lessonSummary} tabIndex={-1} severity="error">Fix the highlighted field, then add the lesson again.</Alert>}
                 <TextField autoFocus fullWidth label="Lesson title" value={lessonTitle} sx={{ mt: 1 }} disabled={locked}
-                    onChange={(event) => { setLessonTitle(event.target.value); setLessonError(null); }}
-                    error={!!lessonError} helperText={lessonError} required />
+                    onChange={(event) => { setLessonTitle(event.target.value); setLessonErrors({}); setLessonFailure(null); }}
+                    error={!!lessonErrors.title} helperText={lessonErrors.title} required />
                 <TextField fullWidth multiline minRows={4} label="Content (optional)" value={lessonContent} disabled={locked}
                     onChange={(event) => setLessonContent(event.target.value)}
                     helperText="Markdown text. The new lesson stays hidden until you publish it." />
             </DialogContent>
             <DialogActions>
-                <Button variant="outlined" onClick={() => setLessonModal(null)} disabled={locked}>Cancel</Button>
+                <Button variant="outlined" onClick={() => setLessonModal(null)} disabled={ops.pending}>Cancel</Button>
                 <Button variant="contained" onClick={() => void addLesson()} disabled={locked}>Add lesson</Button>
             </DialogActions>
         </Dialog>
@@ -412,7 +490,7 @@ function CourseSettingsForm({ course, successfulRead, refreshError, acknowledgme
     const [prerequisites, setPrerequisites] = useState(baseline.prerequisiteDescription ?? '');
     const [dirty, setDirty] = useState(false);
     const [savedNotice, setSavedNotice] = useState(acknowledgment !== null);
-    const [errors, setErrors] = useState<Record<string, string>>({});
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
     const [alert, setAlert] = useState<string | null>(null);
     // A GET observed during a PUT cannot establish their commit order. Keep the acknowledged fields until a
     // current shared GET initiated after acknowledgment succeeds. Equality and object identity prove no ordering.
@@ -478,12 +556,14 @@ function CourseSettingsForm({ course, successfulRead, refreshError, acknowledgme
             ? refreshError ? "Settings saved, but the current values couldn't be loaded." : 'Settings saved. Refreshing course…'
             : 'Saved'
         : null;
-    return <Box sx={{ display: 'grid', gap: 2.5, maxWidth: 760 }}>
+    // A single-column form: the Form width, left-aligned under the course tabs (DESIGN.md › Layout › Width policy).
+    return <Box sx={{ display: 'grid', gap: 2.5, maxWidth: presentationTokens.formWidth }}>
         <Typography component="h2" variant="h2">Settings</Typography>
         {alert && <Alert severity="warning">{alert}</Alert>}
         <Tile padding={{ xs: 3, sm: 4 }}>
             <Box component="form" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}
                 sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
+                {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save again.</Alert>}
                 <TextField label="Course title" value={title} required disabled={ops.pending}
                     onChange={(event) => { setTitle(event.target.value); setDirty(true); setSavedNotice(false); setErrors({}); }}
                     error={!!errors.title} helperText={errors.title} />
@@ -513,18 +593,20 @@ export interface CourseEditorPageProps extends Omit<ChapterListProps, never> {
     onSaveSettings: (settings: { title: string; description: string; prerequisiteDescription: string }) => void;
     /** Tabs owned by other Instructor features are composed by the caller. */
     tabContent?: Partial<Record<Exclude<CourseEditorTab, 'content' | 'settings'>, ReactNode>>;
+    sectionHref?: (tab: CourseEditorTab) => string;
     back?: Crumb;
     status?: ReactNode;
 }
 
 /** S18 Course editor preview component. */
-export function CourseEditorPage({ course, tab, onTabChange, onPublicationChange, onSaveSettings, tabContent = {}, back, status, ...chapterProps }: CourseEditorPageProps) {
+export function CourseEditorPage({ course, tab, onTabChange, onPublicationChange, onSaveSettings, tabContent = {}, sectionHref, back, status, ...chapterProps }: CourseEditorPageProps) {
     const regionId = `${useId()}-section`;
+    const sections: { value: CourseEditorTab; label: string }[] = [{ value: 'content', label: 'Content' }, { value: 'skills', label: 'Skills' }, { value: 'assessments', label: 'Assessments' }, { value: 'learners', label: 'Learners' }, { value: 'qa', label: 'Q&A' }, { value: 'settings', label: 'Settings' }];
     return <Page>
         <PageHeader title={course.title} back={back} actions={<PublishToggle publication={course.publication} itemLabel="course" onChange={onPublicationChange} />} />
         {status}
-        <Box sx={{ mb: 4 }}><SegmentedControl label="Course editor sections" value={tab} onChange={onTabChange} controls={regionId}
-            options={[{ value: 'content', label: 'Content' }, { value: 'skills', label: 'Skills' }, { value: 'assessments', label: 'Assessments' }, { value: 'learners', label: 'Learners' }, { value: 'qa', label: 'Q&A' }, { value: 'settings', label: 'Settings' }]} /></Box>
+        <Box sx={{ mb: 4 }}>{sectionHref ? <RouteNavigation presentation="pill-track" label="Course editor sections" value={tab} onChange={onTabChange} options={sections.map(option => ({ ...option, href: sectionHref(option.value) }))} />
+            : <SegmentedControl label="Course editor sections" value={tab} onChange={onTabChange} controls={regionId} options={sections} />}</Box>
         <Box role="region" id={regionId} aria-label={`${tab === 'qa' ? 'Q&A' : tab[0].toUpperCase() + tab.slice(1)} section`}>
             {tab === 'content' && <ChapterList {...chapterProps} />}
             {tab === 'settings' && <PreviewCourseSettings course={course} onSave={onSaveSettings} />}

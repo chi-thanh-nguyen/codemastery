@@ -3,6 +3,8 @@ package com.codemastery.modules.interaction.application.service;
 import com.codemastery.common.api.PageResponse;
 import com.codemastery.common.exception.ResourceNotFoundException;
 import com.codemastery.modules.interaction.domain.model.Notification;
+import com.codemastery.modules.interaction.domain.model.NotificationDestination;
+import com.codemastery.modules.interaction.domain.model.NotificationType;
 import com.codemastery.modules.interaction.domain.repository.NotificationRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -63,7 +65,12 @@ public class NotificationService {
     }
 
     /** A notification to create; the identifier must come from {@link #derivedId}. */
-    public record NewNotification(UUID id, UUID recipientId, String message) {
+    public record NewNotification(UUID id, UUID recipientId, String message, NotificationDestination destination,
+                                  NotificationType type) {
+        /** A legacy message-only notification. */
+        public NewNotification(UUID id, UUID recipientId, String message) {
+            this(id, recipientId, message, null, null);
+        }
     }
 
     /**
@@ -112,7 +119,7 @@ public class NotificationService {
         List<Notification> rows = new ArrayList<>(unique.size());
         unique.values().stream()
                 .sorted(Comparator.comparing(NewNotification::id, POSTGRES_UUID_ORDER))
-                .forEach(n -> rows.add(new Notification(n.id(), n.recipientId(), n.message(), false, createdAt)));
+                .forEach(n -> rows.add(new Notification(n.id(), n.recipientId(), n.message(), false, createdAt, n.destination(), n.type())));
         return notifications.insertNew(rows);
     }
 
@@ -121,12 +128,22 @@ public class NotificationService {
     public Page<Notification> listOwn(UUID userId, boolean unreadOnly, int page, int size) {
         Objects.requireNonNull(userId, "userId");
         PageResponse.validateRequest(page, size);
+        requireReadSnapshot();
         return notifications.findOwned(userId, unreadOnly, PageRequest.of(page, size));
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Page<Notification> listActivity(UUID userId, int page, int size) {
+        Objects.requireNonNull(userId, "userId");
+        PageResponse.validateRequest(page, size);
+        requireReadSnapshot();
+        return notifications.findActivity(userId, PageRequest.of(page, size));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public long unreadCount(UUID userId) {
         Objects.requireNonNull(userId, "userId");
+        requireReadSnapshot();
         return notifications.countUnread(userId);
     }
 
@@ -143,5 +160,15 @@ public class NotificationService {
     public int markAllRead(UUID userId) {
         Objects.requireNonNull(userId, "userId");
         return notifications.markAllRead(userId);
+    }
+
+    /** REQUIRED must not silently inherit a weaker or writable caller snapshot (ADR012 §12). */
+    private static void requireReadSnapshot() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                && (!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    || !Integer.valueOf(java.sql.Connection.TRANSACTION_REPEATABLE_READ).equals(
+                            org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))) {
+            throw new IllegalStateException("Interaction reads require a read-only REPEATABLE READ snapshot");
+        }
     }
 }

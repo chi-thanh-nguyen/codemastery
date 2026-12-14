@@ -5,6 +5,8 @@ import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.common.exception.ResourceNotFoundException;
 import com.codemastery.infrastructure.storage.FileStorage;
 import com.codemastery.infrastructure.storage.FileStorage.ObjectNotFoundException;
+import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent;
+import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.Kind;
 import com.codemastery.modules.assessment.application.event.AssignmentGradedEvent;
 import com.codemastery.modules.assessment.application.service.AssignmentService.LearnerSubmissionView;
 import com.codemastery.modules.assessment.domain.model.Assignment;
@@ -208,7 +210,7 @@ public class SubmissionService {
 
         // Stage 3: Admission & assignment visibility before reading multipart stream
         UUID learnerId = requireSelfLearnerId();
-        Assignment precheckAssignment = runRead(() -> admitLearnerAssignment(courseId, assignmentId));
+        runRead(() -> admitLearnerAssignment(courseId, assignmentId));
 
         // Stage 4: Read and validate file part shape, size, extension and magic bytes
         FilePart part = Objects.requireNonNull(partSupplier.get());
@@ -232,8 +234,13 @@ public class SubmissionService {
 
                 // Stage 5: Unlocked lifecycle pre-check before writing to storage
                 runRead(() -> {
+                    // Multipart validation can overlap an owner edit. Read the deadline in this
+                    // fresh snapshot; the stage-3 visibility snapshot must not reject an extension.
+                    Assignment currentAssignment = assignments.findInCourse(assignmentId, courseId)
+                            .orElseThrow(SubmissionService::unavailable);
+                    requirePublishedVisibleAssignment(courseId, currentAssignment);
                     Instant preNow = currentMicros();
-                    if (!preNow.isBefore(precheckAssignment.deadline_at())) {
+                    if (!preNow.isBefore(currentAssignment.deadline_at())) {
                         throw conflict("Assignment deadline has passed");
                     }
                     Submission existing = assignments
@@ -286,6 +293,7 @@ public class SubmissionService {
                     assignments.replaceSubmissionFile(
                             existing.id(), assignmentId, learnerId, freshKey, part.originalFilename(), now);
                     flushIfManaged();
+                    eventPublisher.publishEvent(AssessmentActivityEvent.of(Kind.SUBMISSION_RECEIVED, courseId, assignmentId));
                     return new LearnerSubmissionView(part.originalFilename(), now, false, null, null, null);
                 }
 
@@ -301,6 +309,7 @@ public class SubmissionService {
                         null,
                         null));
                 flushIfManaged();
+                eventPublisher.publishEvent(AssessmentActivityEvent.of(Kind.SUBMISSION_RECEIVED, courseId, assignmentId));
                 return new LearnerSubmissionView(part.originalFilename(), now, false, null, null, null);
             });
 

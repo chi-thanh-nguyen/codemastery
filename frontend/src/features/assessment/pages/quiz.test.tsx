@@ -17,6 +17,7 @@ import { LiveQuizResultPage, rememberPlacementQuiz } from './QuizResultPage';
 import { LiveAttemptHistoryPage } from './AttemptHistoryPage';
 import { rememberQuizSummaries, CURRENT_DOC_INSTANCE } from '../hooks/useQuizSummary';
 import type { B3Attempt, B3AttemptResult } from '../types/assessmentTypes';
+import { NavigationHistoryProvider } from '../../../shared/hooks/useNavigationHistory';
 import { isDestinationLive } from '../../../routes/routePaths';
 vi.mock('../api/quizApi',async original=>({...await original<typeof import('../api/quizApi')>(),listLearnerQuizzes:vi.fn(),listAttemptHistory:vi.fn(),startQuizAttempt:vi.fn(),readQuizAttempt:vi.fn(),saveQuizAnswers:vi.fn(),readAttemptResult:vi.fn()}));
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
@@ -32,7 +33,7 @@ function Probe(){const location=useLocation();navigate=useNavigate();return <out
 function DiagnosticRoute(){const {courseId=''}=useParams(),location=useLocation();return <LiveDiagnosticPage key={`${auth.generation}|${courseId}|${location.key}`} courseId={courseId} readGuidance={guidance}/>;}
 function ResultRoute(){const {courseId='',attemptId=''}=useParams();return <LiveQuizResultPage key={`${auth.generation}|${courseId}|${attemptId}`} courseId={courseId} attemptId={attemptId} readGuidance={guidance}/>;}
 function AttemptRoute(){const {courseId='',quizId=''}=useParams();return <LiveQuizAttemptPage key={`${auth.generation}|${courseId}|${quizId}`} courseId={courseId} quizId={quizId}/>;}
-async function mount(path=`/courses/${c}/quizzes/${q}`,state:unknown=null){await act(async()=>root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter initialEntries={[{pathname:path.split('?')[0],search:path.includes('?')?'?'+path.split('?')[1]:'',state}]}><Probe/><Routes><Route path="/courses/:courseId/quizzes/:quizId" element={<LiveQuizIntroPage courseId={c} quizId={q} courseTitle="Course"/>}/><Route path="/courses/:courseId/quizzes/:quizId/attempt" element={<AttemptRoute/>}/><Route path="/courses/:courseId/quizzes/:quizId/history" element={<LiveAttemptHistoryPage courseId={c} quizId={q}/>}/><Route path="/courses/:courseId/attempts/:attemptId" element={<ResultRoute/>}/><Route path="/courses/:courseId/diagnostic" element={<DiagnosticRoute/>}/></Routes></MemoryRouter></AuthContext.Provider></ThemeProvider>));}
+async function mount(path=`/courses/${c}/quizzes/${q}`,state:unknown=null){await act(async()=>root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter initialEntries={[{pathname:path.split('?')[0],search:path.includes('?')?'?'+path.split('?')[1]:'',state}]}><Probe/><Routes><Route path="/courses/:courseId/quizzes/:quizId" element={<LiveQuizIntroPage courseId={c} quizId={q}/>}/><Route path="/courses/:courseId/quizzes/:quizId/attempt" element={<AttemptRoute/>}/><Route path="/courses/:courseId/quizzes/:quizId/history" element={<LiveAttemptHistoryPage courseId={c} quizId={q}/>}/><Route path="/courses/:courseId/attempts/:attemptId" element={<ResultRoute/>}/><Route path="/courses/:courseId/diagnostic" element={<DiagnosticRoute/>}/></Routes></MemoryRouter></AuthContext.Provider></ThemeProvider>));}
 const text=()=>document.body.textContent??'';
 async function click(label:string){await act(async()=>{const b=[...document.querySelectorAll<HTMLElement>('button,a')].find(b=>b.textContent===label);expect(b).toBeTruthy();b!.click();});}
 beforeEach(()=>{generation++;lifetime=new AbortController();host=document.createElement('div');document.body.append(host);root=createRoot(host);auth={user:{id:c,displayName:'Learner',role:'Learner'},generation,isAuthenticated:true,restoring:false,isCurrent:g=>g===generation&&!lifetime.signal.aborted,sessionSignal:lifetime.signal,login:vi.fn(),register:vi.fn(),logout:vi.fn(),rememberProfile:vi.fn(),startPath:'/home',consumeReturn:()=>'/home'};vi.useFakeTimers();vi.setSystemTime(new Date(attempt.startedAt));vi.mocked(api.listLearnerQuizzes).mockResolvedValue(page([summary],0,1,100) as never);vi.mocked(api.listAttemptHistory).mockResolvedValue(page() as never);vi.mocked(api.startQuizAttempt).mockResolvedValue({...attempt,startStatus:201});vi.mocked(api.readQuizAttempt).mockResolvedValue(attempt);vi.mocked(api.readAttemptResult).mockResolvedValue(result);guidance.mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});});
@@ -50,6 +51,53 @@ it('result without quiz identity is a local invalid-link state with no result/gu
 it('result 409 has deliberate retry and never polls',async()=>{vi.mocked(api.readAttemptResult).mockRejectedValueOnce(new ApiError('http','pending',409)).mockResolvedValueOnce(result);await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);expect(text()).toContain('Result not ready yet');await act(async()=>vi.advanceTimersByTimeAsync(30000));expect(api.readAttemptResult).toHaveBeenCalledOnce();expect(document.querySelector('a[href$="attempt?attemptId='+a+'"]')).not.toBeNull();await click('Try again');expect(api.readAttemptResult).toHaveBeenCalledTimes(2);expect(text()).toContain('Question review');expect(text()).not.toContain('Result not ready yet');});
 it('result reads current guidance, uses cache provenance and never hardcodes kind or displays answer keys',async()=>{rememberQuizSummaries(generation,c,[summary],lifetime.signal);guidance.mockResolvedValue({adaptiveEnabled:true,currentRecommendation:{type:'remedial',targetLessonId:x,reason:'Review exact server reason',targetCompleted:true}});await mount(`/courses/${c}/attempts/${a}?quizId=${q}`,{quizTitle:'Injected title'});expect(text()).toContain('Actual practice');expect(text()).toContain('Practice quiz');expect(text()).toContain('Review exact server reason');expect(text()).not.toMatch(/Injected title|Skills updated|Correct answer:/);expect(document.querySelector(`a[href="/courses/${c}/mastery"]`)?.textContent).toBe('Open Mastery Map');expect(text()).not.toContain('See your Mastery Map');expect(document.querySelector(`a[href="/courses/${c}/lessons/${x}"]`)).not.toBeNull();expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
 it('direct result starts no summary lookup and does not trust a history title',async()=>{await mount(`/courses/${c}/attempts/${a}?quizId=${q}`,{docInstance:CURRENT_DOC_INSTANCE,sessionGeneration:generation,userId:c,quizTitle:'Injected'});expect(text()).toContain('Quiz result');expect(text()).not.toContain('Injected');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
+const cSample = 'int values[4] = {5, 6};';
+const fencedQuestion = { ...attempt.questions[0], prompt: 'What is values[2]?\n```c\n' + cSample + '\n```' };
+it.each(['practice', 'test', 'diagnostic'] as const)('renders the captured C prompt in a %s attempt without changing answer identity', async kind => {
+    rememberQuizSummaries(generation, c, [{ ...summary, kind }], lifetime.signal);
+    const captured = { ...attempt, questions: [fencedQuestion] };
+    vi.mocked(api.readQuizAttempt).mockResolvedValueOnce(captured);
+    vi.mocked(api.saveQuizAnswers).mockResolvedValueOnce({ ...attempt, questions: [{ ...fencedQuestion, selectedOptions: [false, true] }] });
+    await mount(`/courses/${c}/quizzes/${q}/attempt?attemptId=${a}`);
+    expect(host.querySelector('legend')?.textContent).toContain('What is values[2]?');
+    expect(host.querySelector('legend figure, legend button')).toBeNull();
+    expect(host.querySelector('fieldset pre code')?.textContent).toBe(cSample);
+    expect(text()).not.toContain('```');
+    await act(async () => host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click());
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(api.saveQuizAnswers).toHaveBeenCalledWith(c, q, a, { answers: [{ questionId: x, selectedOptions: [false, true] }] }, expect.anything());
+    expect(captured.questions[0].prompt).toBe('What is values[2]?\n```c\nint values[4] = {5, 6};\n```');
+});
+it('renders the same captured C prompt in result review and keeps selection text literal', async () => {
+    const selected = '```c\n  <b>0</b>\n```';
+    vi.mocked(api.readAttemptResult).mockResolvedValueOnce({ ...result, answers: [
+        { ...fencedQuestion, options: [selected, 'Unselected'], selectedOptions: [true, false], correct: false },
+    ] });
+    await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);
+    expect(host.querySelector('li h3')?.textContent).toBe('What is values[2]?');
+    expect(host.querySelectorAll('li pre code')).toHaveLength(1);
+    expect(host.querySelector('li pre code')?.textContent).toBe(cSample);
+    expect(text()).toContain(`Your answer: ${selected}`);
+    expect(text()).not.toMatch(/Unselected|Correct answer:/);
+    expect(host.querySelector('li b, h3 button')).toBeNull();
+});
+it('keeps a named review heading for code-only prompts with leading whitespace', async () => {
+    vi.mocked(api.readAttemptResult).mockResolvedValueOnce({ ...result, answers: [
+        { ...fencedQuestion, prompt: ' \n```c\nint x;\n```', selectedOptions: [false, false], correct: false },
+    ] });
+    await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);
+    expect(host.querySelector('li h3')?.textContent).toBe('Question 1');
+    expect(host.querySelector('li pre code')?.textContent).toBe('int x;');
+});
+it('preserves multiline selected output and allows long answer tokens to wrap in the result reader', async () => {
+    const selected = `first line\n    indented output\n${'W'.repeat(400)}`;
+    vi.mocked(api.readAttemptResult).mockResolvedValueOnce({ ...result, answers: [{ ...result.answers[0], options: [selected, 'Other'], selectedOptions: [true, false] }] });
+    await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);
+    const answer = [...host.querySelectorAll('p')].find(node => node.textContent === `Your answer: ${selected}`)!;
+    expect(answer).toBeTruthy();
+    expect(getComputedStyle(answer).whiteSpace).toBe('pre-wrap');
+    expect(getComputedStyle(answer).overflowWrap).toBe('anywhere');
+});
 it('history can reach page 2 and preserves quiz identity on result links',async()=>{vi.mocked(api.listAttemptHistory).mockResolvedValueOnce(page(Array.from({length:20},(_,i)=>({...row,attemptId:a.slice(0,-2)+String(i+10),attemptNumber:21-i})),0,21) as never).mockResolvedValue(page([{...row,status:'submitted',submittedAt:result.submittedAt,scorePercentage:0}],1,21) as never);await mount(`/courses/${c}/quizzes/${q}/history`);await act(async()=>(document.querySelector('[aria-label="Go to page 2"]') as HTMLButtonElement).click());expect(vi.mocked(api.listAttemptHistory).mock.calls.at(-1)?.slice(2,4)).toEqual([1,20]);await click('View result');expect(document.querySelector('output')?.textContent).toContain(`attempts/${a}?quizId=${q}`);});
 it('delivered learner Quiz, diagnostic and map destinations are activated only for Learners',()=>{for(const path of [`/courses/${c}/quizzes/${q}`,`/courses/${c}/quizzes/${q}/attempt`,`/courses/${c}/quizzes/${q}/history`,`/courses/${c}/attempts/${a}`,`/courses/${c}/diagnostic`,`/courses/${c}/mastery`]){expect(isDestinationLive(path,'Learner')).toBe(true);expect(isDestinationLive(path,'Instructor')).toBe(false);expect(isDestinationLive(path)).toBe(false);}});
 it.each(['result','history'])('denied %s shows the course access handoff',async screen=>{vi.mocked(api.readAttemptResult).mockRejectedValue(new ApiError('http','denied',403));vi.mocked(api.listAttemptHistory).mockRejectedValue(new ApiError('http','denied',403));await mount(screen==='result'?`/courses/${c}/attempts/${a}?quizId=${q}`:`/courses/${c}/quizzes/${q}/history`);expect(text()).toContain('Access denied');expect(document.querySelector(`a[href="/courses/${c}"]`)).not.toBeNull();});
@@ -363,4 +411,49 @@ it('late diagnostic confirmation survives same-session renewal past the original
         expect(guidance).toHaveBeenCalledTimes(guidanceReads);expect(api.listLearnerQuizzes).not.toHaveBeenCalled();expect(api.startQuizAttempt).toHaveBeenCalledOnce();
         expect(fetcher).toHaveBeenCalledOnce();expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer synthetic-old');
     }finally{unbind();vi.unstubAllEnvs();}
+});
+
+it('PR359 restores the attempted history page after result and Back, re-reading and reconciling current bounds', async () => {
+    vi.mocked(api.listAttemptHistory).mockImplementation(async (_, __, index) => page([{ ...row, status: 'submitted', submittedAt: result.submittedAt, scorePercentage: 0 }], index, 21) as never);
+    await act(async () => root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter initialEntries={[`/courses/${c}/quizzes/${q}/history`]}><NavigationHistoryProvider scope={`Learner:${generation}`} sessionSignal={lifetime.signal} describe={() => null}><Probe /><Routes><Route path="/courses/:courseId/quizzes/:quizId/history" element={<LiveAttemptHistoryPage courseId={c} quizId={q} />} /><Route path="/courses/:courseId/attempts/:attemptId" element={<ResultRoute />} /></Routes></NavigationHistoryProvider></MemoryRouter></AuthContext.Provider></ThemeProvider>));
+    await act(async () => (document.querySelector('button[aria-label="Go to next page"]') as HTMLButtonElement).click());
+    expect(api.listAttemptHistory).toHaveBeenLastCalledWith(c, q, 1, 20, expect.anything());
+    const href = `/courses/${c}/attempts/${a}?quizId=${q}`;
+    expect(document.querySelector(`a[href="${href}"]`)).not.toBeNull();
+    await click('View result'); expect(text()).toContain('Question review');
+    await act(async () => navigate(-1));
+    expect(api.listAttemptHistory).toHaveBeenLastCalledWith(c, q, 1, 20, expect.anything());
+    await click('View result');
+    vi.mocked(api.listAttemptHistory).mockImplementation(async (_, __, index) => page(index === 0 ? [{ ...row, status: 'submitted', submittedAt: result.submittedAt, scorePercentage: 0 }] : [], index, 1) as never);
+    await act(async () => navigate(-1));
+    expect(vi.mocked(api.listAttemptHistory).mock.calls.slice(-2).map(args => args[2])).toEqual([1, 0]);
+});
+
+it.each([0, 1, 21])('PR359 keeps restored history loading until the corrected page settles with %s remaining attempts', async total => {
+    const submitted = { ...row, status: 'submitted', submittedAt: result.submittedAt, scorePercentage: 0 };
+    vi.mocked(api.listAttemptHistory).mockImplementation(async (_, __, index) => page([submitted], index, 81) as never);
+    await act(async () => root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter initialEntries={[`/courses/${c}/quizzes/${q}/history`]}><NavigationHistoryProvider scope={`Learner:${generation}`} sessionSignal={lifetime.signal} describe={() => null}><Probe /><Routes><Route path="/courses/:courseId/quizzes/:quizId/history" element={<LiveAttemptHistoryPage courseId={c} quizId={q} />} /><Route path="/courses/:courseId/attempts/:attemptId" element={<ResultRoute />} /></Routes></NavigationHistoryProvider></MemoryRouter></AuthContext.Provider></ThemeProvider>));
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Go to page 5"]')!.click());
+    await click('View result');
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    const corrected = Math.max(0, Math.ceil(total / 20) - 1);
+    vi.mocked(api.listAttemptHistory).mockImplementation(async (_, __, index) => {
+        if (index === corrected) await held;
+        return page(index === corrected && total ? [submitted] : [], index, total) as never;
+    });
+    const observations: string[] = [];
+    const observer = new MutationObserver(records => observations.push(text(), ...records.flatMap(record => [...record.addedNodes].map(node => node.textContent ?? ''))));
+    observer.observe(host, { childList: true, subtree: true });
+    try {
+        await act(async () => navigate(-1));
+        expect(vi.mocked(api.listAttemptHistory).mock.calls.map(args => args[2])).toEqual([0, 4, 4, corrected]);
+        expect(text()).toContain('Loading attempt history');
+        expect(observations.some(value => value.includes('No attempts yet'))).toBe(false);
+        await act(async () => release());
+        expect(text()).not.toContain('Loading attempt history');
+        expect(text()).toContain(total ? 'View result' : 'No attempts yet');
+        expect(api.listAttemptHistory).toHaveBeenCalledTimes(4);
+        expect(api.startQuizAttempt).not.toHaveBeenCalled();
+    } finally { observer.disconnect(); await act(async () => release()); }
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import { Box, Button } from '@mui/material';
 import { PageHeader, SearchPill } from '../../../shared/components/PageHeader';
 import { LoadingView, EmptyView, ErrorView } from '../../../shared/components/StatusViews';
@@ -13,9 +13,9 @@ export interface CourseCataloguePageProps { onSelectCourse: (courseId: string) =
 
 /** S3 Catalogue: published courses, submitted search, approved prerequisite filter, server paging (FE07). */
 export function CourseCataloguePage({ onSelectCourse }: CourseCataloguePageProps) {
-    const [q, setQuery] = useState('');
-    const [prerequisites, setPrerequisites] = useState<Prerequisites>('any');
-    const [applied, setApplied] = useState<{ q: string; prerequisites: Prerequisites }>({ q: '', prerequisites: 'any' });
+    const [q, setQuery] = useEntryState('catalogue.query', '');
+    const [prerequisites, setPrerequisites] = useEntryState<Prerequisites>('catalogue.prerequisites', 'any');
+    const [applied, setApplied] = useEntryState<{ q: string; prerequisites: Prerequisites }>('catalogue.applied', { q: '', prerequisites: 'any' });
     const { courses, page, totalPages, totalElements, loading, error, setPage, refetch, applyFilters } = useCourseCatalogue();
     const apply = (next: { q: string; prerequisites: Prerequisites }) => { setApplied(next); applyFilters(next); };
     const filtered = applied.q !== '' || applied.prerequisites !== 'any';

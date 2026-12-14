@@ -15,7 +15,6 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -32,7 +31,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -68,6 +66,10 @@ public class PasswordResetService {
     private final Counter rejectedRequests;
     private final Counter processingFailures;
     private final Counter inactiveRequests;
+    private AuthEmailService emailAdmission;
+
+    @Autowired
+    void setEmailAdmission(AuthEmailService emailAdmission) { this.emailAdmission = emailAdmission; }
 
     @Autowired
     public PasswordResetService(UserRepository users,
@@ -176,6 +178,11 @@ public class PasswordResetService {
                 var existing = users.findResetTokenByUserId(account.id());
                 if (existing.isPresent()
                         && issuedAt.isBefore(existing.get().issuedAt().plus(REISSUE_INTERVAL))) {
+                    return null;
+                }
+
+                if (emailAdmission != null && !emailAdmission.reserveRecovery(canonicalEmail, issuedAt)) {
+                    status.setRollbackOnly(); // Shared-budget refusal preserves the address allowance too.
                     return null;
                 }
 

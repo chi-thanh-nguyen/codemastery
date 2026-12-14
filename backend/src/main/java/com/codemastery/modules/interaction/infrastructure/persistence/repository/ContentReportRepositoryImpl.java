@@ -27,6 +27,19 @@ public class ContentReportRepositoryImpl implements ContentReportRepository {
     }
 
     @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public boolean isReadCommittedWriteTransaction() {
+        // JDBC work uses the enlisted JPA connection and does not auto-flush before the guard.
+        return entityManager.unwrap(org.hibernate.Session.class).doReturningWork(connection -> {
+            try (var statement = connection.createStatement(); var row = statement.executeQuery(
+                    "SELECT current_setting('transaction_isolation') = 'read committed' "
+                            + "AND current_setting('transaction_read_only') = 'off'")) {
+                return row.next() && row.getBoolean(1);
+            }
+        });
+    }
+
+    @Override
     public Optional<ContentReport> findById(UUID id) {
         if (id == null) {
             return Optional.empty();

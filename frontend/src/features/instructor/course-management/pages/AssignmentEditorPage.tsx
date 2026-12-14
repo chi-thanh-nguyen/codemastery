@@ -4,12 +4,13 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, ListSubheader, MenuItem, TextField, Typography } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { useNavigationGuard } from '../../../../layouts/DashboardLayout';
+import { useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
+import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import { Tile } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
-import { PageHeader } from '../../../../shared/components/PageHeader';
-import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
+import { PageHeader, useCrumbLink } from '../../../../shared/components/PageHeader';
+import { ConfirmDialog, useConfirmationFocus } from '../../../../shared/components/ConfirmDialog';
 import { MarkdownRenderer } from '../../../../shared/components/MarkdownRenderer';
 import { radius, roles, shadow } from '../../../../app/theme/theme';
 import { ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
@@ -19,7 +20,7 @@ import type { AssignmentDraft } from '../types/courseManagementTypes';
 import type { AssignmentPublicationStatus, B5AssignmentWrite, B5OwnedAssignment } from '../api/assessmentAuthoringApi';
 import { exactDeadlineUtc, parseAssignmentDeadline } from '../api/assessmentAuthoringApi';
 export { exactDeadlineUtc } from '../api/assessmentAuthoringApi';
-import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAssignmentEditor } from '../hooks/useAssessmentEditor';
+import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAssignmentEditor, useAuthoringValidation } from '../hooks/useAssessmentEditor';
 import { useCourseEditorContext } from '../hooks/useCourseEditor';
 import {
     CourseUnavailable, PublicationPill, assignmentPath, assessmentsPath, errorMessage, formatDeadlineDisplay, localTimeZone,
@@ -164,8 +165,9 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
     const course = courseContext ?? sharedCtx?.course;
     const navigate = useNavigate(), location = useLocation();
     const editor = useAssignmentEditor(courseId);
+    const saveBar = useStickyBarFocusClearance();
     const creating = assignmentId === 'new';
-    const listPath = assessmentsPath(courseId, 'assignments');
+    const listPath = assessmentsPath(courseId, 'assignments'), returnTo = useReturnTo();
     const timeZone = useMemo(localTimeZone, []);
 
     const [assignment, setAssignment] = useState<B5OwnedAssignment | null>(null);
@@ -185,6 +187,8 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [alert, setAlert] = useState<AssignmentAlert | null>(null);
     const [notice, setNotice] = useState<string | null>(() => (location.state as { notice?: unknown } | null)?.notice === CREATED ? CREATED : null);
+    const publicationButton = useRef<HTMLButtonElement>(null);
+    const publicationFocus = useConfirmationFocus(publicationButton, editor.busy || courseReadPending);
     const [confirm, setConfirm] = useState<'publish' | 'hide' | 'leave' | null>(null);
     const [leaveTo, setLeaveTo] = useState<{ go: () => void } | null>(null);
     const [preview, setPreview] = useState(false);
@@ -272,14 +276,18 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
         return () => window.removeEventListener('beforeunload', warn);
     }, [dirty]);
 
+    // The list is a return: a history step when the editor was opened from it (S19 "Back to assignments").
+    const move = (to: string) => (to === listPath ? returnTo(to) : navigate(to));
     const go = (to: string) => {
         if (dirtyRef.current) {
-            setLeaveTo({ go: () => navigate(to) });
+            setLeaveTo({ go: () => move(to) });
             setConfirm('leave');
         } else {
-            navigate(to);
+            move(to);
         }
     };
+    const listLink = useCrumbLink({ label: 'Back to assignments', href: listPath, onClick: () => go(listPath) })!;
+    const catalogueLink = useCrumbLink({ label: 'Catalogue', href: '/courses', onClick: () => go('/courses') })!;
     // Shell navigation (Teaching, Catalogue, the home link, Profile) asks through the same confirmation (S19).
     useNavigationGuard((proceed) => {
         if (!dirtyRef.current) return false;
@@ -417,6 +425,7 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
     async function publication(targetStatus: AssignmentPublicationStatus) {
         setConfirm(null);
         if (!assignment || noAccess || gone || editor.busy || courseReadPending || course?.assignmentWritesBlocked?.()) return;
+        publicationFocus.begin();
         setAlert(null); setNotice(null);
         try {
             const updated = await editor.setPublication(assignment.id, targetStatus);
@@ -492,19 +501,19 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
                         ? 'The creation was refused. We could not refresh the course. Your edits are still here; check the course before another attempt.'
                         : 'The creation was refused. Check the related lesson before trying again. Your edits are still here.'}</Alert>;
             case 'course-not-found':
-                return <Alert severity="warning" action={<Button size="small" variant="text" onClick={() => go('/courses')}>Back to catalogue</Button>}>
+                return <Alert severity="warning" action={<Button component="a" href={catalogueLink.href} size="small" variant="text" onClick={catalogueLink.onClick}>Back to catalogue</Button>}>
                     This course isn&apos;t available. Your edits are still here.
                 </Alert>;
             case 'not-found':
-                return <Alert severity="warning" action={<Button size="small" variant="text" onClick={() => go(listPath)}>Back to assignments</Button>}>
+                return <Alert severity="warning" action={<Button component="a" href={listLink.href} size="small" variant="text" onClick={listLink.onClick}>Back to assignments</Button>}>
                     This assignment isn&apos;t available.
                 </Alert>;
             case 'no-access':
-                return <Alert severity="error" action={<Button size="small" variant="text" onClick={() => go('/courses')}>Back to catalogue</Button>}>
+                return <Alert severity="error" action={<Button component="a" href={catalogueLink.href} size="small" variant="text" onClick={catalogueLink.onClick}>Back to catalogue</Button>}>
                     You don&apos;t have access to this course. Only the course&apos;s instructor can manage its assessments.
                 </Alert>;
             case 'unknown-create':
-                return <Alert severity="warning" action={<Button size="small" variant="text" onClick={() => go(listPath)}>Go to assignments</Button>}>
+                return <Alert severity="warning" action={<Button component="a" href={listLink.href} size="small" variant="text" onClick={listLink.onClick}>Go to assignments</Button>}>
                     We couldn&apos;t confirm whether the assignment was created. Check the assignment list before creating it again.
                 </Alert>;
             case 'unknown':
@@ -521,7 +530,8 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
 
     const status = editor.busy ? 'Saving…' : notice ?? (dirty ? 'Unsaved changes' : null);
 
-    return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3, maxWidth: 860 }}>
+    // The route's Form page sets the width (DESIGN.md › Layout › Width policy), as for the quiz editor.
+    return <Box>
         <PageHeader
             title={creating ? 'New assignment' : assignment?.title ?? 'Assignment'}
             back={{ label: 'Back to assignments', href: listPath, onClick: () => go(listPath) }}
@@ -533,8 +543,12 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
                 {!gone && !noAccess && isDestinationLive('/teach/grading', 'Instructor') && <Button component={Link} to={gradingPath(courseId, assignment.id)} variant="outlined" size="small" onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); go(gradingPath(courseId, assignment.id)); } }}>Open grading</Button>}
             </Box>}
             actions={assignment && !gone && !noAccess && (published
-                ? <Button variant="outlined" onClick={() => setConfirm('hide')} disabled={editor.busy || courseReadPending} startIcon={<PresentationIcon name="eye-off" />}>Hide assignment</Button>
-                : <Button variant="contained" onClick={() => setConfirm('publish')} disabled={editor.busy || courseReadPending || dirty} startIcon={<PresentationIcon name="eye" />}>Publish assignment</Button>)} />
+                ? <Button ref={publicationButton} variant="outlined" onClick={() => setConfirm('hide')} disabled={editor.busy || courseReadPending} startIcon={<PresentationIcon name="eye-off" />}>Hide assignment</Button>
+                : <Button ref={publicationButton} variant="contained" onClick={() => setConfirm('publish')} disabled={editor.busy || courseReadPending || dirty} startIcon={<PresentationIcon name="eye" />}>Publish assignment</Button>)} />
+        {/* The header owns its 32 px separation; the form sections keep their 24 px rhythm. The save bar follows the
+            sections but stays a child of this column, so its sticky range starts at the header and it is reachable at
+            the first viewport whatever the title's height. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         {assignment && !published && !gone && !noAccess && dirty && <Typography variant="body2" sx={{ color: 'text.secondary', mt: -2 }}>Save your changes before publishing.</Typography>}
         {alertView}
         <Box ref={form}>
@@ -606,7 +620,8 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
             </Typography>
         </Tile>
         </Box>
-        <Box role="region" aria-label="Save assignment" sx={{ position: 'sticky', bottom: 16, zIndex: 5,
+        </Box>
+        <Box ref={saveBar} role="region" aria-label="Save assignment" sx={{ position: 'sticky', bottom: 16, zIndex: 5, mt: 3,
             bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2,
             display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
             {!noAccess && !gone && (creating
@@ -614,10 +629,10 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
                 : <Button variant="contained" onClick={() => void save()} disabled={editor.busy || courseReadPending || !dirty} aria-busy={editor.busy || courseReadPending || undefined}>Save changes</Button>)}
             {status && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{status}</Typography>}
         </Box>
-        <ConfirmDialog open={confirm === 'publish'} title="Publish assignment?"
+        <ConfirmDialog onExited={publicationFocus.onExited} open={confirm === 'publish'} title="Publish assignment?"
             message="Learners in this course will see this assignment and can submit until the deadline."
             confirmLabel="Publish assignment" onCancel={() => setConfirm(null)} onConfirm={() => void publication('published')} />
-        <ConfirmDialog open={confirm === 'hide'} title="Hide assignment?"
+        <ConfirmDialog onExited={publicationFocus.onExited} open={confirm === 'hide'} title="Hide assignment?"
             message="Learners will no longer see this assignment. Their submissions and grades are kept."
             confirmLabel="Hide assignment" onCancel={() => setConfirm(null)} onConfirm={() => void publication('hidden')} />
         <ConfirmDialog open={confirm === 'leave'} isDestructive title="Leave without saving?" message="Your changes will be lost."
@@ -633,8 +648,9 @@ export interface AssignmentEditorPageProps { initial: AssignmentDraft; lessons: 
 
 /** S19 Assignment editor preview component: instructions, deadline with explicit timezone, optional lesson link (US-12). */
 export function AssignmentEditorPage({ initial, lessons, timeZoneLabel, onSave, onCancel }: AssignmentEditorPageProps) {
-    const [draft, setDraft] = useState(initial), [errors, setErrors] = useState<Record<string, string>>({}), [saved, setSaved] = useState(false);
-    const set = (patch: Partial<AssignmentDraft>) => { setDraft((current) => ({ ...current, ...patch })); setSaved(false); };
+    const [draft, setDraft] = useState(initial), [saved, setSaved] = useState(false);
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
+    const set = (patch: Partial<AssignmentDraft>) => { setDraft((current) => ({ ...current, ...patch })); setSaved(false); setErrors({}); };
     return <Tile padding={{ xs: 3, sm: 4 }} sx={{ maxWidth: 760 }}>
         <Box component="form" noValidate sx={{ display: 'grid', gap: 2.5 }} onSubmit={(event) => {
             event.preventDefault(); const next: Record<string, string> = {};
@@ -643,6 +659,7 @@ export function AssignmentEditorPage({ initial, lessons, timeZoneLabel, onSave, 
             if (!draft.deadline) next.deadline = 'Choose a deadline.';
             setErrors(next); if (!Object.keys(next).length) { onSave(draft); setSaved(true); }
         }}>
+            {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save the assignment again.</Alert>}
             <Typography variant="h3" component="h2">{initial.title ? 'Edit assignment' : 'New assignment'}</Typography>
             <TextField label="Assignment title" value={draft.title} onChange={(event) => set({ title: event.target.value })} error={!!errors.title} helperText={errors.title} required />
             <TextField label="Instructions" multiline minRows={5} value={draft.instructions} onChange={(event) => set({ instructions: event.target.value })} error={!!errors.instructions} helperText={errors.instructions} required />

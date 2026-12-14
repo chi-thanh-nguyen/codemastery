@@ -4,10 +4,22 @@ import com.codemastery.common.config.AppConfig.PasswordResetActivation;
 import com.codemastery.common.config.AppConfig.PasswordResetSettings;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailDelivery;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailMessage;
+import com.codemastery.modules.auth.application.service.AuthEmailService.RegistrationEmail;
+import com.codemastery.modules.auth.application.service.AuthEmailService.RegistrationEmailDelivery;
 import jakarta.mail.AuthenticationFailedException;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.Transport;
+import jakarta.mail.Message;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.ContentType;
+import jakarta.mail.internet.MimeBodyPart;
+import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
+import jakarta.activation.DataHandler;
+import jakarta.mail.util.ByteArrayDataSource;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -16,20 +28,21 @@ import java.util.Objects;
 import java.util.Properties;
 import org.eclipse.angus.mail.smtp.SMTPTransport;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.MailPreparationException;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.stereotype.Component;
 
 /**
- * Plain-text Auth recovery delivery over authenticated SMTP submission with mandatory
+ * Multipart Auth email delivery over authenticated SMTP submission with mandatory
  * STARTTLS and server identity verification. The transport policy is fixed here rather
  * than exposed as {@code spring.mail.*} settings, so configuration cannot select a
  * plaintext fallback, and no Spring Boot mail sender/health contributor is registered.
  * When recovery is inactive no sender exists and nothing can be sent.
  */
 @Component
-public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery {
+public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery, RegistrationEmailDelivery {
 
     static final int SUBMISSION_PORT = 587;
     static final int NETWORK_TIMEOUT_MILLIS = 5000;
@@ -47,6 +60,19 @@ public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery {
 
     private final JavaMailSender mail;
     private final String sender;
+    private long nextSubmission;
+
+    /** At most five submission starts/second per VM; waiting occurs outside database transactions. */
+    private synchronized void pace() {
+        long wait = nextSubmission - System.nanoTime();
+        if (wait > 0) {
+            try { java.util.concurrent.TimeUnit.NANOSECONDS.sleep(wait); }
+            catch (InterruptedException cancelled) {
+                Thread.currentThread().interrupt(); throw new IllegalStateException("Email submission cancelled.");
+            }
+        }
+        nextSubmission = System.nanoTime() + 200_000_000L;
+    }
 
     @Autowired
     public SmtpPasswordResetEmailAdapter(PasswordResetActivation activation) {
@@ -105,14 +131,51 @@ public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery {
         if (mail == null) {
             throw new IllegalStateException("Password recovery delivery is inactive");
         }
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(sender);
-        message.setTo(reset.recipient());
-        message.setSubject(SUBJECT);
-        message.setText("A password reset was requested for your CodeMastery account.\n\n"
-                + "If you requested this, use the link below. It expires 30 minutes after it was issued:\n\n"
-                + reset.resetLink()
-                + "\n\nIf you did not request this, you can ignore this email.");
+        send(reset.recipient(), SUBJECT, AuthEmailTemplate.reset(reset.resetLink()));
+    }
+
+    @Override
+    public void send(RegistrationEmail email) {
+        if (mail == null) throw new IllegalStateException("Registration email delivery is inactive");
+        send(email.recipient(), "Verify your CodeMastery email", AuthEmailTemplate.registration(email.code()));
+    }
+
+    private void send(String recipient, String subject, AuthEmailTemplate content) {
+        MimeMessage message = mail.createMimeMessage();
+        try {
+            message.setFrom(new InternetAddress(sender, "CodeMastery", StandardCharsets.UTF_8.name()));
+            InternetAddress address = new InternetAddress(recipient, true);
+            // One InternetAddress can be a group that SMTP expands into several recipients.
+            if (address.isGroup()) throw new AddressException("Auth email requires one mailbox");
+            address.validate();
+            message.setRecipient(Message.RecipientType.TO, address);
+            message.setSubject(subject, StandardCharsets.UTF_8.name());
+            MimeBodyPart plain = new MimeBodyPart();
+            plain.setText(content.plainText(), StandardCharsets.UTF_8.name());
+            MimeBodyPart html = new MimeBodyPart();
+            html.setText(content.html(), StandardCharsets.UTF_8.name(), "html");
+            MimeBodyPart logo = new MimeBodyPart();
+            try (var image = new ClassPathResource("email/codemastery-brand.png").getInputStream()) {
+                logo.setDataHandler(new DataHandler(new ByteArrayDataSource(image.readAllBytes(), "image/png")));
+            }
+            logo.setDisposition(MimeBodyPart.INLINE);
+            logo.setContentID("<codemastery-brand>");
+            MimeMultipart related = new MimeMultipart("related");
+            related.addBodyPart(html);
+            related.addBodyPart(logo);
+            MimeBodyPart presentation = new MimeBodyPart();
+            presentation.setContent(related);
+            ContentType relatedType = new ContentType(related.getContentType());
+            relatedType.setParameter("type", "text/html");
+            presentation.setHeader("Content-Type", relatedType.toString());
+            MimeMultipart alternatives = new MimeMultipart("alternative");
+            alternatives.addBodyPart(plain);
+            alternatives.addBodyPart(presentation);
+            message.setContent(alternatives);
+        } catch (MessagingException | IOException failure) {
+            throw new MailPreparationException("Unable to compose Auth email", failure);
+        }
+        pace();
         mail.send(message);
     }
 

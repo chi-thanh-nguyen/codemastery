@@ -187,6 +187,10 @@ public class CourseRepositoryImpl implements CourseRepository {
         Objects.requireNonNull(pageable, "pageable");
         Long total = jdbc.queryForObject("SELECT count(*) FROM public.courses WHERE instructor_id = ?",
                 Long.class, instructorId);
+        if (pageable.isPaged() && pageable.getOffset() >= (total == null ? 0 : total)) {
+            return new PageImpl<>(List.of(), PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()),
+                    total == null ? 0 : total);
+        }
         String select = "SELECT " + COURSE_COLUMNS + " FROM public.courses WHERE instructor_id = ? "
                 + "ORDER BY title COLLATE \"C\" ASC, id ASC";
         List<Course> rows = pageable.isPaged()
@@ -205,6 +209,10 @@ public class CourseRepositoryImpl implements CourseRepository {
         String where = " FROM public.courses WHERE strpos(lower(title), lower(?)) > 0 "
                 + "AND (CAST(? AS text) IS NULL OR publication_status = ?)";
         Long total = jdbc.queryForObject("SELECT count(*)" + where, Long.class, query, status, status);
+        if (pageable.getOffset() >= (total == null ? 0 : total)) {
+            return new PageImpl<>(List.of(), PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()),
+                    total == null ? 0 : total);
+        }
         List<Course> rows = jdbc.query("SELECT " + COURSE_COLUMNS + where
                         + " ORDER BY title COLLATE \"C\" ASC, id ASC LIMIT ? OFFSET ?",
                 (row, index) -> courseMapper.courseFromRow(row),

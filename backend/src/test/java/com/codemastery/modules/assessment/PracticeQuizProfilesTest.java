@@ -72,6 +72,9 @@ class PracticeQuizProfilesTest {
     @Mock
     private CourseManagementService courseConfiguration;
 
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher events;
+
     @InjectMocks
     private QuizService quizService;
 

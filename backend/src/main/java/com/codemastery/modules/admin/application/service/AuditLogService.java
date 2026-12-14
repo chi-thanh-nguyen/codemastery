@@ -15,7 +15,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,18 +42,24 @@ public class AuditLogService {
     private final AuditLogRepository auditLogs;
     private final UserAccountService identities;
     private final Clock clock;
+    private final TransactionTemplate snapshot;
 
     /** Production seam: UTC. There is no shared Clock bean (ADR008 section 6). */
     @Autowired
-    public AuditLogService(AuditLogRepository auditLogs, UserAccountService identities) {
-        this(auditLogs, identities, Clock.systemUTC());
+    public AuditLogService(AuditLogRepository auditLogs, UserAccountService identities,
+                           PlatformTransactionManager transactions) {
+        this(auditLogs, identities, Clock.systemUTC(), transactions);
     }
 
     /** Test seam: a fixed or mutable Clock. */
-    AuditLogService(AuditLogRepository auditLogs, UserAccountService identities, Clock clock) {
+    AuditLogService(AuditLogRepository auditLogs, UserAccountService identities, Clock clock,
+                    PlatformTransactionManager transactions) {
         this.auditLogs = Objects.requireNonNull(auditLogs);
         this.identities = Objects.requireNonNull(identities);
         this.clock = Objects.requireNonNull(clock);
+        this.snapshot = new TransactionTemplate(Objects.requireNonNull(transactions));
+        this.snapshot.setReadOnly(true);
+        this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
     /** One audit row as returned by {@link #search}; {@code actorDisplayName} is null for a missing account. */
@@ -89,7 +98,6 @@ public class AuditLogService {
      * the approved paging defaults. ADR012 section 12 stage order: invalid query values are 400
      * (stage 2) before the role 403 (stage 3), and both are decided before any lookup.
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<AuditLogView> search(
             UUID actorId, String action, String targetType, UUID targetReference,
             Instant occurredFrom, Instant occurredTo, Integer page, Integer size) {
@@ -109,18 +117,30 @@ public class AuditLogService {
             throw invalid();
         }
         requireAdministrator();
-        AuditLogFilter filter = new AuditLogFilter(actorId, action, targetType,
-                targetReference == null ? null : targetReference.toString(), occurredFrom, occurredTo);
-        Page<AuditLog> result = auditLogs.search(filter, PageRequest.of(pageNumber, pageSize));
+        return readSnapshot(() -> {
+            AuditLogFilter filter = new AuditLogFilter(actorId, action, targetType,
+                    targetReference == null ? null : targetReference.toString(), occurredFrom, occurredTo);
+            Page<AuditLog> result = auditLogs.search(filter, PageRequest.of(pageNumber, pageSize));
 
-        Set<UUID> actorIds = result.getContent().stream().map(AuditLog::getActorId).collect(Collectors.toSet());
-        Map<UUID, UserSummary> summaries = actorIds.isEmpty() ? Map.of() : identities.userSummaries(actorIds);
-        List<AuditLogView> views = result.getContent().stream().map(row -> {
-            UserSummary actor = summaries.get(row.getActorId());
-            return new AuditLogView(row.getId(), row.getActorId(), actor == null ? null : actor.displayName(),
-                    row.getAction(), row.getTargetType(), row.getTargetReference(), row.getOccurredAt());
-        }).toList();
-        return new PageResponse<>(views, result.getNumber(), result.getSize(), result.getTotalElements());
+            Set<UUID> actorIds = result.getContent().stream().map(AuditLog::getActorId).collect(Collectors.toSet());
+            Map<UUID, UserSummary> summaries = actorIds.isEmpty() ? Map.of() : identities.userSummaries(actorIds);
+            List<AuditLogView> views = result.getContent().stream().map(row -> {
+                UserSummary actor = summaries.get(row.getActorId());
+                return new AuditLogView(row.getId(), row.getActorId(), actor == null ? null : actor.displayName(),
+                        row.getAction(), row.getTargetType(), row.getTargetReference(), row.getOccurredAt());
+            }).toList();
+            return new PageResponse<>(views, result.getNumber(), result.getSize(), result.getTotalElements());
+        });
+    }
+
+    private <T> T readSnapshot(java.util.function.Supplier<T> read) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    || !Integer.valueOf(TransactionDefinition.ISOLATION_REPEATABLE_READ).equals(
+                            TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))) {
+            throw new IllegalStateException("Administration reads require a read-only REPEATABLE READ snapshot");
+        }
+        return snapshot.execute(tx -> read.get());
     }
 
     private CurrentIdentity requireAdministrator() {

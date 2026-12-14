@@ -15,13 +15,23 @@ public class Notification {
     private final String message;
     private final boolean read;
     private final Instant createdAt;
+    private final NotificationDestination destination;
+    private final NotificationType type;
 
+    /** A legacy message-only notification. */
     public Notification(UUID id, UUID userId, String message, boolean read, Instant createdAt) {
+        this(id, userId, message, read, createdAt, null, null);
+    }
+
+    public Notification(UUID id, UUID userId, String message, boolean read, Instant createdAt,
+                        NotificationDestination destination, NotificationType type) {
         this.id = id;
         this.userId = userId;
         this.message = message;
         this.read = read;
         this.createdAt = createdAt;
+        this.destination = destination;
+        this.type = type;
     }
 
     public UUID getId() {
@@ -42,5 +52,13 @@ public class Notification {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public NotificationDestination getDestination() {
+        return destination;
+    }
+
+    public NotificationType getType() {
+        return type;
     }
 }

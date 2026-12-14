@@ -101,6 +101,7 @@ public class ContentReportService {
         catch (IllegalArgumentException ex) { throw new BusinessRuleException("Invalid report status"); }
         if (status != null && !status.equals(filter.getCode())) throw new BusinessRuleException("Invalid report status");
         requireAdmin();
+        requireReadSnapshot();
         var rows = reports.findByStatus(filter, org.springframework.data.domain.PageRequest.of(page, size));
         return com.codemastery.common.api.PageResponse.from(rows.map(report -> {
             DiscussionPost post = report.getDiscussionPostId() == null ? null : posts.findById(report.getDiscussionPostId())
@@ -184,10 +185,12 @@ public class ContentReportService {
             throw new org.springframework.security.access.AccessDeniedException("Administrator required");
     }
 
-    private static void requireDecisionTransaction() {
+    private void requireDecisionTransaction() {
         var isolation = org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
-                || isolation != null && isolation != java.sql.Connection.TRANSACTION_READ_COMMITTED)
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                || org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || isolation != null && isolation != java.sql.Connection.TRANSACTION_READ_COMMITTED
+                || !reports.isReadCommittedWriteTransaction())
             throw new IllegalStateException("Moderation requires the caller's read-write READ COMMITTED transaction");
     }
 
@@ -233,5 +236,15 @@ public class ContentReportService {
 
     private static ResourceNotFoundException unavailable() {
         return new ResourceNotFoundException("Resource not available");
+    }
+
+    /** REQUIRED must not silently inherit a weaker or writable caller snapshot (ADR012 §12). */
+    private static void requireReadSnapshot() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                && (!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    || !Integer.valueOf(java.sql.Connection.TRANSACTION_REPEATABLE_READ).equals(
+                            org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))) {
+            throw new IllegalStateException("Interaction reads require a read-only REPEATABLE READ snapshot");
+        }
     }
 }

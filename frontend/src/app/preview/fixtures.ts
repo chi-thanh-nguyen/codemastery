@@ -18,9 +18,9 @@ import type { AdminCourseRow } from '../../features/admin/course-management/type
 import type { ReportRow } from '../../features/admin/content-reports/types/contentReportTypes';
 
 export const SAMPLE_TIMEZONE = 'ICT (UTC+7)';
-export const sampleLearner = { name: 'Linh Pham', role: 'Learner' };
-export const sampleInstructor = { name: 'Instructor Demo', role: 'Instructor' };
-export const sampleAdmin = { name: 'Admin Demo', role: 'Administrator' };
+export const sampleLearner = { id: '00000000-0000-4000-9000-000000000001', name: 'Linh Pham', role: 'Learner' };
+export const sampleInstructor = { id: '00000000-0000-4000-9000-000000000002', name: 'Instructor Demo', role: 'Instructor' };
+export const sampleAdmin = { id: '00000000-0000-4000-9000-000000000003', name: 'Admin Demo', role: 'Administrator' };
 export const COURSE_TITLE = 'Introduction to Programming';
 /**
  * One description per sample course, shared by every workspace, so a course shows the same
@@ -88,10 +88,10 @@ export const sampleRecommendation: RecommendationView = {
 export const lessonBlocks: Record<string, LessonBlock[]> = {
     l7: [
         { kind: 'paragraph', text: 'A for loop repeats the same steps once for every item in a sequence. Instead of writing print three times, you describe the step once and let Python repeat it.' },
-        { kind: 'code', code: 'for name in ["Ana", "Binh", "Chi"]:\n    print("Hello,", name)', caption: 'The indented line runs once for each name.' },
+        { kind: 'code', language: 'python', code: 'for name in ["Ana", "Binh", "Chi"]:\n    print("Hello,", name)', caption: 'The indented line runs once for each name.' },
         { kind: 'heading', text: 'Counting with range' },
         { kind: 'paragraph', text: 'range(n) produces the numbers 0 up to, but not including, n. It is the usual way to repeat something a fixed number of times.' },
-        { kind: 'code', code: 'for i in range(3):\n    print(i)\n# prints 0, 1 and 2 on separate lines' },
+        { kind: 'code', language: 'python', code: 'for i in range(3):\n    print(i)\n# prints 0, 1 and 2 on separate lines' },
         { kind: 'list', items: ['The loop variable (here, i) changes on every repetition.', 'Everything indented under the for line belongs to the loop.', 'The loop ends after the last item.'] },
         { kind: 'note', text: 'If a loop gives one result too many or too few, check where range starts and stops. This is called an off-by-one mistake.' },
     ],
@@ -101,19 +101,19 @@ export const lessonMaterials: Record<string, LessonMaterialView[]> = {
 };
 
 export const discussionPosts: DiscussionPostView[] = [
-    { id: 'p1', author: 'Quang Le', role: 'Learner', createdAtLabel: 'Wed 4 Nov, 19:40', body: 'Why does range(1, 5) stop at 4 and not 5?', replies: [
-        { id: 'p1r1', author: 'Instructor Demo', role: 'Instructor', createdAtLabel: 'Wed 4 Nov, 20:05', body: 'The stop value is excluded. range(1, 5) gives 1, 2, 3 and 4 — four numbers. Use range(1, 6) to include 5.' },
+    { id: 'p1', authorId: '00000000-0000-4000-9000-000000000004', author: 'Quang Le', role: 'Learner', createdAtLabel: 'Wed 4 Nov, 19:40', body: 'Why does range(1, 5) stop at 4 and not 5?', replies: [
+        { id: 'p1r1', authorId: sampleInstructor.id, author: 'Instructor Demo', role: 'Instructor', createdAtLabel: 'Wed 4 Nov, 20:05', body: 'The stop value is excluded. range(1, 5) gives 1, 2, 3 and 4 — four numbers. Use range(1, 6) to include 5.' },
     ] },
-    { id: 'p2', author: 'Linh Pham', role: 'Learner', createdAtLabel: 'Thu 5 Nov, 08:15', body: 'Can I change the list while looping over it?', replies: [] },
+    { id: 'p2', authorId: sampleLearner.id, author: 'Linh Pham', role: 'Learner', createdAtLabel: 'Thu 5 Nov, 08:15', body: 'Can I change the list while looping over it?', replies: [] },
 ];
 
 // ── Learner: assessments ───────────────────────────────────────────────────
 export const loopsQuiz: QuizSummaryView = { id: 'q-loops', title: 'Loops practice quiz', kind: 'practice', questionCount: 6, timeLimitSeconds: 600, nextAttemptNumber: 3 };
 export const loopsQuestions: QuestionView[] = [
-    { id: 'qq1', position: 1, kind: 'single_choice', prompt: 'What does this program print?', code: 'for i in range(3):\n    print(i * 2)', options: [{ id: 'a', label: '0, 2 and 4 on separate lines' }, { id: 'b', label: '2, 4 and 6 on separate lines' }, { id: 'c', label: '0, 1 and 2 on separate lines' }, { id: 'd', label: 'Nothing' }] },
+    { id: 'qq1', position: 1, kind: 'single_choice', prompt: 'What does this program print?\n```python\nfor i in range(3):\n    print(i * 2)\n```', options: [{ id: 'a', label: '0, 2 and 4 on separate lines' }, { id: 'b', label: '2, 4 and 6 on separate lines' }, { id: 'c', label: '0, 1 and 2 on separate lines' }, { id: 'd', label: 'Nothing' }] },
     { id: 'qq2', position: 2, kind: 'multiple_choice', prompt: 'Which of these loops run exactly 5 times?', options: [{ id: 'a', label: 'for i in range(5):' }, { id: 'b', label: 'for i in range(1, 6):' }, { id: 'c', label: 'for i in range(0, 10, 2):' }, { id: 'd', label: 'for i in range(5, 0):' }] },
     { id: 'qq3', position: 3, kind: 'true_false', prompt: 'A while loop always runs its body at least once.', options: [{ id: 't', label: 'True' }, { id: 'f', label: 'False' }] },
-    { id: 'qq4', position: 4, kind: 'single_choice', prompt: 'What does this program print?', code: 'total = 0\nfor n in [2, 4, 6]:\n    total = total + n\nprint(total)', options: [{ id: 'a', label: '6' }, { id: 'b', label: '12' }, { id: 'c', label: '2 4 6' }, { id: 'd', label: '0' }] },
+    { id: 'qq4', position: 4, kind: 'single_choice', prompt: 'What does this program print?\n```python\ntotal = 0\nfor n in [2, 4, 6]:\n    total = total + n\nprint(total)\n```', options: [{ id: 'a', label: '6' }, { id: 'b', label: '12' }, { id: 'c', label: '2 4 6' }, { id: 'd', label: '0' }] },
     { id: 'qq5', position: 5, kind: 'single_choice', prompt: 'Which keyword stops a loop immediately?', options: [{ id: 'a', label: 'stop' }, { id: 'b', label: 'continue' }, { id: 'c', label: 'break' }, { id: 'd', label: 'return' }] },
     { id: 'qq6', position: 6, kind: 'true_false', prompt: 'range(3) produces 1, 2 and 3.', options: [{ id: 't', label: 'True' }, { id: 'f', label: 'False' }] },
 ];
@@ -168,7 +168,7 @@ export const skillOptions = learnerSkills.map((skill) => ({ id: skill.id, name: 
 export const editableSkills: EditableSkill[] = learnerSkills.map((skill, index) => ({ id: skill.id, name: skill.name, description: skill.description ?? '', prerequisiteIds: skill.prerequisiteIds, questionCount: [12, 10, 8, 9, 6, 7, 11, 4, 3, 2, 5][index] }));
 export const mappingLessons: MappingLesson[] = editChapters.flatMap((chapter) => chapter.lessons.map((lesson) => ({ id: lesson.id, title: lesson.title, chapterTitle: chapter.title, published: lesson.publication === 'published', skillIds: lesson.skillIds })));
 export const questionBank: QuestionDraft[] = [
-    ...loopsQuestions.map((question, index): QuestionDraft => ({ id: question.id, kind: question.kind, prompt: question.prompt, code: question.code, skillId: index === 2 ? 'while-loops' : 'for-loops',
+    ...loopsQuestions.map((question, index): QuestionDraft => ({ id: question.id, kind: question.kind, prompt: question.prompt, skillId: index === 2 ? 'while-loops' : 'for-loops',
         difficulty: (['easy', 'medium', 'easy', 'medium', 'easy', 'easy'] as const)[index], usedInQuizzes: 1, usedInAttempts: index < 4,
         options: question.options.map((option) => ({ id: option.id, label: option.label, correct: loopsAnswerKey[question.id].includes(option.id) })) })),
     { id: 'qb7', kind: 'single_choice', prompt: 'Which line correctly stores the number 5 in a variable named count?', skillId: 'variables', difficulty: 'easy', usedInQuizzes: 0, usedInAttempts: false,

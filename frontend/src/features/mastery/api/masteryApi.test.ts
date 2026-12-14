@@ -7,7 +7,7 @@ const skill={id:s,name:'Loops',description:null,state:'unknown',prerequisiteSkil
 const map=()=>({courseId:c,learnerId:c,adaptiveEnabled:false,skills:[skill]});
 const guidance=()=>({courseId:c,adaptiveEnabled:false,placementOffered:false,placementQuizId:null,currentRecommendation:null,lessons:[{lessonId:l,unmasteredPrerequisiteSkillIds:[]}]});
 let fetcher:ReturnType<typeof vi.fn>,unbind:()=>void;
-beforeEach(()=>{vi.stubEnv('VITE_API_BASE_URL','http://localhost:8080');fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);unbind=bindAuthSession({capture:()=>({generation:1,accessToken:'synthetic',expiresAt:Date.now()+10000}),isCurrent:()=>true,invalidate:vi.fn()});});
+beforeEach(()=>{vi.stubEnv('VITE_API_BASE_URL','http://localhost:8080');fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);unbind=bindAuthSession({capture:()=>({generation:1,accessToken:'synthetic',expiresAt:performance.now()+10000}),isCurrent:()=>true,invalidate:vi.fn()});});
 afterEach(()=>{unbind();vi.unstubAllGlobals();vi.unstubAllEnvs();});
 const reply=(v:unknown)=>fetcher.mockResolvedValue(new Response(JSON.stringify(v),{headers:{'Content-Type':'application/json'}}));
 it('reads real map identity, state and related Lesson projection without inventing evidence',async()=>{reply(map());expect(await b6ReadMasteryMap(c,c)).toEqual(map());expect(fetcher.mock.calls[0][1].headers.get('Authorization')).toBe('Bearer synthetic');});
@@ -129,14 +129,14 @@ describe('FE12 Mastery Map',()=>{
     });
     it('selecting a skill shows meaning, latest score with time, prerequisites and related lessons; Escape clears; ?skill= preselects',async()=>{
         await mount(`/courses/${c}/mastery?skill=${s2.toUpperCase()}`);
-        expect(aside()).toContain('Selected skill');expect(aside()).toContain('Loops');expect(aside()).toMatch(/Latest score0% · Nov 28, 2026/);
+        expect(host.querySelector('section[aria-labelledby="skill-'+s2+'-title"] h2')?.textContent).toBe('Loops');expect(aside()).toMatch(/Latest score0% · Nov 28, 2026/);
         expect(aside()).toContain('Variables');expect(aside()).toContain('Mastered · Counted as complete');expect(aside()).toContain('Not started');
         await act(async()=>row('Functions').querySelector('button')!.click());
         expect(aside()).toContain('No quiz result yet');
         await act(async()=>row('Functions').querySelector('button')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
         expect(aside()).toContain('Select a skill to see related lessons and your latest score.');
         await act(async()=>row('Loops').querySelector('button')!.click());
-        await act(async()=>[...host.querySelectorAll<HTMLElement>('aside button,aside a')].find(b=>b.textContent==='Loops in practice')!.click());
+        await act(async()=>host.querySelector<HTMLAnchorElement>(`section[aria-labelledby="skill-${s2}-title"] a[href="/courses/${c}/lessons/${l2}"]`)!.click());
         expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/lessons/${l2}`);
     });
     it('an unknown ?skill= is ignored rather than inventing a selection',async()=>{await mount(`/courses/${c}/mastery?skill=${L}`);expect(aside()).toContain('Select a skill to see related lessons');});
@@ -235,11 +235,13 @@ describe('FE12 Mastery Map',()=>{
         await reenter();
         await act(async()=>button('Start diagnostic')!.click());expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/diagnostic`);
     });
-    it('the course section control reaches Path and Assessments',async()=>{
-        await mount();const sections=host.querySelector('[aria-label="Course sections"]')!;
-        expect([...sections.querySelectorAll('button')].map(b=>b.textContent)).toEqual(['Path','Mastery Map','Assessments']);
-        await act(async()=>[...sections.querySelectorAll('button')].find(b=>b.textContent==='Assessments')!.click());
-        expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/assessments`);
+    it('Mastery Map keeps its contextual return and local views without sibling navigation',async()=>{
+        await mount();expect(host.querySelector('[aria-label="Course sections"]')).toBeNull();
+        expect(host.querySelector(`a[href="/courses/${c}/learn"]`)).not.toBeNull();
+        expect(button('Graph view')).toBeDefined();expect(button('List view')).toBeDefined();
+        await act(async()=>button('Graph view')!.click());
+        expect(host.querySelector('[aria-label="Map view"]')).not.toBeNull();
+        expect(host.querySelector('[aria-label="Course sections"]')).toBeNull();
     });
     it('wide screens default to the Graph view and keep the List view available',async()=>{narrow=false;await mount();expect(host.querySelector('table')).toBeNull();expect(host.querySelector(`[aria-label="Skill map for Intro to Python"]`)).not.toBeNull();await act(async()=>button('List view')!.click());expect(host.querySelector('table')).not.toBeNull();});
 });
@@ -260,4 +262,39 @@ it('FE09 guidance accepts case-equivalent Course identities and valid offset/fra
     const courseId='abcdefab-cdef-4abc-8def-abcdefabcdef',lessonId='bacdefab-cdef-4abc-8def-abcdefabcdef';
     const body={...guidance(),courseId:courseId.toUpperCase(),adaptiveEnabled:true,lessons:[{lessonId,unmasteredPrerequisiteSkillIds:[]}],currentRecommendation:{type:'continue',targetLessonId:lessonId.toUpperCase(),reason:' Server reason ',recommendedAt:'2024-02-29T23:59:59.123456+07:00',targetCompleted:false}};
     reply(body);expect(await b6ReadAdaptiveGuidance(courseId)).toEqual(body);
+});
+
+// FE33: use the real mastery transport and strict decoder, not a mocked hook.
+import { b6ListMyRecommendations } from './masteryApi';
+const homeRec = { type: 'remedial', targetLessonId: l, reason: '  Review <script>Basics</script> verbatim.  ', recommendedAt: '2026-11-29T00:00:00.123456Z', targetCompleted: true };
+const homeRow = { courseId: 'aabbccdd-0000-4000-8000-000000000001', courseTitle: 'Course', recommendation: homeRec, targetLessonTitle: 'Basics' };
+const homePage = (patch: Record<string, unknown> = {}) => ({ content: [homeRow], page: 0, size: 20, totalElements: 1, totalPages: 1, ...patch });
+it('FE33 reads exactly one learner-scoped page, retains completed Remedial and reason bytes', async () => {
+    reply(homePage()); expect(await b6ListMyRecommendations()).toEqual(homePage());
+    const url = new URL(fetcher.mock.calls[0][0]); expect(url.pathname).toBe('/api/me/recommendations'); expect(url.search).toBe('?page=0&size=20'); expect(fetcher).toHaveBeenCalledOnce();
+});
+it('FE33 supports authoritative null rows and empty out-of-range pages', async () => {
+    reply(homePage({ content: [{ ...homeRow, recommendation: null, targetLessonTitle: null }] }));
+    expect((await b6ListMyRecommendations()).content[0].recommendation).toBeNull();
+    reply(homePage({ page: 3, content: [] })); expect((await b6ListMyRecommendations(3)).content).toEqual([]);
+});
+it.each([
+    { page: 1 }, { size: 100 }, { totalPages: 2 }, { totalElements: -1 }, { totalElements: 1.5 }, { totalElements: Number.MAX_SAFE_INTEGER + 1 },
+    { content: [] }, { extra: true }, { content: [homeRow, homeRow], totalElements: 2 },
+    { content: [homeRow, { ...homeRow, courseId: homeRow.courseId.toUpperCase(), recommendation: null, targetLessonTitle: null }], totalElements: 2 },
+    { content: [{ ...homeRow, courseId: 'invalid' }] }, { content: [{ ...homeRow, courseTitle: '' }] },
+    { content: [{ ...homeRow, targetLessonTitle: null }] }, { content: [{ ...homeRow, targetLessonTitle: '' }] },
+    { content: [{ ...homeRow, recommendation: null }] }, { content: [{ ...homeRow, recommendation: [] }] },
+    ...[{ type: 'skip' }, { targetLessonId: 'bad' }, { reason: ' ' }, { targetCompleted: 'true' }, { type: 'continue', targetCompleted: true },
+        { recommendedAt: 'yesterday' }, { recommendedAt: '2026-11-29' }, { recommendedAt: '2026-02-30T00:00:00Z' },
+        { recommendedAt: '2026-11-29T24:00:00Z' }, { recommendedAt: '2026-11-29T00:00:00+24:00' }, { recommendedAt: '2026-11-29T00:00:00' }, { extra: true }]
+        .map(patch => ({ content: [{ ...homeRow, recommendation: { ...homeRec, ...patch } }] })),
+])('FE33 rejects malformed identity, pagination, nullable relationship or recommendation %#', async patch => {
+    reply(homePage(patch)); await expect(b6ListMyRecommendations()).rejects.toMatchObject({ kind: 'protocol' });
+});
+it.each([[-1,20],[0,0],[0,101],[.5,20],[Number.MAX_SAFE_INTEGER+1,20]])('FE33 rejects invalid requested page %s/%s before transport', async (p,n) => {
+    await expect(b6ListMyRecommendations(p,n)).rejects.toMatchObject({kind:'validation'}); expect(fetcher).not.toHaveBeenCalled();
+});
+it('FE33 rejects duplicate target identity across different courses', async () => {
+    reply(homePage({ content: [homeRow, { ...homeRow, courseId: s }], totalElements: 2 })); await expect(b6ListMyRecommendations()).rejects.toMatchObject({kind:'protocol'});
 });

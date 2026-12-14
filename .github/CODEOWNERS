@@ -152,13 +152,8 @@
 # -----------------------------------------------------------------------------
 # Sample Data
 # -----------------------------------------------------------------------------
-/sample-data/README.md                                                                               @chi-thanh-nguyen
-/sample-data/materials/                                                                              @TamiaoNguyen @chi-thanh-nguyen
-/sample-data/seed/01-users.sql                                                                       @duyduyit @chi-thanh-nguyen
-/sample-data/seed/02-course-python-fundamentals.sql                                                  @TamiaoNguyen @chi-thanh-nguyen
-/sample-data/seed/03-skill-graph-and-lesson-mapping.sql                                              @thanhtran0311 @chi-thanh-nguyen
-/sample-data/seed/04-questions-quizzes-assignments.sql                                               @minhtan29042006 @chi-thanh-nguyen
-/sample-data/seed/05-learner-profiles.sql                                                            @thanhtran0311 @chi-thanh-nguyen
+# Leader-authorized scope: all current and future sample-data paths only.
+/sample-data/                                                                                       @chi-thanh-nguyen
 
 # -----------------------------------------------------------------------------
 # Documentation

@@ -7,19 +7,27 @@ they are skipped, and say so, when only LibreSSL is available.
 """
 import base64
 import copy
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 import datetime
 import hashlib
 import http.server
 import io
+import inspect
 import json
 import os
+import re
+import shlex
 import shutil
+import signal
 import ssl
 import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import threading
+import time
 import unittest
 from unittest import mock
 from types import SimpleNamespace
@@ -42,6 +50,13 @@ VM_HISTORY = [("001", "create auth schema", -1213883831), ("002", "create course
               ("006", "create interaction and audit schema", 1554721998)]
 R4_SNIPPET = "SELECT CASE WHEN count(*) = ${version} - 1\n"
 ROWS = [{"relation": "enrollments", "column": "last_visited_at", "version": 9}]
+CURRENT_ROWS = ROWS + [
+    {"relation": "notifications", "column": "destination_kind", "version": 10},
+    {"relation": "notifications", "column": "destination_course_id", "version": 10},
+    {"relation": "notifications", "column": "destination_resource_id", "version": 10},
+    {"relation": "notifications", "column": "destination_quiz_id", "version": 11},
+    {"relation": "notifications", "column": "notification_type", "version": 13},
+]
 
 
 def have_openssl3():
@@ -242,10 +257,25 @@ class FlywayAndCompatibility(unittest.TestCase):
         with open(os.path.join(ROOT, "infrastructure", "vm", "deploy.sh")) as f:
             rule, rows = ops.deferral_rule(f.read())
         self.assertEqual(rule, "prefix")
-        self.assertEqual(rows, ROWS)
+        self.assertEqual(rows, CURRENT_ROWS)
         legacy = "RUNTIME_MIGRATION_ADDED_COLUMNS='\nenrollments              last_visited_at  9\n'\n" + R4_SNIPPET
-        self.assertEqual(ops.deferral_rule(legacy)[0], "exact")
+        self.assertEqual(ops.deferral_rule(legacy), ("exact", ROWS))
         self.assertEqual(ops.deferral_rule("nothing here")[0], "none")
+
+    def test_notification_cutover_prefixes_and_old_release_rollback(self):
+        older = self.migrations[:9]
+        for version in (9, 10, 11, 12, 13):
+            with self.subTest(version=version):
+                observed = [{"version": "%03d" % m["version"], "description": m["description"],
+                             "checksum": m["checksum"], "success": True} for m in self.migrations[:version]]
+                columns = {"%s.%s" % (row["relation"], row["column"]): row["version"] <= version
+                           for row in CURRENT_ROWS}
+                current = ops.compatibility(observed, columns, self.migrations, "prefix", CURRENT_ROWS, True)
+                self.assertEqual(current["state"], "CURRENT" if version == len(self.migrations) else "UPGRADE", current)
+                previous = ops.compatibility(observed, columns, older, "prefix", ROWS, True)
+                self.assertEqual(previous["state"], "CURRENT" if version == 9 else "BLOCKED", previous)
+                if version > 9:
+                    self.assertIn("image-only rollback", " ".join(previous["blocked"]))
 
     def test_release_migrations_refuses_substituted_or_extra_files(self):
         inv = release_inventory()
@@ -389,6 +419,10 @@ class TLSRenewalRegression(unittest.TestCase):
                                     ("issued-chain", "new-chain"), ("issued-key", "new-key")):
                     with open(os.path.join(d, name), "w") as f:
                         f.write(value)
+                issued = Path(d, "issued")
+                issued.mkdir(mode=0o700)
+                recovery.write_private(str(issued / "fullchain.pem"), b"new-chain")
+                recovery.write_private(str(issued / "privkey.pem"), b"new-key")
                 copyfile, rename = shutil.copyfile, os.rename
                 def copy(src, dst, **kw):
                     if src == "/etc/codemastery/renewal-staging/fullchain.pem": src = os.path.join(d, "issued-chain")
@@ -400,8 +434,8 @@ class TLSRenewalRegression(unittest.TestCase):
                     return rename(src, dst)
                 def leaf(path):
                     with open(path) as f: return {"sha256": f.read()}
-                with mock.patch.object(ops, "config", return_value=cfg), \
-                        mock.patch.object(ops, "tls_status", return_value={"renewal_due": True}), \
+                with mock.patch.multiple(ops, STATE=d, TLS_STAGING=str(issued), config=mock.Mock(return_value=cfg),
+                                         tls_status=mock.Mock(return_value={"renewal_due": True, "installed": {"sha256": "old-chain"}})), \
                         mock.patch.object(ops, "Lock"), mock.patch.object(ops.recovery, "Docker") as docker, \
                         mock.patch.object(ops, "run"), mock.patch.object(ops.subprocess, "run") as acme, \
                         mock.patch.object(ops, "validate_pair"), mock.patch.object(ops.recovery, "_wait"), \
@@ -418,7 +452,10 @@ class TLSRenewalRegression(unittest.TestCase):
                         with self.assertRaises(recovery.RecoveryError):
                             ops.op_tls_renew(SimpleNamespace(staging=False, force=True))
                     else:
-                        self.assertEqual(ops.op_tls_renew(SimpleNamespace(staging=False, force=True))["result"], "RENEWED")
+                        self.assertEqual(ops.op_tls_renew(SimpleNamespace(staging=False, force=False))["result"], "RENEWED")
+                        argv = acme.call_args[0][0]
+                        self.assertEqual(argv[argv.index("--renew"):], ["--renew", "-d", "codemastery.app", "--ecc",
+                                                                       "--server", "letsencrypt", "--force"])
                 for name, suffix in (("fullchain.pem", "chain"), ("privkey.pem", "key")):
                     with open(os.path.join(d, name)) as f:
                         self.assertEqual(f.read(), ("old-" if fail_chain_rename else "new-") + suffix)
@@ -476,7 +513,493 @@ class TLSRenewalRegression(unittest.TestCase):
                 self.assertEqual(health.call_count, 3)  # even a failed stop may have stopped the ingress
 
 
+class TLSPendingRenewal(unittest.TestCase):
+    @contextmanager
+    def renewal(self, directory):
+        cfg = {"acme_home": directory, "origin": "https://codemastery.app", "stop_timeout": 1,
+               "wait_timeout": 1, "tls_backup_root": directory, "tls_dir": directory}
+        staging = Path(directory, "issued")
+        staging.mkdir(mode=0o700)
+        for name, data in (("acme.sh", b""), ("fullchain.pem", b"old-chain"), ("privkey.pem", b"old-key")):
+            recovery.write_private(str(Path(directory, name)), data)
+        for name, data in (("fullchain.pem", b"new-chain"), ("privkey.pem", b"new-key")):
+            recovery.write_private(str(staging / name), data)
+        real_copy = shutil.copyfile
+        def copy(src, dst, **kwargs):
+            if str(src).startswith("/etc/codemastery/renewal-staging/"):
+                src = staging / Path(src).name
+            return real_copy(src, dst, **kwargs)
+        def leaf(path):
+            return {"sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest()}
+        installed = leaf(Path(directory, "fullchain.pem"))
+        with ExitStack() as stack:
+            for name, value in (("config", mock.Mock(return_value=cfg)), ("STATE", directory),
+                                ("RUN_DIR", directory), ("FREEZE", str(Path(directory, "freeze"))),
+                                ("utc_now", mock.Mock(side_effect=[now() + datetime.timedelta(seconds=i) for i in range(100)])),
+                                ("TLS_STAGING", str(staging)), ("tls_status", mock.Mock(return_value={
+                                    "renewal_due": True, "installed": installed})),
+                                ("run", mock.Mock()), ("validate_pair", mock.Mock()),
+                                ("frontend_exec", mock.Mock(return_value=(0, ""))),
+                                ("served_certificate", mock.Mock(side_effect=lambda *a: leaf(Path(directory, "fullchain.pem")))),
+                                ("file_leaf", mock.Mock(side_effect=leaf)), ("emit", mock.Mock(side_effect=lambda x: x))):
+                stack.enter_context(mock.patch.object(ops, name, value, create=True))
+            stack.enter_context(mock.patch.object(ops.os, "chown"))
+            stack.enter_context(mock.patch.object(ops.shutil, "copyfile", side_effect=copy))
+            stack.enter_context(mock.patch.object(ops.recovery, "_wait"))
+            docker = stack.enter_context(mock.patch.object(ops.recovery, "Docker"))
+            docker.return_value.project_containers.return_value = {"frontend": "fe"}
+            docker.return_value.state.return_value = {"Running": True}
+            acme = stack.enter_context(mock.patch.object(ops.subprocess, "run"))
+            acme.return_value.returncode = 0
+            yield cfg, acme
+
+    def test_readback_failure_retry_installs_prior_issuance_without_acme(self):
+        with tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+            ops.served_certificate.side_effect = [recovery.RecoveryError("new pair readback failed"),
+                                                 {"sha256": ops.file_leaf(Path(d, "fullchain.pem"))["sha256"]}]
+            args = SimpleNamespace(force=False, staging=False)
+            with self.assertRaisesRegex(recovery.RecoveryError, "readback failed"):
+                ops.op_tls_renew(args)
+            self.assertEqual(Path(d, "fullchain.pem").read_bytes(), b"old-chain")
+            self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+            ops.served_certificate.side_effect = lambda *a: ops.file_leaf(Path(d, "fullchain.pem"))
+            self.assertEqual(ops.op_tls_renew(args)["result"], "RENEWED")
+            self.assertEqual(acme.call_count, 1, "installation retry must not force another production issuance")
+            self.assertEqual(Path(d, "fullchain.pem").read_bytes(), b"new-chain")
+            self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"new-key")
+            self.assertFalse(Path(d, "tls", "pending.json").exists())
+            for call in ops.validate_pair.call_args_list:
+                self.assertFalse(Path(call.args[1]).exists(), "private snapshot must be removed")
+
+    def make_pending(self, directory, cfg, source="validated-production-acme"):
+        path = Path(directory, "tls", "pending.json")
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        rec = {"schema": "codemastery-tls-pending/v1", "origin": cfg["origin"], "source": source,
+               "previous_leaf": hashlib.sha256(b"old-chain").hexdigest(),
+               "issued_leaf": hashlib.sha256(b"new-chain").hexdigest(),
+               "fullchain": base64.b64encode(b"new-chain").decode(),
+               "private_key": base64.b64encode(b"new-key").decode()}
+        recovery.write_private(str(path), recovery.dump_json(rec))
+        return path, rec
+
+    def test_invalid_pending_refuses_before_outage_or_issuance(self):
+        for defect in ("origin", "source", "previous_leaf", "issued_leaf", "schema", "private_key",
+                       "same_leaf", "mode", "parent_mode", "symlink", "hardlink", "fifo", "directory", "validation"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+                path, rec = self.make_pending(d, cfg)
+                if defect in rec:
+                    rec[defect] = "invalid"
+                    recovery.write_private(str(path), recovery.dump_json(rec))
+                elif defect == "same_leaf":
+                    rec["issued_leaf"] = rec["previous_leaf"]
+                    recovery.write_private(str(path), recovery.dump_json(rec))
+                elif defect == "mode": path.chmod(0o644)
+                elif defect == "parent_mode": path.parent.chmod(0o755)
+                elif defect == "symlink":
+                    path.rename(path.with_suffix(".real"))
+                    path.symlink_to(path.with_suffix(".real"))
+                elif defect == "hardlink": os.link(path, path.with_suffix(".link"))
+                elif defect == "fifo":
+                    path.unlink()
+                    os.mkfifo(path, 0o600)
+                elif defect == "directory":
+                    path.unlink()
+                    path.mkdir()
+                elif defect == "validation": ops.validate_pair.side_effect = recovery.RecoveryError("invalid pair")
+                before = len(os.listdir("/dev/fd"))
+                with self.assertRaises(recovery.RecoveryError):
+                    ops.op_tls_renew(SimpleNamespace(force=True, staging=False))
+                self.assertEqual(len(os.listdir("/dev/fd")), before)
+                ops.run.assert_not_called()
+                acme.assert_not_called()
+                self.assertEqual(Path(d, "fullchain.pem").read_bytes(), b"old-chain")
+                self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+
+    def test_pending_retry_respects_freeze_lock_and_validates_private_snapshot(self):
+        for freeze, lock_busy in ((True, False), (False, True), (False, False)):
+            with self.subTest(freeze=freeze, lock_busy=lock_busy), tempfile.TemporaryDirectory() as d, \
+                    self.renewal(d) as (cfg, acme):
+                path, _ = self.make_pending(d, cfg)
+                if freeze: Path(d, "freeze").touch()
+                fd = os.open(Path(d, "operations.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+                try:
+                    if lock_busy: ops.fcntl.flock(fd, ops.fcntl.LOCK_EX | ops.fcntl.LOCK_NB)
+                    args = SimpleNamespace(force=True, staging=False)
+                    if freeze or lock_busy:
+                        with self.assertRaises(recovery.RecoveryError): ops.op_tls_renew(args)
+                        ops.run.assert_not_called()
+                        ops.validate_pair.assert_not_called()
+                        self.assertTrue(path.exists())
+                    else:
+                        def validate(cfg, chain, key):
+                            self.assertEqual(Path(chain).read_bytes(), b"new-chain")
+                            self.assertEqual(Path(key).read_bytes(), b"new-key")
+                            self.assertEqual(Path(key).stat().st_mode & 0o777, 0o600)
+                            self.assertEqual(Path(key).parent.stat().st_mode & 0o777, 0o700)
+                            # Neither the saved record nor acme.sh output can
+                            # change the private pair used for installation.
+                            path.write_text("{}")
+                            Path(ops.TLS_STAGING, "privkey.pem").write_bytes(b"substituted-key")
+                        ops.validate_pair.side_effect = validate
+                        self.assertEqual(ops.op_tls_renew(args)["result"], "RENEWED")
+                        self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"new-key")
+                    acme.assert_not_called()
+                finally:
+                    os.close(fd)
+
+    def test_partial_installation_retry_keeps_one_issuance(self):
+        with tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+            real_rename = os.rename
+            def rename(src, dst):
+                if src == str(Path(d, "fullchain.pem.new")): raise OSError("injected chain rename failure")
+                return real_rename(src, dst)
+            with mock.patch.object(ops.os, "rename", side_effect=rename), self.assertRaises(recovery.RecoveryError):
+                ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+            self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+            self.assertTrue(Path(d, "tls", "pending.json").exists())
+            self.assertFalse(Path(d, "fullchain.pem.new").exists())
+            self.assertFalse(Path(d, "privkey.pem.new").exists())
+            self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "RENEWED")
+            self.assertEqual(acme.call_count, 1)
+
+    def test_unknown_acme_outcome_and_invalid_issued_pair_never_replay(self):
+        for failure in ("exit", "timeout", "pair", "key_mode"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+                if failure == "exit": acme.return_value.returncode = 1
+                if failure == "timeout": acme.side_effect = subprocess.TimeoutExpired("acme", 600)
+                if failure == "pair": ops.validate_pair.side_effect = recovery.RecoveryError("untrusted pair")
+                if failure == "key_mode": Path(ops.TLS_STAGING, "privkey.pem").chmod(0o644)
+                with self.assertRaises(recovery.RecoveryError):
+                    ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+                count = acme.call_count
+                self.assertEqual(count, 1)
+                ops.run.reset_mock()
+                with self.assertRaises(recovery.RecoveryError):
+                    ops.op_tls_renew(SimpleNamespace(force=True, staging=False))
+                self.assertEqual(acme.call_count, count)
+                ops.run.assert_not_called()
+                self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+
+    def test_interrupted_success_rechecks_pending_even_when_no_longer_due(self):
+        with tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+            path, rec = self.make_pending(d, cfg)
+            recovery.write_private(str(Path(d, "fullchain.pem")), b"new-chain")
+            recovery.write_private(str(Path(d, "privkey.pem")), b"new-key")
+            ops.tls_status.return_value = {"renewal_due": False, "installed": {"sha256": rec["issued_leaf"]}}
+            with mock.patch.object(ops.shutil, "copyfile", wraps=ops.shutil.copyfile) as copy:
+                self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "RENEWED")
+                copy.assert_not_called()
+            acme.assert_not_called()
+            ops.run.assert_not_called()
+            ops.frontend_exec.assert_called_once()
+            ops.served_certificate.assert_called_once()
+            self.assertFalse(path.exists())
+            self.assertFalse(list(Path(d).glob("tls-*")))
+
+    def test_installed_pending_failure_keeps_ingress_and_record_untouched(self):
+        for defect in ("health", "nginx", "served", "key", "stopped", "sync"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+                path, rec = self.make_pending(d, cfg)
+                recovery.write_private(str(Path(d, "fullchain.pem")), b"new-chain")
+                recovery.write_private(str(Path(d, "privkey.pem")), b"bad-key" if defect == "key" else b"new-key")
+                ops.tls_status.return_value = {"renewal_due": False, "installed": {"sha256": rec["issued_leaf"]}}
+                if defect == "health": ops.recovery._wait.side_effect = recovery.RecoveryError("unhealthy")
+                if defect == "nginx": ops.frontend_exec.return_value = (1, "")
+                if defect == "served": ops.served_certificate.side_effect = lambda *a: {"sha256": rec["previous_leaf"]}
+                if defect == "stopped": ops.recovery.Docker.return_value.state.return_value = {"Running": False}
+                before = path.read_bytes()
+                with mock.patch.object(ops, "sync_tls_path", wraps=ops.sync_tls_path) as sync:
+                    if defect == "sync": sync.side_effect = OSError("injected completion sync failure")
+                    with self.assertRaises(recovery.RecoveryError):
+                        ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(Path(d, "fullchain.pem").read_bytes(), b"new-chain")
+                ops.run.assert_not_called()
+                acme.assert_not_called()
+
+    def test_unsafe_state_directory_refuses_before_outage_without_false_marker(self):
+        for defect in ("0755", "0777", "foreign-owner", "unsafe-ancestor"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+                directory = Path(d, "tls")
+                directory.mkdir(mode=int(defect, 8) if defect in ("0755", "0777") else 0o700)
+                if defect == "unsafe-ancestor": Path(d).chmod(0o777)
+                real_stat, inode = os.fstat, directory.stat().st_ino
+                def fstat(fd):
+                    value = real_stat(fd)
+                    if defect == "foreign-owner" and value.st_ino == inode:
+                        fields = list(value)
+                        fields[4] = os.geteuid() + 1
+                        return os.stat_result(fields)
+                    return value
+                with mock.patch.object(ops.os, "fstat", side_effect=fstat):
+                    with self.assertRaises(recovery.RecoveryError):
+                        ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+                ops.run.assert_not_called()
+                acme.assert_not_called()
+                self.assertFalse((directory / "pending.json").exists())
+                Path(d).chmod(0o700)
+                directory.chmod(0o700)
+                self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "RENEWED")
+                self.assertEqual(acme.call_count, 1)
+
+    def test_pair_durability_precedes_pending_cleanup_and_sync_failure_keeps_retry(self):
+        for fail in (None, "fullchain.pem.new", "privkey.pem.new", "directory"):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+                events, injected = [], []
+                real_sync, real_rename, real_unlink = os.fsync, os.rename, os.unlink
+                def sync(fd):
+                    current = os.fstat(fd)
+                    for name in ("fullchain.pem.new", "privkey.pem.new", "directory"):
+                        p = Path(d) if name == "directory" else Path(d, name)
+                        if p.exists() and (p.stat().st_dev, p.stat().st_ino) == (current.st_dev, current.st_ino):
+                            events.append(("sync", name))
+                            if name == fail and not injected:
+                                injected.append(name)
+                                raise OSError("injected durability failure")
+                    return real_sync(fd)
+                def rename(src, dst):
+                    events.append(("rename", Path(src).name))
+                    return real_rename(src, dst)
+                def unlink(path, **kwargs):
+                    if str(path) == str(Path(d, "tls", "pending.json")): events.append(("unlink", "pending"))
+                    return real_unlink(path, **kwargs)
+                with mock.patch.object(ops.os, "fsync", side_effect=sync), \
+                        mock.patch.object(ops.os, "rename", side_effect=rename), \
+                        mock.patch.object(ops.os, "unlink", side_effect=unlink):
+                    if fail:
+                        with self.assertRaises(recovery.RecoveryError):
+                            ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+                        self.assertTrue(injected)
+                        self.assertTrue(Path(d, "tls", "pending.json").exists())
+                        self.assertEqual(Path(d, "fullchain.pem").read_bytes(), b"old-chain")
+                        self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+                        self.assertNotIn(("unlink", "pending"), events)
+                    else:
+                        self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "RENEWED")
+                        for name in ("fullchain.pem.new", "privkey.pem.new"):
+                            self.assertIn(("sync", name), events)
+                            self.assertLess(events.index(("sync", name)), events.index(("rename", name)))
+                        self.assertLess(events.index(("rename", "fullchain.pem.new")), events.index(("sync", "directory")))
+                        self.assertLess(events.index(("sync", "directory")), events.index(("unlink", "pending")))
+
+    def test_staging_cannot_consume_or_replace_production_pending_state(self):
+        with tempfile.TemporaryDirectory() as d, self.renewal(d) as (cfg, acme):
+            path, _ = self.make_pending(d, cfg)
+            before = path.read_bytes()
+            self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=True))["result"],
+                             "STAGING_CHALLENGE_PASS")
+            argv = acme.call_args.args[0]
+            self.assertEqual(argv[argv.index("--server") + 1], "letsencrypt_test")
+            home = argv[argv.index("--home") + 1]
+            self.assertNotEqual(home, cfg["acme_home"])
+            self.assertFalse(Path(home).exists())
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(Path(d, "privkey.pem").read_bytes(), b"old-key")
+
+
+
+@unittest.skipUnless(OPENSSL3, "OpenSSL 3 is required for real pending-certificate validation")
+class TLSPendingCrypto(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.home = tempfile.TemporaryDirectory()
+        cls.directory = Path(cls.home.name)
+        cls.binary = recovery.openssl_bin()[0]
+        def openssl(*args):
+            subprocess.run([cls.binary] + list(args), cwd=cls.directory, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+        openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+                "-keyout", "ca.key", "-out", "ca.pem", "-days", "365", "-subj", "/CN=Disposable TLS Test CA",
+                "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+        cls.pairs = {}
+        for name, host, days in (("valid", "codemastery.app", 90), ("wrong_host", "other.invalid", 90),
+                                 ("near_expiry", "codemastery.app", 30)):
+            openssl("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+                    "-keyout", name + ".key", "-out", name + ".csr", "-subj", "/CN=" + host,
+                    "-addext", "subjectAltName=DNS:" + host, "-addext", "basicConstraints=critical,CA:FALSE",
+                    "-addext", "keyUsage=critical,digitalSignature", "-addext", "extendedKeyUsage=serverAuth")
+            openssl("x509", "-req", "-in", name + ".csr", "-CA", "ca.pem", "-CAkey", "ca.key",
+                    "-set_serial", str(len(cls.pairs) + 2), "-days", str(days), "-copy_extensions", "copy",
+                    "-out", name + ".pem")
+            cls.pairs[name] = ((cls.directory / (name + ".pem")).read_bytes() +
+                               (cls.directory / "ca.pem").read_bytes(), (cls.directory / (name + ".key")).read_bytes())
+        openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+                "-keyout", "untrusted.key", "-out", "untrusted.pem", "-days", "90", "-subj", "/CN=codemastery.app",
+                "-addext", "subjectAltName=DNS:codemastery.app")
+        cls.pairs["untrusted"] = ((cls.directory / "untrusted.pem").read_bytes(),
+                                  (cls.directory / "untrusted.key").read_bytes())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.home.cleanup()
+
+    @contextmanager
+    def trust_fixture(self):
+        real_run = ops.run
+        def run(argv, **kwargs):
+            argv = list(argv)
+            if "-CAfile" in argv:
+                argv[argv.index("-CAfile") + 1] = str(self.directory / "ca.pem")
+            return real_run(argv, **kwargs)
+        with mock.patch.object(ops, "run", side_effect=run):
+            yield
+
+    def test_pending_revalidates_real_key_hostname_trust_expiry_and_identity(self):
+        for defect in (None, "wrong_host", "near_expiry", "untrusted", "wrong_key", "identity"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as d, self.trust_fixture():
+                chain, key = self.pairs[defect if defect in self.pairs else "valid"]
+                if defect == "wrong_key": key = self.pairs["wrong_host"][1]
+                (Path(d) / "tls").mkdir(mode=0o700)
+                work = Path(d, "snapshot")
+                work.mkdir(mode=0o700)
+                # Fingerprint the actual DER leaf; metadata alone cannot admit it.
+                cert = Path(d, "leaf.pem")
+                cert.write_bytes(chain)
+                issued = ops.file_leaf(str(cert))["sha256"]
+                rec = {"schema": "codemastery-tls-pending/v1", "origin": "https://codemastery.app",
+                       "source": "validated-production-acme", "previous_leaf": "0" * 64,
+                       "issued_leaf": "f" * 64 if defect == "identity" else issued,
+                       "fullchain": base64.b64encode(chain).decode(), "private_key": base64.b64encode(key).decode()}
+                recovery.write_private(str(Path(d, "tls", "pending.json")), recovery.dump_json(rec))
+                with mock.patch.object(ops, "STATE", d):
+                    invoke = lambda: ops.pending_tls_pair({"origin": rec["origin"]}, {"sha256": "0" * 64}, str(work))
+                    if defect is None:
+                        pair = invoke()
+                        self.assertEqual(Path(pair[0]).read_bytes(), chain)
+                        self.assertEqual(Path(pair[1]).read_bytes(), key)
+                        self.assertEqual(Path(pair[1]).stat().st_mode & 0o777, 0o600)
+                    else:
+                        with self.assertRaises(recovery.RecoveryError): invoke()
+
+    def test_real_tls_readback_of_validated_private_pair(self):
+        import socket
+        with tempfile.TemporaryDirectory() as d, self.trust_fixture():
+            chain, key = self.pairs["valid"]
+            pair = ops.tls_pair_snapshot({"origin": "https://codemastery.app"}, d, chain, key)
+            server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server.load_cert_chain(*pair)
+            client = ssl.create_default_context(cafile=str(self.directory / "ca.pem"))
+            failures = []
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                listener.listen(1)
+                listener.settimeout(5)
+                def serve():
+                    try:
+                        with listener.accept()[0] as raw, server.wrap_socket(raw, server_side=True): pass
+                    except BaseException as exc: failures.append(exc)
+                thread = threading.Thread(target=serve, daemon=True)
+                thread.start()
+                try:
+                    with mock.patch.object(ops.ssl, "create_default_context", return_value=client):
+                        served = ops.served_certificate("127.0.0.1", "codemastery.app", port=listener.getsockname()[1])
+                    self.assertEqual(served["sha256"], ops.file_leaf(pair[0])["sha256"])
+                    self.assertIn("codemastery.app", served["san"])
+                finally:
+                    thread.join(6)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(failures, [])
+
+
 class VerificationRegression(unittest.TestCase):
+    def test_nsg_close_without_destination_removes_and_verifies_only_the_run_rule(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scripts = {
+                'curl': '#!/bin/sh\necho \'{"value":"synthetic-oidc"}\'\n',
+                'az': '''#!/bin/sh
+printf '%s\n' "$*" >> "$TEST_CALLS"
+case "$*" in
+  *"nsg show"*) cat "$TEST_NSG";;
+  *"rule list"*)
+    if [ -f "$TEST_REMOVED" ]; then echo '[{"name":"other-rule"}]';
+    else echo '[{"name":"cm-deploy-run-77"},{"name":"other-rule"}]'; fi;;
+  *"rule delete"*) touch "$TEST_REMOVED";;
+esac
+'''}
+            for name, script in scripts.items():
+                path = os.path.join(directory, name)
+                with open(path, 'w') as handle: handle.write(script)
+                os.chmod(path, 0o700)
+            calls = os.path.join(directory, 'calls')
+            nsg = {'id': cd.VM_NIC_ID.rsplit('/providers/', 1)[0] +
+                         '/providers/Microsoft.Network/networkSecurityGroups/vm-codemastery-nsg',
+                   'networkInterfaces': [{'id': cd.VM_NIC_ID}], 'subnets': [], 'securityRules': [{
+                       'name': 'cm-deploy-run-77', 'priority': 100, 'direction': 'Inbound',
+                       'access': 'Allow', 'protocol': 'Tcp', 'sourceAddressPrefix': '8.8.8.8/32',
+                       'destinationAddressPrefix': '172.16.0.4/32', 'sourcePortRange': '*',
+                       'destinationPortRange': '22', 'description': 'CodeMastery Deploy run 77 (temporary)'}]}
+            nsg_path = os.path.join(directory, 'nsg.json')
+            with open(nsg_path, 'w') as handle: json.dump(nsg, handle)
+            env = dict(os.environ, PATH=directory + ':' + os.environ['PATH'],
+                       RUNNER_TEMP=directory, AZURE_CLIENT_ID='synthetic', AZURE_TENANT_ID='synthetic',
+                       AZURE_SUBSCRIPTION_ID='synthetic', NSG_RESOURCE_GROUP='fixture', NSG_NAME='fixture',
+                       NSG_RULE_PRIORITY='100', GITHUB_RUN_ID='77',
+                       ACTIONS_ID_TOKEN_REQUEST_URL='https://fixture.invalid/?x=1',
+                       ACTIONS_ID_TOKEN_REQUEST_TOKEN='synthetic', TEST_CALLS=calls, TEST_NSG=nsg_path,
+                       TEST_REMOVED=os.path.join(directory, 'removed'))
+            env.pop('NSG_DESTINATION_PREFIX', None)
+            command = ['bash', os.path.join(ROOT, 'infrastructure/vm/cd/nsg-gate.sh')]
+            result = subprocess.run(command + ['close'], env=env, capture_output=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            with open(calls) as handle: recorded = handle.read().splitlines()
+            self.assertEqual(2, sum('rule list' in line for line in recorded))
+            self.assertEqual(['network nsg rule delete --resource-group fixture --nsg-name fixture '
+                              '--name cm-deploy-run-77 --output none'],
+                             [line for line in recorded if 'rule delete' in line])
+            result = subprocess.run(command + ['open'], env=env, capture_output=True)
+            self.assertEqual(2, result.returncode)
+            self.assertIn(b'NSG_DESTINATION_PREFIX is not set', result.stderr)
+            with open(calls) as handle: self.assertEqual(recorded, handle.read().splitlines())
+
+    def test_nsg_collision_refusal_cannot_delete_a_foreign_same_named_rule(self):
+        with tempfile.TemporaryDirectory() as directory:
+            rule = {'name': 'cm-deploy-run-77', 'priority': 100, 'direction': 'Inbound',
+                    'access': 'Allow', 'protocol': 'Tcp', 'sourceAddressPrefix': '8.8.8.8/32',
+                    'destinationAddressPrefix': '172.16.0.4/32', 'sourcePortRange': '*',
+                    'destinationPortRange': '22', 'description': 'Permanent operator access'}
+            nsg = {'id': cd.VM_NIC_ID.rsplit('/providers/', 1)[0] +
+                         '/providers/Microsoft.Network/networkSecurityGroups/vm-codemastery-nsg',
+                   'networkInterfaces': [{'id': cd.VM_NIC_ID}], 'subnets': [], 'securityRules': [rule]}
+            with open(os.path.join(directory, 'nsg.json'), 'w') as handle: json.dump(nsg, handle)
+            with open(os.path.join(directory, 'rules.json'), 'w') as handle: json.dump([rule], handle)
+            scripts = {
+                'curl': '#!/bin/sh\ncase "$*" in *api.ipify.org*) echo 8.8.8.8;; '
+                        '*) echo \'{"value":"synthetic-oidc"}\';; esac\n',
+                'az': '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$TEST_CALLS"\ncase "$*" in\n'
+                      '*"nsg show"*) cat "$TEST_NSG";;\n*"rule list"*) cat "$TEST_RULES";;\nesac\n'}
+            for name, script in scripts.items():
+                path = os.path.join(directory, name)
+                with open(path, 'w') as handle: handle.write(script)
+                os.chmod(path, 0o700)
+            calls = os.path.join(directory, 'calls')
+            env = dict(os.environ, PATH=directory + ':' + os.environ['PATH'], RUNNER_TEMP=directory,
+                       AZURE_CLIENT_ID='synthetic', AZURE_TENANT_ID='synthetic', AZURE_SUBSCRIPTION_ID='synthetic',
+                       NSG_RESOURCE_GROUP='fixture', NSG_NAME='fixture', NSG_RULE_PRIORITY='100',
+                       NSG_DESTINATION_PREFIX='172.16.0.4/32', GITHUB_RUN_ID='77',
+                       ACTIONS_ID_TOKEN_REQUEST_URL='https://fixture.invalid/?x=1',
+                       ACTIONS_ID_TOKEN_REQUEST_TOKEN='synthetic', TEST_CALLS=calls,
+                       TEST_NSG=os.path.join(directory, 'nsg.json'), TEST_RULES=os.path.join(directory, 'rules.json'))
+            command = ['bash', os.path.join(ROOT, 'infrastructure/vm/cd/nsg-gate.sh')]
+            opening = subprocess.run(command + ['open'], env=env, capture_output=True)
+            self.assertEqual(2, opening.returncode)
+            self.assertIn(b'already has an NSG rule', opening.stderr)
+            closing = subprocess.run(command + ['close'], env=env, capture_output=True)
+            self.assertEqual(2, closing.returncode)
+            self.assertIn(b'ownership marker', closing.stderr)
+            with open(calls) as handle: recorded = handle.read()
+            self.assertNotIn('rule create', recorded)
+            self.assertNotIn('rule delete', recorded)
+            valid = copy.deepcopy(nsg)
+            valid['securityRules'][0]['description'] = 'CodeMastery Deploy run 77 (temporary)'
+            cd.check_nsg_removal(valid, '77', 100)
+            for key, value in (('description', 'CodeMastery Deploy run 78 (temporary)'),
+                               ('destinationPortRange', '443'), ('destinationAddressPrefix', '*'),
+                               ('sourceAddressPrefix', '0.0.0.0/0'), ('priority', 101)):
+                bad = copy.deepcopy(valid)
+                bad['securityRules'][0][key] = value
+                with self.subTest(key=key), self.assertRaises(rel.Refused):
+                    cd.check_nsg_removal(bad, '77', 100)
+
     def test_nsg_cleanup_does_not_turn_lookup_failure_into_success(self):
         with tempfile.TemporaryDirectory() as d:
             for command, script in (("curl", '#!/bin/sh\necho \'{"value":"synthetic-oidc"}\'\n'),
@@ -486,7 +1009,7 @@ class VerificationRegression(unittest.TestCase):
                 os.chmod(path, 0o700)
             env = dict(os.environ, PATH=d + ":" + os.environ["PATH"], AZURE_CLIENT_ID="synthetic", AZURE_TENANT_ID="synthetic",
                        AZURE_SUBSCRIPTION_ID="synthetic", NSG_RESOURCE_GROUP="fixture", NSG_NAME="fixture",
-                       NSG_RULE_PRIORITY="100", GITHUB_RUN_ID="77", ACTIONS_ID_TOKEN_REQUEST_URL="https://fixture.invalid/?x=1",
+                       NSG_RULE_PRIORITY="100", NSG_DESTINATION_PREFIX="172.16.0.4/32", GITHUB_RUN_ID="77", ACTIONS_ID_TOKEN_REQUEST_URL="https://fixture.invalid/?x=1",
                        ACTIONS_ID_TOKEN_REQUEST_TOKEN="synthetic", TEST_LOOKUP_FAILURE="yes")
             command = ["bash", os.path.join(ROOT, "infrastructure/vm/cd/nsg-gate.sh"), "close"]
             result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -747,6 +1270,1239 @@ def pt(set_id_time, kind="scheduled"):
     return {"set_id": "CMRS-%s-%s-00000000" % (set_id_time, kind), "t_cut": recovery.iso(ts), "kind": kind}
 
 
+class ManualReadiness(unittest.TestCase):
+    def test_mc_recovery_uses_the_initializer_shell_and_keeps_credentials_on_stdin(self):
+        docker = mock.Mock()
+        recovery.mc_read(docker, "captured-mc-image", "private-net", "http://minio:9000",
+                         ("synthetic-user", "synthetic-password"), "ls", "cm")
+        args, kwargs = docker.run.call_args
+        self.assertEqual("/bin/bash", args[args.index("--entrypoint") + 1])
+        self.assertNotIn("synthetic-password", " ".join(args))
+        self.assertIn(b"synthetic-password", kwargs["data"])
+
+    def test_cd_cli_does_not_dirty_a_clean_tooling_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for relative in ("infrastructure/vm/cd/cd.py", "infrastructure/release/release.py"):
+                target = os.path.join(directory, relative)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copyfile(os.path.join(ROOT, relative), target)
+            result = subprocess.run([sys.executable, os.path.join(directory, "infrastructure/vm/cd/cd.py"), "--help"],
+                                    capture_output=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertFalse(any("__pycache__" in dirs for _, dirs, _ in os.walk(directory)))
+
+    def test_verify_summary_retains_flat_vm_evidence(self):
+        result = {"operation": "verify", "result": "VERIFIED", "version": "v1.0.0",
+                  "infrastructure": {"containers": {"backend": {}}, "flyway": {"state": "CURRENT", "applied": 13}},
+                  "readiness": "UP", "tls": {"match": True}, "feature_behavior": "NOT_VERIFIED", "problems": []}
+        report = cd.render_report(None, result, None)
+        for text in ("Runtime readiness: `UP`", "Local TLS readback: `True`", "CURRENT", "NOT_VERIFIED"):
+            self.assertIn(text, report)
+        result["log_tail"] = ["private-diagnostic-marker"]
+        self.assertNotIn("private-diagnostic-marker", cd.render_report(None, result, None))
+
+    def test_nsg_scope_collision_and_exact_readback(self):
+        nsg = {"id": cd.VM_NIC_ID.rsplit('/providers/', 1)[0] + '/providers/Microsoft.Network/networkSecurityGroups/vm-codemastery-nsg',
+               "networkInterfaces": [{"id": cd.VM_NIC_ID}], "subnets": [], "securityRules": []}
+        args = ('77', 200, '8.8.8.8/32', '172.16.0.4/32')
+        cd.check_nsg(nsg, *args)
+        rule = {"name": "cm-deploy-run-77", "priority": 200, "direction": "Inbound", "access": "Allow", "protocol": "Tcp",
+                "sourceAddressPrefix": '8.8.8.8/32', "destinationAddressPrefix": '172.16.0.4/32',
+                "sourcePortRange": '*', "destinationPortRange": '22'}
+        nsg['securityRules'] = [rule]
+        with self.assertRaises(rel.Refused): cd.check_nsg(nsg, *args)
+        cd.check_nsg(nsg, *args, opened=True)
+        cases = [("sourceAddressPrefix", '0.0.0.0/0'), ("destinationAddressPrefix", '*'), ("destinationPortRange", '*'),
+                 ("priority", 201), ("access", 'Deny'), ("protocol", '*')]
+        for key, value in cases:
+            bad = copy.deepcopy(nsg); bad['securityRules'][0][key] = value
+            with self.subTest(key=key), self.assertRaises(rel.Refused): cd.check_nsg(bad, *args, opened=True)
+        for change in ({'networkInterfaces': []}, {'networkInterfaces': [{'id': cd.VM_NIC_ID}, {'id': 'other'}]},
+                       {'subnets': [{'id': 'shared'}]}, {'securityRules': [dict(rule, name='another-run')]}):
+            bad = dict(nsg, **change)
+            with self.assertRaises(rel.Refused): cd.check_nsg(bad, *args, opened=True)
+        for source in ('999.1.1.1/32', '10.1.1.1/32', '8.8.8.8/24'):
+            with self.assertRaises(rel.Refused): cd.check_nsg(nsg, '77', 200, source, '172.16.0.4/32', True)
+
+    def test_host_shutdown_guard_blocks_missed_timer_and_operator_paths_before_lock(self):
+        at = datetime.datetime(2026, 12, 5, 23, 50, tzinfo=datetime.timezone.utc)
+        for operation in ("capture", "prepare", "deploy"):
+            with self.assertRaises(recovery.RecoveryError):
+                ops.check_shutdown_window({"shutdown_utc": "00:00"}, operation, at)
+        ops.check_shutdown_window({"shutdown_utc": "00:00"}, "capture", at.replace(hour=21))
+        for bad in (None, "", "24:00", "00:99", True):
+            with self.assertRaises(recovery.RecoveryError):
+                ops.check_shutdown_window({"shutdown_utc": bad}, "capture", at)
+        with self.assertRaises(recovery.RecoveryError):
+            ops.check_shutdown_window({}, "capture", at)
+        for operation in (ops.op_capture, ops.op_prepare, ops.op_deploy):
+            with mock.patch.object(ops, 'config', return_value={}), mock.patch.object(ops, 'Lock') as lock:
+                with self.assertRaisesRegex(recovery.RecoveryError, 'shutdown_utc must be an explicit'):
+                    operation(SimpleNamespace())
+                lock.assert_not_called()
+        for operation in (ops.op_capture, ops.op_prepare, ops.op_deploy):
+            with mock.patch.object(ops, "config", return_value={}), \
+                 mock.patch.object(ops, "check_shutdown_window", side_effect=recovery.RecoveryError("outside window")), \
+                 mock.patch.object(ops, "Lock") as lock:
+                with self.assertRaises(recovery.RecoveryError): operation(SimpleNamespace())
+                lock.assert_not_called()
+
+    def test_every_capture_slot_and_accuracy_margin_fit_the_host_shutdown_guard(self):
+        timer = os.path.join(ROOT, "infrastructure/vm/host/systemd/codemastery-capture.timer")
+        with open(timer) as handle: text = handle.read()
+        slots = re.search(r"OnCalendar=\*-\*-\* ([0-9,]+):00:00 UTC", text).group(1)
+        hours = [int(h) for h in slots.split(",")]
+        self.assertEqual([8, 8, 8], [(hours[(i + 1) % 3] - h) % 24 for i, h in enumerate(hours)])
+        self.assertIn("AccuracySec=1min", text)
+        for hour in hours:
+            for delay in (0, 60):
+                now = datetime.datetime(2026, 12, 5, hour, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=delay)
+                ops.check_shutdown_window({"shutdown_utc": "00:00"}, "capture", now)
+
+    def test_prepare_and_deploy_recheck_shutdown_after_slow_preflight_before_mutation(self):
+        for operation in (ops.op_prepare, ops.op_deploy):
+            with self.subTest(operation=operation.__name__), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                cfg = {'shutdown_utc': '00:00', 'tar_mode': 'gnu-tar', 'stop_timeout': 30,
+                       'env_file': '/private/runtime.env', 'origin': 'https://codemastery.app', 'wait_timeout': 60}
+                clock = [datetime.datetime(2026, 12, 5, 21, 59, tzinfo=datetime.timezone.utc)]
+                release_dir = os.path.join(directory, 'releases', 'v1.0.0')
+                os.makedirs(release_dir)
+                archive = os.path.join(release_dir, 'images.tar')
+                with open(archive, 'wb') as handle: handle.write(b'synthetic archive')
+                if operation == ops.op_deploy:
+                    os.makedirs(os.path.join(directory, 'backup'))
+                    with open(os.path.join(directory, 'backup', 'hold.json'), 'w') as handle:
+                        json.dump({'postgres': 'fixture-postgres', 'restart_policies': {}}, handle)
+                release = {'version': 'v1.0.0', 'source_revision': 'a' * 40,
+                           'archive': {'name': 'images.tar', 'sha256': ops.sha256(archive)},
+                           'candidate': {'run': {'url': 'https://github.com/fixture/actions/runs/1'}}}
+                def slow_preflight(*args):
+                    clock[0] = clock[0].replace(hour=22, minute=1)
+                    return {'blockers': [], 'existing_state': True, 'preflight': 'PASS', 'image_store': 'graphdriver'}
+                for name, value in (('STATE', directory), ('config', mock.Mock(return_value=cfg)),
+                                    ('utc_now', mock.Mock(side_effect=lambda: clock[0])),
+                                    ('new_log', mock.Mock(return_value=os.path.join(directory, 'operation.log'))),
+                                    ('Lock', mock.MagicMock()), ('stage_release', mock.Mock(return_value=(release, release_dir))),
+                                    ('read_release', mock.Mock(return_value=release)),
+                                    ('install_source', mock.Mock(return_value=('/source', 'ready'))),
+                                    ('evaluate', mock.Mock(side_effect=slow_preflight)),
+                                    ('pg_container', mock.Mock(return_value=(None, {}))),
+                                    ('recovery_gate', mock.Mock(return_value={'problems': [], 'set_id': 'fixture', 't_cut': 'fixture'})),
+                                    ('expected_images', mock.Mock(return_value={})),
+                                    ('decode_context', mock.Mock(return_value={k: 'authority' for k in
+                                        ('authorization', 'public_exposure_authorization', 'packet_filter_verification')})),
+                                    ('record', mock.Mock()), ('emit', mock.Mock())):
+                    stack.enter_context(mock.patch.object(ops, name, value))
+                capture = stack.enter_context(mock.patch.object(recovery, 'capture'))
+                write = stack.enter_context(mock.patch.object(ops, 'write_private'))
+                deploy = stack.enter_context(mock.patch.object(ops, 'run_logged'))
+                fence = stack.enter_context(mock.patch.object(recovery, 'pg_fence',
+                    side_effect=AssertionError('cutoff crossing reached database fence release')))
+                policies = stack.enter_context(mock.patch.object(recovery, 'restore_policies'))
+                args = SimpleNamespace(version='v1.0.0', release_json_sha256='ab' * 32, context='fixture',
+                                       recovery_set='fixture', recovery_manifest_sha256='cd' * 32)
+                with self.assertRaisesRegex(recovery.RecoveryError, 'needs more than two hours before the recorded VM shutdown'):
+                    operation(args)
+                capture.assert_not_called()
+                write.assert_not_called()
+                deploy.assert_not_called()
+                fence.assert_not_called()
+                policies.assert_not_called()
+
+    def test_operation_budget_refuses_expired_or_invalid_deadlines_before_start(self):
+        for deadline in (None, 'bad', float('nan'), float('inf'), 0, time.monotonic() + 599):
+            with self.subTest(deadline=deadline), mock.patch.object(cd.subprocess, 'Popen') as start:
+                with self.assertRaises(rel.Refused): cd.run_operation(['unused'], deadline)
+                start.assert_not_called()
+
+    def test_operation_budget_preserves_command_exit_status(self):
+        for status in (0, 7):
+            self.assertEqual(status, cd.run_operation([sys.executable, '-c', 'import sys; sys.exit(%d)' % status],
+                                                    time.monotonic() + 610))
+
+    def test_workflow_operation_budget_stops_slow_transport_or_prepare_and_allows_cleanup(self):
+        with open(os.path.join(ROOT, '.github/workflows/deploy.yml')) as handle: workflow = handle.read()
+        def step(name):
+            section = workflow.split('      - name: ' + name + '\n', 1)[1].split('\n      - name:', 1)[0]
+            if '        run: |\n' in section:
+                return textwrap.dedent(section.split('        run: |\n', 1)[1])
+            return section.split('        run: ', 1)[1].splitlines()[0]
+        operation = step('Run the operation over SSH')
+        cleanup = step('Close the temporary SSH network gate')
+        self.assertIn("if: always() && vars.NSG_NAME != ''", workflow)
+        self.assertLess(workflow.index('name: Close the temporary SSH network gate'),
+                        workflow.index('name: Check the VM from outside (after)'))
+        for slow in ('transport', 'prepare'):
+            with self.subTest(slow=slow), tempfile.TemporaryDirectory() as directory:
+                for relative in ('infrastructure/vm/cd/cd.py', 'infrastructure/release/release.py'):
+                    target = os.path.join(directory, relative)
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    shutil.copyfile(os.path.join(ROOT, relative), target)
+                # Synthetic SSH boundary only; the workflow body and watchdog are real.
+                # The background child inherits output pipes, exposing incomplete group cleanup.
+                slow_command = 'printf "started\\n" >> "$RUNNER_TEMP/started"\n' \
+                               'printf "held" > "$RUNNER_TEMP/hold"\nsleep 3 & wait\n'
+                scripts = {'vm-transport.sh': slow_command if slow == 'transport' else ':\n',
+                           'deploy-release.sh': '[[ "$1" == --operation && "$2" == prepare ]] || exit 9\n' + slow_command,
+                           'nsg-gate.sh': 'printf "closed" > "$RUNNER_TEMP/cleanup"\n'}
+                for name, body in scripts.items():
+                    with open(os.path.join(directory, 'infrastructure/vm/cd', name), 'w') as handle:
+                        handle.write('#!/bin/bash\n' + body)
+                with open(os.path.join(directory, 'dispatch.json'), 'w') as handle:
+                    json.dump({'request': {'operation': 'prepare', 'version': 'v1.0.0',
+                                          'recovery_set': '', 'recovery_manifest_sha256': ''}}, handle)
+                env = dict(os.environ, RUNNER_TEMP=directory, RECOVERY_ACK_WAIT_SECONDS='1800',
+                           DEPLOYMENT_JOB_DEADLINE=str(time.monotonic() + cd.CLEANUP_RESERVE_SECONDS + 0.6))
+                start = time.monotonic()
+                proc = subprocess.Popen(['bash', '-c', operation], cwd=directory, env=env,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+                try:
+                    stdout, stderr = proc.communicate(timeout=2)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.communicate()
+                    self.fail('operation consumed the cleanup reserve before returning')
+                self.assertEqual(2, proc.returncode, (stdout, stderr))
+                self.assertIn(b'remote outcome is unknown', stderr)
+                self.assertLess(time.monotonic() - start, 2)
+                with open(os.path.join(directory, 'started')) as handle: self.assertEqual(['started'], handle.read().splitlines())
+                # No mutation replay or automatic resume: the synthetic hold survives.
+                with open(os.path.join(directory, 'hold')) as handle: self.assertEqual('held', handle.read())
+                subprocess.run(['bash', '-e', '-c', cleanup], cwd=directory, env=env, check=True)
+                with open(os.path.join(directory, 'cleanup')) as handle: self.assertEqual('closed', handle.read())
+
+    def test_workflow_cancellation_reaps_ssh_groups_before_cleanup_without_replay(self):
+        with open(os.path.join(ROOT, '.github/workflows/deploy.yml')) as handle: workflow = handle.read()
+        def step(name):
+            section = workflow.split('      - name: ' + name + '\n', 1)[1].split('\n      - name:', 1)[0]
+            if '        run: |\n' in section:
+                return textwrap.dedent(section.split('        run: |\n', 1)[1])
+            return section.split('        run: ', 1)[1].splitlines()[0]
+        for phase in ('transport', 'prepare', 'receipt'):
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                with self.subTest(phase=phase, signum=signum), tempfile.TemporaryDirectory() as directory:
+                    for relative in ('infrastructure/vm/cd/cd.py', 'infrastructure/release/release.py'):
+                        target = os.path.join(directory, relative)
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        shutil.copyfile(os.path.join(ROOT, relative), target)
+                    slow = ('echo "$$" > "$RUNNER_TEMP/active"\n'
+                            'bash -c \'exec 9>"$RUNNER_TEMP/liveness"; printf ready >&9; sleep 20\' &\n'
+                            'wait\nprintf late > "$RUNNER_TEMP/late"\n')
+                    fifo = os.path.join(directory, 'liveness')
+                    os.mkfifo(fifo)
+                    alive = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+                    result = {'capture': {'set_id': 'fixture', 'manifest_sha256': 'ab' * 32}}
+                    scripts = {
+                        'vm-transport.sh': ('if [[ "$1" == check ]]; then\n' +
+                            (slow if phase == 'transport' else ':\n') + '\nelse\n' + slow + '\nfi\n'),
+                        'deploy-release.sh': ('printf "prepare\\n" >> "$RUNNER_TEMP/calls"\n'
+                            'printf held > "$RUNNER_TEMP/hold"\n' +
+                            (slow if phase == 'prepare' else
+                             'printf \'%s\' \'' + json.dumps(result) + '\' > "$RUNNER_TEMP/result.json"\n')),
+                        'nsg-gate.sh': 'printf closed > "$RUNNER_TEMP/cleanup"\n'}
+                    for name, body in scripts.items():
+                        with open(os.path.join(directory, 'infrastructure/vm/cd', name), 'w') as handle:
+                            handle.write('#!/bin/bash\n' + body)
+                    with open(os.path.join(directory, 'dispatch.json'), 'w') as handle:
+                        json.dump({'request': {'operation': 'prepare', 'version': 'v1.0.0',
+                                              'recovery_set': '', 'recovery_manifest_sha256': ''}}, handle)
+                    script = os.path.join(directory, 'step.sh')
+                    with open(script, 'w') as handle: handle.write(step('Run the operation over SSH'))
+                    env = dict(os.environ, RUNNER_TEMP=directory, RECOVERY_ACK_WAIT_SECONDS='1800',
+                               DEPLOYMENT_JOB_DEADLINE=str(time.monotonic() + 7200))
+                    proc = subprocess.Popen(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', script],
+                                            cwd=directory, env=env, stdout=subprocess.PIPE,
+                                            stderr=subprocess.PIPE, start_new_session=True)
+                    group = None
+                    try:
+                        active = os.path.join(directory, 'active')
+                        until = time.monotonic() + 5
+                        while not os.path.exists(active) and time.monotonic() < until:
+                            time.sleep(0.01)
+                        self.assertTrue(os.path.exists(active), 'synthetic SSH boundary was not reached')
+                        with open(active) as handle: group = os.getpgid(int(handle.read()))
+                        ready = b''
+                        while not ready and time.monotonic() < until:
+                            try: ready = os.read(alive, 5)
+                            except BlockingIOError: pass
+                            if not ready: time.sleep(0.01)
+                        self.assertEqual(b'ready', ready, 'descendant did not open its liveness pipe')
+                        os.kill(proc.pid, signum)  # The runner signals the entry PID, not its process group.
+                        try:
+                            stdout, stderr = proc.communicate(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            self.fail('cancelled step left a driver/descendant holding its output pipes')
+                        self.assertEqual(128 + signum, proc.returncode, (stdout, stderr))
+                        self.assertIn(b'remote outcome is unknown', stderr)
+                        self.assertIn(b'do not retry or resume automatically', stderr)
+                        until = time.monotonic() + 2
+                        while True:
+                            try: remaining = os.read(alive, 1); break
+                            except BlockingIOError:
+                                if time.monotonic() >= until:
+                                    self.fail('SSH descendant is still alive after cancellation')
+                                time.sleep(0.01)
+                        self.assertEqual(b'', remaining)
+                        self.assertFalse(os.path.exists(os.path.join(directory, 'late')))
+                        if phase != 'transport':
+                            with open(os.path.join(directory, 'calls')) as handle:
+                                self.assertEqual(['prepare'], handle.read().splitlines())
+                            with open(os.path.join(directory, 'hold')) as handle:
+                                self.assertEqual('held', handle.read())
+                        else:
+                            self.assertFalse(os.path.exists(os.path.join(directory, 'calls')))
+                        # The separate liveness pipe also covers captured receipt-status output.
+                        subprocess.run(['bash', '-e', '-c', step('Close the temporary SSH network gate')],
+                                       cwd=directory, env=env, check=True)
+                        with open(os.path.join(directory, 'cleanup')) as handle:
+                            self.assertEqual('closed', handle.read())
+                    finally:
+                        for pid in (group, proc.pid if proc.poll() is None else None):
+                            if pid is not None:
+                                try: os.killpg(pid, signal.SIGKILL)
+                                except ProcessLookupError: pass
+                        proc.communicate()
+                        os.close(alive)
+
+    def test_cancellation_during_spawn_and_cleanup_still_reaps_the_group(self):
+        previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        for signum in previous:
+            with self.subTest(signum=signum):
+                proc = mock.Mock(pid=12345, stdout=None, stderr=None)
+                def start(*args, **kwargs):
+                    signal.raise_signal(signum)
+                    return proc
+                def kill(*args):
+                    signal.raise_signal(signal.SIGINT)
+                    signal.raise_signal(signal.SIGTERM)
+                with mock.patch.object(cd.subprocess, 'Popen', side_effect=start), \
+                     mock.patch.object(cd.os, 'killpg', side_effect=kill) as terminate:
+                    with self.assertRaises(cd.OperationCancelled):
+                        cd.run_operation(['unused'], time.monotonic() + 7200)
+                    terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                    proc.wait.assert_called_once_with()
+                self.assertEqual(previous, {sig: signal.getsignal(sig) for sig in previous})
+
+    def test_receipt_supervision_preserves_fresh_success_and_command_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, 'result.json')
+            with open(path, 'w') as handle: json.dump({'result': 'READY_FRESH'}, handle)
+            args = ['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                    '--receipt-result', path, '--receipt-seconds', '1800', '--', 'unused']
+            with mock.patch.object(cd, 'run_operation', return_value=0), \
+                 mock.patch.object(cd, 'read_recovery_status') as status:
+                self.assertEqual(0, cd.main(args))
+                status.assert_not_called()
+            with mock.patch.object(cd, 'run_operation', return_value=7), \
+                 mock.patch.object(cd, 'wait_for_receipt') as receipt:
+                self.assertEqual(7, cd.main(args))
+                receipt.assert_not_called()
+
+    def test_repeated_signal_at_cleanup_entry_cannot_skip_group_termination(self):
+        source, first_line = inspect.getsourcelines(cd.ssh_process)
+        cleanup_line = first_line + next(i for i, line in enumerate(source) if line.strip() == 'finally:') + 1
+        for first, second in ((signal.SIGINT, signal.SIGTERM), (signal.SIGTERM, signal.SIGINT)):
+            with self.subTest(first=first, second=second):
+                proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'],
+                                        stdin=subprocess.DEVNULL, start_new_session=True)
+                real_wait = proc.wait
+                delivered = []
+                def interrupt_wait(*args, **kwargs):
+                    if kwargs and not delivered:
+                        delivered.append(first)
+                        signal.raise_signal(first)
+                    return real_wait(*args, **kwargs)
+                def trace(frame, event, arg):
+                    if (event == 'line' and frame.f_code is cd.ssh_process.__wrapped__.__code__
+                            and frame.f_lineno >= cleanup_line and delivered == [first]):
+                        delivered.append(second)
+                        signal.raise_signal(second)
+                    return trace
+                previous_trace = sys.gettrace()
+                previous_handlers = {sig: signal.getsignal(sig) for sig in (first, second)}
+                try:
+                    with mock.patch.object(cd.subprocess, 'Popen', return_value=proc), \
+                         mock.patch.object(proc, 'wait', side_effect=interrupt_wait), \
+                         mock.patch.object(cd.os, 'killpg', wraps=os.killpg) as terminate, \
+                         mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                        sys.settrace(trace)
+                        try:
+                            rc = cd.main(['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                                          '--', 'synthetic-ssh'])
+                        finally:
+                            sys.settrace(previous_trace)
+                        self.assertEqual([first, second], delivered)
+                        terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                        self.assertIsNotNone(proc.poll(), 'cleanup returned with the driver still alive')
+                        self.assertEqual(128 + first, rc)
+                        self.assertIn('remote outcome is unknown', stderr.getvalue())
+                finally:
+                    sys.settrace(previous_trace)
+                    for sig, handler in previous_handlers.items(): signal.signal(sig, handler)
+                    try: os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    real_wait(timeout=2)
+
+    def test_first_signal_during_successful_cleanup_prevents_phase_transition(self):
+        capture = {'set_id': 'fixture', 'manifest_sha256': 'ab' * 32}
+        status = {'hold': capture, 'staged_sets': [dict(capture, restore_qualified=True,
+                                                      acknowledged='VERIFIED_INDEPENDENT+RESTORE_TESTED')]}
+        for phase in ('operation', 'receipt'):
+            for boundary in ('kill', 'wait', 'close', 'restore'):
+                for signum in (signal.SIGINT, signal.SIGTERM):
+                    with self.subTest(phase=phase, boundary=boundary, signum=signum), \
+                         tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                        path = os.path.join(directory, 'result.json')
+                        with open(path, 'w') as handle: json.dump({'capture': capture}, handle)
+                        proc = mock.Mock(pid=12345, returncode=0)
+                        proc.communicate.return_value = (json.dumps(status).encode(), b'')
+                        delivered = []
+                        cleaning = []
+                        def cancel(at):
+                            if at == boundary and not delivered:
+                                delivered.append(signum)
+                                signal.raise_signal(signum)
+                        def wait(*args, **kwargs):
+                            if not kwargs: cancel('wait')  # Reaping, after the successful command wait.
+                            return 0
+                        proc.wait.side_effect = wait
+                        proc.stdout.close.side_effect = lambda: cancel('close')
+                        real_signal = signal.signal
+                        def install(sig, handler):
+                            if cleaning: cancel('restore')
+                            return real_signal(sig, handler)
+                        def kill(*args):
+                            cleaning.append(True)
+                            cancel('kill')
+                        stack.enter_context(mock.patch.object(cd.subprocess, 'Popen', return_value=proc))
+                        terminate = stack.enter_context(mock.patch.object(cd.os, 'killpg',
+                                                                          side_effect=kill))
+                        stack.enter_context(mock.patch.object(cd.signal, 'signal', side_effect=install))
+                        write = stack.enter_context(mock.patch.object(cd.rel, 'write_json'))
+                        stderr = stack.enter_context(mock.patch('sys.stderr', new_callable=io.StringIO))
+                        if phase == 'operation':
+                            receipt = stack.enter_context(mock.patch.object(cd, 'wait_for_receipt', return_value=0))
+                        else:
+                            stack.enter_context(mock.patch.object(cd, 'run_operation', return_value=0))
+                        rc = cd.main(['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                                      '--receipt-result', path, '--receipt-seconds', '30', '--', 'synthetic-ssh'])
+                        self.assertEqual([signum], delivered)
+                        self.assertEqual(128 + signum, rc)
+                        terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                        self.assertIn(mock.call(), proc.wait.call_args_list)
+                        proc.stdout.close.assert_called_once_with()
+                        proc.stderr.close.assert_called_once_with()
+                        write.assert_not_called()
+                        if phase == 'operation': receipt.assert_not_called()
+                        self.assertIn('remote outcome is unknown', stderr.getvalue())
+                        self.assertIn('do not retry or resume automatically', stderr.getvalue())
+
+    def test_outer_handler_restoration_preserves_first_signal_and_restores_both_handlers(self):
+        for phase in ('operation', 'receipt'):
+            for first, second, placement in ((signal.SIGINT, signal.SIGTERM, 'before'),
+                                              (signal.SIGTERM, signal.SIGINT, 'before'),
+                                              (signal.SIGINT, signal.SIGTERM, 'after'),
+                                              (signal.SIGTERM, signal.SIGINT, 'after')):
+                with self.subTest(phase=phase, first=first, second=second, placement=placement), \
+                     tempfile.TemporaryDirectory() as directory:
+                    proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'],
+                                            start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    real_wait, real_communicate, real_signal = proc.wait, proc.communicate, signal.signal
+                    original = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+                    previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+                    installed, delivered, escaped = [], [], []
+                    # A negative control must fail safely if a restored SIG_DFL
+                    # slot receives the signal; never terminate the test runner.
+                    for sig in original:
+                        real_signal(sig, lambda signum, _frame: escaped.append(signum))
+                    previous = {sig: signal.getsignal(sig) for sig in original}
+                    def install(sig, handler):
+                        installed.append(sig)
+                        # Calls 5/6 restore the inner handlers. Calls 7/8 are the
+                        # outer CLI restoration, which the existing oracle missed.
+                        target = 8 if second == signal.SIGTERM else 7
+                        inject = len(installed) == target
+                        if inject and placement == 'before':
+                            delivered.append(second)
+                            signal.raise_signal(second)
+                        old = real_signal(sig, handler)
+                        if inject and placement == 'after':
+                            delivered.append(second)
+                            signal.raise_signal(second)
+                        return old
+                    def waiting(*args, **kwargs):
+                        if kwargs and not delivered:
+                            delivered.append(first)
+                            signal.raise_signal(first)
+                        return real_wait(*args, **kwargs)
+                    def communicating(*args, **kwargs):
+                        if not delivered:
+                            delivered.append(first)
+                            signal.raise_signal(first)
+                        return real_communicate(*args, **kwargs)
+                    try:
+                        with mock.patch.object(cd.subprocess, 'Popen', return_value=proc), \
+                             mock.patch.object(proc, 'wait', side_effect=waiting), \
+                             mock.patch.object(proc, 'communicate', side_effect=communicating), \
+                             mock.patch.object(cd.signal, 'signal', side_effect=install), \
+                             mock.patch.object(cd.os, 'killpg', wraps=os.killpg) as terminate, \
+                             mock.patch('sys.stderr', new_callable=io.StringIO):
+                            if phase == 'operation':
+                                args = ['run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                                        '--', 'synthetic-ssh']
+                            else:
+                                path = os.path.join(directory, 'result.json')
+                                with open(path, 'w') as handle:
+                                    json.dump({'capture': {'set_id': 'fixture', 'manifest_sha256': 'ab' * 32}}, handle)
+                                args = ['wait-ack', '--result', path, '--seconds', '30']
+                            self.assertEqual(128 + first, cd.main(args))
+                        self.assertEqual([first, second], delivered)
+                        terminate.assert_called_once_with(proc.pid, signal.SIGKILL)
+                        self.assertIsNotNone(proc.poll())
+                        self.assertTrue(proc.stdout.closed and proc.stderr.closed)
+                        self.assertEqual(previous, {sig: signal.getsignal(sig) for sig in previous})
+                        self.assertEqual([], escaped)
+                        self.assertEqual(previous_mask, signal.pthread_sigmask(signal.SIG_BLOCK, []))
+                    finally:
+                        for sig, handler in original.items(): real_signal(sig, handler)
+                        if proc.poll() is None: os.killpg(proc.pid, signal.SIGKILL)
+                        real_wait(timeout=2)
+
+    def test_status_capture_survives_cancellation_poll_intervals(self):
+        popen = subprocess.Popen
+        payload = json.dumps({'hold': {'set_id': 'fixture'}})
+        script = ('import sys,time; sys.stdout.write(sys.argv[1][:10]); sys.stdout.flush(); '
+                  'time.sleep(0.25); sys.stdout.write(sys.argv[1][10:]); sys.stderr.write("x" * 100000)')
+        def status_process(command, **kwargs):
+            return popen([sys.executable, '-c', script, payload], **kwargs)
+        with mock.patch.object(cd.subprocess, 'Popen', side_effect=status_process):
+            self.assertEqual(json.loads(payload), cd.read_recovery_status(2))
+
+    def test_cli_keeps_first_cancellation_after_pending_check_and_during_reporting(self):
+        script = textwrap.dedent('''
+            import atexit, json, os, runpy, signal, subprocess, sys, time
+            path, first, second, stage, marker = sys.argv[1:]
+            first, second = int(first), int(second)
+            created, delivered = [], []
+            real_popen, real_pending = subprocess.Popen, signal.sigpending
+            def spawn(*args, **kwargs):
+                proc = real_popen(*args, **kwargs)
+                created.append(proc)
+                delivered.append(first)
+                signal.raise_signal(first)
+                return proc
+            def pending():
+                result = real_pending()
+                if stage == 'post-pending' and delivered == [first]:
+                    delivered.append(second)
+                    signal.raise_signal(second)
+                return result
+            original_stderr = sys.stderr
+            class Reporting:
+                def write(self, value):
+                    if stage == 'report' and 'CANCELLED:' in value and delivered == [first]:
+                        delivered.append(second)
+                        signal.raise_signal(second)
+                    return original_stderr.write(value)
+                def flush(self): original_stderr.flush()
+            def finish():
+                with open(marker, 'w') as handle:
+                    json.dump({'delivered': delivered, 'reaped': all(p.poll() is not None for p in created),
+                               'created': len(created)}, handle)
+            atexit.register(finish)
+            subprocess.Popen, signal.sigpending, sys.stderr = spawn, pending, Reporting()
+            sys.argv = [path, 'run-operation', '--job-deadline', str(time.monotonic() + 7200),
+                        '--', sys.executable, '-c', 'import time; time.sleep(20)']
+            runpy.run_path(path, run_name='__main__')
+        ''')
+        for first, second in ((signal.SIGINT, signal.SIGTERM), (signal.SIGTERM, signal.SIGINT)):
+            for stage in ('post-pending', 'report'):
+                with self.subTest(first=first, second=second, stage=stage), tempfile.TemporaryDirectory() as directory:
+                    marker = os.path.join(directory, 'result.json')
+                    result = subprocess.run([sys.executable, '-c', script, cd.__file__, str(first), str(second),
+                                             stage, marker], capture_output=True, timeout=5)
+                    self.assertEqual(128 + first, result.returncode, result.stderr)
+                    self.assertIn(b'remote outcome is unknown', result.stderr)
+                    self.assertIn(b'do not retry or resume automatically', result.stderr)
+                    with open(marker) as handle: evidence = json.load(handle)
+                    self.assertEqual({'delivered': [first, second], 'reaped': True, 'created': 1}, evidence)
+
+    def test_shutdown_window_preserves_existing_cost_policy(self):
+        at = datetime.datetime(2026, 12, 5, 22, 0, tzinfo=datetime.timezone.utc)
+        with self.assertRaises(rel.Refused): cd.check_window('00:00', 'prepare', at)
+        cd.check_window('00:00', 'prepare', at - datetime.timedelta(seconds=1))
+        cd.check_window('00:00', 'verify', at)
+        with self.assertRaises(rel.Refused): cd.check_window('24:00', 'deploy', at)
+        with self.assertRaises(rel.Refused): cd.check_window('22:00', 'deploy', at)
+
+    def test_invalid_receipt_wait_is_refused_before_prepare_can_reach_the_vm(self):
+        for value in ("0", "3601", "bad", "-1", "1.5", " 1800", "+1800"):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"RECOVERY_ACK_WAIT_SECONDS": value}), \
+                 mock.patch.object(cd, "check_window") as window, mock.patch("sys.stderr", new_callable=io.StringIO):
+                self.assertEqual(2, cd.main(["window", "--operation", "prepare"]))
+                window.assert_not_called()
+        for value in (1, 3600, "1800"):
+            self.assertEqual(int(value), cd.ack_wait_seconds(value))
+        with self.assertRaises(rel.Refused): cd.ack_wait_seconds(True)
+        for deadline in (None, 'bad', 'nan', 'inf', '0', '1'):
+            env = {'RECOVERY_ACK_WAIT_SECONDS': '1800'}
+            if deadline is not None: env['DEPLOYMENT_JOB_DEADLINE'] = deadline
+            with self.subTest(deadline=deadline), mock.patch.dict(os.environ, env, clear=True), \
+                 mock.patch.object(cd, 'check_window') as window, mock.patch('sys.stderr', new_callable=io.StringIO):
+                self.assertEqual(2, cd.main(['window', '--operation', 'prepare']))
+                window.assert_not_called()
+
+    def test_timer_enable_replaces_bootstrap_schedule_and_restarts_active_timer(self):
+        unit = "codemastery-capture.timer"
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(ops, "SYSTEMD_DIR", directory), \
+             mock.patch.object(ops, "config", return_value={"shutdown_utc": "00:00"}), \
+             mock.patch.object(ops, "run") as run, mock.patch("sys.stdout", new_callable=io.StringIO):
+            with open(os.path.join(directory, unit), "w") as handle:
+                handle.write("OnCalendar=*-*-* 00,08,16:00:00 UTC\n")
+            ops.op_timers(SimpleNamespace(action="enable", unit=unit))
+            with open(os.path.join(directory, unit)) as handle:
+                self.assertIn("05,13,21:00:00 UTC", handle.read())
+            self.assertTrue(os.path.isfile(os.path.join(directory, "codemastery-capture.service")))
+            self.assertFalse(os.path.exists(os.path.join(directory, "codemastery-tls-renew.timer")))
+            self.assertEqual([mock.call(["systemctl", "daemon-reload"]),
+                              mock.call(["systemctl", "enable", unit]),
+                              mock.call(["systemctl", "restart", unit])], run.call_args_list)
+        for cfg in ({}, {"shutdown_utc": "24:00"}):
+            with mock.patch.object(ops, "config", return_value=cfg), mock.patch.object(ops, "run") as run, \
+                 mock.patch.object(ops, "write_private") as write:
+                with self.assertRaises(recovery.RecoveryError):
+                    ops.op_timers(SimpleNamespace(action="enable", unit=unit))
+                run.assert_not_called()
+                write.assert_not_called()
+
+    def test_ack_wait_never_treats_pg_only_or_suffix_as_full_restore(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        result = {'capture': capture}
+        status = {'hold': dict(capture), 'staged_sets': [dict(capture, acknowledged='VERIFIED_INDEPENDENT+PG_RESTORE_TESTED', restore_qualified=False)]}
+        self.assertFalse(cd.acknowledgement(status, result)['ready'])
+        status['staged_sets'][0]['acknowledged'] = 'VERIFIED_INDEPENDENT+RESTORE_TESTED'
+        self.assertFalse(cd.acknowledgement(status, result)['ready'])
+        status['staged_sets'][0]['restore_qualified'] = True
+        self.assertTrue(cd.acknowledgement(status, result)['ready'])
+        bad = copy.deepcopy(status); bad['hold']['deployment_attempt'] = 'attempted'
+        with self.assertRaises(rel.Refused): cd.acknowledgement(bad, result)
+        bad = copy.deepcopy(status); bad['staged_sets'][0]['manifest_sha256'] = 'cd' * 32
+        with self.assertRaises(rel.Refused): cd.acknowledgement(bad, result)
+        status['staged_sets'][0]['restore_qualified'] = False
+        ticks = iter([0, 1, 2])
+        self.assertFalse(cd.wait_for_ack(result, 2, lambda _: status, clock=lambda: next(ticks), sleep=lambda _: None))
+        self.assertIn('remains held', result['blockers'][0].lower())
+
+    def test_receipt_poll_reserves_cleanup_after_a_slow_prepare(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        status = {'hold': dict(capture), 'staged_sets': [dict(capture, restore_qualified=False)]}
+        for start in (6500, 6700):
+            clock = [float(start)]
+            reads = []
+            def read_status(timeout):
+                reads.append(timeout)
+                self.assertLessEqual(clock[0] + timeout, 6600)
+                return status
+            result = {'capture': copy.deepcopy(capture)}
+            self.assertFalse(cd.wait_for_ack(result, 1800, read_status, clock=lambda: clock[0],
+                sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds), job_deadline=7200))
+            self.assertEqual(float(max(start, 6600)), clock[0])
+            self.assertEqual(start < 6600, bool(reads))
+            self.assertEqual(capture, result['capture'])
+            self.assertFalse(result['recovery_receipt']['ready'])
+            self.assertIn('cleanup', result['blockers'][0])
+
+    def test_receipt_poll_accepts_full_ack_only_before_the_remaining_deadline(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        status = {'hold': dict(capture), 'staged_sets': [dict(capture, restore_qualified=True,
+            acknowledged='VERIFIED_INDEPENDENT_AZURE+RESTORE_TESTED')]}
+        result = {'capture': capture}
+        read = mock.Mock(return_value=status)
+        self.assertTrue(cd.wait_for_ack(result, 1800, read, clock=lambda: 6599, job_deadline=7200))
+        read.assert_called_once_with(1)
+        clock = [6599.0]
+        def late_status(timeout):
+            clock[0] += 2
+            return status
+        result = {'capture': capture}
+        self.assertFalse(cd.wait_for_ack(result, 1800, late_status, clock=lambda: clock[0], job_deadline=7200))
+        self.assertFalse(result['recovery_receipt']['ready'])
+
+    def test_receipt_status_timeout_retains_hold_without_claiming_ack(self):
+        capture = {'set_id': 'CMRS-20261205T100000Z-pre-update-0011aabb', 'manifest_sha256': 'ab' * 32}
+        clock = [6500.0]
+        def timeout(seconds):
+            clock[0] += seconds
+            raise subprocess.TimeoutExpired('read-only status', seconds)
+        result = {'capture': capture}
+        self.assertFalse(cd.wait_for_ack(result, 1800, timeout, clock=lambda: clock[0], job_deadline=7200))
+        self.assertLessEqual(clock[0], 6600)
+        self.assertEqual(capture, result['capture'])
+        self.assertFalse(result['recovery_receipt']['ready'])
+
+    def test_status_timeout_also_terminates_descendants_holding_output_pipes(self):
+        popen = subprocess.Popen
+        def slow_transport(command, **kwargs):
+            return popen(['/bin/sh', '-c', 'sleep 3 & wait'], **kwargs)
+        start = time.monotonic()
+        with mock.patch.object(cd.subprocess, 'Popen', side_effect=slow_transport):
+            with self.assertRaises(subprocess.TimeoutExpired): cd.read_recovery_status(0.1)
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_attested_upload_input_is_checked_before_staging_mutations(self):
+        args = ops.preflight_args({'env_file': '/private/runtime.env', 'origin': 'https://codemastery.app'}, '/source',
+                                  {'compatibility': {'upload_max_bytes': 20971520}})
+        self.assertEqual(args[-2:], ['--expected-upload-size-bytes', '20971520'])
+        for value in (True, 0, -1, 2147483648, '20971520'):
+            with self.assertRaises(recovery.RecoveryError):
+                ops.preflight_args({'env_file': '/env', 'origin': 'https://codemastery.app'}, '/src',
+                                   {'compatibility': {'upload_max_bytes': value}})
+
+    def test_deploy_pins_revalidated_execution_config_before_releasing_the_hold(self):
+        custody_cases = ('symlink', 'unsafe-mode', 'hardlink', 'unsafe-directory', 'fifo')
+        for change in ('before-snapshot', 'after-snapshot') + custody_cases:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                env_path = os.path.join(directory, 'runtime.env')
+                original = b'MAX_UPLOAD_SIZE=20971520\n'
+                with open(env_path, 'wb') as handle: handle.write(original)
+                os.chmod(env_path, 0o600)
+                cfg = {'shutdown_utc': '00:00', 'env_file': env_path, 'origin': 'https://codemastery.app',
+                       'wait_timeout': 60, 'stop_timeout': 30}
+                release_dir = os.path.join(directory, 'releases', 'v1.0.0')
+                os.makedirs(release_dir)
+                archive = os.path.join(release_dir, 'images.tar')
+                with open(archive, 'wb') as handle: handle.write(b'synthetic archive')
+                os.makedirs(os.path.join(directory, 'backup'))
+                os.makedirs(os.path.join(directory, 'deployments'))
+                hold = os.path.join(directory, 'backup', 'hold.json')
+                with open(hold, 'w') as handle:
+                    json.dump({'postgres': 'fixture-postgres', 'restart_policies': {}}, handle)
+                release = {'version': 'v1.0.0', 'source_revision': 'a' * 40,
+                           'archive': {'name': 'images.tar', 'sha256': ops.sha256(archive)},
+                           'compatibility': {'upload_max_bytes': 20971520},
+                           'candidate': {'run': {'url': 'https://fixture.invalid/run/1'}}}
+                def evaluate(*args):
+                    if change == 'before-snapshot':
+                        with open(env_path, 'wb') as handle: handle.write(b'MAX_UPLOAD_SIZE=1\n')
+                    elif change == 'symlink':
+                        alternate = os.path.join(directory, 'alternate.env')
+                        with open(alternate, 'wb') as handle: handle.write(original)
+                        os.chmod(alternate, 0o600)
+                        os.unlink(env_path)
+                        os.symlink(alternate, env_path)
+                    elif change == 'unsafe-mode':
+                        os.chmod(env_path, 0o644)
+                    elif change == 'hardlink':
+                        os.link(env_path, os.path.join(directory, 'second-link.env'))
+                    elif change == 'unsafe-directory':
+                        os.chmod(directory, 0o755)
+                    elif change == 'fifo':
+                        os.unlink(env_path)
+                        os.mkfifo(env_path, 0o600)
+                    return {'blockers': [], 'existing_state': True, 'preflight': 'PASS', 'image_store': 'graphdriver'}
+                executions, snapshots = [], []
+                def execute(argv, log_path, **kwargs):
+                    self.assertIn('--expected-upload-size-bytes', argv)
+                    self.assertEqual('20971520', argv[argv.index('--expected-upload-size-bytes') + 1])
+                    path = argv[argv.index('--env-file') + 1]
+                    self.assertNotEqual(env_path, path)
+                    with open(path, 'rb') as handle: content = handle.read()
+                    self.assertEqual(0o600, os.stat(path).st_mode & 0o777)
+                    self.assertEqual(0o700, os.stat(os.path.dirname(path)).st_mode & 0o777)
+                    if argv[2] == 'preflight':
+                        snapshots.append(path)
+                        with open(hold) as handle: self.assertNotIn('deployment_attempt', json.load(handle))
+                        if change == 'after-snapshot':
+                            with open(env_path, 'wb') as handle: handle.write(b'MAX_UPLOAD_SIZE=1\n')
+                        return 0 if content == original else 2
+                    self.assertEqual('all', argv[2])
+                    self.assertEqual(snapshots, [path])
+                    self.assertEqual(original, content)
+                    with open(hold) as handle: self.assertIn('deployment_attempt', json.load(handle))
+                    executions.append(argv)
+                    return 0
+                for name, value in (('STATE', directory), ('RUN_DIR', directory),
+                                    ('config', mock.Mock(return_value=cfg)), ('Lock', mock.MagicMock()),
+                                    ('utc_now', mock.Mock(return_value=datetime.datetime(2026, 12, 5, 12, tzinfo=datetime.timezone.utc))),
+                                    ('new_log', mock.Mock(return_value=os.path.join(directory, 'operation.log'))),
+                                    ('read_release', mock.Mock(return_value=release)),
+                                    ('install_source', mock.Mock(return_value=('/source', 'ready'))),
+                                    ('evaluate', mock.Mock(side_effect=evaluate)),
+                                    ('pg_container', mock.Mock(return_value=(None, {}))),
+                                    ('recovery_gate', mock.Mock(return_value={'problems': [], 'set_id': 'fixture', 't_cut': 'fixture'})),
+                                    ('expected_images', mock.Mock(return_value={})),
+                                    ('decode_context', mock.Mock(return_value={k: 'authority' for k in
+                                        ('authorization', 'public_exposure_authorization', 'packet_filter_verification')})),
+                                    ('run_logged', mock.Mock(side_effect=execute)),
+                                    ('verify_state', mock.Mock(return_value={'problems': []})),
+                                    ('record', mock.Mock()), ('emit', mock.Mock(return_value=0))):
+                    stack.enter_context(mock.patch.object(ops, name, value))
+                fence = stack.enter_context(mock.patch.object(recovery, 'pg_fence'))
+                policies = stack.enter_context(mock.patch.object(recovery, 'restore_policies'))
+                args = SimpleNamespace(version='v1.0.0', release_json_sha256='ab' * 32, context='fixture',
+                                       recovery_set='fixture', recovery_manifest_sha256='cd' * 32)
+                if change != 'after-snapshot':
+                    error = 'runtime environment custody' if change in custody_cases else 'execution configuration preflight failed'
+                    with self.assertRaisesRegex(recovery.RecoveryError, error):
+                        ops.op_deploy(args)
+                    fence.assert_not_called()
+                    policies.assert_not_called()
+                    with open(hold) as handle: self.assertNotIn('deployment_attempt', json.load(handle))
+                    self.assertFalse(executions)
+                else:
+                    self.assertEqual(0, ops.op_deploy(args))
+                    fence.assert_called_once()
+                    policies.assert_called_once()
+                    self.assertEqual(1, len(executions))
+                self.assertEqual(0 if change in custody_cases else 1, len(snapshots))
+                for path in snapshots: self.assertFalse(os.path.exists(path))
+                self.assertFalse(any(name.startswith('deploy-env-') for name in os.listdir(directory)))
+
+    def test_runtime_copy_uses_the_validated_descriptor_and_refuses_foreign_ownership(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, 'runtime.env')
+            alternate = os.path.join(directory, 'alternate.env')
+            for name, content in ((path, b'validated bytes'), (alternate, b'substituted bytes')):
+                with open(name, 'wb') as handle: handle.write(content)
+                os.chmod(name, 0o600)
+            real_open = os.open
+            def replace_after_open(name, flags, **kwargs):
+                descriptor = real_open(name, flags, **kwargs)
+                if name == 'runtime.env':
+                    os.rename(path, os.path.join(directory, 'held.env'))
+                    os.symlink(alternate, path)
+                return descriptor
+            with mock.patch.object(ops.os, 'open', side_effect=replace_after_open):
+                self.assertEqual(b'validated bytes', ops.read_private_environment(path))
+            real_fstat = os.fstat
+            def foreign_owner(descriptor):
+                current = real_fstat(descriptor)
+                if ops.stat.S_ISREG(current.st_mode):
+                    return SimpleNamespace(st_mode=current.st_mode, st_uid=os.geteuid() + 1, st_nlink=1)
+                return current
+            with mock.patch.object(ops.os, 'fstat', side_effect=foreign_owner):
+                with self.assertRaisesRegex(recovery.RecoveryError, 'runtime environment custody'):
+                    ops.read_private_environment(alternate)
+
+
+class WorkstationHandoff(unittest.TestCase):
+    def test_cache_archive_headers_reject_traversal_links_and_pax_paths(self):
+        for name in ("../escape", "/absolute", "blobs/sha256/../escape", "blobs\\sha256\\escape", "extra"):
+            with self.subTest(name=name), self.assertRaises(recovery.RecoveryError):
+                recovery.cache_archive_member(tarfile.TarInfo(name))
+        for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.CHRTYPE):
+            member = tarfile.TarInfo("index.json")
+            member.type = kind
+            with self.subTest(kind=kind), self.assertRaises(recovery.RecoveryError):
+                recovery.cache_archive_member(member)
+        member = tarfile.TarInfo("blobs/sha256/" + "a" * 64)
+        member.size = 42
+        member.pax_headers = {"path": "../escape", "linkpath": "/absolute"}
+        header = recovery.cache_archive_member(member)
+        self.assertEqual(header.name, member.name)
+        self.assertEqual(header.size, 42)
+        self.assertEqual(header.pax_headers, {})
+
+    def test_captured_selector_tracks_each_authenticated_point(self):
+        ws = mock.Mock()
+        cfg = {"restore_test": {"postgres_image": "captured", "minio_escrow": "/private/escrow",
+                                "helper_image": "helper"}}
+        restore = recovery.publisher_restore(ws, cfg)
+        with mock.patch.object(recovery, "restore_test", return_value={"postgres": "PASS"}) as run:
+            for digest in ("sha256:" + "a" * 64, "sha256:" + "b" * 64):
+                manifest = {"postgres": {"container_image": digest}}
+                restore("point", manifest)
+                run.assert_called_with("point", manifest, ws, digest, minio_escrow="/private/escrow",
+                                       helper_image="helper")
+            for bad in (None, "postgres:latest", "sha256:" + "a" * 63):
+                with self.subTest(image=bad), self.assertRaises(recovery.RecoveryError):
+                    restore("point", {"postgres": {"container_image": bad}})
+            self.assertEqual(run.call_count, 2)
+
+    def test_legacy_selector_and_disabled_restore_are_preserved(self):
+        self.assertIsNone(recovery.publisher_restore(mock.Mock(), {}))
+        with mock.patch.object(recovery, "restore_test") as run:
+            recovery.publisher_restore(None, {"restore_test": {"postgres_image": "pinned"}})("point", {})
+            self.assertEqual(run.call_args.args[3], "pinned")
+
+    def test_offline_vm_still_reports_age_without_publication(self):
+        ws = mock.Mock()
+        ws.config.return_value = {"vm": {}, "producer_key_sha256": "a" * 64}
+        age = {"independent": {"state": "WARNING"}, "azure": {"state": "BREACH"}}
+        with mock.patch.object(recovery, "Workstation", return_value=ws), \
+                mock.patch.object(recovery, "Remote") as remote, \
+                mock.patch.object(recovery, "workstation_status", return_value=age), \
+                mock.patch.object(recovery, "publish_set") as publish, \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            remote.return_value.ops.side_effect = recovery.RecoveryError("VM offline")
+            self.assertEqual(recovery.cmd_publish(SimpleNamespace(home="home", set=None, allow_older=False)), 1)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["status"], age)
+            self.assertEqual(report["published"], [])
+            publish.assert_not_called()
+
+    def test_missing_requested_set_and_cloud_breach_refuse_success(self):
+        ws = mock.Mock()
+        ws.config.return_value = {"vm": {}, "producer_key_sha256": "a" * 64}
+        for requested, cloud in (("absent", "OK"), (None, "BREACH")):
+            with self.subTest(requested=requested, cloud=cloud), \
+                    mock.patch.object(recovery, "Workstation", return_value=ws), \
+                    mock.patch.object(recovery, "Remote") as remote, \
+                    mock.patch.object(recovery, "workstation_status", return_value={
+                        "independent": {"state": "OK"}, "azure": {"state": cloud}}), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO):
+                remote.return_value.ops.return_value = b"[]"
+                self.assertEqual(recovery.cmd_publish(SimpleNamespace(home="home", set=requested,
+                                                                      allow_older=False)), 1)
+
+    def cache_fixture(self, directory, store, reject=None, collision=False):
+        from infrastructure.release.tests.test_release import build_archive
+        original = "codemastery.invalid/postgres:release"
+        archive = os.path.join(directory, "images.tar")
+        build_archive(archive, [(original, "retained-image")])
+        identity = rel.archive_identities(archive, [original])[original]
+        manifest = {"tooling": {"sha": "a" * 40}, "version": "v0.1.0-rc.3",
+                    "archive": {"name": "images.tar", "sha256": recovery.sha256_file(archive)},
+                    "images": {"postgres": dict(identity, release_ref=original)}}
+        recovery.write_private(os.path.join(directory, "release.json"), recovery.dump_json(manifest))
+        commands, states = [], {original: "sha256:" + "c" * 64}
+        cache_ref = "codemastery-recovery.invalid/postgres:" + recovery.sha256_file(os.path.join(directory, "release.json"))
+        self.assertEqual(rel.normalize_reference(cache_ref)[0], cache_ref.rsplit(":", 1)[0])
+        if collision:
+            states[cache_ref] = "sha256:" + "d" * 64
+        docker = mock.Mock()
+        def command(argv, what):
+            commands.append(what)
+            if reject == what:
+                raise recovery.RecoveryError("injected refusal")
+            if what == "tooling revision": return ("a" * 40).encode()
+            if what == "tooling root": return ROOT.encode()
+            if what == "renamed archive identity verification":
+                return json.dumps(rel.archive_identities(argv[4], argv[6::2])).encode()
+            return b""
+        def run(*argv, **kw):
+            if argv[0] == "info":
+                return json.dumps([["driver-type", "io.containerd.snapshotter.v1"]] if store == "containerd" else [])
+            if argv[0] == "image": return states.get(argv[-1])
+            if argv[0] == "load":
+                identities = rel.archive_identities(argv[-1], [cache_ref])
+                states.update({ref: data[store] for ref, data in identities.items()})
+                states.update({data[store]: data[store] for data in identities.values()})
+                return "loaded"
+            self.fail("unexpected Docker operation: " + repr(argv))
+        docker.run.side_effect = run
+        docker.inspect.side_effect = lambda ref, template: states[ref]
+        return docker, command, commands, states, original, identity
+
+    def test_cache_preserves_old_tags_and_both_image_store_identities(self):
+        for store in ("containerd", "graphdriver"):
+            with self.subTest(store=store), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = self.cache_fixture(d, store)
+                with mock.patch.object(recovery, "release_command", side_effect=command):
+                    result = recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+                self.assertEqual(result["result"], "CACHED")
+                self.assertEqual(states[original], "sha256:" + "c" * 64)
+                self.assertEqual(list(result["images"].values()), [identity[store]])
+                self.assertEqual(commands[0], "release manifest attestation")
+                self.assertLess(commands.index("online release package verification"),
+                                commands.index("renamed archive identity verification"))
+
+    def test_cache_never_loads_on_failed_auth_verifier_identity_or_collision(self):
+        for reject, collision in (("release manifest attestation", False),
+                                  ("online release package verification", False),
+                                  ("renamed archive identity verification", False), (None, True)):
+            with self.subTest(reject=reject, collision=collision), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = self.cache_fixture(d, "containerd", reject,
+                                                                                          collision)
+                with mock.patch.object(recovery, "release_command", side_effect=command), \
+                        self.assertRaises(recovery.RecoveryError):
+                    recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+                self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
+                if reject == "release manifest attestation":
+                    self.assertEqual(commands, ["release manifest attestation"])
+
+    def test_cache_refuses_wrong_tooling_dirty_checkout_or_changed_identity(self):
+        for stage in ("tooling revision", "tooling root", "tooling cleanliness", "renamed archive identity verification"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = self.cache_fixture(d, "containerd")
+                def changed(argv, what):
+                    result = command(argv, what)
+                    if what != stage: return result
+                    if stage == "tooling revision": return ("b" * 40).encode()
+                    if stage == "tooling root": return os.path.dirname(ROOT).encode()
+                    if stage == "tooling cleanliness": return b" M infrastructure/release/verify-release.sh\n"
+                    identities = json.loads(result)
+                    next(iter(identities.values()))["containerd"] = "sha256:" + "f" * 64
+                    return json.dumps(identities).encode()
+                with mock.patch.object(recovery, "release_command", side_effect=changed), \
+                        self.assertRaises(recovery.RecoveryError):
+                    recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+                self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
+                if stage != "renamed archive identity verification":
+                    self.assertNotIn("online release package verification", commands)
+
+
+class OperationalReviewRegression(unittest.TestCase):
+    def test_cross_store_mismatch_refuses_before_loading(self):
+        for store, target in (("containerd", "graphdriver"), ("graphdriver", "containerd")):
+            with self.subTest(store=store), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = WorkstationHandoff().cache_fixture(d, store)
+                with mock.patch.object(recovery, "release_command", side_effect=command), \
+                        self.assertRaisesRegex(recovery.RecoveryError, "exact image IDs"):
+                    recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker, recovery_store=target)
+                self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
+                self.assertEqual(states[original], "sha256:" + "c" * 64)
+
+    def test_cache_bad_archive_never_reaches_docker_load(self):
+        for kind in ("duplicate", "traversal", "absolute", "symlink", "pax", "extra"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = WorkstationHandoff().cache_fixture(d, "containerd")
+                archive = os.path.join(d, "images.tar")
+                with tarfile.open(archive) as src:
+                    index = src.extractfile("index.json").read()
+                name = {"duplicate": "index.json", "traversal": "../escape", "absolute": "/escape",
+                        "symlink": "oci-layout", "pax": "oci-layout", "extra": "unexpected.json"}[kind]
+                header = tarfile.TarInfo(name)
+                data = index if kind == "duplicate" else b"{}"
+                header.size = len(data)
+                if kind == "symlink":
+                    header.type, header.linkname, header.size = tarfile.SYMTYPE, "/escape", 0
+                if kind == "pax": header.pax_headers = {"path": "../escape"}
+                with tarfile.open(archive, "a") as dst:
+                    dst.addfile(header, None if kind == "symlink" else io.BytesIO(data))
+                path = Path(d, "release.json")
+                manifest = json.loads(path.read_text())
+                manifest["archive"]["sha256"] = recovery.sha256_file(archive)
+                path.write_bytes(recovery.dump_json(manifest))
+                def checked(argv, what):
+                    try: return command(argv, what)
+                    except rel.Refused as exc: raise recovery.RecoveryError(str(exc)) from exc
+                with mock.patch.object(recovery, "release_command", side_effect=checked), \
+                        self.assertRaises(recovery.RecoveryError):
+                    recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+                self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
+
+    def test_current_vm_images_require_exact_resolution_before_prepare(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = {"containers": {service: {"image": "sha256:" + char * 64}
+                                   for service, char in (("postgres", "a"), ("minio", "b"), ("minio-init", "c"))}}
+            path = os.path.join(d, "plan.json")
+            for bad in (None, "missing", "alias", "mutable", "absent_service"):
+                trial = copy.deepcopy(plan)
+                if bad == "mutable": trial["containers"]["postgres"]["image"] = "postgres:latest"
+                if bad == "absent_service": del trial["containers"]["minio-init"]
+                recovery.write_private(path, recovery.dump_json(trial))
+                def image(*argv, **kw):
+                    if bad == "missing": return None
+                    if bad == "alias": return "sha256:" + "f" * 64
+                    return argv[-1]
+                with self.subTest(bad=bad), mock.patch.object(recovery, "Docker") as docker, \
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    docker.return_value.run.side_effect = image
+                    if bad is None:
+                        self.assertEqual(recovery.cmd_check_images(SimpleNamespace(plan=path)), 0)
+                        self.assertEqual(json.loads(out.getvalue())["result"], "AVAILABLE")
+                    else:
+                        with self.assertRaises(recovery.RecoveryError):
+                            recovery.cmd_check_images(SimpleNamespace(plan=path))
+                    self.assertTrue(all(c.args[:4] == ("image", "inspect", "--format", "{{.Id}}")
+                                        for c in docker.return_value.run.call_args_list))
+
+    def test_cache_snapshot_refuses_links_directories_and_special_files(self):
+        for kind in ("symlink", "directory", "fifo"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as d:
+                package = os.path.join(d, "package")
+                os.mkdir(package)
+                path = os.path.join(package, "entry")
+                if kind == "symlink": os.symlink("../target", path)
+                elif kind == "directory": os.mkdir(path)
+                else: os.mkfifo(path)
+                with mock.patch.object(recovery, "release_command") as command, \
+                        self.assertRaises(recovery.RecoveryError):
+                    recovery.cache_release_images(package, ROOT, ROOT, "v0.1.0-rc.3")
+                command.assert_not_called()
+
+    def test_cache_snapshot_refusals_close_input_descriptors(self):
+        for kind in ("directory", "fifo", "symlink"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "entry")
+                if kind == "directory": os.mkdir(path)
+                elif kind == "fifo": os.mkfifo(path)
+                else: os.symlink("missing", path)
+                before = len(os.listdir("/dev/fd"))
+                for _ in range(3):
+                    with self.assertRaises(recovery.RecoveryError):
+                        recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3")
+                self.assertEqual(len(os.listdir("/dev/fd")), before)
+
+    def test_cache_verifiers_use_one_private_package_and_cleanup_after_refusal(self):
+        for failure in (False, True):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as d:
+                docker, command, commands, states, original, identity = WorkstationHandoff().cache_fixture(d, "containerd")
+                seen = []
+                def verify(argv, what):
+                    if what == "release manifest attestation":
+                        seen.append(os.path.dirname(argv[3]))
+                        self.assertNotEqual(seen[0], d)
+                        self.assertEqual(os.stat(seen[0]).st_mode & 0o777, 0o700)
+                        self.assertEqual(os.stat(argv[3]).st_mode & 0o777, 0o600)
+                        # A later substitution of the caller's manifest cannot
+                        # select different tooling or images for this operation.
+                        Path(d, "release.json").write_text("{}")
+                    if what == "online release package verification":
+                        self.assertEqual(argv[2], seen[0])
+                        self.assertEqual(json.loads(Path(argv[2], "release.json").read_text())["version"], "v0.1.0-rc.3")
+                        if failure: raise recovery.RecoveryError("injected verifier refusal")
+                    return command(argv, what)
+                with mock.patch.object(recovery, "release_command", side_effect=verify):
+                    if failure:
+                        with self.assertRaises(recovery.RecoveryError):
+                            recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+                    else:
+                        self.assertEqual(recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)["result"], "CACHED")
+                self.assertFalse(os.path.exists(seen[0]))
+                if failure: self.assertFalse(any(c.args[0] == "load" for c in docker.run.call_args_list))
+
+    def test_unavailable_azure_reports_local_age_and_never_acknowledges(self):
+        for error in (recovery.RecoveryError("Entra unavailable"), OSError("token tool unavailable")):
+            with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as d:
+                ws = recovery.Workstation(d)
+                cfg = {"vm": {}, "producer_key_sha256": "a" * 64, "azure": {"account": "configured"}}
+                with mock.patch.object(recovery, "Workstation", return_value=ws), \
+                        mock.patch.object(ws, "config", return_value=cfg), \
+                        mock.patch.object(recovery, "Remote") as remote, \
+                        mock.patch.object(recovery, "Blob", side_effect=error), \
+                        mock.patch.object(recovery, "publish_set") as publish, \
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    remote.return_value.ops.return_value = b"[]"
+                    self.assertEqual(recovery.cmd_publish(SimpleNamespace(home=d, set=None, allow_older=False)), 1)
+                    self.assertEqual(json.loads(out.getvalue())["status"]["azure"]["state"], "MISSING")
+                    publish.assert_not_called()
+                    self.assertEqual(remote.return_value.ops.call_args_list, [mock.call("recovery-list")])
+
+    def test_age_states_do_not_depend_on_azure_connectivity(self):
+        complete = {k: "PASS" for k in ("postgres", "minio_boot", "minio_objects", "minio_iam")}
+        for hours, expected in ((None, "MISSING"), (-1, "CLOCK_ERROR"), (0, "OK"), (16, "WARNING"),
+                                (24, "WARNING"), (25, "BREACH")):
+            with self.subTest(hours=hours), tempfile.TemporaryDirectory() as d:
+                ws = recovery.Workstation(d)
+                if hours is not None:
+                    cut = now() - datetime.timedelta(hours=hours)
+                    entry = dict(pt(cut.strftime("%Y%m%dT%H%M%SZ")), schema=recovery.LEDGER_SCHEMA,
+                                 independent="VERIFIED", azure="PUBLISHED", restore_test=complete)
+                    os.makedirs(ws.path("sets", entry["set_id"]))
+                    ws.append_ledger(entry)
+                result = recovery.workstation_status(ws, now=now(), azure_configured=True)
+                self.assertEqual({value["state"] for value in result.values()}, {expected})
+                if hours is None:
+                    self.assertEqual(recovery.workstation_status(ws, now=now())["azure"]["state"], "NOT_CONFIGURED")
+
+    def test_exact_tls_due_boundary(self):
+        for seconds in (30 * 86400 + 23 * 3600, 30 * 86400 + 1, 30 * 86400, 30 * 86400 - 1):
+            with self.subTest(seconds=seconds), tempfile.TemporaryDirectory() as d:
+                leaf = {"sha256": "a", "not_after": recovery.iso(now() + datetime.timedelta(seconds=seconds)),
+                        "days_left": seconds // 86400}
+                cfg = {"origin": "https://codemastery.app", "tls_dir": d, "acme_home": d}
+                with mock.patch.object(ops, "file_leaf", return_value=leaf), \
+                        mock.patch.object(ops, "served_certificate", return_value=leaf), \
+                        mock.patch.object(ops, "utc_now", return_value=now()), \
+                        mock.patch.object(ops, "state", side_effect=lambda *parts: os.path.join(d, *parts)):
+                    self.assertEqual(ops.tls_status(cfg)["renewal_due"], seconds <= 30 * 86400)
+
+    def test_tls_eligibility_is_checked_after_lock_admission(self):
+        for transition in ("renewed", "frozen"):
+            with self.subTest(transition=transition), tempfile.TemporaryDirectory() as d:
+                open(os.path.join(d, "acme.sh"), "w").close()
+                cfg = {"origin": "https://codemastery.app", "acme_home": d}
+                status = {"renewal_due": True, "installed": {"days_left": 1}}
+                frozen = [False]
+                def admit():
+                    if transition == "renewed":
+                        status.update(renewal_due=False, installed={"days_left": 90})
+                    else:
+                        frozen[0] = True
+                with mock.patch.object(ops, "config", return_value=cfg), \
+                        mock.patch.object(ops, "tls_status", side_effect=lambda cfg: dict(status)), \
+                        mock.patch.object(ops, "Lock") as lock, \
+                        mock.patch.object(ops.os.path, "exists", side_effect=lambda p: frozen[0]), \
+                        mock.patch.object(ops.recovery, "Docker") as docker, \
+                        mock.patch.object(ops, "emit", side_effect=lambda value: value):
+                    lock.return_value.__enter__.side_effect = admit
+                    docker.return_value.project_containers.side_effect = AssertionError("ingress accessed on stale eligibility")
+                    if transition == "frozen":
+                        with self.assertRaisesRegex(recovery.RecoveryError, "freeze"):
+                            ops.op_tls_renew(SimpleNamespace(force=False, staging=False))
+                    else:
+                        self.assertEqual(ops.op_tls_renew(SimpleNamespace(force=False, staging=False))["result"], "NOT_DUE")
+                    docker.assert_not_called()
+
+    def test_configured_azure_missing_is_reported_offline_without_connecting(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = recovery.Workstation(d)
+            cfg = {"vm": {}, "producer_key_sha256": "a" * 64,
+                   "azure": {"account": "configured", "container": "recovery"}}
+            with mock.patch.object(recovery, "Workstation", return_value=ws), \
+                    mock.patch.object(ws, "config", return_value=cfg), \
+                    mock.patch.object(recovery, "Remote") as remote, \
+                    mock.patch.object(recovery, "Blob") as blob, \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                remote.return_value.ops.side_effect = recovery.RecoveryError("VM offline")
+                self.assertEqual(recovery.cmd_publish(SimpleNamespace(home=d, set=None, allow_older=False)), 1)
+                self.assertEqual(json.loads(out.getvalue())["status"]["azure"]["state"], "MISSING")
+                blob.assert_not_called()
+
+    def test_status_exit_includes_configured_cloud_breach(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = recovery.Workstation(d)
+            cfg = {"vm": {}, "producer_key_sha256": "a" * 64,
+                   "azure": {"account": "configured", "container": "recovery"}}
+            complete = {k: "PASS" for k in ("postgres", "minio_boot", "minio_objects", "minio_iam")}
+            for hours, cloud in ((1, "NOT_CONFIGURED"), (25, "PUBLISHED")):
+                cut = now() - datetime.timedelta(hours=hours)
+                entry = dict(pt(cut.strftime("%Y%m%dT%H%M%SZ")), schema=recovery.LEDGER_SCHEMA, independent="VERIFIED", azure=cloud,
+                             restore_test=complete)
+                os.makedirs(ws.path("sets", entry["set_id"]))
+                ws.append_ledger(entry)
+            with mock.patch.object(recovery, "Workstation", return_value=ws), \
+                    mock.patch.object(ws, "config", return_value=cfg), \
+                    mock.patch.object(recovery, "utc_now", return_value=now()), \
+                    mock.patch.object(recovery, "Blob") as blob, \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(recovery.cmd_status(SimpleNamespace(home=d)), 1)
+                status = json.loads(out.getvalue())
+                self.assertEqual(status["independent"]["state"], "OK")
+                self.assertEqual(status["azure"]["state"], "BREACH")
+                blob.assert_not_called()
+
+    def test_cache_loads_verified_snapshot_when_input_archive_changes(self):
+        fixture = WorkstationHandoff()
+        with tempfile.TemporaryDirectory() as d:
+            docker, command, commands, states, original, identity = fixture.cache_fixture(d, "containerd")
+            archive = os.path.join(d, "images.tar")
+            original_run = docker.run.side_effect
+            def run(*argv, **kwargs):
+                if argv[0] == "info":
+                    # Replace only a layer. The identity-only verifier follows the
+                    # index/config but cannot authenticate all layer payloads.
+                    with tarfile.open(archive) as src:
+                        entries = [(m, src.extractfile(m).read()) for m in src]
+                    with tarfile.open(archive, "w") as dst:
+                        for member, data in entries:
+                            if data == b"retained-image":
+                                data = b"tampered-layer"
+                                member.size = len(data)
+                            dst.addfile(member, io.BytesIO(data))
+                if argv[0] == "load":
+                    with tarfile.open(argv[-1]) as src:
+                        payloads = [src.extractfile(m).read() for m in src if m.isfile()]
+                    self.assertIn(b"retained-image", payloads)
+                    self.assertNotIn(b"tampered-layer", payloads)
+                return original_run(*argv, **kwargs)
+            docker.run.side_effect = run
+            with mock.patch.object(recovery, "release_command", side_effect=command):
+                recovery.cache_release_images(d, ROOT, ROOT, "v0.1.0-rc.3", docker)
+
+
 class Retention(unittest.TestCase):
     def test_three_intraday_seven_daily_four_weekly_and_holds(self):
         points = []
@@ -879,6 +2635,88 @@ class Crypto(unittest.TestCase):
 
     def p(self, name):
         return os.path.join(self.dir, name)
+
+    def test_trust_producer_installs_only_the_bytes_whose_fingerprint_was_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = os.path.join(d, 'input.pem')
+            trusted = Path(self.p('producer.pub')).read_bytes()
+            replacement = Path(self.p('intruder.pub')).read_bytes()
+            Path(source).write_bytes(trusted)
+            expected = recovery.public_key_fingerprint(source)
+            real_run = recovery._run
+
+            def replace_after_validation(*args, **kwargs):
+                result = real_run(*args, **kwargs)
+                if kwargs.get('what') == 'public key fingerprint':
+                    Path(source).write_bytes(replacement)
+                return result
+
+            with mock.patch.object(recovery, '_run', side_effect=replace_after_validation):
+                target = recovery.trust_producer(os.path.join(d, 'workstation'), source, expected)
+            self.assertEqual(Path(source).read_bytes(), replacement, 'the input changed at the validation boundary')
+            self.assertEqual(Path(target).read_bytes(), trusted)
+            self.assertEqual(recovery.public_key_fingerprint(target), expected)
+
+    def test_trust_producer_rejects_a_wrong_pin_and_preserves_an_existing_different_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = os.path.join(d, 'workstation')
+            target = os.path.join(home, 'trust', 'producer.pub.pem')
+            expected = recovery.public_key_fingerprint(self.p('producer.pub'))
+            with self.assertRaisesRegex(recovery.RecoveryError, 'fingerprint you confirmed'):
+                recovery.trust_producer(home, self.p('intruder.pub'), expected)
+            self.assertFalse(os.path.exists(target))
+            recovery.write_private(target, Path(self.p('intruder.pub')).read_bytes(), 0o644)
+            with self.assertRaisesRegex(recovery.RecoveryError, 'another producer key'):
+                recovery.trust_producer(home, self.p('producer.pub'), expected)
+            self.assertEqual(Path(target).read_bytes(), Path(self.p('intruder.pub')).read_bytes())
+
+    def test_public_certificate_download_accepts_https_and_refuses_a_cleartext_redirect(self):
+        with tempfile.TemporaryDirectory() as d:
+            requests = []
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *args):
+                    pass
+
+                def do_GET(self):
+                    requests.append(self.path)
+                    if self.path == '/downgrade':
+                        self.send_response(302)
+                        self.send_header('Location', 'http://127.0.0.1:%d/plaintext' % plain.server_port)
+                        self.end_headers()
+                    else:
+                        self.send_response(200)
+                        self.end_headers()
+                        self.wfile.write(b'public certificate fixture')
+
+            plain = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+            thread = threading.Thread(target=plain.serve_forever, daemon=True)
+            thread.start()
+            secure = FakeBlobServer(d)
+            secure.httpd.RequestHandlerClass = Handler
+            try:
+                script = Path(ROOT, 'infrastructure/vm/tests/test-java-truststore.sh').read_text()
+                command = shlex.split(next(line.strip() for line in script.splitlines()
+                                          if line.strip().startswith('curl ')))
+                url_index = next(i for i, arg in enumerate(command) if arg.startswith('https://'))
+                command[1:1] = ['-q', '--noproxy', '*', '--cacert', secure.cert]
+                url_index += 5
+                command[-1] = os.path.join(d, 'downloaded')
+                for path in ('/secure', '/downgrade'):
+                    command[url_index] = 'https://127.0.0.1:%d%s' % (secure.httpd.server_port, path)
+                    result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+                    if path == '/secure':
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(Path(command[-1]).read_bytes(), b'public certificate fixture')
+                    else:
+                        self.assertNotEqual(result.returncode, 0, 'the HTTPS-to-HTTP downgrade must fail')
+                self.assertEqual(requests, ['/secure', '/downgrade'], 'no request reaches the HTTP target')
+            finally:
+                secure.stop()
+                secure.thread.join(timeout=5)
+                plain.shutdown()
+                plain.server_close()
+                thread.join(timeout=5)
 
     def test_pg_only_restore_cannot_be_acknowledged_as_full_restore(self):
         with tempfile.TemporaryDirectory() as d:

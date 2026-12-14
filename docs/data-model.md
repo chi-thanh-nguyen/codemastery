@@ -10,9 +10,10 @@ design; [OpenAPI](api/openapi.yaml) owns public representations;
 [Testing](testing.md) owns verification. Effective decision slices remain in the
 [decision index](decisions/README.md).
 
-Reviewed baseline: `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`. The migration inventory
-is **V001–V009, 26 application tables**: the initial 23 tables, one password-reset
-table and two refresh-session tables. Flyway's history table is not a domain table.
+The migration inventory, including the bounded [PR #360](https://github.com/chi-thanh-nguyen/codemastery/pull/360)
+Auth extension, is **V001–V014, 29 application tables**: the initial 23 tables,
+one password-reset table, two refresh-session tables and three Auth email tables.
+Flyway's history table is not a domain table.
 A table, scalar entity or repository does not establish an integrated capability.
 Adaptive settings and the quiz-to-mastery/progress/history transaction now have
 production consumers. Their implementation and verification boundaries are
@@ -85,6 +86,11 @@ to `admin`; `administrator` is invalid. This historical approval remains unchang
 | V007 | Auth | One SHA-256 reset capability per User; CT02-TOKEN r1, [ADR006 §9.2](decisions/authentication.md#adr006-9-ct02-recovery-chain--approved-after-the-explicit-exception). No grants. |
 | V008 | Auth | Refresh sessions/rotating token digests; AUTH-SESSION-2026-11-16-r1, [ADR014 §4](decisions/authentication.md#adr014-4-refresh-tokens-sessions-and-schema-v008). No grants. |
 | V009 | Course | Nullable `enrollments.last_visited_at timestamptz`, no default/backfill; CT22-RESUME-SCHEMA-2026-11-09-r1, [ADR006 §7.2](decisions/course.md#adr006-72-bounded-visit-time-schema-and-learner-level-resume-read). No grants. |
+| V010 | Interaction | Nullable structured notification destination identity, closed-shape CHECK; CT11-DESTINATIONS-2026-12-03-r1. No historical backfill or target FK. |
+| V011 | Interaction | Quiz UUID required only for `QUIZ_RESULT`, supporting the existing CT04 result query; no new table or historical backfill. |
+| V012 | Interaction | Null-safe correction of the Quiz-context CHECK: a null destination kind cannot carry a Quiz UUID. Atomic validation refuses existing invalid metadata without inferring or discarding it. |
+| V013 | Interaction | Nullable `notification_type`, `QUIZ`/`GRADING` destination kinds, closed type/destination pairs and a partial unread typed-activity index; CT11-ACTIVITY-2026-12-03-r1. Legacy rows stay untyped. |
+| V014 | Auth | Pre-account OTP challenges, cumulative abuse windows and durable submission budgets; AUTH-EMAIL-2026-12-07-r1. No grants, account backfill or plaintext proof. |
 
 <a id="11-approved-initial-postgresql-physical-baseline"></a>
 
@@ -117,12 +123,15 @@ table's named primary key.
 | V005 | adaptive | `learner_skill_masteries` | `id` uuid NN; `user_id` uuid NN; `skill_id` uuid NN; `state` text NN |
 | V005 | adaptive | `path_recommendations` | `id` uuid NN; `enrollment_id` uuid NN; `lesson_id` uuid NN; `recommendation_type` text NN; `reason` text NN; `recommended_at` timestamptz NN |
 | V006 | interaction | `discussion_posts` | `id` uuid NN; `lesson_id` uuid NN; `author_id` uuid NN; `parent_post_id` uuid NULL; `content` text NN; `created_at` timestamptz NN; `is_hidden` boolean NN |
-| V006 | interaction | `notifications` | `id` uuid NN; `user_id` uuid NN; `message` text NN; `is_read` boolean NN; `created_at` timestamptz NN |
+| V006, V010–V013 | interaction | `notifications` | `id` uuid NN; `user_id` uuid NN; `message` text NN; `is_read` boolean NN; `created_at` timestamptz NN; V010 adds nullable `destination_kind` varchar(32), `destination_course_id` uuid, `destination_resource_id` uuid; V011 adds nullable `destination_quiz_id` uuid; V013 adds nullable `notification_type` varchar(32) |
 | V006 | interaction | `content_reports` | `id` uuid NN; `reporter_id` uuid NN; `discussion_post_id` uuid NULL; `lesson_id` uuid NULL; `reason` text NN; `status` text NN; `created_at` timestamptz NN; `resolved_at` timestamptz NULL |
 | V006 | admin | `audit_logs` | `id` uuid NN; `actor_id` uuid NN; `action` text NN; `target_type` text NN; `target_reference` text NN; `occurred_at` timestamptz NN |
 | V007 | auth | `password_reset_tokens` | `id` uuid NN; `user_id` uuid NN; `token_digest` bytea NN; `issued_at`, `expires_at` timestamptz NN |
 | V008 | auth | `refresh_sessions` | `id`, `user_id` uuid NN; `created_at`, `expires_at` timestamptz NN; `revoked_at` timestamptz NULL |
 | V008 | auth | `refresh_tokens` | `id`, `session_id` uuid NN; `token_digest` bytea NN; `issued_at`, `expires_at` timestamptz NN; `consumed_at` timestamptz NULL |
+| V014 | auth | `registration_challenges` | PK `handle_digest` bytea NN (32 bytes); `email` text NN; `code_digest` bytea NN (32-byte keyed HMAC); `created_at`, `issued_at`, `expires_at`, `deadline_at` timestamptz NN; `sends`, `failures` integer NN |
+| V014 | auth | `auth_email_limits` | PK (`key_digest` bytea NN of 32 bytes, `window_at` timestamptz NN); `uses` integer NN, nonnegative |
+| V014 | auth | `auth_email_budgets` | PK `day` date NN (UTC); `recovery`, `registration` integer NN, nonnegative |
 
 ## Database integrity and application invariants
 
@@ -141,7 +150,7 @@ business eligibility. Important distinctions are:
 | Assignments/submissions | Required Course/optional Lesson; one current Submission per assignment/User; grade/feedback/time all absent or present, range and temporal checks. | Same-Course Lesson, exclusive deadline under row lock, ungraded replacement, opaque `submitted_at` grading precondition, atomic grade/feedback/time and file lifecycle. No submission-history table. ADR010. |
 | Mastery/history | Unique User/Skill categorical row; history type/target/reason/time and FK existence, without history-collapsing uniqueness. | Latest eligible evidence, exact classification, same-Course context, atomic progress, monotonically advancing processing-run instant and duplicate-current-row integrity checks. ADR005/ADR011. |
 | Discussion/reports | No direct self-reference; one post-or-Lesson report target; valid report lifecycle/time. | One-level same-Lesson root replies, descendant visibility, content-first locking, terminal moderation and joins to the caller transaction. ADR012 CT30/CT32. |
-| Notifications/audit | Notification ID PK; nonblank message; audit actor FK and nonblank action/target/reference. | Deterministic purpose/source notification ID, insert-on-conflict de-duplication and false→true read state; closed CT31 action catalogue, lowercase UUID target reference and same-transaction audit. DDL itself accepts any nonblank audit code. |
+| Notifications/audit | Notification ID PK, nonblank message and closed destination shape/Quiz-context checks; audit actor FK and nonblank action/target/reference. | Deterministic purpose/source notification ID, insert-on-conflict de-duplication and false→true read state; closed CT31 action catalogue, lowercase UUID target reference and same-transaction audit. DDL itself accepts any nonblank audit code. |
 
 The stored finite catalogues are role `learner/instructor/admin`, account
 `active/locked`, publication `hidden/published`, membership
@@ -179,6 +188,19 @@ explains the implemented AD13 path, conditional effects and remaining QA/operati
 acceptance obligations.
 
 ### Authentication state and schema additions
+
+V014 adds [AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026)
+state before account creation. Challenges have `sends` 1..3, `failures` 0..5 and
+`created_at <= issued_at < expires_at <= deadline_at`, with email/deadline indexes.
+No plaintext code/password or pre-account User is stored. Abuse keys use
+purpose-separated SHA-256 and cumulative fixed windows. Submission reservations
+remain charged after failed/unknown SMTP acceptance.
+
+Creation and deletion of all that email's challenges share one transaction;
+wrong guesses commit before rejection. Expired proofs never authorize.
+Bounded opportunistic cleanup and exact runtime r21 grants follow the owning
+decision and [Deployment](deployment.md). Existing accounts gain no inferred
+email-verification label.
 
 V007 stores one reset row per User with unique 32-byte digest; no plaintext token,
 email copy, consumed-history field or default. An active request replaces the
@@ -298,7 +320,7 @@ not the DDL catalogue.
 
 Migrations grant nothing. Runtime SQL privileges are separately versioned in
 [runtime and storage decisions](decisions/runtime-and-storage.md) and the
-[CI-compatible CT17-P6 matrix](deployment.md#ct17-runtime-database-privileges-and-operation-gates--28-october-2026), through r19 on this baseline.
+[CI-compatible CT17-P6 matrix](deployment.md#ct17-runtime-database-privileges-and-operation-gates--28-october-2026), through r21 for Auth email on this baseline.
 AD08 adds UPDATE only on `courses.adaptive_enabled` and `courses.adaptive_settings`
 to the prior Course row; AD13, IN15 and IN08 reuse the existing matrix. Actual
 grants remain a separate operator action.
@@ -338,4 +360,10 @@ scope; V002/V003/V004/V005 ownership and categorical persistence remain intact.
 
 Notification field-set authority and its exact partial approval are owned by
 [Interaction decisions](decisions/interaction-and-administration.md#notification-field-authority).
-The dated pending list is historical; later CT11 revisions retain their own scope.
+The dated pending list is historical. [CT11 destinations r1](decisions/interaction-and-administration.md#ct11-destinations--3-december-2026)
+supersedes only the no-source field restriction: `COURSE` has a Course UUID and a
+null resource; every other kind requires both UUIDs, and only `QUIZ_RESULT` carries
+`destination_quiz_id`. [CT11-ACTIVITY](decisions/interaction-and-administration.md#typed-activity-and-complete-assessment-producers--ct11-activity-2026-12-03-r1)
+adds the optional `notification_type` and its allowed destination kinds. Legacy rows
+keep every destination and type column null. Targets may disappear independently;
+read mutations update only `is_read`.

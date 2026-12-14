@@ -10,7 +10,7 @@ let fetcher: ReturnType<typeof vi.fn>, unbind: () => void, invalidate: ReturnTyp
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 beforeEach(() => {
     vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080'); fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher); invalidate = vi.fn<(generation: number) => void>();
-    unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-test-credential', expiresAt: Date.now() + 10000 }), isCurrent: (generation) => generation === 1, invalidate });
+    unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-test-credential', expiresAt: performance.now() + 10000 }), isCurrent: (generation) => generation === 1, invalidate });
 });
 afterEach(() => { unbind(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 it.each([[getCourseMembership, 'GET'], [enrollInCourse, 'PUT'], [leaveCourse, 'DELETE']] as const)('uses the approved authenticated singleton with %s', async (operation, method) => {
@@ -36,7 +36,7 @@ it('invalidates only current authenticated 401 and preserves a session after 403
     fetcher.mockResolvedValueOnce(json(null, 401)); await expect(enrollInCourse(id)).rejects.toMatchObject({ status: 401 }); expect(invalidate).toHaveBeenCalledWith(1, 'synthetic-test-credential');
 });
 it('does not send after expiry or publish a cancelled response', async () => {
-    unbind(); unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic', expiresAt: Date.now() - 1 }), isCurrent: () => true, invalidate });
+    unbind(); unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic', expiresAt: performance.now() - 1 }), isCurrent: () => true, invalidate });
     await expect(enrollInCourse(id)).rejects.toMatchObject({ kind: 'cancelled' }); expect(fetcher).not.toHaveBeenCalled();
     await expect(getCourseMembership(id, { isCurrent: () => false })).rejects.toMatchObject({ kind: 'cancelled' });
 });
@@ -151,4 +151,23 @@ it.each([403,404,500])('E02 failure %s remains a failure, never null or a mutati
 it('E02 rejects a superseded response after body settlement',async()=>{
     let current=true,resolve!:(response:Response)=>void;fetcher.mockReturnValue(new Promise<Response>(yes=>{resolve=yes;}));
     const result=b8ReadPracticeRecommendation(id,practiceLesson,{isCurrent:()=>current});current=false;resolve(json(practiceBody()));await expect(result).rejects.toMatchObject({kind:'cancelled'});
+});
+
+// FE33 learning-owned public enrichment and authoritative visit timestamp.
+import { getMyResume, getPublishedLearningCourse } from './learningApi';
+const resumeSyllabus = { id, title: 'Course', description: '', instructorId: id, instructorDisplayName: null, prerequisiteDescription: null,
+    syllabus: [{ id, title: 'Chapter', position: 4, lessons: [{ id, title: 'Lesson', position: 7 }] }] };
+it('FE33 decodes a single public syllabus through learning without a bearer or catalogue import', async () => {
+    fetcher.mockResolvedValue(json(resumeSyllabus)); expect(await getPublishedLearningCourse(id)).toEqual(resumeSyllabus);
+    expect(fetcher.mock.calls[0][1].headers.has('Authorization')).toBe(false); expect(new URL(fetcher.mock.calls[0][0]).pathname).toBe(`/api/courses/${id}`);
+});
+it.each([
+    {id:'00000000-0000-4000-8000-000000000002'}, {title:''}, {extra:true}, {syllabus:[{...resumeSyllabus.syllabus[0],lessons:[resumeSyllabus.syllabus[0].lessons[0],resumeSyllabus.syllabus[0].lessons[0]]}]},
+    {syllabus:[resumeSyllabus.syllabus[0],resumeSyllabus.syllabus[0]]}, {syllabus:[{...resumeSyllabus.syllabus[0],position:0}]},
+    {syllabus:[{...resumeSyllabus.syllabus[0],lessons:[{...resumeSyllabus.syllabus[0].lessons[0],title:''}]}]},
+])('FE33 rejects invalid enrichment identity, duplicate syllabus or title %#', async patch => {
+    fetcher.mockResolvedValue(json({...resumeSyllabus,...patch})); await expect(getPublishedLearningCourse(id)).rejects.toMatchObject({kind:'protocol'});
+});
+it.each(['2026-12-01','2026-02-30T00:00:00Z','2026-12-01T24:00:00Z','2026-12-01T10:00:00','2026-12-01T10:00:00+24:00'])('FE33 rejects invalid resume instant %s',async lastVisitedAt=>{
+    fetcher.mockResolvedValue(json({position:{courseId:id,lessonId:id,lastVisitedAt}}));await expect(getMyResume()).rejects.toMatchObject({kind:'protocol'});
 });

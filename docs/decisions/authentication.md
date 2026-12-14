@@ -6,6 +6,131 @@ AUTH-SESSION-2026-11-16-r1 and its 16–17 November corrections govern session-b
 
 ## Decision and revision map
 
+### Transactional authentication email — 7 December 2026
+
+**AUTH-EMAIL-2026-12-07-r1: bounded decision under explicit Leader delegation
+for [PR #360](https://github.com/chi-thanh-nguyen/codemastery/pull/360).** The
+authorizing task explicitly grants "contract amendments, repository structure
+additions" and delegates extending the "reset-only email exception" to exactly
+password recovery and registration email verification. This records that actual
+instruction, not a personal Leader review or independent acceptance. The changes
+below supersede only the affected CT01 registration, CT02 delivery/configuration
+and reset-only email clauses. Other Auth/session, architecture and notification
+invariants remain effective; canonical originals are unchanged. Protected
+integration, activation, deployment and residual-risk acceptance remain separate.
+
+- Auth sends only reset links and pre-account registration codes (presentation
+  follows the [bounded format amendment](#transactional-email-presentation--8-december-2026)),
+  sharing the existing mandatory authenticated STARTTLS/certificate/hostname
+  policy. The Leader-provisioned provider is Resend (`smtp.resend.com:587`, user
+  `resend`); runtime credentials remain operator-owned. Use the bare sender
+  `noreply@auth.codemastery.app` and reset origin `https://codemastery.app`.
+- Public registration requires `challenge` and six-digit `code` in addition to
+  the existing fields. Closed/strict JSON and no-store apply. No legacy payload,
+  disabled integration or provider failure permits unverified creation. Creation
+  of an ACTIVE Learner and consumption of all that email's proofs are atomic;
+  existing accounts/roles acquire no inferred verification label or new login rule.
+  Validate proof before any account-existence probe or BCrypt work: unknown/used
+  proof is generic 400 for existing and absent accounts alike. A database email
+  uniqueness race after valid proof remains 409. Registration owns its physical
+  transaction; callers already in a transaction are rejected before proof writes.
+- The request operation takes `{email}`; resend takes `{email,challenge}`. Both
+  return 202 `{message,challenge,retryAfterSeconds:60}` without revealing account,
+  challenge or delivery state. Initial handles are fresh random 256-bit values
+  even on suppression; only their SHA-256 digests persist. OTPs use SecureRandom
+  and HMAC-SHA256 with an independent runtime `REGISTRATION_OTP_SECRET`.
+- Up to three independent challenges per email preserve other browsers' proofs.
+  Each has a 30-minute absolute deadline, ten-minute code TTL bounded by that
+  deadline, 60-second resend cooldown, three sends and five wrong guesses.
+  Per-email UTC windows cap sends at three/hour and five/day, and verification
+  checks at ten/hour across challenges; resend never resets those counters.
+  Wrong guesses commit before returning generic 400. Reload/cancel discards the
+  browser-memory handle and requires a new request. Passwords are not persisted
+  before verification; proofs travel in POST bodies only.
+- Eligibility/cooldown precede durable quota reservation and capability writes.
+  Quota denial preserves prior codes/reset tokens and address send allowances;
+  address allowance and shared reservation commit together. Email advisory locks precede
+  challenge work; reset retains User-first locking. A separate global quota mutex
+  follows eligibility. SMTP starts after commit without database locks; failed or
+  unknown acceptance is never refunded or automatically replayed.
+- Application budgets default to 90/day UTC and 2,700 over the current plus
+  preceding 31 UTC dates, conservatively covering an unknown monthly billing
+  anchor. Registration leaves 20/day and 600/window reserved for recovery;
+  recovery additionally allows six sends/email/UTC day. The four `AUTH_EMAIL_*`
+  inputs configure these limits. Other provider usage and restored ledger loss
+  require operator reconciliation. Free quota cannot support 50 initial OTPs,
+  50 resends and recovery on the same day.
+- Registration has two workers, 64 pending requests and a 30-second admission
+  age limit, separate from recovery's queue. Shared SMTP starts are spaced by
+  200 ms outside transactions. These bound resources; they assert no throughput
+  SLA or production-load acceptance. V014 owns durable challenges, abuse counters
+  and submission reservations, with bounded opportunistic expiry cleanup.
+- `REGISTRATION_EMAIL_ENABLED=false` disables registration admission; valid
+  independent secret and active transport are required when enabled. Otherwise
+  registration returns safe 503 while login continues. Compose/VM guards now bind
+  the existing SMTP/reset inputs and the new feature/budget inputs. No SDK,
+  broker, Redis, new service or real-provider test is authorized by this record.
+  Malformed shared budgets disable both email purposes rather than preventing
+  unrelated login/startup; VM preflight rejects them before activation.
+- A pre-V014 binary is not an approved rollback target: it permits unverified
+  registration. Restore must retire restored capabilities/sessions and reconcile
+  provider usage before reopening admission; migration/restore alone proves none
+  of those operational conditions.
+
+### Registration verification work — 9 December 2026
+
+**AUTH-EMAIL-VERIFY-2026-12-09-r1 — bounded Leader-delegated decision for
+[PR #359](https://github.com/chi-thanh-nguyen/codemastery/pull/359).** The explicit
+F01–F15 instruction authorizes this defensive refinement of AUTH-EMAIL r1’s
+verification work and the synchronized S2 presentation. It changes no public
+payload, response, proof predicate, schema, quota, expiry or session contract.
+
+Every well-shaped proof computes its HMAC and compares fixed-length digests,
+including unknown/foreign proofs. After the email advisory lock, use one challenge
+read and one conditional admission/failure statement for unknown, foreign,
+expired, exhausted and wrong proofs. Only an eligible, email-bound challenge
+spends the existing ten/hour allowance; a wrong eligible attempt commits its
+failure before the generic refusal. Unknown inputs create no counter or challenge
+row, and foreign/expired/exhausted proofs spend no other challenge’s allowance.
+Account creation/consumption remain atomic and BCrypt remains behind valid proof.
+No dummy BCrypt, artificial delay, extra global mutex or padding write is added.
+Database/cache/scheduler effects can still vary; this is bounded work equalization,
+not a constant-latency or production exploitability guarantee.
+
+Request/resend 202 acknowledges best-effort work only: it establishes neither
+challenge persistence, code replacement nor delivery. The UI retains the entered
+code, treats `retryAfterSeconds` as a request delay, offers the same sign-in/reset
+and start-again recovery to everyone, and never infers authoritative expiry or
+account existence. [DESIGN.md S2](../../DESIGN.md#s2-sign-in-create-account-and-recovery)
+owns presentation. AUTH-EMAIL r1’s queue bounds, secure randomness, budgets/recovery
+reserves, no automatic replay and operational/independent acceptance gates remain.
+
+### Transactional email presentation — 8 December 2026
+
+**AUTH-EMAIL-PRESENTATION-2026-12-08-r1 — bounded Leader-delegated decision.**
+The Leader's explicit “CodeMastery — Premium Transactional Auth Email Design”
+task (§§1, 6, 10) authorizes branded HTML with an equivalent plain-text alternative,
+the necessary owning documentation amendments and minimal Auth-owned helpers.
+This supersedes only the plain-text-only format restrictions in AUTH-EMAIL r1,
+CT02 delivery and the AU07 transport record; their historical rationale and all
+other constraints remain effective. It grants no independent acceptance or deployment.
+
+The Leader's same-day critical-refinement follow-up additionally authorizes the
+official CodeMastery logo. Both purposes use UTF-8 `multipart/alternative` (plain
+text first, HTML representation second); that representation is `multipart/related`
+with HTML first and one fixed, packaged PNG referenced by a constant CID. Image
+loading is local to the message, not a remote request. Composition failures remain
+isolated to delivery; inactive delivery does not read the asset. Preserve the
+configured bare From address, display name `CodeMastery` and existing subjects.
+Fixed templates escape inserted values; the selectable six-digit OTP
+and exact trusted reset URL/fragment remain unchanged. Both alternatives explain
+the same purpose, expiry, browser binding where applicable and unsolicited-request
+guidance. No remote resources, tracking, new provider/configuration, capability in
+headers or additional authentication action is permitted. Layout and email-client
+adaptations belong to [DESIGN.md S2](../../DESIGN.md#transactional-auth-emails).
+Auth services, SMTP security/deadlines/redaction, pacing, quota reservations,
+failure isolation and no-retry/no-refund semantics are unchanged.
+
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
 | [ADR001 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
@@ -216,9 +341,10 @@ late responses from superseded generations, never restore a logged-out session
 from an in-flight login, and discard private results after logout. A failed public
 login does not clear an unrelated current session. A late 401
 from an old session must not clear a newer login. 403 preserves the session;
-network/5xx failures are not authentication failures. The UI timer uses receipt
-time plus expiresIn as an upper bound, also stops at the JWT exp (decoded only for
-UI scheduling), and checks expiry before sends/on resume; server validation is
+network/5xx failures are not authentication failures. The UI timer conservatively
+bounds the fresh JWT lifetime using the request's elapsed budget under
+[CT16-AUTH-CLOCK-2026-12-08-r1](frontend.md#auth-response-timing--ct16-auth-clock-2026-12-08-r1),
+and checks expiry before sends/on resume; server validation is
 authoritative. No retry of mutations or silent renewal. Browser-controlled state
 and role guards never authorize backend access. These are approved CT01 session
 requirements on consumers; the delegation does not approve CT16's remaining
@@ -327,6 +453,28 @@ service is added to the application.
 Original record: [CT01.core — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md#L35-L46).
 
 Registration/login email: trim outer whitespace, ASCII lowercase, require syntactically valid ASCII email with no remaining whitespace, consistent with V001 unique canonical email. Password: do not trim or normalize; minimum15 Unicode code points, maximum72 UTF-8 bytes; no character-class rules; reject overflow. displayName: trim, nonblank, maximum100 Unicode code points, no control characters. Learner self-registration only; no supplied role/status accepted. BCrypt $2b$, local work factor14: five measured verification samples median835.355ms, maximum836.828ms with Spring Security crypto7.1.1 on Java25; remeasure on target host before deployment. JJWT0.13.0 fixed HS256, hex-decoded JWT_SECRET exactly64 hexadecimal characters (32 random bytes supplied at runtime, no secret value here), issuer codemastery, audience codemastery-api, UUID subject, iat and exp required, lifetime PT15M, zero expiry clock skew; reject incorrect algorithm/signature/issuer/audience, future iat, expired token or absent claims. Effective account status and role are checked against Auth-owned data for each protected request; locked accounts cannot authenticate or use a token. POST /api/auth/register201 returns {id,displayName,role}; POST /api/auth/login200 returns {accessToken,tokenType:Bearer,expiresIn:900,user:{id,displayName,role}}. No registration auto-login. Role values Learner/Instructor/Administrator at public DTO boundary, mapped to existing learner/instructor/admin storage. Never log passwords/tokens. Generic401 for missing user, bad password or locked account; use an equally costly dummy verification for missing accounts. AuthService owns application orchestration, UserRepository stays inside Auth; transactional registration relies on DB uniqueness and safely maps races to409.
+
+**Display-name clarification — `CT01-DISPLAY-NAME-UNICODE-2026-12-03-r1`
+(DELEGATED_APPROVED).** Under the Leader's explicit PR #336 backend-finalization
+instruction, display names must contain valid Unicode scalar values: unpaired
+UTF-16 surrogates are rejected with 400 before persistence, because PostgreSQL
+cannot preserve them. Valid supplementary characters and the existing trim,
+nonblank, 100-code-point and control-character rules are unchanged. This refines
+only CT01.core's display-name representation; password policy, API fields,
+independent review and operational-risk gates are unchanged.
+
+**Credential representation amendment — `CT01-CREDENTIAL-UNICODE-2026-12-03-r1`
+(DELEGATED_APPROVED).** The same Leader delegation authorizes rejecting unpaired
+UTF-16 surrogates before credential encoding. This supersedes only their admission
+by CT01.core/CT01-2026-10-21-r1's literal length predicate and the CT02 confirmation
+consumer: Java's UTF-8 replacement would otherwise change the supplied credential,
+contradicting the no-normalization invariant. Registration and reset reject them
+with 400 before persistence; login uses the generic 401 with dummy verification.
+All well-formed Unicode passwords retain the 15-code-point/72-byte bounds, including
+space-only passwords, with no character-class rule. Existing hashes, BCrypt,
+valid credentials and API fields are unchanged. Replacement or alternate credential
+encoding was rejected because it changes input or hash compatibility. Independent
+security review, CI, protected integration and operational-risk gates remain.
 
 Rationale: 15-minute lifetime bounds stolen-token exposure while memory-only clients can reauthenticate; fixed HS256 avoids algorithm confusion. Cost14 is the strongest measured candidate under the ~1-second local verification budget. This is evidence about this machine, not a concurrency or production benchmark. Existing three roles/trust boundaries remain.
 
@@ -473,6 +621,37 @@ both. Two confirmations serialize and exactly one can succeed. Request/confirm
 races use the same User-first order; the final matching token must still exist.
 Never unlock an account, change email/role or silently accept a stale token.
 No auto-login, new JWT, refresh token or redirect is returned.
+
+**Account-lock recovery amendment — `CT02-LOCK-RECOVERY-2026-12-02-r1`
+(LEADER_APPROVED).** The Project Leader's explicit combined closure/recovery
+instruction for [PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334)
+selects this stronger containment policy. It supersedes only CT02's capability
+lifetime across an actual CT12.user `active → locked` transition: Auth deletes
+any outstanding capability for that target, including an expired row, in the
+same physical transaction as status change, required session revocation and CT31
+audit. Failure or rollback restores all four effects; absence is valid. No-op,
+role-change and unlock operations do not retire or restore capabilities. No new
+audit action, schema or runtime grant is required; CT17-P6 already grants DELETE.
+This is a new bounded decision, not historical CT02 noncompliance or independent
+acceptance of its implementation.
+
+User-first locking serializes issuance/replacement/confirmation (`FOR UPDATE`)
+with CT12.user (`FOR NO KEY UPDATE`). Issuance committed first is retired; a
+worker acquiring User after lock observes locked status and issues nothing.
+Confirmation committed first remains completed; confirmation waiting behind lock
+must re-read capability state and cannot use the old link, even after unlock.
+Eligible post-unlock issuance creates a new capability. Deletion also removes the
+old row's PT1M issuance timestamp, so post-unlock issuance may be immediate; no
+issuance-history store or stronger abuse-control claim is introduced.
+
+A delayed email may still deliver a retired, unusable link. An acknowledged FIFO
+request without an issued capability can run against current state after unlock;
+this guarantee retires outstanding capabilities, not queued requests or mail.
+No queue scanning, global cancellation, credential epoch or new public response
+policy is selected. Activation, generic 202/400, expiry and single-use rules stay.
+The [owning CT12.user ordering](interaction-and-administration.md#adr012-101-ct12user)
+and ADR014 session boundaries remain effective; production risk acceptance,
+independent acceptance, integration and deployment remain separate.
 
 ### Exact REST and frontend handoff
 
@@ -873,7 +1052,7 @@ loopback ports.
 | CT17 P6 r1 + r2 (deployment record) | Extended by CT17-P6-PRIVILEGES-2026-11-16-r3 (two new relations). |
 | CT17 P7 ingress allowlist (deployment record) | Bounded amendment CT17-INGRESS-COOKIE-2026-11-16-r1 (three exact locations). |
 | AU07 / ADR006 §9.4 residual (earlier bearer valid after reset) | Superseded: reset revokes all refresh sessions and their access JWTs (§6). |
-| CT12.user (ADR012 §10.1, “Effects: no cascade”) | Binding addition for the future implementation: locking an account revokes its refresh sessions in the same transaction (§6). Not implemented here; CT12.user is unimplemented. |
+| CT12.user (ADR012 §10.1, “Effects: no cascade”) | Binding addition for the future implementation: locking an account revokes its refresh sessions in the same transaction (§6). Implemented by IN11 in PR #334; protected integration remains separate. |
 | Approved architecture, repository structure | Unchanged architecture (Auth module of the modular monolith). Three file additions recorded as STRUCT-AUTH-SESSION-2026-11-16-r1 (§10). |
 
 <a id="adr014-3-auth-session-2026-11-16-r1--access-jwt"></a>
@@ -888,6 +1067,31 @@ Original record: [3. `AUTH-SESSION-2026-11-16-r1` — access JWT](https://github
 | Profile | Unchanged HS256/key/`iss`/`aud`/UUID `sub`/`iat`/`exp`/PT15M/zero skew/`typ: JWT`, plus a **required `sid` claim**: the canonical lower-case UUID string of the refresh session that issued the token. Missing, mistyped or non-canonical `sid` is the generic 401. | A token-version column on `users` (revokes all devices together, needs a `users` UPDATE grant); a denylist (state that can be lost or must be replicated). |
 | Per-request check | The filter now loads the account through one join: the user must exist and be active **and** the bound session must be unrevoked and unexpired. A failed read is the existing safe 500. | Keep stateless access tokens (logout would leave a copied token valid up to 15 minutes). |
 | Consequence | Logout, replay detection, password reset and (future) account lock end the session's access JWTs **immediately**, not after up to 15 minutes. This is a stronger revocation mechanism, explicitly approved here; it costs one indexed join per protected request that already performed a primary-key read. | — |
+
+**IN11 credential-recovery amendment — `CT12-SESSION-2026-12-02-r1`.**
+DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED under the Project Leader's
+explicit ADV-05/all-IN completion instruction for
+[PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334).
+Auth retains the validated JWT `sid` in its internal principal and adapts it only
+inside Auth, requiring the same authenticated user. Identity-only principals
+remain usable by CT01 consumers but cannot authorize IN11 writes. No request
+parameter/header/body may select that session; no raw bearer or refresh token
+crosses into Admin, and the public CT01.identity facade is unchanged.
+
+For the two CT12.user writes only, the fresh actor-account decision under the
+existing r3/User locks is followed by a fresh bound-session read before protections,
+no-op return or mutation. Invalid/missing/revoked/expired sessions yield generic
+401/no-store/Bearer; actor role/status refusal retains 403 precedence and provider
+failure yields safe 500/rollback. Password reset shares the actor User lock:
+reset-first refuses the queued mutation, mutation-first may finish before reset.
+Session-only logout/replay/replacement/purge can still commit after that unlocked
+session read; no commit-time revocation exclusion is claimed. Absolute session
+expiry is sampled at revalidation, access-JWT expiry only at initial admission;
+refresh-token idle expiry adds no access-request rule. Other admitted application
+requests retain their existing completion semantics. The
+[owning CT12.user decision](interaction-and-administration.md#adr012-101-ct12user)
+defines the complete ordering, exclusions and authority; this amendment grants
+no independent acceptance, integration or operational risk acceptance.
 
 <a id="adr014-4-refresh-tokens-sessions-and-schema-v008"></a>
 
@@ -1013,8 +1217,8 @@ Original record: [6. Lifecycle interactions, errors and abuse controls](https://
 | --- | --- |
 | Logout | Revokes the presented session; its access JWTs fail at once; the cookie is deleted. Other sessions (devices) stay valid; there is no “sign out everywhere” endpoint. |
 | Password reset (AU07) | The confirmation transaction, after updating the hash and consuming the capability, revokes every session of the account. Supersedes ADR006 §9.4's residual: a bearer issued before the reset is now rejected. |
-| Account lock (CT12.user, future) | Refresh and every protected request already fail for a locked account, and a refresh attempt revokes that session. **Binding on the CT12.user implementation:** a change to `locked` must also call `UserRepository.revokeRefreshSessionsOfUser` in the same transaction, so unlocking cannot revive older sessions. Role changes need no revocation (the role is read per request and per refresh). |
-| Unlock | With the binding above, an unlocked user signs in again. Until CT12.user is implemented, no runtime path locks accounts. |
+| Account lock (CT12.user) | Refresh and every protected request already fail for a locked account, and a refresh attempt revokes that session. **Binding on the CT12.user implementation:** a change to `locked` must also call `UserRepository.revokeRefreshSessionsOfUser` in the same transaction, so unlocking cannot revive older sessions. Role changes need no revocation (the role is read per request and per refresh). |
+| Unlock | With the binding above, an unlocked user signs in again. IN11 supplies the audited lock/unlock path. |
 | Errors | Refused refresh: generic 401. Untrusted origin: 403 `Access is denied.`. Storage failure: safe 500 (fail closed); no failure path issues tokens or cookies. |
 | Abuse controls | Unknown tokens cost one indexed read and take no lock; sign-in remains bounded by BCrypt cost 14; at most 10 active sessions per account; no request rate limiter is introduced (CT01 §11.5's production abuse-control gate remains open, §12). Counters: `auth.refresh.replay_detected`, `auth.refresh.rejected`, `auth.refresh.maintenance.failures` (no identifiers). |
 
@@ -1064,7 +1268,7 @@ Residual risks (**not accepted by the Leader**; recorded for review):
 5. **No request rate limiter**; abuse controls before external exposure remain the
    open CT01 §11.5 gate.
 6. **Purge** runs only after sign-ins; expired rows of inactive accounts persist.
-7. **CT12.user lock revocation** is a binding on a future implementation, not yet code.
+7. **CT12.user lock revocation** is implemented by IN11 in the account mutation transaction.
 8. **Cross-account early revocation** (added 17 November 2026, §16): a rejected sign-in
    presenting another account's cookie leaves that session revoked (availability only).
 

@@ -6,7 +6,8 @@
 // entry point (E2E_VITE_BIN) and its preview API a stub module (E2E_VITE_MODULE), so no real container, network,
 // image, Vite build or browser is touched.
 // Run from e2e/ (Node 22.18+ or 24, which load the TypeScript fixture natively): node --test fixtures/*.test.mjs
-import { after, before, beforeEach, describe, test } from 'node:test';
+import { reserveRegistryRecord } from './registry-test-helper.mjs';
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -14,7 +15,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import globalSetup, { quizExpiryCase, BUILD_FAILURE_LINES, STACK_LABEL, buildImage, buildMarker, cacheTag, confirmRecordedRunner, containerExit, markBuild, waitForBackend, waitForPreview, waitForStorageInitializer } from './local-stack.ts';
+import globalSetup, { timePhase, quizExpiryCase, BUILD_FAILURE_LINES, STACK_LABEL, buildImage, buildMarker, cacheTag, confirmRecordedRunner, containerExit, markBuild, waitForBackend, waitForPreview, waitForStorageInitializer } from './local-stack.ts';
 import { hostIdentity, processIdentity } from './host-identity.mjs';
 import { readInventory, writeInventory } from './run-inventory.mjs';
 
@@ -55,6 +56,7 @@ else if (args[0] === 'volume' && args[1] === 'inspect') console.log(JSON.stringi
 else if ((args[0] === 'network' || args[0] === 'volume') && args[1] === 'rm') { live(id).present = false; save(); console.log(id); }
 else if (args[0] === 'ps') list('container');
 else if (args[0] === 'rm') { live(id).present = false; save(); console.log(id); }
+else if (args[0] === 'port') console.log('127.0.0.1:8025');
 else if (args[0] === 'exec') { /* pg_isready and psql succeed */ }
 else if (args[0] === 'build') {
     // Plain progress goes to stderr, as with BuildKit. 'build-fails' imitates the wrapper's download failing after a long log.
@@ -74,7 +76,7 @@ else if (args[0] === 'build') {
 }
 else if (args[0] === 'run') {
     if (process.env.JWT_SECRET) fs.writeFileSync(path.join(dir, 'secret'), process.env.JWT_SECRET);
-    const generated = Object.fromEntries(['POSTGRES_PASSWORD', 'JWT_SECRET', 'MINIO_ROOT_USER', 'MINIO_ROOT_PASSWORD', 'STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY']
+    const generated = Object.fromEntries(['POSTGRES_PASSWORD', 'JWT_SECRET', 'MINIO_ROOT_USER', 'MINIO_ROOT_PASSWORD', 'STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY', 'REGISTRATION_OTP_SECRET', 'SMTP_PASSWORD']
         .filter(key => process.env[key]).map(key => [key, process.env[key]]));
     const secretFile = path.join(dir, 'generated-secrets');
     fs.writeFileSync(secretFile, JSON.stringify({ ...(fs.existsSync(secretFile) ? JSON.parse(fs.readFileSync(secretFile, 'utf8')) : {}), ...generated }));
@@ -86,7 +88,7 @@ else if (args[0] === 'run') {
     if (postgres) db['${ANON}'] = { kind: 'volume', labels: { 'com.docker.volume.anonymous': '' }, present: true };
     save(); console.log('ctr-' + name);
 } else if (args[0] === 'inspect' && args.includes('{{json .Mounts}}')) {
-    if (mode === 'mounts-fail') fail('Error response from daemon: i/o timeout');
+    if (mode === 'mounts-fail' && id.endsWith('-postgres')) fail('Error response from daemon: i/o timeout');
     console.log(JSON.stringify(live(id).mounts));
 }
 else if (args[0] === 'inspect' && args.includes('{{json .State}}')) {
@@ -133,6 +135,7 @@ export async function preview(options) {
 `;
 
 let stub = '';
+const registryRecords = [];
 const saved = { ...process.env };
 const calls = () => readFileSync(join(stub, 'calls.log'), 'utf8').trim().split('\n').filter(Boolean);
 before(() => {
@@ -144,12 +147,14 @@ before(() => {
     process.env.PATH = `${stub}:${saved.PATH}`; process.env.STUB_DIR = stub;
 });
 beforeEach(() => {
+    process.env.E2E_EMAIL_HTTPS = 'false'; // This lifecycle stub serves HTTP; real email E2E owns HTTPS.
     // Inherited operator values cannot hide an omitted synthetic fixture input.
     for (const key of ['APP_QUIZ_AUTO_SUBMIT_ENABLED', 'APP_QUIZ_AUTO_SUBMIT_DELAY_MS', 'APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE',
         'APP_DEADLINE_REMINDER_ENABLED', 'APP_DEADLINE_REMINDER_DELAY_MS', 'APP_DEADLINE_REMINDER_LEAD_MINUTES', 'APP_DEADLINE_REMINDER_BATCH_SIZE']) delete process.env[key];
     writeFileSync(join(stub, 'calls.log'), '');
     for (const name of ['inspects', 'preview-stopped', 'resources.json', 'secret', 'hosts.log', 'build-progress', 'storage-secret', 'generated-secrets']) rmSync(join(stub, name), { force: true });
 });
+afterEach(() => { for (const record of registryRecords.splice(0)) record.dispose(); });
 after(() => { process.env = saved; rmSync(stub, { recursive: true, force: true }); });
 
 /** An HTTP server on a free loopback port; `handler` answers every request. */
@@ -290,21 +295,22 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
 
     /** The record the lifecycle coordinator would have written before starting Playwright. */
     function admit(runnerPatch = {}) {
-        const host = hostIdentity(), inventory = join(stub, 'run.json');
+        const fixture = reserveRegistryRecord(), host = hostIdentity(), inventory = fixture.file;
+        registryRecords.push(fixture);
         writeInventory(inventory, {
             schema: 'codemastery-e2e-inventory/1', contract: 'CT34-FIXTURES-2026-11-10-r2', runId: 'cm-e2e-ls', state: 'active',
-            ownerUid: process.getuid(), lockKey: 'stub', fence: 1, revision: 1, host: { hostname: host.hostname, boot: host.boot, pidNamespace: host.pidNamespace, system: host.system },
+            ownerUid: process.getuid(), lockKey: fixture.key, fence: 1, revision: 1, host: { hostname: host.hostname, boot: host.boot, pidNamespace: host.pidNamespace, system: host.system },
             // The coordinator is this runner's parent, exactly as when lifecycle.py starts Playwright, and it
             // has already recorded this process as the runner (intent before the spawn, identity after it).
             processes: {
                 supervisor: { pid: process.ppid, birth: null, role: 'coordinator', state: 'live' },
                 runner: { pid: process.pid, birth: processIdentity(process.pid).birth, birthSource: 'test', role: 'playwright-runner', state: 'live', spawned: true, group: process.pid, ...runnerPatch },
             },
-            checkout: { path: stub, dev: 0, ino: 0 }, outputs: [], docker: null, temp: null, intents: [], observations: [],
+            checkout: { path: fixture.checkout, dev: fixture.dev, ino: fixture.ino }, outputs: [], docker: null, temp: null, intents: [], observations: [],
         });
         Object.assign(process.env, {
             CODEMASTERY_E2E_INVENTORY: inventory, CODEMASTERY_E2E_RUN_ID: 'cm-e2e-ls', CODEMASTERY_E2E_SOCKETS: stub,
-            CODEMASTERY_E2E_LOCK_KEY: 'stub', CODEMASTERY_E2E_SUPERVISOR: String(process.ppid), CODEMASTERY_E2E_FENCE: '1', E2E_VITE_BIN: join(stub, 'vite.cjs'), E2E_VITE_MODULE: join(stub, 'vite-preview.mjs'),
+            CODEMASTERY_E2E_LOCK_KEY: fixture.key, CODEMASTERY_E2E_SUPERVISOR: String(process.ppid), CODEMASTERY_E2E_FENCE: '1', E2E_VITE_BIN: join(stub, 'vite.cjs'), E2E_VITE_MODULE: join(stub, 'vite-preview.mjs'),
         });
         delete process.env.CODEMASTERY_E2E_REGISTRY;
         return inventory;
@@ -336,7 +342,7 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         assert.ok(secret.length === 64 && !error.message.includes(secret), 'the JWT secret is redacted');
         assert.match(error.message, /jwt secret in a log line: \[redacted\]/);
         const generated = JSON.parse(readFileSync(join(stub, 'generated-secrets'), 'utf8'));
-        assert.equal(Object.keys(generated).length, 6, 'all generated credential kinds reached the adversarial log');
+        assert.equal(Object.keys(generated).length, 8, 'all generated credential kinds reached the adversarial log');
         for (const [key, value] of Object.entries(generated)) {
             assert.ok(!error.message.includes(value) && !String(error.cause).includes(value), `${key} is redacted from diagnostics and cause`);
             assert.ok(!JSON.stringify(record).includes(value), `${key} is absent from inventory`);
@@ -354,7 +360,7 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         assert.equal(record.state, 'cleaning', 'resources are gone but the run is not complete while its runner lives');
         assert.equal(record.processes.runner.state, 'reconciling-self');
         assert.deepEqual(record.intents.map((intent) => `${intent.kind}:${intent.state}`),
-            ['network:removed', 'container:removed', 'volume:removed', 'container:removed', 'container:removed', 'container:removed']);
+            ['network:removed', 'container:removed', 'container:removed', 'volume:removed', 'container:removed', 'container:removed', 'container:removed']);
         assert.equal(record.processes.preview.state, 'exited');
         assert.equal(record.processes.builder.state, 'exited');
         assert.ok(record.processes.preview.birth, 'the preview was recorded with its OS birth identity');
@@ -426,7 +432,7 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
     test('container volume associations are intents written before creation and resolved from the container\'s mounts', async () => {
         const { record } = await setupFailure('exited');
         const containers = record.intents.filter((intent) => intent.kind === 'container');
-        assert.deepEqual(containers.map((intent) => intent.volumes), ['recorded', 'recorded', 'recorded', 'recorded']);
+        assert.deepEqual(containers.map((intent) => intent.volumes), ['recorded', 'recorded', 'recorded', 'recorded', 'recorded']);
         assert.equal(record.processes.builder.state, 'exited');
         assert.ok(record.processes.preview.pid > 0 && record.processes.preview.control.endsWith('cm-e2e-ls.sock'));
     });
@@ -439,10 +445,10 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         assert.ok(calls().indexOf('rm -f ctr-cm-e2e-ls-postgres') < calls().indexOf(`volume rm ${ANON}`));
     });
     test('a process the coordinator did not record as the runner creates nothing', async () => {
-        admit({ pid: 999_999, birth: 'x-starttime:1' });
+        const inventory = admit({ pid: 999_999, birth: 'x-starttime:1' });
         await assert.rejects(globalSetup(), /The run record names runner 999999, not this process/);
         assert.deepEqual(calls(), [], 'no Docker call was made');
-        assert.equal(readInventory(join(stub, 'run.json')).intents.length, 0, 'nothing was recorded');
+        assert.equal(readInventory(inventory).intents.length, 0, 'nothing was recorded');
     });
     test('a runner whose coordinator is gone (it was reparented) creates and writes nothing', async () => {
         const inventory = admit();
@@ -497,4 +503,46 @@ test('disposable Quiz scheduler cases are explicit and reject ambiguous values',
     assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_DELAY_MS, '1000');
     assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE, '2');
     for (const value of ['1', '', 'TRUE', 'yes']) assert.throws(() => quizExpiryCase(value), /must be true or false/);
+});
+
+// Timing must remain observational: no operation value/error can become a log field.
+test('phase timings preserve return values and failures without logging private data', async () => {
+    const original = console.log, lines = [], value = { token: 'PRIVATE TIMING SENTINEL' };
+    console.log = line => lines.push(line);
+    try {
+        assert.equal(await timePhase('backend-build', async () => value), value);
+        const failure = new Error('PRIVATE TIMING FAILURE');
+        await assert.rejects(timePhase('postgres-build', async () => { throw failure; }), error => error === failure);
+        let called = false;
+        await assert.rejects(timePhase('PRIVATE PHASE', async () => { called = true; }), /Unknown E2E timing phase/);
+        assert.equal(called, false);
+    } finally { console.log = original; }
+    assert.equal(lines.length, 2);
+    assert.match(lines[0], /^\[e2e-timing\] backend-build: \d+ms$/);
+    assert.match(lines[1], /^\[e2e-timing\] postgres-build: \d+ms$/);
+    assert.ok(!lines.join('').includes('PRIVATE'));
+});
+
+// Admission must precede any side-effecting registration request.
+test('registration proof refuses missing or external mailboxes before contacting the target', async () => {
+    const { registrationProof } = await import('./mailbox.ts');
+    const fetchBefore = globalThis.fetch, envBefore = process.env.E2E_MAILBOX_URL;
+    let calls = 0; globalThis.fetch = async () => { calls++; throw new Error('Target contacted'); };
+    delete process.env.E2E_MAILBOX_URL;
+    try {
+        for (const mailboxUrl of [undefined, '', 'https://external.invalid', 'http://external.invalid:8025'])
+            await assert.rejects(() => registrationProof('https://external.invalid', 'synthetic@example.test', mailboxUrl));
+        assert.equal(calls, 0);
+    } finally { globalThis.fetch = fetchBefore; if (envBefore === undefined) delete process.env.E2E_MAILBOX_URL; else process.env.E2E_MAILBOX_URL = envBefore; }
+});
+test('registration proof ignores retained mail older than its pre-dispatch snapshot', async () => {
+    const { registrationProof } = await import('./mailbox.ts');
+    const fetchBefore = globalThis.fetch; let sent = false;
+    globalThis.fetch = async url => {
+        if (new URL(url).pathname === '/api/auth/registration-email-requests') { sent = true; return new Response(JSON.stringify({ challenge: 'A'.repeat(43) }), { status: 202 }); }
+        return new Response(JSON.stringify([{ id: 1, subject: 'Verify your CodeMastery email', text: 'code is: 111111' },
+            ...(sent ? [{ id: 2, subject: 'Verify your CodeMastery email', text: 'code is: 222222' }] : [])]), { status: 200 });
+    };
+    try { assert.deepEqual(await registrationProof('http://127.0.0.1:8080', 'synthetic@example.test', 'http://127.0.0.1:8025'), { challenge: 'A'.repeat(43), code: '222222' }); }
+    finally { globalThis.fetch = fetchBefore; }
 });

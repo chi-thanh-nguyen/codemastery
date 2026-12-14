@@ -8,7 +8,7 @@ const detail = {id:a,courseId:c,lessonId:null,title:'Lab',instructions:'# Read',
 const summary = {id:a,courseId:c,lessonId:null,title:'Lab',deadlineAt:detail.deadlineAt,open:true,submissionStatus:'none'};
 const json = (v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json'}});
 let cleanup:()=>void, fetcher:ReturnType<typeof vi.fn>;
-beforeEach(()=>{ vi.stubEnv('VITE_API_BASE_URL','https://api.test');fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);cleanup=bindAuthSession({capture:()=>({generation:1,accessToken:'synthetic',expiresAt:Date.now()+60000}),isCurrent:g=>g===1,invalidate:vi.fn()}); });
+beforeEach(()=>{ vi.stubEnv('VITE_API_BASE_URL','https://api.test');fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);cleanup=bindAuthSession({capture:()=>({generation:1,accessToken:'synthetic',expiresAt:performance.now()+60000}),isCurrent:g=>g===1,invalidate:vi.fn()}); });
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks();});
 it.each([200,201])('sends one actual File and accepts %s',async status=>{
     const file=new File(['%PDF-exact bytes'],'work.pdf',{type:'application/pdf'});fetcher.mockResolvedValue(json(sub,status));

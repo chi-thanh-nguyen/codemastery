@@ -24,7 +24,7 @@ const problem = (status: number) => new Response(JSON.stringify({ type: 'about:b
 let fetcher: ReturnType<typeof vi.fn>, unbind: () => void;
 beforeEach(() => {
     vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080'); fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
-    unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-test-credential', expiresAt: Date.now() + 60000 }), isCurrent: (generation) => generation === 1, invalidate: vi.fn() });
+    unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic-test-credential', expiresAt: performance.now() + 60000 }), isCurrent: (generation) => generation === 1, invalidate: vi.fn() });
 });
 afterEach(() => { unbind(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 const call = (index = 0) => { const [url, init] = fetcher.mock.calls[index]; return { url: url as string, init: init as RequestInit & { headers: Headers } }; };

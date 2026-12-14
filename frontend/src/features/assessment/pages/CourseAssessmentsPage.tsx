@@ -10,10 +10,10 @@ import { listLearnerQuizzes } from '../api/quizApi';
 import type { B3QuizSummaryPage } from '../types/assessmentTypes';
 import { assignmentDeadline } from './AssignmentDetailPage';
 import { isDestinationLive } from '../../../routes/routePaths';
-import type { ReactNode } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
+import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../shared/components/PageHeader';
 import { SegmentedControl } from '../../../shared/components/ViewRail';
 import { DataTable, PaginationBar } from '../../../shared/components/DataTable';
@@ -31,24 +31,23 @@ export interface CourseAssessmentsPageProps {
     filter: AssessmentFilter;
     onFilterChange: (filter: AssessmentFilter) => void;
     onOpen: (item: AssessmentItemView) => void;
-    sectionNav?: ReactNode;
+    itemHref?: (item: AssessmentItemView) => string;
     back?: Crumb;
 }
 
 const deadlineTone = { open: 'neutral', soon: 'butter', closed: 'rose' } as const;
 
 /** S10 Course assessments: published quizzes and assignments for enrolled learners (US-12). */
-export function CourseAssessmentsPage({ courseTitle, items, filter, onFilterChange, onOpen, sectionNav, back }: CourseAssessmentsPageProps) {
+export function CourseAssessmentsPage({ courseTitle, items, filter, onFilterChange, onOpen, itemHref, back }: CourseAssessmentsPageProps) {
     const rows = items.filter((item) => filter === 'all' || item.type === filter);
     return <Page>
         <PageHeader title="Assessments" subtitle={`${courseTitle} · Published quizzes and assignments.`} back={back} />
-        {sectionNav && <Box sx={{ mb: 4 }}>{sectionNav}</Box>}
         <Box sx={{ mb: 2 }}><SegmentedControl label="Assessment type" value={filter} onChange={onFilterChange}
             options={[{ value: 'all', label: 'All', count: items.length }, { value: 'quiz', label: 'Quizzes', count: items.filter((i) => i.type === 'quiz').length }, { value: 'assignment', label: 'Assignments', count: items.filter((i) => i.type === 'assignment').length }]} /></Box>
         <DataTable label="Assessments" rows={rows} getRowId={(item) => item.id}
             empty={<EmptyView icon="quiz" title="No assessments here yet" message="Published quizzes and assignments for this course will appear here." />}
             columns={[
-                { key: 'name', header: 'Name', primary: true, render: (item) => <Box component="a" href="#" onClick={(event) => { event.preventDefault(); onOpen(item); }} sx={{ color: 'text.primary', fontWeight: 600, '&:hover': { textDecoration: 'underline' } }}>{item.title}</Box> },
+                { key: 'name', header: 'Name', primary: true, render: (item) => <Typography sx={{ fontWeight: 600 }}>{item.title}</Typography> },
                 { key: 'type', header: 'Type', render: (item) => item.type === 'quiz' ? quizKindLabel[item.kind] : 'Assignment' },
                 { key: 'limit', header: 'Time limit or deadline', render: (item) => item.type === 'quiz' ? <span className="cm-tabular">{formatClock(item.timeLimitSeconds)}</span>
                     : <StatusPill size="tag" tone={deadlineTone[item.deadlineState]} icon="calendar">{item.deadlineState === 'closed' ? 'Closed' : item.deadlineLabel}</StatusPill> },
@@ -56,7 +55,7 @@ export function CourseAssessmentsPage({ courseTitle, items, filter, onFilterChan
                 { key: 'score', header: 'Last score or grade', align: 'right', render: (item) => { const value = item.type === 'quiz' ? item.lastScore : item.grade;
                     return <Typography component="span" className="cm-tabular" sx={{ fontWeight: 600 }}>{value === undefined || value === null ? '—' : item.type === 'quiz' ? `${value}%` : `${value} / 100`}</Typography>; } },
             ]}
-            actions={(item) => <CircleAction label={item.type === 'quiz' ? `Open ${item.title}` : `Open assignment ${item.title}`} icon="arrow-right" variant="ink" onClick={() => onOpen(item)} />} />
+            actions={(item) => <CircleAction label={item.type === 'quiz' ? `Open ${item.title}` : `Open assignment ${item.title}`} icon="arrow-right" variant="ink" href={itemHref?.(item)} onClick={() => onOpen(item)} />} />
     </Page>;
 }
 
@@ -67,9 +66,10 @@ export function LiveCourseAssessmentsPage({ courseId: providedCourseId, courseTi
 }
 function AssessmentsSession({ courseId, courseTitle }: { courseId?: string; courseTitle?: string }) {
     const auth = useAuth(), generation = auth.generation;
-    const [tab, setTab] = useState<'quizzes' | 'assignments'>('assignments');
+    // The tab and each tab's page belong to this history entry, so Back restores them (the read still runs again).
+    const [tab, setTab] = useEntryState<'quizzes' | 'assignments'>('assessments.tab', 'assignments');
     // Each operation retains its own server page, without filtering or merging incomplete pages.
-    const [pages, setPages] = useState({ quizzes: 0, assignments: 0 });
+    const [pages, setPages] = useEntryState('assessments.pages', { quizzes: 0, assignments: 0 });
     const [revision, retry] = useState(0), [now, setNow] = useState(Date.now);
     const [read, setRead] = useState<{ key: string; data: B3QuizSummaryPage | PageResponse<B5LearnerAssignmentSummary> | null; error: ApiError | null }>({ key: '', data: null, error: null });
     const key = `${tab}|${pages[tab]}|${revision}`;
@@ -89,12 +89,12 @@ function AssessmentsSession({ courseId, courseTitle }: { courseId?: string; cour
             setRead({ key, data, error: null });
         }).catch(error => { if (current()) setRead({ key, data: null, error: error instanceof ApiError ? error : new ApiError('network', "Couldn't load assessments. Try again.") }); });
         return () => { active = false; controller.abort(); };
-    }, [key, courseId, generation]);
+    }, [key, courseId, generation, setPages]);
     const data = read.key === key ? read.data : null, error = read.key === key ? read.error : null;
     const coursePath = `/courses/${encodeURIComponent(courseId ?? '')}`;
     const footer = data ? <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length}
         onChange={page => setPages(p => ({ ...p, [tab]: page }))} noun={tab} nounOne={tab === 'assignments' ? 'assignment' : 'quiz'} /> : undefined;
-    return <Page><PageHeader title="Assessments" subtitle={courseTitle} back={{ label: 'Course details', href: coursePath }} />
+    return <Page><PageHeader title="Assessments" subtitle={courseTitle} back={{ label: 'Course path', href: `${coursePath}/learn`, contextual: true }} />
         <Box sx={{ mb: 3 }}><SegmentedControl label="Assessment type" value={tab} onChange={setTab} options={[{ value: 'quizzes', label: 'Quizzes' }, { value: 'assignments', label: 'Assignments' }]} /></Box>
         {!assignmentIdValid(courseId) ? <SystemStateView icon="search" title="Invalid course link" message="Open assessments from the course details." />
             : error?.status === 403 ? <SystemStateView icon="lock" title="Rejoin the course to see assessments" message="Your membership is required." actions={<Button component={Link} to={coursePath}>View course details</Button>} />

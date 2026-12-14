@@ -75,11 +75,14 @@ class ContentModerationServiceTest {
     @Mock
     private AuditLogService audit;
 
+    @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactions;
+
     private ContentModerationService service;
 
     @BeforeEach
     void setUp() {
-        service = new ContentModerationService(reports, courses, catalogue, identities, audit);
+        service = new ContentModerationService(reports, courses, catalogue, identities, audit, transactions);
     }
 
     private void signedInAs(IdentityRole role) {
@@ -94,10 +97,6 @@ class ContentModerationServiceTest {
     private static ModerationReport lessonReport(UUID id, String status) {
         return new ModerationReport(id, status, "wrong", CREATED, "open".equals(status) ? null : DECIDED, REPORTER,
                 "lesson", null, null, null, false, LESSON);
-    }
-
-    private static PageResponse<ModerationReport> page(int number, long total, ModerationReport... rows) {
-        return new PageResponse<>(List.of(rows), number, 100, total);
     }
 
     private void target(ModerationReport row) {

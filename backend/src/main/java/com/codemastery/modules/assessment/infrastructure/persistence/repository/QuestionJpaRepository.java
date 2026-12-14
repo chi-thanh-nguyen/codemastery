@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -30,9 +29,11 @@ public interface QuestionJpaRepository extends JpaRepository<QuestionEntity, UUI
     @Query("SELECT q FROM QuestionEntity q WHERE q.skill_id IN :skillIds ORDER BY q.id ASC")
     List<QuestionEntity> findAllInSkills(@Param("skillIds") Collection<UUID> skillIds);
 
-    /** PostgreSQL uuid order equals the lowercase canonical text order; never sort UUIDs in Java. */
-    @Query("SELECT q FROM QuestionEntity q WHERE q.skill_id IN :skillIds ORDER BY q.id ASC")
-    List<QuestionEntity> findPageInSkills(@Param("skillIds") Collection<UUID> skillIds, Pageable pageable);
+    /** PostgreSQL owns UUID order and accepts bigint OFFSET without JPA's integer pagination limit. */
+    @Query(value = "SELECT * FROM public.questions WHERE skill_id IN (:skillIds) "
+            + "ORDER BY id ASC LIMIT :limit OFFSET :offset", nativeQuery = true)
+    List<QuestionEntity> findPageInSkills(@Param("skillIds") Collection<UUID> skillIds,
+                                        @Param("limit") int limit, @Param("offset") long offset);
 
     @Query("SELECT CASE WHEN COUNT(qq) > 0 THEN true ELSE false END FROM QuizQuestionEntity qq WHERE qq.question_id = :questionId")
     boolean isReferencedByQuizQuestion(@Param("questionId") UUID questionId);

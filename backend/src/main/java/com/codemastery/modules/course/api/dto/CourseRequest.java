@@ -13,6 +13,10 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 
 /**
  * CT21.authoring request bodies (OpenAPI OwnedCourseWrite, PublicationWrite). Parsing is strict:
@@ -27,6 +31,17 @@ public final class CourseRequest {
     private CourseRequest() {}
 
     public record OwnedCourseWrite(String title, String description, String prerequisiteDescription) {}
+
+    /** Invalid UTF-8 follows the existing malformed-body path after Course admission. */
+    public static String utf8Body(byte[] bytes) {
+        if (bytes == null) return null;
+        try {
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException malformed) {
+            return null;
+        }
+    }
 
     public static Optional<OwnedCourseWrite> courseWrite(String json) {
         return object(json, Set.of("title", "description", "prerequisiteDescription"))

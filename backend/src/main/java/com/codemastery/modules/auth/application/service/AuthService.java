@@ -16,8 +16,6 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -34,32 +32,32 @@ public class AuthService {
 
     private final UserRepository users;
     private final Validator validator;
-    private final TransactionTemplate transactions;
+    private final AuthEmailService verification;
 
-    public AuthService(UserRepository users, Validator validator, PlatformTransactionManager transactionManager) {
+    public AuthService(UserRepository users, Validator validator, AuthEmailService verification) {
         this.users = users;
         this.validator = validator;
-        this.transactions = new TransactionTemplate(transactionManager);
+        this.verification = verification;
     }
 
-    public User register(String email, String password, String displayName) {
+    public User register(String email, String password, String displayName, String challenge, String code) {
         String canonicalEmail = canonicalEmail(email);
         String publicName = displayName == null ? null : displayName.strip();
         validateEmail(canonicalEmail);
         if (password == null || !new StrongPassword.Validator().isValid(password, null)
                 || publicName == null || publicName.isBlank()
                 || publicName.codePointCount(0, publicName.length()) > 100
-                || publicName.codePoints().anyMatch(Character::isISOControl)) {
+                || publicName.codePoints().anyMatch(cp -> Character.isISOControl(cp)
+                        || cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE)) {
             throw invalidRequest();
         }
-        if (users.findByEmail(canonicalEmail).isPresent()) {
-            throw duplicateEmail();
-        }
-        User account = new User(UUID.randomUUID(), canonicalEmail, PASSWORDS.encode(password),
-                publicName, Role.LEARNER, AccountStatus.ACTIVE);
         try {
             // Commit is inside this try block: uniqueness races can surface after save returns.
-            return transactions.execute(status -> users.save(account));
+            // Verify ownership before spending BCrypt CPU. Only this email's admission lock
+            // spans hashing; no User row or quota mutex is held and no network I/O occurs.
+            return verification.createVerified(canonicalEmail, challenge, code, () -> users.save(
+                    new User(UUID.randomUUID(), canonicalEmail, PASSWORDS.encode(password),
+                            publicName, Role.LEARNER, AccountStatus.ACTIVE)));
         } catch (RuntimeException failure) {
             for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
                 if (cause instanceof ConstraintViolationException violation
@@ -79,7 +77,8 @@ public class AuthService {
         if (password == null) {
             throw invalidRequest();
         }
-        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+        if (!StandardCharsets.UTF_8.newEncoder().canEncode(password)
+                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             PASSWORDS.matches("", DUMMY_HASH);
             throw authenticationFailed();
         }

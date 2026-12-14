@@ -1,13 +1,22 @@
 package com.codemastery.modules.auth.infrastructure.security;
 
 import com.codemastery.common.config.AppConfig;
+import com.codemastery.modules.auth.api.dto.AuthRequests.LoginRequest;
+import com.codemastery.modules.auth.api.dto.AuthRequests.RegisterRequest;
+import com.codemastery.modules.auth.application.service.UserAccountService;
 import com.codemastery.modules.auth.application.service.UserAccountService.CurrentIdentity;
 import com.codemastery.modules.auth.application.service.UserAccountService.IdentityRole;
 import com.codemastery.modules.auth.domain.repository.UserRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpOutputMessage;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.AbstractHttpMessageConverter;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -20,10 +29,28 @@ import org.springframework.security.web.header.writers.DelegatingRequestMatcherH
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.util.StreamUtils;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.PushbackInputStream;
+import java.io.Reader;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.CharBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.ReadableByteChannel;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CoderResult;
+import java.nio.charset.MalformedInputException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -65,6 +92,8 @@ public class SecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, ASSIGNMENT_ROOT + "/owned-assignments/{assignmentId}/submissions/{submissionId}/grade"));
 
     static final RequestMatcher PUBLIC_OPERATIONS = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/registration-email-requests"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/registration-email-resends"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/register"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/login"),
             // ADR014: cookie-authenticated session operations; no bearer is read on them.
@@ -78,8 +107,14 @@ public class SecurityConfig {
     private static final RequestMatcher NOTIFICATION_OPERATIONS = new OrRequestMatcher(
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/me/notifications"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/me/notifications/unread-count"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/me/notifications/activity"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/me/notifications/{notificationId}/read"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/me/notifications/read-all"));
+
+    private static final RequestMatcher ADMIN_USER_OPERATIONS = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/admin/users"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/admin/users/{userId}/role"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/admin/users/{userId}/account-status"));
 
     private static final RequestMatcher ADMIN_COURSE_OPERATIONS = new OrRequestMatcher(
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/admin/courses"),
@@ -112,6 +147,132 @@ public class SecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/adaptive-settings"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/courses/{courseId}/adaptive-settings"));
 
+    /** Keep typed DTO validation while rejecting invalid transport encodings before Jackson parses them. */
+    @Bean
+    HttpMessageConverter<Object> accountJsonConverter(JsonMapper mapper) {
+        return new AbstractHttpMessageConverter<>(MediaType.APPLICATION_JSON, new MediaType("application", "*+json")) {
+            @Override
+            protected boolean supports(Class<?> type) {
+                return type == RegisterRequest.class || type == LoginRequest.class;
+            }
+
+            @Override
+            public boolean canWrite(Class<?> type, MediaType mediaType) {
+                return false;
+            }
+
+            @Override
+            protected Object readInternal(Class<?> type, HttpInputMessage input) {
+                try (var body = new PushbackInputStream(StreamUtils.nonClosing(input.getBody()), 4)) {
+                    MediaType media = input.getHeaders().getContentType();
+                    Charset declared = media == null || media.getCharset() == null
+                            ? StandardCharsets.UTF_8 : media.getCharset();
+                    Charset byteEncoding = switch (declared.name()) {
+                        case "UTF-8", "UTF-16", "UTF-16BE", "UTF-16LE", "UTF-32", "UTF-32BE", "UTF-32LE" ->
+                                accountJsonCharset(body);
+                        case "X-UTF-32BE-BOM" -> StandardCharsets.UTF_32BE;
+                        case "X-UTF-32LE-BOM" -> StandardCharsets.UTF_32LE;
+                        case "US-ASCII" -> {
+                            // Spring parses ASCII on its byte path. Do not reinterpret NUL-padded ASCII as UTF-16/32.
+                            if (!accountJsonCharset(body).equals(StandardCharsets.UTF_8)) {
+                                throw new MalformedInputException(1);
+                            }
+                            yield StandardCharsets.US_ASCII;
+                        }
+                        default -> null;
+                    };
+                    if (byteEncoding != null) {
+                        // Keep the mapper's original byte-based limits and single-signature handling.
+                        return mapper.readValue(validatedJsonBytes(body, byteEncoding), type);
+                    }
+                    try (Reader reader = new InputStreamReader(body, declared.newDecoder())) {
+                        return mapper.readValue(reader, type);
+                    }
+                } catch (IOException | JacksonException malformed) {
+                    throw new HttpMessageNotReadableException("Invalid account request.", malformed, input);
+                }
+            }
+
+            @Override
+            protected void writeInternal(Object value, HttpOutputMessage output) {
+                throw new UnsupportedOperationException("Account request converter is read-only");
+            }
+        };
+    }
+
+    /** Preserve Jackson's Unicode auto-detection without buffering a body. */
+    private static Charset accountJsonCharset(PushbackInputStream input) throws IOException {
+        byte[] prefix = input.readNBytes(4);
+        input.unread(prefix);
+        if (prefix.length == 4) {
+            if (prefix[0] == 0 && prefix[1] == 0 && (prefix[2] == 0
+                    || prefix[2] == (byte) 0xFE && prefix[3] == (byte) 0xFF)) {
+                return StandardCharsets.UTF_32BE;
+            }
+            if (prefix[2] == 0 && prefix[3] == 0 && (prefix[1] == 0
+                    || prefix[0] == (byte) 0xFF && prefix[1] == (byte) 0xFE)) {
+                return StandardCharsets.UTF_32LE;
+            }
+            if (prefix[0] == 0 && prefix[2] == 0) return StandardCharsets.UTF_16BE;
+            if (prefix[1] == 0 && prefix[3] == 0) return StandardCharsets.UTF_16LE;
+        }
+        if (prefix.length >= 2) {
+            if (prefix[0] == (byte) 0xFE && prefix[1] == (byte) 0xFF) {
+                return StandardCharsets.UTF_16BE;
+            }
+            if (prefix[0] == (byte) 0xFF && prefix[1] == (byte) 0xFE) {
+                return StandardCharsets.UTF_16LE;
+            }
+        }
+        return StandardCharsets.UTF_8;
+    }
+
+    /** Validate scalar encoding across reads while forwarding the original bytes to Jackson. */
+    private static InputStream validatedJsonBytes(InputStream input, Charset charset) {
+        var source = Channels.newChannel(input);
+        boolean utf32 = charset.equals(StandardCharsets.UTF_32LE) || charset.equals(StandardCharsets.UTF_32BE);
+        return Channels.newInputStream(new ReadableByteChannel() {
+            private final ByteBuffer bytes = ByteBuffer.allocate(8192)
+                    .order(charset.equals(StandardCharsets.UTF_32LE) ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
+            private final CharBuffer chars = CharBuffer.allocate(bytes.capacity());
+            private final CharsetDecoder decoder = charset.newDecoder();
+
+            @Override
+            public int read(ByteBuffer target) throws IOException {
+                if (!target.hasRemaining()) return 0;
+                int pending = bytes.position();
+                bytes.limit(pending + Math.min(bytes.remaining(), target.remaining()));
+                int read = source.read(bytes);
+                bytes.flip();
+                ByteBuffer fresh = bytes.slice(pending, Math.max(read, 0));
+                if (utf32) {
+                    validateUtf32(bytes, read < 0);
+                } else {
+                    CoderResult result = decoder.decode(bytes, chars.clear(), read < 0);
+                    if (result.isError()) result.throwException();
+                }
+                target.put(fresh);
+                bytes.compact(); // Carry just the unfinished character into the next validation.
+                return read;
+            }
+
+            @Override public boolean isOpen() { return source.isOpen(); }
+            @Override public void close() throws IOException { source.close(); }
+        });
+    }
+
+    private static void validateUtf32(ByteBuffer bytes, boolean endOfInput) throws MalformedInputException {
+        // The JDK UTF-32 decoder accepts surrogate words, including adjacent ones.
+        while (bytes.remaining() >= Integer.BYTES) {
+            int scalar = bytes.getInt();
+            if (!Character.isValidCodePoint(scalar)
+                    || (scalar >= Character.MIN_SURROGATE && scalar <= Character.MAX_SURROGATE)) {
+                throw new MalformedInputException(Integer.BYTES);
+            }
+        }
+        if (endOfInput && bytes.hasRemaining()) throw new MalformedInputException(bytes.remaining());
+    }
+
     /** Adapts only Auth's validated principal, keeping infrastructure out of application consumers. */
     @Bean
     Supplier<CurrentIdentity> currentIdentity() {
@@ -128,6 +289,20 @@ public class SecurityConfig {
                 case ADMIN -> IdentityRole.ADMINISTRATOR;
             };
             return new CurrentIdentity(principal.userId(), role);
+        };
+    }
+
+    /** ADV-05: only the validated Auth principal supplies the originating session. */
+    @Bean
+    UserAccountService.OriginatingSession originatingSession() {
+        return userId -> {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            if (authentication == null || !authentication.isAuthenticated()
+                    || !(authentication.getPrincipal() instanceof AuthenticatedUser principal)
+                    || !userId.equals(principal.userId()) || principal.sessionId() == null) {
+                throw new AuthenticationCredentialsNotFoundException("Authentication failed.");
+            }
+            return principal.sessionId();
         };
     }
 
@@ -152,7 +327,7 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource(corsSettings)))
                 .headers(headers -> headers.addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(
                         new OrRequestMatcher(NOTIFICATION_OPERATIONS, ATTEMPT_OPERATIONS,
-                                ADMIN_COURSE_OPERATIONS, MODERATION_OPERATIONS,
+                                ADMIN_USER_OPERATIONS, ADMIN_COURSE_OPERATIONS, MODERATION_OPERATIONS,
                                 ADAPTIVE_SETTINGS_OPERATIONS, CT33_OPERATIONS),
                         (request, response) -> response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store"))))
                 .exceptionHandling(exceptions -> exceptions
@@ -162,6 +337,11 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_OPERATIONS).permitAll()
                         // CT11.read: all active account roles, with authentication before MVC validation.
                         .requestMatchers(NOTIFICATION_OPERATIONS).authenticated()
+                        // CT16 Up next and Teaching attention: role-scoped reads; services re-check the role.
+                        .requestMatchers(HttpMethod.GET, "/api/me/up-next/deadlines", "/api/me/up-next/results",
+                                "/api/me/up-next/replies").hasRole("LEARNER")
+                        .requestMatchers(HttpMethod.GET, "/api/me/teaching/grading", "/api/me/teaching/questions",
+                                "/api/me/teaching/readiness").hasRole("INSTRUCTOR")
                         // CT33: authenticate, validate request syntax, then apply Course admission.
                         .requestMatchers(CT33_OPERATIONS).authenticated()
                         // CT17 P4: nondetailed health for the private operator probe only. Ingress does not
@@ -180,8 +360,11 @@ public class SecurityConfig {
                         // (stage 3), which AuditLogService decides before any lookup. Other methods stay denied.
                         .requestMatchers(HttpMethod.GET, "/api/admin/audit-logs").authenticated()
                         // ADR012 §12: authentication before input validation; Admin owns stage-3 role checks.
+                        .requestMatchers(ADMIN_USER_OPERATIONS).authenticated()
                         .requestMatchers(ADMIN_COURSE_OPERATIONS).authenticated()
                         .requestMatchers(MODERATION_OPERATIONS).authenticated()
+                        // CT13.rest (ADR012 sections 12, 13.3): Administrator only; the chain decides authentication, PlatformMetricsService the role (403).
+                        .requestMatchers(HttpMethod.GET, "/api/admin/metrics/courses", "/api/admin/metrics/courses/{courseId}").authenticated()
                         // CT21.authoring (ADR006 §5): self Instructor; the Learner Lesson read is self Learner.
                         // Material, file and learner-monitoring routes under the same prefix stay denied.
                         .requestMatchers(HttpMethod.GET, "/api/instructor/courses", "/api/instructor/courses/{courseId}",
@@ -289,7 +472,7 @@ public class SecurityConfig {
         return new org.springframework.boot.servlet.filter.OrderedFormContentFilter() {
             @Override protected boolean shouldNotFilter(jakarta.servlet.http.HttpServletRequest request) {
                 return MATERIAL_OPERATIONS.matches(request) || ASSIGNMENT_OPERATIONS.matches(request)
-                        || ADMIN_COURSE_OPERATIONS.matches(request) || MODERATION_OPERATIONS.matches(request);
+                        || ADMIN_USER_OPERATIONS.matches(request) || ADMIN_COURSE_OPERATIONS.matches(request) || MODERATION_OPERATIONS.matches(request);
             }
         };
     }

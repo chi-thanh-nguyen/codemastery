@@ -58,13 +58,11 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.codemastery.infrastructure.storage.FileStorage;
 import com.codemastery.infrastructure.storage.FileStorage.ObjectNotFoundException;
 import com.codemastery.infrastructure.storage.FileStorage.StoredObject;
-import com.codemastery.modules.assessment.api.dto.AssignmentRequests.GradeSubmissionRequest;
 import com.codemastery.modules.assessment.application.event.AssignmentGradedEvent;
 import com.codemastery.modules.assessment.application.service.AssignmentService.LearnerAssignmentView;
 import com.codemastery.modules.assessment.application.service.SubmissionService;
@@ -83,7 +81,6 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.Set;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -539,6 +536,50 @@ class SubmissionServiceTest {
         }
 
         @Test
+        void deadlineExtensionDuringMultipartValidationIsVisibleToLifecyclePrecheck() {
+                Assignment originallyLate = publishedAssignment(null, clock.instant());
+                Assignment extended = publishedAssignment(null, clock.instant().plusSeconds(3600));
+                java.util.concurrent.atomic.AtomicReference<Assignment> current =
+                        new java.util.concurrent.atomic.AtomicReference<>(originallyLate);
+                when(repo.findInCourse(assignmentId, courseId))
+                        .thenAnswer(call -> Optional.of(current.get()));
+                when(repo.findInCourseForUpdate(assignmentId, courseId))
+                        .thenAnswer(call -> Optional.of(current.get()));
+
+                SubmissionOutcome outcome = submissionService.submitOrReplace(courseId, assignmentId, () -> {
+                        // An owner deadline edit commits after visibility admission, before file validation ends.
+                        current.set(extended);
+                        return new FilePart("report.pdf", pdfBytes().length, new ByteArrayInputStream(pdfBytes()));
+                });
+
+                assertTrue(outcome.created());
+                assertEquals(clock.instant(), outcome.submission().submittedAt());
+                verify(repo).insertSubmission(any());
+                verify(storage).store(any(), any(), eq((long) pdfBytes().length), eq("application/pdf"));
+        }
+
+        @Test
+        void deadlineShorteningDuringMultipartValidationIsRejectedBeforeStorage() {
+                Assignment originallyOpen = publishedAssignment(null, clock.instant().plusSeconds(3600));
+                Assignment closed = publishedAssignment(null, clock.instant());
+                java.util.concurrent.atomic.AtomicReference<Assignment> current =
+                        new java.util.concurrent.atomic.AtomicReference<>(originallyOpen);
+                when(repo.findInCourse(assignmentId, courseId))
+                        .thenAnswer(call -> Optional.of(current.get()));
+
+                BusinessRuleException late = assertThrows(BusinessRuleException.class,
+                        () -> submissionService.submitOrReplace(courseId, assignmentId, () -> {
+                                current.set(closed);
+                                return new FilePart("report.pdf", pdfBytes().length, new ByteArrayInputStream(pdfBytes()));
+                        }));
+
+                assertEquals(HttpStatus.CONFLICT, late.getStatus());
+                verifyNoInteractions(storage);
+                verify(repo, never()).findInCourseForUpdate(any(), any());
+                verify(repo, never()).insertSubmission(any());
+        }
+
+        @Test
         void lateOrGradedSubmissionIsRejectedWith409WithoutWritingToStorage() {
                 Instant deadline = Instant.parse("2026-11-26T10:00:00Z"); // equality now == deadline is late!
                 Assignment assignment = publishedAssignment(null, deadline);
@@ -771,8 +812,11 @@ class SubmissionServiceTest {
         when(connection.getAutoCommit()).thenReturn(true);
         var manager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(source);
         var proxy = new org.springframework.aop.framework.ProxyFactory(service);
-        proxy.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(
-                manager, new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()));
+        var interceptor = new org.springframework.transaction.interceptor.TransactionInterceptor();
+        interceptor.setTransactionManager(manager);
+        interceptor.setTransactionAttributeSource(
+                new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource());
+        proxy.addAdvice(interceptor);
         var bean = (AssignmentService) proxy.getProxy();
         Runnable rejected = () -> {
             org.junit.jupiter.api.Assertions.assertThrowsExactly(IllegalStateException.class,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../../auth/hooks/useAuth';
 import { ApiError, cancelled } from '../../../../shared/types/apiTypes';
 import {
@@ -35,6 +35,19 @@ export function fieldErrorsFrom(error: unknown, mapping: Readonly<Record<string,
         if (localKey && message) out[localKey] = message;
     }
     return out;
+}
+
+/** Submit failures announce a summary before the fields, including repeated invalid submissions. */
+export function useAuthoringValidation() {
+    const [errors, updateErrors] = useState<Record<string, string>>({});
+    const [attempt, setAttempt] = useState(0);
+    const summaryRef = useRef<HTMLDivElement>(null);
+    const setErrors = (next: Record<string, string>) => {
+        updateErrors(next);
+        if (Object.keys(next).length) setAttempt(value => value + 1);
+    };
+    useLayoutEffect(() => { if (attempt) summaryRef.current?.focus(); }, [attempt]);
+    return { errors, setErrors, summaryRef };
 }
 
 /**

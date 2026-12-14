@@ -1,11 +1,11 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "CodeMastery bounded Interim contracts",
+    "title": "CodeMastery REST contracts",
     "version": "0.1.0",
-    "description": "Scoped REST contracts. Selected Auth, public Course catalogue/detail and CT22.membership operations are implemented in PR #101, the two AU07 password-recovery operations in PR #239, the six CO08 CT22.progress/resume operations (#174), and the fourteen CO06 CT21.authoring Course/Chapter/Lesson and Learner Lesson operations (#172, materials excluded), the eight AD07 CT05 skill-graph operations (#165), the five AS05 CT23.questions operations (#156) and the seven AS06 CT23.composition/publication operations (#157), the five AS09 CT10.rest owner Assignment authoring/read operations (#160, learner assignment/submission and grading operations excluded), and the CT31.read audit-log operation (IN10 #184), and the AD11 CT07-PRACTICE-RECOMMENDATION practice-recommendation read (#168); see docs/testing.md for executed evidence. FE07-2026-10-27-r1 is newly technically approved under explicit Leader delegation, pending protected integration. Existing effective approvals and remaining deferred slices are preserved in ADR001/ADR002; implementation does not establish protected merge or independent QA acceptance. ADR014 (16 November 2026, DELEGATED_APPROVED, implemented in the hybrid-authentication PR): login also starts a PostgreSQL refresh session and sets the HttpOnly refresh cookie; POST /api/auth/refresh rotates it and POST /api/auth/logout revokes it; every access JWT carries the session's sid claim."
+    "description": "REST contracts for the selected Auth, Course, Assessment, Adaptive, Interaction and Admin backend operations. Effective topic decisions in docs/decisions/ govern authorization, ownership and transaction behavior. Implementation and focused regression evidence do not establish independent QA acceptance, protected integration, release or deployment readiness. Authentication uses PostgreSQL refresh sessions, HttpOnly refresh cookies and session-bound access JWTs; password reset revokes all sessions atomically."
   },
-  "x-implementation-status": "SELECTED_OPERATIONS_IMPLEMENTED_IN_PR_101",
+  "x-implementation-status": "IMPLEMENTED",
   "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md#status-and-authority",
   "paths": {
     "/api/auth/register": {
@@ -82,9 +82,24 @@
                 "$ref": "#/components/headers/AuthenticationNoStore"
               }
             }
+          },
+          "503": {
+            "description": "Registration verification unavailable; no unverified fallback.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           }
         },
-        "description": "Public operation; no bearer credential required or consumed. Canonical ASCII email; approved unmodified password/displayName predicates; Learner only, no role/status input and no auto-login."
+        "description": "AUTH-EMAIL-2026-12-07-r1: matching email OTP and private challenge are mandatory. Account creation and proof consumption are atomic. Invalid/expired/used proof is generic 400; an email uniqueness race after valid proof is 409; missing/invalid proof is generic 400 even for an existing account; inactive verification is 503. No session is created. Public operation; no bearer credential required or consumed. Canonical ASCII email; approved unmodified password/displayName predicates; Learner only, no role/status input and no auto-login."
       }
     },
     "/api/auth/login": {
@@ -876,7 +891,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "Paged current learner published memberships, with selected status filter. Learner only; authentication then role then visibility. See ADR002 FE07-2026-10-27-r1. CO07 (#173): status tells in-progress Courses (active) from completed Courses (completed). It is the stored membership status, never recalculated by this read. Under CT22.progress (ADR006 §3) it becomes completed only when the Course has at least one published Lesson and every published Lesson is complete; a Course with no published Lessons is never complete. A qualifying manual completion reconciles it between active and completed; CT22 also requires reconciliation when the published Lesson set changes, which the Course authoring operations (CO06) own and which are not implemented yet. A membership PUT keeps an existing completed and turns left into active without recalculating. Progress figures stay in GET /api/me/course-progress; this payload is unchanged.",
+        "description": "Paged current learner published memberships, with selected status filter. Learner only; authentication then role then visibility. See ADR002 FE07-2026-10-27-r1. CO07 (#173): status tells in-progress Courses (active) from completed Courses (completed). It is the stored membership status, never recalculated by this read. Under CT22.progress (ADR006 §3) it becomes completed only when the Course has at least one published Lesson and every published Lesson is complete; a Course with no published Lessons is never complete. A qualifying manual completion reconciles it between active and completed; Course authoring operations (CO06) also reconcile completion when the published Lesson set changes, in the same transaction. A membership PUT keeps an existing completed and turns left into active without recalculating. Progress figures stay in GET /api/me/course-progress; this payload is unchanged.",
         "parameters": [
           {
             "in": "query",
@@ -1949,7 +1964,24 @@
         },
         "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#3-ct22progress",
         "parameters": [
-          {"name": "courseId", "in": "query", "required": false, "description": "Optional unique Course UUIDs (1–100). Intersect self ACTIVE/published population before count/order/paging; omitted preserves the full population. CT22-PROGRESS-FILTER-2026-11-29-r1.", "style": "form", "explode": true, "schema": {"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}},
+          {
+            "name": "courseId",
+            "in": "query",
+            "required": false,
+            "description": "Optional unique Course UUIDs (1–100). Intersect self ACTIVE/published population before count/order/paging; omitted preserves the full population. CT22-PROGRESS-FILTER-2026-11-29-r1.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
           {
             "in": "query",
             "name": "page",
@@ -2105,7 +2137,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Self Learner; latest currently accessible recorded visit among ACTIVE/published Courses, descending last_visited_at then Course UUID ascending. Null historical times excluded; no valid candidate returns position:null. Needs separately authorized NEW migration and grants; no adaptive ranking. Implemented under CO08 (#174) in the Course module; its runtime grants are CT17-P6-PRIVILEGES-2026-11-17-r4 within the ADR012 §19.2 ceiling (docs/deployment.md); independent review, CI and protected integration remain gated. ADR006 is authoritative.",
+        "description": "Self Learner; latest currently accessible recorded visit among ACTIVE/published Courses, descending last_visited_at then Course UUID ascending. Null historical times excluded; no valid candidate returns position:null. V009 stores the visit time; no adaptive ranking. Implemented under CO08 (#174) in the Course module; its runtime grants are CT17-P6-PRIVILEGES-2026-11-17-r4 within the ADR012 §19.2 ceiling (docs/deployment.md); independent review, CI and protected integration remain gated. ADR006 is authoritative.",
         "security": [
           {
             "bearerAuth": []
@@ -2218,7 +2250,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Trusted Instructor owner, hidden, adaptive disabled and null settings; no supplied owner/adaptive fields. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Trusted Instructor owner, hidden, adaptive disabled and null settings; no supplied owner/adaptive fields. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2334,7 +2366,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full metadata replacement under unchanged ADR005 Course guard; serialized last commit wins; no settings precondition extension or auto-retry. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full metadata replacement under unchanged ADR005 Course guard; serialized last commit wins; no settings precondition extension or auto-retry. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2405,7 +2437,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Explicit hidden/published, no cascade. Same B1 guard and completion reconciliation; event/notification integration remains CT26. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Explicit hidden/published, no cascade. Same B1 guard and completion reconciliation; event/notification integration remains CT26. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2476,7 +2508,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Append max sibling position+1, first=1; no parent change or chapter visibility. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Append max sibling position+1, first=1; no parent change or chapter visibility. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2550,7 +2582,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Scoped ancestry checked under guard; title only. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Scoped ancestry checked under guard; title only. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2630,7 +2662,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Complete sibling permutation, each UUID exactly once; duplicates/missing 400, foreign 404. Existing deferrable uniqueness; atomically assign 1..N. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Complete sibling permutation, each UUID exactly once; duplicates/missing 400, foreign 404. Existing deferrable uniqueness; atomically assign 1..N. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2701,7 +2733,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Scoped parent; append max+1; hidden; optional Markdown. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Scoped parent; append max+1; hidden; optional Markdown. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2849,7 +2881,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full title/Markdown replacement; parent/position/publication immutable here. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full title/Markdown replacement; parent/position/publication immutable here. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2929,7 +2961,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full same-Chapter permutation, 1..N atomically; no cross-parent move. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full same-Chapter permutation, 1..N atomically; no cross-parent move. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -3009,7 +3041,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Explicit hidden/published; Course guard, reconcile required-Lesson completion and preserve B1 effective-readiness semantics; no cascade/mapping invention/history replay. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Explicit hidden/published; Course guard, reconcile required-Lesson completion and preserve B1 effective-readiness semantics; no cascade/mapping invention/history replay. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -3455,7 +3487,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Implemented under AU07 (PR #239). Public; no bearer consumed; JSON only (other media types 415). Opaque 32-byte/43-character Base64url capability, digest-only storage, exact PT30M validity. Generic400 invalid/replaced/used/expired/locked; password CT01 predicate. User-first lock and atomic password-update/token-delete; no auto-login/JWT. CT01 is unchanged: existing bearer tokens remain valid until their own expiry (at most PT15M); no revocation is implemented, and reset-specific residual-risk acceptance remains PENDING_LEADER_RISK_ACCEPTANCE before public exposure. ADR006 §9 is authoritative; §10 records gate status.",
+        "description": "Implemented under AU07 (PR #239). Public; no bearer consumed; JSON only (other media types 415). Opaque 32-byte/43-character Base64url capability, digest-only storage, exact PT30M validity. Generic400 invalid/replaced/used/expired/locked; password CT01 predicate. User-first lock and atomic password-update/token-delete/session-revocation; no auto-login/JWT. AUTH-SESSION-2026-11-16-r1 supersedes the earlier stateless-token limit: every session is revoked in the same transaction, so its access JWT is rejected on subsequent protected requests. Independent acceptance, protected integration and operational-risk gates remain separate. See docs/decisions/authentication.md.",
         "security": [],
         "responses": {
           "200": {
@@ -6428,7 +6460,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner. Placement offer with the server-chosen diagnostic Quiz to start or resume (ADR011 §11), the visible current recommendation (ADR011 §15): null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted, and per-Lesson prerequisite warnings (empty when adaptiveEnabled is false). Guidance only; never blocks access. Completing every Lesson does not suppress a still-selected remedial review; only a changed/absent draft fails validity. A rename matters only if the selected draft/reason changes. ADR011 is normative. Implemented in PR #304 as a bounded AD16 slice: one admitted read-only REPEATABLE READ snapshot, real CT07 engine, latest stored guidance and CT25 placement offer. CT25 submission initialization remains blocked on AD13. Frontend delivery, independent acceptance, protected integration and deployment are separate.",
+        "description": "Self Learner. Placement offer with the server-chosen diagnostic Quiz to start or resume (ADR011 §11), the visible current recommendation (ADR011 §15): null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted, and per-Lesson prerequisite warnings (empty when adaptiveEnabled is false). Guidance only; never blocks access. Completing every Lesson does not suppress a still-selected remedial review; only a changed/absent draft fails validity. A rename matters only if the selected draft/reason changes. ADR011 is normative. Implemented in PR #304 as a bounded AD16 slice: one admitted read-only REPEATABLE READ snapshot, real CT07 engine, latest stored guidance and CT25 placement offer. CT25 diagnostic initialization uses the synchronous AD13 quiz/mastery transaction; independent acceptance remains separate. Frontend delivery, independent acceptance, protected integration and deployment are separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6447,7 +6479,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Implemented admitted read-only REPEATABLE READ guidance snapshot. CT25 initialization remains blocked on AD13; frontend delivery, independent acceptance, protected integration and deployment remain separate.",
+            "description": "Implemented admitted read-only REPEATABLE READ guidance snapshot. CT25 diagnostic initialization uses the synchronous AD13 quiz/mastery transaction; frontend delivery, independent acceptance, protected integration and deployment remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7644,7 +7676,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Optional trimmed query matches a case-insensitive substring of email or display name; optional exact role and accountStatus filters; ordered by email (C collation), then id. No credential data. CT12-USER-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Optional trimmed query matches a case-insensitive substring of email or display name; optional exact role and accountStatus filters; ordered by email (C collation), then id. No credential data. CT12-USER-2026-12-02-r3, CT12-REST-2026-11-15-r1. ADR012 is normative. Implemented by IN11; independent acceptance, protected integration and deployment remain separate gates.",
         "security": [
           {
             "bearerAuth": []
@@ -7703,7 +7735,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7730,7 +7762,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_334",
         "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#103-ct12rest"
       }
     },
@@ -7740,7 +7772,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Same role is changed=false and not audited. Own role, or removing the last active Administrator, is 409; an actor who is no longer an active Administrator under lock is 403. Audited as user_role_set_* in the same transaction. Takes effect on the user's next request. CT12-USER-2026-11-15-r2, CT12-REST-2026-11-15-r1, CT31-ACTIONS/CONSISTENCY-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Same role is changed=false and not audited. Own role, or removing the last active Administrator, is 409; an actor who is no longer an active Administrator under lock is 403. Audited as user_role_set_* in the same transaction. Takes effect on the user's next request. CT12-USER-2026-12-02-r3, CT12-REST-2026-11-15-r1, CT31-ACTIONS/CONSISTENCY-2026-11-15-r1. ADR012 is normative. Implemented by IN11; independent acceptance, protected integration and deployment remain separate gates. CT12-SESSION-2026-12-02-r1: after actor role/status revalidation (403), the protected originating-session check returns generic 401 for a missing, mismatched, revoked or expired session, including no-ops. Password reset serializes through the actor User lock; session-only revocation after this check may still race with commit. Access-JWT expiry is checked at admission.",
         "security": [
           {
             "bearerAuth": []
@@ -7759,7 +7791,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7795,7 +7827,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_334",
         "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#101-ct12user",
         "requestBody": {
           "required": true,
@@ -7815,7 +7847,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Lock or unlock. Same status is changed=false and not audited. Own status, or locking the last active Administrator, is 409. Audited as user_locked or user_unlocked in the same transaction; a locked account never authenticates. CT12-USER-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Lock or unlock. Same status is changed=false and not audited. Own status, or locking the last active Administrator, is 409. Audited as user_locked or user_unlocked in the same transaction; a locked account never authenticates. CT12-USER-2026-12-02-r3, CT12-REST-2026-11-15-r1. ADR012 is normative. Implemented by IN11; independent acceptance, protected integration and deployment remain separate gates. Locking revokes all refresh sessions atomically; unlocking never revives them. CT12-SESSION-2026-12-02-r1: after actor role/status revalidation (403), the protected originating-session check returns generic 401 for a missing, mismatched, revoked or expired session, including no-ops. Password reset serializes through the actor User lock; session-only revocation after this check may still race with commit. Access-JWT expiry is checked at admission. An actual active-to-locked change also retires the target's outstanding password-reset capability in the same transaction as status, session revocation and audit (CT02-LOCK-RECOVERY-2026-12-02-r1). Unlock never restores old links; eligible new issuance is allowed. No-ops and role changes do not retire capabilities.",
         "security": [
           {
             "bearerAuth": []
@@ -7834,7 +7866,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7870,7 +7902,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_334",
         "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#101-ct12user",
         "requestBody": {
           "required": true,
@@ -8200,7 +8232,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Per-Course enrollment counts, completion and quiz-outcome figures for hidden and published Courses, ordered by title (C collation), then id; computed at read time by the owning modules in one read-only snapshot. CT13-METRICS/READS/REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Per-Course enrollment counts, completion and quiz-outcome figures for hidden and published Courses, ordered by title (C collation), then id; computed at read time by the owning modules in one read-only snapshot. CT13-METRICS/READS/REST-2026-11-15-r1. ADR012 is normative. Implemented in PR #333; independent review, required CI and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -8229,7 +8261,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Course metrics JSON response.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -8256,7 +8288,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_333",
         "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#133-ct13rest"
       }
     },
@@ -8266,7 +8298,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). The Course's figures plus the mastery-state distribution of joined learners per skill (Unknown includes learners without a mastery row). CT13-METRICS/READS/REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). The Course's figures plus the mastery-state distribution of joined learners per skill (Unknown includes learners without a mastery row). CT13-METRICS/READS/REST-2026-11-15-r1. ADR012 is normative. Implemented in PR #333; independent review, required CI and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -8285,7 +8317,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Course metrics JSON response.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -8315,8 +8347,644 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_333",
         "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#133-ct13rest"
+      }
+    },
+    "/api/me/notifications/activity": {
+      "get": {
+        "operationId": "b7ListMyNotificationActivity",
+        "tags": [
+          "Batch 7 contracts"
+        ],
+        "description": "CT11-ACTIVITY-2026-12-03-r1. The current account's own unread, typed CONTENT/DEADLINE/RESULT/REPLY/GRADING notifications; legacy (untyped) and RECOMMENDATION rows are excluded before paging. Newest createdAt, then id, descending. One read-only REPEATABLE READ snapshot for rows and count. Historical notices, not current deadlines or pending-task counts. Reading grants no target access, acknowledges nothing and performs no domain write. Unknown or duplicate query keys are invalid.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed JSON outcome.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/B7NotificationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/interaction-and-administration.md#typed-activity-and-complete-assessment-producers--ct11-activity-2026-12-03-r1"
+      }
+    },
+    "/api/me/teaching/grading": {
+      "get": {
+        "operationId": "readTeachingGrading",
+        "tags": [
+          "Teaching attention"
+        ],
+        "description": "CT16-TEACHING-ATTENTION-2026-12-03-r1. Instructor only; current account owns every returned Course. Read-only snapshot, title COLLATE C then Course UUID order. Count ungraded submissions, including hidden owned assignments. Only positive-count Courses are paged.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed JSON outcome.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachingAttentionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/assessment.md#teaching-attention-and-publicationtask-events--ct23-attention-2026-12-03-r1"
+      }
+    },
+    "/api/me/teaching/questions": {
+      "get": {
+        "operationId": "readTeachingQuestions",
+        "tags": [
+          "Teaching attention"
+        ],
+        "description": "CT16-TEACHING-ATTENTION-2026-12-03-r1. Instructor only; current account owns every returned Course. Read-only snapshot, title COLLATE C then Course UUID order. Count visible root questions by another author without a visible reply from the owning Instructor. Hidden posts excluded; all owned Course publication states included. Only positive-count Courses are paged.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed JSON outcome.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachingAttentionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/interaction-and-administration.md#typed-activity-and-complete-assessment-producers--ct11-activity-2026-12-03-r1"
+      }
+    },
+    "/api/me/teaching/readiness": {
+      "get": {
+        "operationId": "readTeachingReadiness",
+        "tags": [
+          "Teaching attention"
+        ],
+        "description": "CT16-TEACHING-ATTENTION-2026-12-03-r1. Instructor only; current account owns every returned Course. Read-only snapshot, title COLLATE C then Course UUID order. At most five owned Courses per page, including ready Courses (empty problems). Reuses existing enablement prerequisites and configured minimumQuestionsPerSkill; absent policy yields configure-policy problem. Does not enable, modify settings, evaluate mastery or start attempts.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed JSON outcome.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachingReadinessPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/adaptive-learning.md#read-only-teaching-readiness--ct06-readiness-2026-12-03-r1"
+      }
+    },
+    "/api/me/up-next/deadlines": {
+      "get": {
+        "operationId": "readMyResourceDeadlines",
+        "tags": [
+          "Assessment"
+        ],
+        "description": "CT16-UP-NEXT-RESOURCES-2026-12-03-r1. Learner-only owner/visibility-filtered read-only REPEATABLE READ deadlines projection. No notification table/read/category filter, backfill, write or inferred message parsing. Optional Course filter applies before pagination/count; source contract defines current-resource admission and stable order. Unknown query keys, duplicate values and malformed UUIDs/numbers are invalid; foreign/missing course filters return an empty own population.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 3
+            }
+          },
+          {
+            "in": "query",
+            "name": "courseId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner-scoped existing-resource page in one read-only snapshot.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearnerResourceActivityPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1"
+      }
+    },
+    "/api/me/up-next/results": {
+      "get": {
+        "operationId": "readMyResourceResults",
+        "tags": [
+          "Assessment"
+        ],
+        "description": "CT16-UP-NEXT-RESOURCES-2026-12-03-r1. Learner-only owner/visibility-filtered read-only REPEATABLE READ results projection. No notification table/read/category filter, backfill, write or inferred message parsing. Optional Course filter applies before pagination/count; source contract defines current-resource admission and stable order. Unknown query keys, duplicate values and malformed UUIDs/numbers are invalid; foreign/missing course filters return an empty own population.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 3
+            }
+          },
+          {
+            "in": "query",
+            "name": "courseId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner-scoped existing-resource page in one read-only snapshot.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearnerResourceActivityPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1"
+      }
+    },
+    "/api/me/up-next/replies": {
+      "get": {
+        "operationId": "readMyResourceReplies",
+        "tags": [
+          "Interaction"
+        ],
+        "description": "CT16-UP-NEXT-RESOURCES-2026-12-03-r1. Learner-only owner/visibility-filtered read-only REPEATABLE READ replies projection. No notification table/read/category filter, backfill, write or inferred message parsing. Optional Course filter applies before pagination/count; source contract defines current-resource admission and stable order. Unknown query keys, duplicate values and malformed UUIDs/numbers are invalid; foreign/missing course filters return an empty own population.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 3
+            }
+          },
+          {
+            "in": "query",
+            "name": "courseId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner-scoped existing-resource page in one read-only snapshot.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearnerResourceActivityPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1"
+      }
+    },
+    "/api/auth/registration-email-requests": {
+      "post": {
+        "operationId": "requestRegistrationEmail",
+        "tags": [
+          "Batch 2 contracts"
+        ],
+        "description": "AUTH-EMAIL-2026-12-07-r1: public strict UTF-8 closed JSON; no credentials. Identical acknowledgement for eligibility, throttling, quota, queue and submission outcomes. No automatic retries. Proofs never belong in URLs. Returns a new random handle even when suppressed; never returns another requester handle.",
+        "security": [],
+        "responses": {
+          "202": {
+            "description": "Best-effort request acknowledged; not mailbox-delivery evidence.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationEmailAcknowledgement"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Batch2Invalid"
+          },
+          "415": {
+            "$ref": "#/components/responses/Batch2UnsupportedMedia"
+          },
+          "500": {
+            "$ref": "#/components/responses/Batch2Failure"
+          },
+          "503": {
+            "description": "Registration verification unavailable; no unverified fallback.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "x-approval-reference": "../decisions/authentication.md#transactional-authentication-email--7-december-2026",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "description": "Trim outer whitespace, ASCII lowercase, then validate ASCII email with no remaining whitespace; no provider dot/plus rewriting."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/registration-email-resends": {
+      "post": {
+        "operationId": "resendRegistrationEmail",
+        "tags": [
+          "Batch 2 contracts"
+        ],
+        "description": "AUTH-EMAIL-2026-12-07-r1: public strict UTF-8 closed JSON; no credentials. Identical acknowledgement for eligibility, throttling, quota, queue and submission outcomes. No automatic retries. Proofs never belong in URLs. Resend replaces only this challenge after admission without resetting cumulative limits.",
+        "security": [],
+        "responses": {
+          "202": {
+            "description": "Best-effort request acknowledged; not mailbox-delivery evidence.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationEmailAcknowledgement"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Batch2Invalid"
+          },
+          "415": {
+            "$ref": "#/components/responses/Batch2UnsupportedMedia"
+          },
+          "500": {
+            "$ref": "#/components/responses/Batch2Failure"
+          },
+          "503": {
+            "description": "Registration verification unavailable; no unverified fallback.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "x-approval-reference": "../decisions/authentication.md#transactional-authentication-email--7-december-2026",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email",
+                  "challenge"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "description": "Trim outer whitespace, ASCII lowercase, then validate ASCII email with no remaining whitespace; no provider dot/plus rewriting."
+                  },
+                  "challenge": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+                    "writeOnly": true,
+                    "description": "Private registration handle; POST body only."
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -8374,19 +9042,33 @@
           "password": {
             "type": "string",
             "writeOnly": true,
-            "description": "Minimum15 Unicode code points, maximum72 UTF-8 bytes; never trim/normalize.",
+            "description": "Well-formed Unicode only: minimum15 code points, maximum72 UTF-8 bytes; never trim/normalize or replace unpaired surrogates.",
             "minLength": 15,
             "x-max-utf8-bytes": 72
           },
           "displayName": {
             "type": "string",
-            "description": "Trim first; resulting value nonblank, at most 100 Unicode code points and no control characters. Raw input length is not the trimmed-length predicate."
+            "description": "Trim first; resulting value must be well-formed Unicode, nonblank, at most 100 code points and contain no control characters or unpaired surrogates. Raw input length is not the trimmed-length predicate."
+          },
+          "challenge": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+            "writeOnly": true,
+            "description": "Private registration handle; POST body only."
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "writeOnly": true,
+            "description": "Latest code delivered to this challenge; no unverified fallback."
           }
         },
         "required": [
           "email",
           "password",
-          "displayName"
+          "displayName",
+          "challenge",
+          "code"
         ]
       },
       "LoginRequest": {
@@ -8401,7 +9083,7 @@
           "password": {
             "type": "string",
             "writeOnly": true,
-            "description": "Exact untrimmed, unnormalized credential. Incorrect/over-72-byte candidates follow generic 401 with costly verification, never BCrypt truncation. Registration complexity rules are not a separate login error."
+            "description": "Exact untrimmed, unnormalized, well-formed Unicode credential. Incorrect, malformed-Unicode or over-72-byte candidates follow generic 401 with costly verification, never BCrypt truncation or replacement. Registration complexity rules are not a separate login error."
           }
         },
         "required": [
@@ -9073,6 +9755,13 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "nextLessonTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title of nextLessonId in this same published canonical progress snapshot; null exactly when nextLessonId is null."
           }
         },
         "required": [
@@ -9083,7 +9772,8 @@
           "totalLessons",
           "progressPercentage",
           "isComplete",
-          "nextLessonId"
+          "nextLessonId",
+          "nextLessonTitle"
         ]
       },
       "CourseProgress": {
@@ -9793,7 +10483,7 @@
           "password": {
             "type": "string",
             "writeOnly": true,
-            "description": "Minimum15 Unicode code points, maximum72 UTF-8 bytes; never trim/normalize.",
+            "description": "Well-formed Unicode only: minimum15 code points, maximum72 UTF-8 bytes; never trim/normalize or replace unpaired surrogates.",
             "minLength": 15,
             "x-max-utf8-bytes": 72
           }
@@ -11782,6 +12472,21 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/B7NotificationDestination"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CONTENT",
+              "DEADLINE",
+              "RESULT",
+              "REPLY",
+              "RECOMMENDATION",
+              "GRADING"
+            ],
+            "description": "Optional producer-owned classification; omitted for legacy rows. Never inferred from message text."
           }
         },
         "required": [
@@ -11789,6 +12494,252 @@
           "message",
           "read",
           "createdAt"
+        ],
+        "dependentRequired": {
+          "type": [
+            "destination"
+          ]
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "CONTENT"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "COURSE",
+                        "LESSON",
+                        "ASSIGNMENT",
+                        "QUIZ"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "DEADLINE"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "ASSIGNMENT"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "RESULT"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "ASSIGNMENT",
+                        "QUIZ_RESULT"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "REPLY"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "DISCUSSION"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "RECOMMENDATION"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "COURSE",
+                        "LESSON"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "GRADING"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "GRADING"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "B7NotificationDestination": {
+        "description": "CT11-DESTINATIONS-2026-12-03-r1. Trusted resource identity; not a URL or access grant. Omitted on legacy notifications. CT11-ACTIVITY-2026-12-03-r1 adds QUIZ (resourceId=Quiz) and GRADING (resourceId=Assignment); no Quiz id field on either.",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "COURSE"
+              },
+              "courseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "resourceId": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "kind",
+              "courseId",
+              "resourceId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "LESSON",
+                  "ASSIGNMENT",
+                  "DISCUSSION",
+                  "QUIZ",
+                  "GRADING"
+                ]
+              },
+              "courseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "resourceId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "kind",
+              "courseId",
+              "resourceId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "QUIZ_RESULT"
+              },
+              "courseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "resourceId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "quizId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "kind",
+              "courseId",
+              "resourceId",
+              "quizId"
+            ]
+          }
         ]
       },
       "B7NotificationPage": {
@@ -12920,6 +13871,253 @@
           "averageQuizScore",
           "masteryDistribution"
         ]
+      },
+      "TeachingAttentionPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "courseId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "courseTitle": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "courseId",
+                "courseTitle",
+                "count"
+              ]
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "totalElements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "content",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ]
+      },
+      "TeachingReadinessPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "courseId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "courseTitle": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "required": [
+                "courseId",
+                "courseTitle",
+                "problems"
+              ]
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "totalElements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "content",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ]
+      },
+      "LearnerResourceActivity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "courseId",
+          "resourceId",
+          "courseTitle",
+          "quizId",
+          "kind",
+          "title",
+          "occurredAt",
+          "scorePercentage",
+          "body"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quizId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "DEADLINE",
+              "QUIZ_RESULT",
+              "ASSIGNMENT_RESULT",
+              "REPLY"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scorePercentage": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "description": "CT16-UP-NEXT-RESOURCES r1. Resource identity and current visible business data; independent of all notification metadata/read flags. Quiz id only for QUIZ_RESULT, score only for results, body only for replies/Assignment feedback."
+      },
+      "LearnerResourceActivityPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "content",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ],
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearnerResourceActivity"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalElements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "RegistrationEmailAcknowledgement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message",
+          "challenge",
+          "retryAfterSeconds"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "const": "If registration is available, a verification code will be sent. Check your inbox."
+          },
+          "challenge": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "const": 60
+          }
+        }
       }
     },
     "responses": {

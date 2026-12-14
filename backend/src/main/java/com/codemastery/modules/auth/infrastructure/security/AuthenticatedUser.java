@@ -13,7 +13,12 @@ import java.util.UUID;
  * Auth-internal Spring Security principal. This is not the cross-module CT01.identity
  * facade; that remains {@code UserAccountService.CurrentIdentity} in application code.
  */
-public record AuthenticatedUser(UUID userId, Role role) implements UserDetails {
+public record AuthenticatedUser(UUID userId, Role role, UUID sessionId) implements UserDetails {
+
+    /** Identity-only fixtures/consumers retain CT01; this cannot authorize a CT12 write. */
+    public AuthenticatedUser(UUID userId, Role role) {
+        this(userId, role, null);
+    }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {

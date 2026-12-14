@@ -12,16 +12,19 @@ export const gradingPath = (courseId?: string, assignmentId?: string, submission
 };
 interface ReviewedContext { generation: number; courseId: string; assignmentId: string; row: SubmissionSummary; title: string }
 // A random state reference is useful only in this document, and never serializes authoritative rows to history.
-const contexts = new Map<string, ReviewedContext>();
-export function reviewedState(value: ReviewedContext) {
+const contexts = new Map<string, { value: ReviewedContext; release: () => void }>();
+export function reviewedState(value: ReviewedContext, lifetime: AbortSignal) {
+    if (lifetime.aborted) return null;
     const key = crypto.randomUUID();
-    contexts.set(key, { ...value, row: { ...value.row } });
-    if (contexts.size > 100) contexts.delete(contexts.keys().next().value!);
+    const release = () => { contexts.delete(key); lifetime.removeEventListener('abort', release); };
+    contexts.set(key, { value: { ...value, row: { ...value.row } }, release });
+    lifetime.addEventListener('abort', release, { once: true });
+    if (contexts.size > 100) contexts.get(contexts.keys().next().value!)?.release();
     return { gradingContext: key };
 }
 export function readReviewedState(state: unknown, generation: number, courseId: string, assignmentId: string, submissionId: string): ReviewedContext | null {
     const key = (state as { gradingContext?: unknown } | null)?.gradingContext;
-    const value = typeof key === 'string' ? contexts.get(key) : null;
+    const value = typeof key === 'string' ? contexts.get(key)?.value : null;
     if (!value || value.generation !== generation || value.courseId !== courseId || value.assignmentId !== assignmentId) return null;
     try { return { ...value, row: decodeSubmission(value.row, assignmentId, submissionId) }; } catch { return null; }
 }

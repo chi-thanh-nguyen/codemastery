@@ -335,7 +335,7 @@ test('FE14 real Course, Lesson, mappings and three material types', { tag: '@cat
     await page.getByRole('button', { name: 'Move Lesson B up', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Moved Lesson B to position 1.' })).toHaveCount(1);
     await page.getByRole('button', { name: 'Move Lesson B down', exact: true }).click();
-    await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await page.getByRole('link', { name: 'Edit', exact: true }).first().click();
     await expect(page).toHaveURL(/\/lessons\/[a-f0-9-]+$/);
     const lessonPath = new URL(page.url()).pathname;
     await page.getByRole('textbox', { name: 'Content (Markdown)' }).fill('# Lesson heading\n\n**Safe Markdown**\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n<script>bad()</script>');
@@ -420,7 +420,7 @@ test('FE14 real Course, Lesson, mappings and three material types', { tag: '@cat
     }
     // Map a real course Skill through the existing Skills screen, then toggle from Lesson editor.
     await page.getByRole('link', { name: 'Content', exact: true }).click();
-    await page.getByRole('button', { name: 'Skills', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Course editor sections', exact: true }).getByRole('link', { name: 'Skills', exact: true }).click();
     await page.getByRole('button', { name: 'Add skill', exact: true }).first().click();
     await page.getByRole('textbox', { name: 'Skill name' }).fill('Authoring skill');
     await page.getByRole('button', { name: 'Add skill', exact: true }).last().click();
@@ -476,7 +476,7 @@ test('FE14-IR-01: committed PUT survives app Leave and remount',async({page},inf
  await page.getByRole('button',{name:'Add lesson',exact:true}).first().click();
  await page.getByRole('textbox',{name:'Lesson title'}).fill('Original title');
  await page.getByRole('dialog').getByRole('button',{name:'Add lesson',exact:true}).click();
- await expect(page.getByRole('dialog')).toHaveCount(0); await page.getByRole('button',{name:'Edit',exact:true}).click();
+ await expect(page.getByRole('dialog')).toHaveCount(0); await page.getByRole('link',{name:'Edit',exact:true}).click();
  const lessonPath=new URL(page.url()).pathname, courseId=lessonPath.split('/')[3];
  let reads=0, first=true, release!:()=>void, committed!:()=>void;
  const commit=new Promise<void>(r=>committed=r), gate=new Promise<void>(r=>release=r);
@@ -494,8 +494,8 @@ test('FE14-IR-01: committed PUT survives app Leave and remount',async({page},inf
  await expect(page.getByRole('button',{name:'Edit',exact:true})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Add chapter',exact:true}).first()).toBeDisabled();
  expect(reads).toBe(0); release();
- await expect(page.getByRole('button',{name:'Edit',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'Edit',exact:true}).click();
+ await expect(page.getByRole('link',{name:'Edit',exact:true})).toBeEnabled();
+ await page.getByRole('link',{name:'Edit',exact:true}).click();
  const displayed=await page.getByRole('textbox',{name:'Lesson title'}).inputValue();
  expect(serverTitle).toBe('Server committed title'); expect(displayed).toBe('Server committed title'); expect(reads).toBeGreaterThanOrEqual(1);
  const evidence={serverTitle,displayedTitleOnRemount:displayed,authoritativeReadsSinceSend:reads};
@@ -524,7 +524,7 @@ test('FE14-IR-01: accepted PDF survives native Back and failed recovery',async({
  await page.getByRole('button',{name:'Add lesson',exact:true}).first().click();
  await page.getByRole('textbox',{name:'Lesson title'}).fill('Original title');
  await page.getByRole('dialog').getByRole('button',{name:'Add lesson',exact:true}).click();
- await expect(page.getByRole('dialog')).toHaveCount(0); await page.getByRole('button',{name:'Edit',exact:true}).click();
+ await expect(page.getByRole('dialog')).toHaveCount(0); await page.getByRole('link',{name:'Edit',exact:true}).click();
 
  const lessonPath=new URL(page.url()).pathname, c=lessonPath.split('/')[3];let reads=0,first=true,release!:()=>void,accepted!:()=>void;
  const gate=new Promise<void>(r=>release=r),commit=new Promise<void>(r=>accepted=r);
@@ -571,7 +571,7 @@ test('FE14-IR-01: WebKit PDF transport without response interception', async ({p
     await page.getByRole('textbox', {name:'Lesson title'}).fill('Lesson');
     await page.getByRole('dialog').getByRole('button', {name:'Add lesson',exact:true}).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await page.getByRole('button', {name:'Edit',exact:true}).click();
+    await page.getByRole('link', {name:'Edit',exact:true}).click();
     await page.getByRole('button', {name:'Add PDF file',exact:true}).click();
     await page.getByRole('dialog').getByRole('textbox', {name:'Title'}).fill('WebKit PDF');
     await page.locator('input[type=file]').setInputFiles({name:'pending.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\nRemediation pending upload')});

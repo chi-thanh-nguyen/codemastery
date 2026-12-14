@@ -6,6 +6,19 @@ Runtime custody, privilege ceilings and storage mechanism contracts. The deploym
 
 ## Decision and revision map
 
+### CT17-P6 r21 — transactional Auth email (7 December 2026)
+
+Under the Leader's explicit PR #360 implementation/contract delegation,
+[AUTH-EMAIL-2026-12-07-r1](authentication.md#transactional-authentication-email--7-december-2026)
+extends the runtime matrix only for V014's three Auth technical tables. Exact
+SELECT/INSERT/DELETE and restricted UPDATE rows are owned by the
+[deployment matrix](../deployment.md#transactional-authentication-email-activation)
+and enforced by `deploy.sh`; no TRUNCATE, DDL, grant or ownership authority is
+added. Predecessor migration admission remains fail-closed, with missing V014
+tables allowed only during pre-migration provisioning, never complete verification.
+Unaffected grants and protected integration/deployment gates remain effective;
+this records delegated scope rather than independent acceptance.
+
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
 | [001-modular-monolith-module-boundaries.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
@@ -441,11 +454,28 @@ Reuse the existing names only; no new variable is introduced:
   frontend receives no storage setting.
 - **Production values.** Endpoint, bucket, region, credentials and the upload
   limit for the VM come from CP-033 r2 custody and operator records. The ingress
-  proxy body limit (currently the 1 MB default, see deployment) must be raised to
-  at least the configured limit plus framing before an upload is exposed; that is
-  a deployment change outside this record. Spooled multipart parts use the
+  proxy body limit must be explicitly configured before an upload is exposed.
+  The original instruction to allow the file limit plus framing is refined by
+  the delegated single-cap selection below; the backend already applies the same
+  limit to the whole multipart request. Spooled multipart parts use the
   backend's temporary storage (tmpfs under the release restrictions), so the memory
   budget gate recorded in deployment also applies.
+
+
+### Delegated production upload selection — 5 December 2026
+
+The Leader authorized the CI/CD readiness implementation and delegated the upload
+selection in the current Codex chat. Select **20971520 bytes (20 MiB)** for future
+releases, preserving the existing local fallback's magnitude. Release manifests,
+frontend image labels, Nginx, Compose and VM preflight bind the same explicit
+canonical byte value; conflicting values refuse deployment.
+
+This refines only the earlier proxy-plus-framing instruction: Nginx caps the whole
+request at Spring's existing request cap. Framing counts toward it, so a 20 MiB
+file is not promised to fit; CT09's existing 413 behavior is unchanged. Concurrent
+workload/tmpfs qualification, admission and separate deployment authority remain
+required. [PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349) records
+the rationale and verification; no change to the running release is implied.
 
 <a id="adr010-7-ct09interface"></a>
 
@@ -1077,11 +1107,11 @@ CODEOWNER review, protected integration and a separately authorized deployment.
 
 | Record | Authority and scope |
 | --- | --- |
-| Decision / revision | `CT17-P6-PRIVILEGES-2026-10-28-r1` and r2–r19 below; `CT17-P6-PLAN-2026-11-15-r2` is a ceiling, not a matrix revision. |
+| Decision / revision | `CT17-P6-PRIVILEGES-2026-10-28-r1` and r2–r20; `CT17-P6-PLAN-2026-11-15-r2` is a ceiling, not a matrix revision. |
 | Status | r1 `DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED`; later grants retain each revision's recorded authority. The effective matrix composes r1 with only the named replacement/addition rows. r9 changes only the predecessor predicate. |
 | Authority | Leader @chi-thanh-nguyen's **“CodeMastery — PR #110: Delegated Technical Authority, Contract Approval & Complete Remediation”**, 28 October 2026, for `CT17.I-runtime-privileges` and `CT17.I-operation-gates`; each consumer extension has its own authority below. |
 | Scope | technical PostgreSQL grants, fail-closed reconciliation and required evidence. Actual role names, secrets/custody and execution on shared/deployed databases remain separately authorized. |
-- Matrix owner and compatibility: the [deployment matrix](../deployment.md#ct17-runtime-database-privileges-and-operation-gates--28-october-2026) retains r1's 24-row history and r2–r19 delta tables because the required contract test reads that exact path/headings. It is the single table owner; this record owns authority, rationale and constraints.
+- Matrix owner and compatibility: the [deployment matrix](../deployment.md#ct17-runtime-database-privileges-and-operation-gates--28-october-2026) retains r1's 24-row history and r2–r20 delta tables because the required contract test reads that exact path/headings. It is the single table owner; this record owns authority, rationale and constraints. [IN11 r20](../deployment.md#ct17-p6-privileges-2026-12-02-r20--in11-user-administration-2-december-2026) records the Leader-delegated CT12.user extension within the existing ceiling; it authorizes no live provisioning.
 - Original record: [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#L1199-L2259); late r15/r17–r19 and IN08 are pinned individually below.
 
 ### Baseline policy and dated amendments
@@ -1941,3 +1971,16 @@ The 3 November post-merge correction is authoritative for its evidence limit: th
 ## Related records
 
 [Current guides](../deployment.md) · [Decision index](README.md)
+
+### Notification schema inventory (V010–V013) — 3 December 2026
+
+Under the Leader's PR #340 authorization,
+[CT11 destinations r1](interaction-and-administration.md#ct11-destinations--3-december-2026)
+and [CT11-ACTIVITY](interaction-and-administration.md#typed-activity-and-complete-assessment-producers--ct11-activity-2026-12-03-r1)
+add the V010 destination columns, the V011 Quiz context and the V013 nullable
+`notification_type` to the exact deployment schema inventory, each deferred before
+its adding migration (versions 10, 11 and 13). The table-level SELECT/INSERT and
+column-only UPDATE(is_read) grants are unchanged, so destination and type are
+immutable to the runtime role after insert. The Teaching count reads use already
+granted scalar Course ownership and title columns. V001–V012 remain immutable.
+This is implementation authorization, not deployment or recovery acceptance.

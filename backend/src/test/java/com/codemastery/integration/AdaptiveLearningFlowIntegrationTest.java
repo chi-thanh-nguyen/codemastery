@@ -118,6 +118,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -131,6 +132,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -157,8 +159,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
  * pg_stat_activity lock waits, never sleeps. AD08 adaptive settings and enablement
  * (B1-O04/O05/O08/O09/O10/O12/O13/O15/O17/O18b/O18c, ETags, If-Match/If-None-Match, NOWAIT
  * contention and submitted-attempt/mastery barriers) are exercised over the production security
- * chain and real Course/Adaptive/Assessment providers; CT08 post-history reclassification and
- * AD13 listener orchestration is covered by the nested Ad13QuizExecution cases below.
+ * chain and real Course/Adaptive/Assessment providers. AD13 listener orchestration and atomicity
+ * are covered by MasteryProgressTransactionIntegrationTest; post-history reclassification remains deferred.
  *
  * <p>AD07 B1-O01/O03/O04/O11 (ADR005 §§3.2, 4, 5, 8): the skill graph through the production
  * security chain, real Course ownership/ancestry, the Course-root guard, PostgreSQL foreign keys
@@ -171,8 +173,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
  * recommendation-created event of one run commit or roll back with the caller's unit, the event
  * reaches an after-commit subscriber only after commit, a failing subscriber cannot undo the
  * committed history, and de-duplication and the strictly-later clock hold across committed runs.
- * Quiz listener orchestration (AD13) and history reads (AD16) have dedicated cases below; these
- * cases read committed history with SQL as those callers would.
+ * History reads (AD16) have dedicated cases below; these cases read committed history with SQL
+ * as those callers would.
  *
  * <p>AD11 practice recommendation (ADR013 §§19.3, 19.4, 19.8 B8-P01–P09): the production
  * {@code GET /api/courses/{courseId}/lessons/{lessonId}/practice-recommendation} through the security
@@ -244,6 +246,11 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
 
     /** Test hook only: lets a separate connection commit between two statements of one graph read. */
     public static class SkillGraphStatementInspector implements StatementInspector {
+        private static final Pattern QUESTION_PAGE = Pattern.compile(
+                "\\s*SELECT\\s+\\*\\s+FROM\\s+public\\.questions\\s+WHERE\\s+skill_id\\s+IN\\s*"
+                        + "\\(\\s*\\?[?,\\s]*\\)\\s+ORDER\\s+BY\\s+id\\s+ASC"
+                        + "\\s+LIMIT\\s+\\?\\s+OFFSET\\s+\\?\\s*", Pattern.CASE_INSENSITIVE);
+
         @Override
         public String inspect(String sql) {
             Runnable concurrentChange = BEFORE_PREREQUISITES.get();
@@ -252,7 +259,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 concurrentChange.run();
             }
             Runnable pageChange = BEFORE_QUESTION_PAGE.get();
-            if (pageChange != null && sql.contains("from questions") && sql.contains("order by")) {
+            if (pageChange != null && QUESTION_PAGE.matcher(sql).matches()) {
                 BEFORE_QUESTION_PAGE.remove();
                 pageChange.run();
             }
@@ -4035,6 +4042,401 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         assertNull(jdbc.queryForObject("SELECT adaptive_settings::text FROM public.courses WHERE id=?",String.class,COURSE));
     }
 
+    // QA03 business flows over MockMvc, the production security/services and real PostgreSQL.
+    // Exact local fixture policy: weak=1/2, mastered=3/4; these are not production defaults.
+    @Test void qa03EndToEndGraphDiagnosticQuizMasteryAndTestOutFlow() throws Exception {
+        Qa03Fixture f = qa03CourseFixture();
+        String learner = bearer(LEARNER);
+        String base = "/api/courses/" + f.course();
+
+        // Enroll without mastery -> diagnostic offered & L2 carries unmastered prerequisite warning
+        assertEquals(200, call(new Operation(HttpMethod.PUT, base + "/membership", null), learner).getResponse().getStatus());
+        JsonNode initialGuidance = guidanceJson(f.course(), learner);
+        assertTrue(initialGuidance.get("adaptiveEnabled").asBoolean());
+        assertTrue(initialGuidance.get("placementOffered").asBoolean());
+        assertEquals(f.diagnosticQuiz().toString(), initialGuidance.get("placementQuizId").asString());
+        assertTrue(initialGuidance.get("currentRecommendation").isNull());
+        assertEquals(List.of(f.loops().toString()), unmasteredPrereqsFor(initialGuidance, f.l2()));
+
+        // US-06 no-hard-block: advanced lesson L2 remains accessible despite unmastered prerequisite Loops
+        JsonNode l2Before = json(call(new Operation(HttpMethod.GET, base + "/lessons/" + f.l2(), null), learner), 200);
+        assertEquals(f.l2().toString(), l2Before.get("id").asString());
+
+        // US-03 / US-07: submit diagnostic with 2/2 correct on Loops -> Loops Mastered, L1 tested out (skip), next is L2 (continue)
+        JsonNode diagnostic = submitQuizOverHttp(f.course(), f.diagnosticQuiz(), learner,
+                Map.of(f.loopsQ1(), List.of(false, true), f.loopsQ2(), List.of(false, true)), 100);
+
+        JsonNode mapAfterDiag = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
+        JsonNode loopsNode = skillInMap(mapAfterDiag, f.loops());
+        JsonNode arraysNode = skillInMap(mapAfterDiag, f.arrays());
+        assertQa03Evidence(loopsNode, "mastered", 100, diagnostic);
+        assertEquals(sortedText(f.loops(), f.arrays()), mapAfterDiag.get("skills").valueStream()
+                .map(node -> node.get("id").asString()).toList());
+        assertEquals(List.of(), stringList(loopsNode.get("prerequisiteSkillIds")));
+        assertEquals(List.of(f.l1().toString()), stringList(loopsNode.get("relatedLessonIds")));
+        assertEquals("unknown", arraysNode.get("state").asString());
+        assertTrue(arraysNode.get("latestScore").isNull());
+        assertTrue(arraysNode.get("latestAssessedAt").isNull());
+        assertEquals(List.of(f.l2().toString()), stringList(arraysNode.get("relatedLessonIds")));
+        assertEquals(List.of(f.loops().toString()), stringList(arraysNode.get("prerequisiteSkillIds")));
+
+        JsonNode guidanceAfterDiag = guidanceJson(f.course(), learner);
+        assertFalse(guidanceAfterDiag.get("placementOffered").asBoolean());
+        assertTrue(guidanceAfterDiag.get("placementQuizId").isNull());
+        assertEquals(List.of(), unmasteredPrereqsFor(guidanceAfterDiag, f.l2()));
+        assertEquals("continue", guidanceAfterDiag.get("currentRecommendation").get("type").asString());
+        assertEquals(f.l2().toString(), guidanceAfterDiag.get("currentRecommendation").get("targetLessonId").asString());
+
+        // Verify test-out (skip) persisted in lesson_progress and path_recommendations
+        UUID enrollmentId = jdbc.queryForObject(
+                "SELECT id FROM public.enrollments WHERE course_id = ? AND user_id = ?", UUID.class, f.course(), LEARNER);
+        assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                "SELECT mastery_skipped FROM public.lesson_progress WHERE enrollment_id = ? AND lesson_id = ?",
+                Boolean.class, enrollmentId, f.l1()));
+        List<PathRecommendation> diagnosticHistory = committedHistory(enrollmentId);
+        assertEquals(2, diagnosticHistory.size());
+        PathRecommendation skip = diagnosticHistory.stream()
+                .filter(r -> r.recommendationType() == RecommendationType.SKIP).findFirst().orElseThrow();
+        assertEquals(f.l1(), skip.lessonId());
+        assertEquals("Tested out: you have mastered every skill in this lesson (\"Loops\").", skip.reason());
+        JsonNode continuation = guidanceAfterDiag.get("currentRecommendation");
+        assertEquals("Continue with the next lesson in the course order.", continuation.get("reason").asString());
+        PathRecommendation continued = diagnosticHistory.stream()
+                .filter(r -> r.recommendationType() == RecommendationType.CONTINUE).findFirst().orElseThrow();
+        assertEquals(f.l2(), continued.lessonId());
+        assertEquals(continued.reason(), continuation.get("reason").asString());
+        assertEquals(continued.recommendedAt(), Instant.parse(continuation.get("recommendedAt").asString()));
+        assertEquals(skip.recommendedAt(), continued.recommendedAt());
+        assertQa03Progress(f, learner, 1, f.l2());
+
+        // US-06: submit skill-tagged practice quiz on Arrays (2/2) -> Arrays Mastered & L2 tested out
+        JsonNode practice = submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
+                Map.of(f.arraysQ1(), List.of(false, true), f.arraysQ2(), List.of(false, true)), 100);
+
+        JsonNode mapAfterQuiz = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
+        assertQa03Evidence(skillInMap(mapAfterQuiz, f.arrays()), "mastered", 100, practice);
+        assertEquals(loopsNode, skillInMap(mapAfterQuiz, f.loops()), "another skill's newer quiz does not replace Loops evidence");
+        assertQa03Progress(f, learner, 2, null);
+        assertTrue(guidanceJson(f.course(), learner).get("currentRecommendation").isNull());
+        List<PathRecommendation> completeHistory = committedHistory(enrollmentId);
+        assertEquals(3, completeHistory.size());
+        PathRecommendation arraysSkip = completeHistory.stream().filter(r -> r.lessonId().equals(f.l2())
+                && r.recommendationType() == RecommendationType.SKIP).findFirst().orElseThrow();
+        assertEquals("Tested out: you have mastered every skill in this lesson (\"Arrays\").", arraysSkip.reason());
+        assertTrue(arraysSkip.recommendedAt().isAfter(skip.recommendedAt()));
+        assertTrue(completeHistory.containsAll(diagnosticHistory), "earlier history remains immutable");
+        assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                "SELECT mastery_skipped FROM public.lesson_progress WHERE enrollment_id = ? AND lesson_id = ?",
+                Boolean.class, enrollmentId, f.l2()));
+    }
+
+    @Test void qa03WeakSkillWithUnmasteredPrerequisiteRecommendsRemedialAndNeverHardBlocks() throws Exception {
+        Qa03Fixture f = qa03CourseFixture();
+        String learner = bearer(LEARNER);
+        String base = "/api/courses/" + f.course();
+
+        assertEquals(200, call(new Operation(HttpMethod.PUT, base + "/membership", null), learner).getResponse().getStatus());
+
+        // Skipping is navigation, with no server mutation; the offer remains on revisit.
+        String beforeSkip = mutableState();
+        assertQa03Progress(f, learner, 0, f.l1());
+        json(call(new Operation(HttpMethod.GET, base + "/lessons/" + f.l1(), null), learner), 200);
+        assertTrue(guidanceJson(f.course(), learner).get("placementOffered").asBoolean());
+        assertEquals(beforeSkip, mutableState());
+        JsonNode failed = submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
+                Map.of(f.arraysQ1(), List.of(true, false), f.arraysQ2(), List.of(true, false)), 0);
+
+        JsonNode map = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
+        assertQa03Evidence(skillInMap(map, f.arrays()), "weak", 0, failed);
+        assertEquals("unknown", skillInMap(map, f.loops()).get("state").asString());
+
+        JsonNode guidance = guidanceJson(f.course(), learner);
+        JsonNode rec = guidance.get("currentRecommendation");
+        assertEquals("remedial", rec.get("type").asString());
+        assertEquals(f.l1().toString(), rec.get("targetLessonId").asString());
+        String reason = "Review this lesson first: your skill \"Arrays\" is Weak and its prerequisite \"Loops\" is not yet Mastered.";
+        assertEquals(reason, rec.get("reason").asString());
+        UUID enrollmentId = jdbc.queryForObject("SELECT id FROM public.enrollments WHERE course_id=? AND user_id=?",
+                UUID.class, f.course(), LEARNER);
+        List<PathRecommendation> history = committedHistory(enrollmentId);
+        assertEquals(1, history.size());
+        assertEquals(RecommendationType.REMEDIAL, history.getFirst().recommendationType());
+        assertEquals(f.l1(), history.getFirst().lessonId());
+        assertEquals(reason, history.getFirst().reason());
+        assertEquals(history.getFirst().recommendedAt(), Instant.parse(rec.get("recommendedAt").asString()));
+        assertQa03Progress(f, learner, 0, f.l1());
+        assertEquals(List.of(f.loops().toString()), unmasteredPrereqsFor(guidance, f.l2()));
+
+        // No-hard-block: learner can still open advanced lesson L2 even with Weak skill and unmastered prerequisite
+        JsonNode l2 = json(call(new Operation(HttpMethod.GET, base + "/lessons/" + f.l2(), null), learner), 200);
+        assertEquals(f.l2().toString(), l2.get("id").asString());
+    }
+
+    @Test void qa03TwoLearnerProfilesOnSameCourseReceiveDifferentNextRecommendations() throws Exception {
+        Qa03Fixture f = qa03CourseFixture();
+        UUID gapLearner = UUID.randomUUID();
+        jdbc.update("INSERT INTO public.users (id,email,password_hash,display_name,role,account_status) "
+                + "VALUES (?,?,'not-a-login-fixture','QA03 Gap Learner','learner','active')",
+                gapLearner, gapLearner + "@example.test");
+        try {
+            String base = "/api/courses/" + f.course();
+            String strongToken = bearer(LEARNER);
+            String gapToken = bearer(gapLearner);
+
+            assertEquals(200, call(new Operation(HttpMethod.PUT, base + "/membership", null), strongToken).getResponse().getStatus());
+            assertEquals(200, call(new Operation(HttpMethod.PUT, base + "/membership", null), gapToken).getResponse().getStatus());
+
+            // Strong profile masters Loops via diagnostic -> L1 skipped, next recommendation is L2 (continue)
+            submitQuizOverHttp(f.course(), f.diagnosticQuiz(), strongToken,
+                    Map.of(f.loopsQ1(), List.of(false, true), f.loopsQ2(), List.of(false, true)), 100);
+            JsonNode strongBeforeGap = qa03Map(f.course(), strongToken);
+            // The same diagnostic establishes a real Loops gap, rather than absent evidence.
+            JsonNode gapDiagnostic = submitQuizOverHttp(f.course(), f.diagnosticQuiz(), gapToken,
+                    Map.of(f.loopsQ1(), List.of(true, false), f.loopsQ2(), List.of(true, false)), 0);
+            // Gap profile scores 0/2 on Arrays while Loops is unmastered -> next recommendation is L1 (remedial)
+            submitQuizOverHttp(f.course(), f.arraysQuiz(), gapToken,
+                    Map.of(f.arraysQ1(), List.of(true, false), f.arraysQ2(), List.of(true, false)), 0);
+
+            JsonNode strongMap = qa03Map(f.course(), strongToken);
+            JsonNode gapMap = qa03Map(f.course(), gapToken);
+            assertEquals("mastered", skillInMap(strongMap, f.loops()).get("state").asString());
+            assertEquals("unknown", skillInMap(strongMap, f.arrays()).get("state").asString());
+            assertQa03Evidence(skillInMap(gapMap, f.loops()), "weak", 0, gapDiagnostic);
+            assertEquals("weak", skillInMap(gapMap, f.arrays()).get("state").asString());
+            assertQa03Progress(f, strongToken, 1, f.l2());
+            assertQa03Progress(f, gapToken, 0, f.l1());
+            assertEquals(List.of(), unmasteredPrereqsFor(guidanceJson(f.course(), strongToken), f.l2()));
+            assertEquals(List.of(f.loops().toString()), unmasteredPrereqsFor(guidanceJson(f.course(), gapToken), f.l2()));
+            assertEquals(strongBeforeGap, strongMap, "the other learner's submissions do not change the strong profile");
+            String readState = mutableState();
+            assertEquals(gapMap, qa03Map(f.course(), gapToken));
+            assertEquals(strongMap, qa03Map(f.course(), strongToken));
+            assertEquals(readState, mutableState(), "profile reads write no learning rows");
+            JsonNode strongRec = guidanceJson(f.course(), strongToken).get("currentRecommendation");
+            JsonNode gapRec = guidanceJson(f.course(), gapToken).get("currentRecommendation");
+
+            assertEquals("continue", strongRec.get("type").asString());
+            assertEquals(f.l2().toString(), strongRec.get("targetLessonId").asString());
+            assertEquals("remedial", gapRec.get("type").asString());
+            assertEquals(f.l1().toString(), gapRec.get("targetLessonId").asString());
+            assertNotEquals(strongRec.get("targetLessonId").asString(), gapRec.get("targetLessonId").asString());
+        } finally {
+            deleteExtraLearner(gapLearner);
+        }
+    }
+
+    @Test void qa03LatestEvidenceChangesMasteryWithoutErasingOtherSkillsOrCourses() throws Exception {
+        Qa03Fixture f = qa03CourseFixture();
+        Qa03Fixture otherCourse = qa03CourseFixture();
+        String learner = bearer(LEARNER);
+        for (Qa03Fixture course : List.of(f, otherCourse)) {
+            json(call(new Operation(HttpMethod.PUT, "/api/courses/" + course.course() + "/membership", null), learner), 200);
+        }
+        JsonNode otherMap = qa03Map(otherCourse.course(), learner);
+        JsonNode otherGuidance = guidanceJson(otherCourse.course(), learner);
+        assertTrue(otherGuidance.get("placementOffered").asBoolean());
+        assertQa03Progress(otherCourse, learner, 0, otherCourse.l1());
+        // Existing Arrays evidence is outside the diagnostic's captured Loops scope.
+        JsonNode arraysResult = submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
+                Map.of(f.arraysQ1(), List.of(false, true), f.arraysQ2(), List.of(true, false)), 50);
+        JsonNode arraysBefore = skillInMap(qa03Map(f.course(), learner), f.arrays());
+        assertQa03Evidence(arraysBefore, "learning", 50, arraysResult);
+        JsonNode diagnostic = submitQuizOverHttp(f.course(), f.diagnosticQuiz(), learner,
+                Map.of(f.loopsQ1(), List.of(false, true), f.loopsQ2(), List.of(false, true)), 100);
+        assertEquals(arraysBefore, skillInMap(qa03Map(f.course(), learner), f.arrays()));
+        assertQa03Evidence(skillInMap(qa03Map(f.course(), learner), f.loops()), "mastered", 100, diagnostic);
+
+        // Four captured items distinguish exact weak equality (2/4) and mastered equality (3/4).
+        String base = "/api/courses/" + f.course(), owner = bearer(OWNER);
+        UUID q3 = createSingleChoiceQuestion(base, owner, f.arrays(), "Array Q3");
+        UUID q4 = createSingleChoiceQuestion(base, owner, f.arrays(), "Array Q4");
+        UUID quiz = idOf(json(call(new Operation(HttpMethod.POST, base + "/quizzes",
+                "{\"title\":\"Arrays boundary check\",\"kind\":\"practice\",\"timeLimitSeconds\":300,"
+                        + "\"questionIds\":[\"" + f.arraysQ1() + "\",\"" + f.arraysQ2() + "\",\"" + q3 + "\",\"" + q4 + "\"]}"), owner), 201));
+        json(call(new Operation(HttpMethod.PUT, base + "/quizzes/" + quiz + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+        List<UUID> questions = List.of(f.arraysQ1(), f.arraysQ2(), q3, q4);
+        List<Integer> correctCounts = List.of(4, 0, 2, 3);
+        List<String> states = List.of("mastered", "weak", "learning", "mastered");
+        for (int run = 0; run < correctCounts.size(); run++) {
+            Map<UUID, List<Boolean>> masks = new LinkedHashMap<>();
+            for (int i = 0; i < questions.size(); i++) masks.put(questions.get(i),
+                    i < correctCounts.get(run) ? List.of(false, true) : List.of(true, false));
+            int score = correctCounts.get(run) * 25;
+            JsonNode result = submitQuizOverHttp(f.course(), quiz, learner, masks, score);
+            JsonNode map = qa03Map(f.course(), learner);
+            assertQa03Evidence(skillInMap(map, f.arrays()), states.get(run), score, result);
+            assertQa03Evidence(skillInMap(map, f.loops()), "mastered", 100, diagnostic);
+            assertEquals(otherMap, qa03Map(otherCourse.course(), learner), "same learner's other Course stays untouched");
+            assertEquals(otherGuidance, guidanceJson(otherCourse.course(), learner));
+            assertQa03Progress(otherCourse, learner, 0, otherCourse.l1());
+            assertEquals(List.of(), queryElsewhere("SELECT p.id::text FROM public.path_recommendations p "
+                    + "JOIN public.enrollments e ON e.id=p.enrollment_id WHERE e.course_id=?", otherCourse.course()));
+            assertQa03Progress(f, learner, 2, null); // earned test-out is monotonic despite later weakness
+        }
+    }
+
+    private JsonNode qa03Map(UUID course, String token) throws Exception {
+        return json(call(new Operation(HttpMethod.GET, "/api/courses/" + course + "/mastery-map", null), token), 200);
+    }
+
+    private static void assertQa03Evidence(JsonNode skill, String state, int score, JsonNode result) {
+        assertEquals(state, skill.get("state").asString());
+        assertEquals(0, new BigDecimal(Integer.toString(score)).compareTo(new BigDecimal(skill.get("latestScore").asString())));
+        assertEquals(Instant.parse(result.get("submittedAt").asString()), Instant.parse(skill.get("latestAssessedAt").asString()));
+    }
+
+    private void assertQa03Progress(Qa03Fixture f, String token, int completed, UUID next) throws Exception {
+        JsonNode progress = json(call(new Operation(HttpMethod.GET, "/api/courses/" + f.course() + "/progress", null), token), 200);
+        assertEquals(2, progress.get("totalLessons").asInt());
+        assertEquals(completed, progress.get("completedLessons").asInt());
+        assertEquals(completed * 50, progress.get("progressPercentage").asInt());
+        assertEquals(completed == 2, progress.get("isComplete").asBoolean());
+        assertEquals(completed == 2 ? "completed" : "active", progress.get("membershipStatus").asString());
+        if (next == null) assertTrue(progress.get("nextLessonId").isNull());
+        else assertEquals(next.toString(), progress.get("nextLessonId").asString());
+        assertEquals(List.of(f.l1().toString(), f.l2().toString()), progress.get("lessons").valueStream()
+                .map(row -> row.get("lessonId").asString()).toList());
+        for (int i = 0; i < 2; i++) {
+            assertEquals(i < completed, progress.get("lessons").get(i).get("completed").asBoolean());
+            assertEquals(i < completed, progress.get("lessons").get(i).get("masterySkipped").asBoolean());
+        }
+    }
+
+    private record Qa03Fixture(UUID course, UUID l1, UUID l2, UUID loops, UUID arrays,
+                               UUID loopsQ1, UUID loopsQ2, UUID arraysQ1, UUID arraysQ2,
+                               UUID diagnosticQuiz, UUID arraysQuiz) { }
+
+    private Qa03Fixture qa03CourseFixture() throws Exception {
+        String owner = bearer(OWNER), courses = "/api/instructor/courses";
+        UUID course = idOf(json(call(new Operation(HttpMethod.POST, courses,
+                "{\"title\":\"QA03 Adaptive Flow\",\"description\":\"Integrated flow\",\"prerequisiteDescription\":null}"), owner), 201));
+        UUID ch = idOf(json(call(new Operation(HttpMethod.POST, courses + "/" + course + "/chapters",
+                "{\"title\":\"Core\"}"), owner), 201));
+        UUID l1 = idOf(json(call(new Operation(HttpMethod.POST, courses + "/" + course + "/chapters/" + ch + "/lessons",
+                "{\"title\":\"Loops Basics\",\"contentMarkdown\":\"# Loops\"}"), owner), 201));
+        UUID l2 = idOf(json(call(new Operation(HttpMethod.POST, courses + "/" + course + "/chapters/" + ch + "/lessons",
+                "{\"title\":\"Arrays Practice\",\"contentMarkdown\":\"# Arrays\"}"), owner), 201));
+        json(call(new Operation(HttpMethod.PUT, courses + "/" + course + "/lessons/" + l1 + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+        json(call(new Operation(HttpMethod.PUT, courses + "/" + course + "/lessons/" + l2 + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+
+        String base = "/api/courses/" + course;
+        UUID loops = idOf(json(call(new Operation(HttpMethod.POST, base + "/skills", "{\"name\":\"Loops\"}"), owner), 201));
+        UUID arrays = idOf(json(call(new Operation(HttpMethod.POST, base + "/skills", "{\"name\":\"Arrays\"}"), owner), 201));
+        noContent(call(new Operation(HttpMethod.PUT, base + "/skills/" + arrays + "/prerequisites/" + loops, null), owner));
+        List<String> graphBefore = edgesElsewhere(course);
+        assertEquals(List.of(arrays + "->" + loops), graphBefore);
+        // US-11 cycle rejection: the rejected inverse edge has no committed side effect.
+        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + loops + "/prerequisites/" + arrays, null), owner),
+                409, "This prerequisite would create a cycle.");
+        assertEquals(graphBefore, edgesElsewhere(course));
+        noContent(call(new Operation(HttpMethod.PUT, base + "/lessons/" + l1 + "/skills/" + loops, null), owner));
+        noContent(call(new Operation(HttpMethod.PUT, base + "/lessons/" + l2 + "/skills/" + arrays, null), owner));
+
+        UUID loopsQ1 = createSingleChoiceQuestion(base, owner, loops, "Loop Q1");
+        UUID loopsQ2 = createSingleChoiceQuestion(base, owner, loops, "Loop Q2");
+        UUID arraysQ1 = createSingleChoiceQuestion(base, owner, arrays, "Array Q1");
+        UUID arraysQ2 = createSingleChoiceQuestion(base, owner, arrays, "Array Q2");
+
+        UUID diagnosticQuiz = idOf(json(call(new Operation(HttpMethod.POST, base + "/quizzes",
+                "{\"title\":\"Course Diagnostic\",\"kind\":\"diagnostic\",\"timeLimitSeconds\":300,"
+                        + "\"questionIds\":[\"" + loopsQ1 + "\",\"" + loopsQ2 + "\"]}"), owner), 201));
+        UUID arraysQuiz = idOf(json(call(new Operation(HttpMethod.POST, base + "/quizzes",
+                "{\"title\":\"Arrays Check\",\"kind\":\"practice\",\"timeLimitSeconds\":300,"
+                        + "\"questionIds\":[\"" + arraysQ1 + "\",\"" + arraysQ2 + "\"]}"), owner), 201));
+        json(call(new Operation(HttpMethod.PUT, base + "/quizzes/" + diagnosticQuiz + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+        json(call(new Operation(HttpMethod.PUT, base + "/quizzes/" + arraysQuiz + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+
+        // Enable adaptive mode with explicit rational thresholds (weak=1/2, mastered=3/4, minQuestionsPerSkill=2)
+        String settingsPath = base + "/adaptive-settings";
+        String etag = call(new Operation(HttpMethod.GET, settingsPath, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        assertNotNull(etag);
+        json(putSettings(settingsPath, owner, settingsBody(true, 1, 2, 3, 4, 2), etag, null), 200);
+        json(call(new Operation(HttpMethod.PUT, courses + "/" + course + "/publication",
+                "{\"publicationStatus\":\"published\"}"), owner), 200);
+
+        return new Qa03Fixture(course, l1, l2, loops, arrays, loopsQ1, loopsQ2, arraysQ1, arraysQ2, diagnosticQuiz, arraysQuiz);
+    }
+
+    private UUID createSingleChoiceQuestion(String courseBase, String ownerToken, UUID skillId, String prompt) throws Exception {
+        String body = "{\"skillId\":\"" + skillId + "\",\"prompt\":\"" + prompt + "\",\"kind\":\"single_choice\","
+                + "\"difficulty\":\"easy\",\"options\":[\"Wrong\",\"Right\"],\"correctOptions\":[false,true]}";
+        return idOf(json(call(new Operation(HttpMethod.POST, courseBase + "/questions", body), ownerToken), 201));
+    }
+
+    private JsonNode submitQuizOverHttp(UUID courseId, UUID quizId, String learnerToken,
+            Map<UUID, List<Boolean>> answers, int expectedScore)
+            throws Exception {
+        String attemptsPath = "/api/courses/" + courseId + "/quizzes/" + quizId + "/attempts";
+        JsonNode started = json(call(new Operation(HttpMethod.POST, attemptsPath, null), learnerToken), 201);
+        UUID attemptId = UUID.fromString(started.get("attemptId").asString());
+        String items = answers.entrySet().stream()
+                .map(e -> "{\"questionId\":\"" + e.getKey() + "\",\"selectedOptions\":["
+                        + e.getValue().stream().map(String::valueOf).collect(Collectors.joining(",")) + "]}")
+                .collect(Collectors.joining(","));
+        String body = "{\"answers\":[" + items + "]}";
+        json(call(new Operation(HttpMethod.PUT, attemptsPath + "/" + attemptId + "/answers", body), learnerToken), 200);
+        JsonNode result = json(call(new Operation(HttpMethod.POST, attemptsPath + "/" + attemptId + "/submission",
+                body), learnerToken), 200);
+        assertEquals(attemptId.toString(), result.get("attemptId").asString());
+        assertEquals(courseId.toString(), result.get("courseId").asString());
+        assertEquals(quizId.toString(), result.get("quizId").asString());
+        assertEquals("submitted", result.get("status").asString());
+        assertEquals(0, BigDecimal.valueOf(expectedScore).compareTo(new BigDecimal(result.get("scorePercentage").asString())));
+        assertEquals(answers.keySet().stream().map(UUID::toString).collect(Collectors.toSet()),
+                result.get("answers").valueStream().map(row -> row.get("questionId").asString()).collect(Collectors.toSet()));
+        assertEquals(answers.size(), result.get("answers").size());
+        for (JsonNode answer : result.get("answers")) {
+            List<Boolean> mask = answers.get(UUID.fromString(answer.get("questionId").asString()));
+            assertEquals(mask, answer.get("selectedOptions").valueStream().map(JsonNode::asBoolean).toList());
+            assertEquals(mask.equals(List.of(false, true)), answer.get("correct").asBoolean());
+        }
+        // The HTTP transaction has completed. An independent connection witnesses durable terminal fields.
+        assertEquals(List.of(BigDecimal.valueOf(expectedScore).stripTrailingZeros()), queryElsewhere(
+                "SELECT score_percentage::text FROM public.attempts WHERE id=? AND submitted_at IS NOT NULL", attemptId)
+                .stream().map(value -> new BigDecimal(value).stripTrailingZeros()).toList());
+        assertEquals(List.of(Instant.parse(result.get("submittedAt").asString())), queryElsewhere(
+                "SELECT to_char(submitted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM public.attempts WHERE id=?", attemptId)
+                .stream().map(Instant::parse).toList());
+        assertEquals(result, json(call(new Operation(HttpMethod.GET, attemptsPath + "/" + attemptId + "/result", null), learnerToken), 200));
+        return result;
+    }
+
+    private static JsonNode skillInMap(JsonNode masteryMap, UUID skillId) {
+        return masteryMap.get("skills").valueStream()
+                .filter(s -> skillId.toString().equals(s.get("id").asString()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Skill not found in mastery map: " + skillId));
+    }
+
+    private static List<String> unmasteredPrereqsFor(JsonNode guidance, UUID lessonId) {
+        JsonNode lesson = guidance.get("lessons").valueStream()
+                .filter(l -> lessonId.toString().equals(l.get("lessonId").asString()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Lesson not found in adaptive guidance: " + lessonId));
+        return stringList(lesson.get("unmasteredPrerequisiteSkillIds"));
+    }
+
+    private static List<String> stringList(JsonNode arrayNode) {
+        return arrayNode.valueStream().map(JsonNode::asString).toList();
+    }
+
+    private void deleteExtraLearner(UUID userId) {
+        jdbc.update("DELETE FROM public.notifications WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE user_id = ?)", userId);
+        jdbc.update("DELETE FROM public.lesson_progress WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE user_id = ?)", userId);
+        jdbc.update("DELETE FROM public.attempt_answers WHERE attempt_id IN (SELECT id FROM public.attempts WHERE user_id = ?)", userId);
+        jdbc.update("DELETE FROM public.attempts WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM public.learner_skill_masteries WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM public.enrollments WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM public.users WHERE id = ?", userId);
+    }
+
     private MvcResult putSettings(String path, String authorization, String body, String ifMatch, String ifNoneMatch)
             throws Exception {
         MockHttpServletRequestBuilder builder = request(HttpMethod.PUT, java.net.URI.create(path));
@@ -4063,916 +4465,816 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         return "\"sha256-" + HexFormat.of().formatHex(digest) + "\"";
     }
 
-    // ---- AD13 #169 / AD10 #167: real QuizSubmittedEvent execution (ADR011 §§4, 5, 11, 16, 24). ----
-
-    @java.lang.annotation.Target(java.lang.annotation.ElementType.METHOD)
-    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
-    @org.springframework.context.event.EventListener(com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class)
-    @interface QuizSubscriberProbe { }
-
-    static class QuizSubscriberOracleProbe {
-        @org.springframework.context.event.EventListener(classes = com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class)
-        public void explicit() { }
-        @org.springframework.context.event.EventListener(com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class)
-        public void qualified() { }
-        @QuizSubscriberProbe public void composed() { }
+    private static String qa05Deadline(Instant now) {
+        return now.plusSeconds(30L * 86400).truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString();
     }
 
-    /** Test-scoped fault points of {@link Ad13QuizExecution}; production has no failure hook (ADR011 §16). */
-    enum Ad13Fault { NONE, COVERAGE, PARTICIPATION, HISTORY, MASTERY_WRITE, PAUSE }
+    private static final java.util.function.BiConsumer<Throwable, IllegalStateException> QA05_NO_OBSERVER =
+            (source, token) -> { };
 
-    private static final UUID LEARNER2 = id("learner-2");
-    private static volatile Ad13Fault ad13Fault = Ad13Fault.NONE;
-    private static volatile CountDownLatch ad13Paused, ad13Release;
-
-    private static void ad13Trip(Ad13Fault point) {
-        if (ad13Fault == point) throw new IllegalStateException("AD13 test-scoped fault at " + point);
+    private static boolean qa05Fatal(Throwable failure) {
+        return failure instanceof VirtualMachineError || failure instanceof ThreadDeath;
     }
 
-    /**
-     * AD13/AD10 B6-V01–V12 and CT25.init cases (ADR011 §16) on real PostgreSQL. Submissions run through the
-     * production HTTP chain or {@code AttemptService} with explicit clocks for expiry, publish the real
-     * {@code QuizSubmittedEvent} and reach Adaptive's in-transaction listener. Outcomes are read on
-     * independent autocommit connections. Faults are test-scoped spy overrides that throw only while a
-     * test selects them; barriers are latches and observed PostgreSQL lock waits, never sleeps.
-     * This is author-side AD evidence in QA03's file; it does not establish QA03/QA04 acceptance.
-     */
+    /** Retain only sanitized diagnostics in the shared fence; observers qualify test injections by identity. */
+    private static IllegalStateException qa05SeedLoss(String message, Throwable source,
+            java.util.function.BiConsumer<Throwable, IllegalStateException> observer) {
+        var safe = new IllegalStateException(message + " (diagnostics withheld)");
+        recordIsolationLoss(safe);
+        observer.accept(source, safe);
+        return safe;
+    }
+
+    private static org.testcontainers.containers.Container.ExecResult qa05SeedProcess(
+            java.util.concurrent.Callable<org.testcontainers.containers.Container.ExecResult> process) {
+        return qa05SeedProcess(process, QA05_NO_OBSERVER);
+    }
+
+    /** Every failed exec has unknown completion. Recording a fence never converts an Error to success. */
+    private static org.testcontainers.containers.Container.ExecResult qa05SeedProcess(
+            java.util.concurrent.Callable<org.testcontainers.containers.Container.ExecResult> process,
+            java.util.function.BiConsumer<Throwable, IllegalStateException> observer) {
+        try { return process.call(); }
+        catch (Exception | Error unknown) {
+            if (unknown instanceof InterruptedException) Thread.currentThread().interrupt();
+            var safe = qa05SeedLoss("QA05 seed process completion unknown", unknown, observer);
+            if (qa05Fatal(unknown)) throw (Error) unknown;
+            throw safe;
+        }
+    }
+
+    private static void qa05SeedSetup(Runnable seed, Runnable ownership, Runnable restoration) {
+        qa05SeedSetup(seed, ownership, restoration, QA05_NO_OBSERVER);
+    }
+
+    /** Ownership discovery and attestation restoration are independent, even after partial setup. */
+    private static void qa05SeedSetup(Runnable seed, Runnable ownership, Runnable restoration,
+            java.util.function.BiConsumer<Throwable, IllegalStateException> observer) {
+        Throwable failure = null;
+        try { seed.run(); }
+        catch (RuntimeException | Error thrown) { failure = thrown; }
+        boolean interrupted = Thread.interrupted();
+        try {
+            // A returned exec result proves exit, including a nonzero exit. An exception does not.
+            if (isolationLoss() == null) {
+                try { ownership.run(); }
+                catch (RuntimeException | Error unknown) {
+                    var safe = qa05SeedLoss("QA05 seed ownership unknown", unknown, observer);
+                    Throwable reported = qa05Fatal(unknown) ? unknown : safe;
+                    if (failure == null) failure = reported; else if (failure != reported) failure.addSuppressed(reported);
+                }
+            }
+            try { restoration.run(); }
+            catch (RuntimeException | Error unknown) {
+                var safe = qa05SeedLoss("QA05 seed attestation restoration failed", unknown, observer);
+                Throwable reported = qa05Fatal(unknown) ? unknown : safe;
+                if (failure == null) failure = reported; else if (failure != reported) failure.addSuppressed(reported);
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+        if (failure instanceof Error error) throw error;
+        if (failure != null) throw (RuntimeException) failure;
+    }
+
+    /** A regression's final reset has the same fail-closed obligation as setup restoration. */
+    private static void qa05FinalAttestationReset(Runnable restoration) {
+        try { restoration.run(); }
+        catch (RuntimeException | Error unknown) {
+            var safe = qa05SeedLoss("QA05 final attestation reset failed", unknown, QA05_NO_OBSERVER);
+            if (qa05Fatal(unknown)) throw (Error) unknown;
+            throw safe;
+        }
+    }
+
+    /** A reached injection source and its exact sanitized token are distinct from infrastructure failures. */
+    private static final class Qa05FailureQualification {
+        private final Set<Throwable> reached = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        private final Map<Throwable, IllegalStateException> tokens = new java.util.IdentityHashMap<>();
+        private final List<Throwable> orderedTokens = new ArrayList<>();
+
+        void reached(Throwable source) { reached.add(source); }
+        void observed(Throwable source, IllegalStateException token) {
+            if (reached.contains(source)) {
+                tokens.put(source, token);
+                orderedTokens.add(token);
+            }
+        }
+        boolean retire() {
+            Set<Throwable> own = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            own.addAll(orderedTokens);
+            return !orderedTokens.isEmpty() && clearSimulatedIsolationLosses(orderedTokens.getFirst(), own);
+        }
+    }
+
+    /** Database-level setting, not current_setting from an already-open pooled session. */
+    private String qa05Attestation() {
+        return jdbc.query("SELECT substring(value FROM length('codemastery.seed_target=')+1) "
+                + "FROM pg_catalog.pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) value "
+                + "WHERE s.setdatabase=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()) "
+                + "AND s.setrole=0 AND starts_with(value,'codemastery.seed_target=')",
+                rs -> rs.next() ? rs.getString(1) : null);
+    }
+
+    private void qa05Attestation(String value) {
+        String database = "\"" + POSTGRES.getDatabaseName().replace("\"", "\"\"") + "\"";
+        jdbc.execute("ALTER DATABASE " + database + (value == null ? " RESET codemastery.seed_target"
+                : " SET codemastery.seed_target = '" + value.replace("'", "''") + "'"));
+    }
+
     @org.junit.jupiter.api.Nested
-    class Ad13QuizExecution {
-        private static final String POLICY =
-                "{\"weak\":{\"numerator\":1,\"denominator\":2},\"mastered\":{\"numerator\":4,\"denominator\":5},\"minimumQuestionsPerSkill\":2}";
-
-        @Autowired WebApplicationContext web;
-        @Autowired org.springframework.context.ApplicationContext application;
-        @Autowired com.codemastery.modules.assessment.application.service.AttemptService liveAttempts;
-        @Autowired com.codemastery.modules.assessment.domain.repository.AttemptRepository attemptRepository;
-        @Autowired QuizRepository quizzes;
-        @Autowired com.codemastery.modules.assessment.application.service.QuizGradingService grading;
-        @Autowired com.codemastery.modules.course.application.service.CourseAccessService courseAccess;
-        @Autowired com.codemastery.modules.auth.application.service.UserAccountService identities;
-        @Autowired CourseManagementService courseGuard;
-        @Autowired SkillGraphService skillGraph;
-        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean QuestionBankService coverage;
-        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean LessonProgressService participation;
-        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean RecommendationService history;
-        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-        com.codemastery.modules.adaptive.domain.repository.LearnerSkillMasteryRepository masteryRows;
-        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-        com.codemastery.modules.adaptive.application.mastery.MasteryUpdateService masteryUpdate;
-        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-        com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener quizListener;
-        private final List<String> faultWitnesses = new java.util.concurrent.CopyOnWriteArrayList<>();
-        private UUID executingAttempt;
-        private Long publisherTransaction;
-        private boolean expectCompletionAtFault;
-        private String historyAttemptState;
-
-        private MockMvc http;
-        private String learner;
-        private UUID l1, l2, l3, hidden, s1, s2, s3, q1a, q1b, q2a, q2b, practice, practiceS1, diagnostic, enrollment;
-
-        @BeforeEach void ad13Fixtures() {
-            ad13Fault = Ad13Fault.NONE;
-            ad13Paused = new CountDownLatch(1);
-            ad13Release = new CountDownLatch(1);
-            http = webAppContextSetup(web).addFilters(new DelegatingFilterProxy("springSecurityFilterChain", web)).build();
-            jdbc.update("INSERT INTO public.users (id,email,password_hash,display_name,role,account_status) "
-                    + "VALUES (?,?,'not-a-login-fixture','AD13 learner','learner','active')", LEARNER2, LEARNER2 + "@example.test");
-            jdbc.update("UPDATE public.courses SET adaptive_enabled = true, adaptive_settings = ?::jsonb WHERE id = ?", POLICY, COURSE);
-            UUID chapter = chapter(COURSE, 1);
-            l1 = lesson(chapter, 1); l2 = lesson(chapter, 2); l3 = lesson(chapter, 3); hidden = hiddenLesson(chapter, 4);
-            s1 = skillRow(COURSE, "Variables"); s2 = skillRow(COURSE, "Loops"); s3 = skillRow(COURSE, "Functions");
-            edgeRow(COURSE, s2, s1);
-            edgeRow(COURSE, s3, s2);
-            for (UUID[] pair : List.of(new UUID[] {l1, s1}, new UUID[] {l2, s2}, new UUID[] {l3, s3}, new UUID[] {hidden, s1})) {
-                map(pair[0], pair[1]);
-            }
-            q1a = question(s1, "easy"); q1b = question(s1, "medium"); q2a = question(s2, "easy"); q2b = question(s2, "hard");
-            question(s3, "easy"); question(s3, "medium");
-            practice = practiceQuiz(COURSE, "Practice", "practice", "published", q1a, q1b, q2a, q2b);
-            practiceS1 = practiceQuiz(COURSE, "Practice S1", "practice", "published", q1a, q1b);
-            diagnostic = practiceQuiz(COURSE, "Diagnostic", "diagnostic", "published", q1a, q1b, q2a, q2b);
-            enrollment = enroll(LEARNER, COURSE);
-            learner = bearer(LEARNER);
-
-            faultWitnesses.clear();
-            historyAttemptState = null;
-            org.mockito.Mockito.doAnswer(call -> {
-                var event = (com.codemastery.modules.assessment.application.event.QuizSubmittedEvent) call.getArgument(0);
-                executingAttempt = event.attemptId();
-                publisherTransaction = txid();
-                return call.callRealMethod();
-            }).when(spied(quizListener)).onQuizSubmitted(org.mockito.ArgumentMatchers.any());
-            org.mockito.Mockito.doAnswer(call -> {
-                if (ad13Fault == Ad13Fault.PAUSE) {
-                    ad13Paused.countDown();
-                    await(ad13Release);
-                }
-                if (ad13Fault == Ad13Fault.COVERAGE) witnessWrites(Ad13Fault.COVERAGE);
-                ad13Trip(Ad13Fault.COVERAGE);
-                return call.callRealMethod();
-            }).when(spied(coverage)).readCoverageForExecution(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
-            org.mockito.Mockito.doAnswer(call -> {
-                Object result = call.callRealMethod();
-                if (ad13Fault == Ad13Fault.PARTICIPATION) witnessWrites(Ad13Fault.PARTICIPATION);
-                ad13Trip(Ad13Fault.PARTICIPATION);
-                return result;
-            }).when(spied(participation)).applyMasterySkips(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-                    org.mockito.ArgumentMatchers.any());
-            org.mockito.Mockito.doAnswer(call -> {
-                Object result = call.callRealMethod();
-                if (ad13Fault == Ad13Fault.HISTORY) {
-                    witnessWrites(Ad13Fault.HISTORY);
-                    historyAttemptState = attemptState(executingAttempt);
-                }
-                ad13Trip(Ad13Fault.HISTORY);
-                return result;
-            }).when(spied(history)).appendSelected(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-                    org.mockito.ArgumentMatchers.any());
-            org.mockito.Mockito.doAnswer(call -> {
-                Object result = call.callRealMethod();
-                if (ad13Fault == Ad13Fault.MASTERY_WRITE) witnessWrites(Ad13Fault.MASTERY_WRITE);
-                ad13Trip(Ad13Fault.MASTERY_WRITE);
-                return result;
-            }).when(spied(masteryRows)).storeState(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-                    org.mockito.ArgumentMatchers.any());
-        }
-
-        @AfterEach void ad13Cleanup() {
-            ad13Fault = Ad13Fault.NONE;
-            ad13Release.countDown();
-            // Nested @AfterEach precedes enclosing cleanup: retire all workers and release their
-            // outer-owned JDBC blockers before touching any shared fixture, including LEARNER2.
-            releaseExecutionResources();
-            requireSharedPostgresqlIsolation();
-            String learnerAttempts = "(SELECT id FROM public.attempts WHERE user_id = ?)";
-            jdbc.update("DELETE FROM public.attempt_answers WHERE attempt_id IN " + learnerAttempts, LEARNER2);
-            jdbc.update("DELETE FROM public.attempts WHERE user_id = ?", LEARNER2);
-            jdbc.update("DELETE FROM public.notifications WHERE user_id = ?", LEARNER2);
-            jdbc.update("DELETE FROM public.learner_skill_masteries WHERE user_id = ?", LEARNER2);
-            jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE user_id = ?)", LEARNER2);
-            jdbc.update("DELETE FROM public.lesson_progress WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE user_id = ?)", LEARNER2);
-            jdbc.update("DELETE FROM public.enrollments WHERE user_id = ?", LEARNER2);
-            jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id = ?", LEARNER2);
-            jdbc.update("DELETE FROM public.users WHERE id = ?", LEARNER2);
-        }
-
-        // B6-V01, US-07, AD13 acceptance 1: one commit of result, mastery, test-out progress and history.
-        @Test void v01ManualSubmitCommitsResultMasteryProgressAndHistoryTogetherAndReadsReflectIt() throws Exception {
-            UUID attempt = start(practice, learner);
-            JsonNode result = json(submit(practice, attempt, learner, answers(practiceQuestions(), true, true, true, true)), 200);
-            assertEquals(100.0, result.get("scorePercentage").asDouble());
-
-            assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
-            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
-            assertEquals("Lesson 1:true/true,Lesson 2:true/true", progress(enrollment));
-            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
-            assertEquals(List.of("Tested out: you have mastered every skill in this lesson (\"Variables\").",
-                    "Tested out: you have mastered every skill in this lesson (\"Loops\").",
-                    "Continue with the next lesson in the course order."), reasons(enrollment));
-            assertEquals("active", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
-            // The valid hidden mapping was proved and stayed invisible.
-            assertEquals(0, count("SELECT count(*) FROM public.path_recommendations WHERE lesson_id = ?", hidden)
-                    + count("SELECT count(*) FROM public.lesson_progress WHERE lesson_id = ?", hidden));
-
-            JsonNode map = json(call(new Operation(HttpMethod.GET, "/api/courses/" + COURSE + "/mastery-map", null), learner), 200);
-            assertEquals(Map.of(s1.toString(), "mastered", s2.toString(), "mastered", s3.toString(), "unknown"), states(map));
-            JsonNode guidance = guidanceJson(COURSE, learner);
-            assertEquals("continue", guidance.get("currentRecommendation").get("type").asString());
-            assertEquals(l3.toString(), guidance.get("currentRecommendation").get("targetLessonId").asString());
-            assertFalse(guidance.get("placementOffered").asBoolean());
-        }
-
-        // B6-V02: a fault after mastery writes, inside Course participation or in history insertion commits nothing.
-        @ParameterizedTest @CsvSource({"COVERAGE,practice", "PARTICIPATION,practice", "HISTORY,practice",
-                "COVERAGE,diagnostic", "PARTICIPATION,diagnostic", "HISTORY,diagnostic"})
-        void v02AnyParticipantFaultRollsBackTheWholeSubmissionAndADeliberateResubmitCommitsOnce(
-                Ad13Fault point, String kind) throws Exception {
-            UUID quiz = kind.equals("diagnostic") ? diagnostic : practice;
-            UUID attempt = start(quiz, learner);
-            String saved = answers(practiceQuestions(), true, true, true, true);
-            save(quiz, attempt, learner, saved);
-            ad13Fault = point;
-            assertProblem(submit(quiz, attempt, learner, saved), 500, null);
-
-            assertEquals(List.of(point.name()), faultWitnesses, "the requested post-write stage must actually execute");
-            assertEquals("-/false/RRRR/ungraded", attemptState(attempt));
-            assertEquals("", masteries(LEARNER));
-            assertEquals("", progress(enrollment));
-            assertEquals("|0", recommendations(enrollment));
-
-            ad13Fault = Ad13Fault.NONE;
-            json(submit(quiz, attempt, learner, saved), 200);
-            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
-            assertEquals("Lesson 1:true/true,Lesson 2:true/true", progress(enrollment));
-            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
-        }
-
-        // B6-V03: scheduler finalization uses the same unit; a deterministic fault blocks only its Course.
-        @Test void v03SchedulerRetriesADeterministicFailureAndCommitsExactlyOnceAfterTheFix() throws Exception {
-            UUID attempt = start(practice, learner);
-            save(practice, attempt, learner, answers(practiceQuestions(), true, true, true, true));
-            UUID other = otherCourseAttempt();
-            Instant after = expiresAt(attempt).isAfter(expiresAt(other)) ? expiresAt(attempt) : expiresAt(other);
-            var scheduler = new com.codemastery.modules.assessment.application.scheduler.AttemptAutoSubmitScheduler(
-                    attemptRepository, at(after.plusSeconds(1)), 1000, 10, Clock.fixed(after.plusSeconds(1), ZoneOffset.UTC));
-
-            ad13Fault = Ad13Fault.COVERAGE;
-            scheduler.runPass();
-            assertEquals("true", submitted(other), "another Course's candidate commits");
-            scheduler.runPass();
-            assertEquals("-/false/RRRR/ungraded", attemptState(attempt));
-            assertEquals("", masteries(LEARNER));
-            assertEquals("|0", recommendations(enrollment));
-
-            ad13Fault = Ad13Fault.NONE; // the simulated released fix
-            scheduler.runPass();
-            assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
-            assertEquals(Boolean.TRUE, jdbc.queryForObject(
-                    "SELECT submitted_at = expires_at FROM public.attempts WHERE id = ?", Boolean.class, attempt));
-            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
-            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
-            scheduler.runPass();
-            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
-        }
-
-        // B6-V04: duplicates publish nothing; exactly the approved subscriber set exists in the live context.
-        @Test void v04DuplicateSubmitAndRepeatedFinalizeAddNothingAndBothApprovedListenersSubscribe() throws Exception {
-            org.mockito.Mockito.clearInvocations(spied(quizListener));
-            UUID attempt = start(practice, learner);
-            String all = answers(practiceQuestions(), true, true, true, true);
-            json(submit(practice, attempt, learner, all), 200);
-            String before = masteries(LEARNER) + progress(enrollment) + recommendations(enrollment);
-            json(submit(practice, attempt, learner, answers(practiceQuestions(), false, false, false, false)), 200);
-            at(expiresAt(attempt).plusSeconds(1)).finalizeExpired(attempt);
-            assertEquals(before, masteries(LEARNER) + progress(enrollment) + recommendations(enrollment));
-            assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
-
-            var quizEvent = new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent(attempt, LEARNER,
-                    COURSE, practice, "practice", 1, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), Instant.EPOCH.plusSeconds(1),
-                    List.of(new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence(
-                            q1a, 1, s1, true)));
-            assertApprovedQuizSubscribers(quizEvent);
-            org.mockito.Mockito.verify(spied(quizListener), org.mockito.Mockito.times(1)).onQuizSubmitted(
-                    org.mockito.ArgumentMatchers.any());
-            UUID expiring = start(practice, learner);
-            at(expiresAt(expiring).plusSeconds(1)).finalizeExpired(expiring);
-            at(expiresAt(expiring).plusSeconds(1)).finalizeExpired(expiring);
-            org.mockito.Mockito.verify(spied(quizListener), org.mockito.Mockito.times(2)).onQuizSubmitted(
-                    org.mockito.ArgumentMatchers.any());
-            var graded = new com.codemastery.modules.assessment.application.event.AssignmentGradedEvent(UUID.randomUUID(),
-                    UUID.randomUUID(), COURSE, null, LEARNER, "Project", true, false, Instant.EPOCH);
-            assertFalse(matchingListeners(graded).toString().contains("QuizSubmittedEventListener"),
-                    "manual assignment grading never reaches the Adaptive listener");
-        }
-
-        // B6-V05: an overdue older Attempt finalized after a newer submission cannot regress mastery.
-        @Test void v05LateFinalizationOfAnOlderAttemptCannotRegressNewerMastery() {
-            Instant t0 = Instant.now().minus(java.time.Duration.ofHours(2)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
-            UUID older = as(LEARNER, Role.LEARNER, () -> at(t0).start(COURSE, practiceS1).attempt().attemptId());
-            as(LEARNER, Role.LEARNER, () -> at(t0.plusSeconds(5)).saveAnswers(COURSE, practiceS1, older, input(List.of(q1a, q1b), false, false)));
-            UUID newer = as(LEARNER, Role.LEARNER, () -> at(t0.plusSeconds(120)).start(COURSE, practice).attempt().attemptId());
-            as(LEARNER, Role.LEARNER, () -> at(t0.plusSeconds(130)).submit(COURSE, practice, newer,
-                    input(practiceQuestions(), true, true, true, true)));
-            String afterNewer = recommendations(enrollment);
-            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
-
-            at(t0.plusSeconds(200)).finalizeExpired(older);
-
-            assertEquals("0.00/true/WW/graded", attemptState(older));
-            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
-            assertEquals(afterNewer, recommendations(enrollment), "an unchanged decision appends no history");
-        }
-
-        // B6-V06/R10, V07: valid-policy disabled, not ready or LEFT -> mastery only; null policy -> nothing.
-        @ParameterizedTest @CsvSource({"disabled,practice", "lowCoverage,practice", "unmappedPublished,practice",
-                "nullPolicy,practice", "disabled,diagnostic", "lowCoverage,diagnostic", "unmappedPublished,diagnostic",
-                "nullPolicy,diagnostic"})
-        void v06DisabledNotReadyOrUnconfiguredCoursesProduceOnlyTheirApprovedEffects(String mode, String kind)
-                throws Exception {
-            UUID quiz = kind.equals("diagnostic") ? diagnostic : practice;
-            switch (mode) {
-                case "disabled" -> jdbc.update("UPDATE public.courses SET adaptive_enabled = false WHERE id = ?", COURSE);
-                case "lowCoverage" -> jdbc.update("DELETE FROM public.questions WHERE skill_id = ? AND difficulty = 'medium'", s3);
-                case "unmappedPublished" -> lesson(jdbc.queryForObject(
-                        "SELECT chapter_id FROM public.lessons WHERE id = ?", UUID.class, l1), 5);
-                default -> jdbc.update("UPDATE public.courses SET adaptive_enabled = false, adaptive_settings = NULL WHERE id = ?", COURSE);
-            }
-            org.mockito.Mockito.clearInvocations(spied(coverage), spied(participation));
-            UUID attempt = start(quiz, learner);
-            json(submit(quiz, attempt, learner, answers(practiceQuestions(), true, true, true, true)), 200);
-
-            assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
-            assertEquals(mode.equals("nullPolicy") ? "" : "Loops=mastered,Variables=mastered", masteries(LEARNER));
-            assertEquals("", progress(enrollment));
-            assertEquals("|0", recommendations(enrollment));
-            if (mode.equals("disabled") || mode.equals("nullPolicy")) {
-                // A disabled Course runs no readiness, ancestry or coverage code.
-                org.mockito.Mockito.verify(spied(coverage), org.mockito.Mockito.never()).readCoverageForExecution(
-                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
-                org.mockito.Mockito.verify(spied(participation), org.mockito.Mockito.never()).requireExecutionMappedLessonsInCourse(
-                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
-            }
-        }
-
-        @ParameterizedTest @ValueSource(strings = {"left", "none"})
-        void v07NonJoinedLearnerFinalizedAfterLeavingGetsMasteryOnly(String membership) throws Exception {
-            UUID attempt = start(practice, learner);
-            save(practice, attempt, learner, answers(practiceQuestions(), true, true, false, false));
-            if (membership.equals("left")) {
-                assertEquals(200, call(new Operation(HttpMethod.DELETE, "/api/courses/" + COURSE + "/membership", null), learner)
-                        .getResponse().getStatus());
-            } else {
-                // Fixture an absent membership; no application deletion or repair operation is introduced.
-                jdbc.update("DELETE FROM public.enrollments WHERE id = ?", enrollment);
-            }
-            at(expiresAt(attempt).plusSeconds(1)).finalizeExpired(attempt);
-            assertEquals("50.00/true/RRWW/graded", attemptState(attempt));
-            assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT submitted_at = expires_at FROM public.attempts WHERE id = ?",
-                    Boolean.class, attempt));
-            assertEquals("Loops=weak,Variables=mastered", masteries(LEARNER));
-            assertEquals("", progress(enrollment));
-            assertEquals("|0", recommendations(enrollment));
-        }
-
-        // B6-V08: same-Course submissions serialize on the root; a threshold edit after history is refused.
-        @Test void v08ConcurrentSameCourseSubmissionsSerializeOnTheRootAndFreezeThresholds() throws Exception {
-            UUID second = enroll(LEARNER2, COURSE);
-            String learner2 = bearer(LEARNER2);
-            UUID first = start(practice, learner), other = start(practice, learner2);
-            var all = input(practiceQuestions(), true, true, true, true);
-            Connection holder = holdRootElsewhere(COURSE);
-            Future<?> a = workers.submit(() -> as(LEARNER, Role.LEARNER, () -> liveAttempts.submit(COURSE, practice, first, all)));
-            Future<?> b = workers.submit(() -> as(LEARNER2, Role.LEARNER, () -> liveAttempts.submit(COURSE, practice, other, all)));
-            awaitLockWaiters(2);
-            assertEquals("", masteries(LEARNER) + masteries(LEARNER2));
-            holder.rollback();
-            a.get(WAIT_SECONDS, TimeUnit.SECONDS);
-            b.get(WAIT_SECONDS, TimeUnit.SECONDS);
-            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
-            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER2));
-            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
-            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(second));
-
-            String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
-            String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
-            assertProblem(putSettings(path, owner, settingsBody(true, 1, 3, 4, 5, 2), tag, null), 409,
-                    "Adaptive thresholds cannot be changed after attempts have been submitted.");
-        }
-
-        // AD11 through real submissions (synthetic profiles; QA05 owns the SD03 evaluation): same Course, different paths.
-        @Test void contrastingLearnersOnOneCourseReceiveDifferentExplainableNextSteps() throws Exception {
-            UUID second = enroll(LEARNER2, COURSE);
-            String learner2 = bearer(LEARNER2);
-            json(submit(practice, start(practice, learner), learner, answers(practiceQuestions(), true, true, true, true)), 200);
-            json(submit(practice, start(practice, learner2), learner2, answers(practiceQuestions(), false, false, false, false)), 200);
-
-            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
-            assertEquals("Loops=weak,Variables=weak", masteries(LEARNER2));
-            assertEquals("", progress(second));
-            assertEquals("remedial@Lesson 1|1", recommendations(second));
-            assertEquals(List.of("Review this lesson first: your skill \"Loops\" is Weak and its prerequisite \"Variables\" "
-                    + "is not yet Mastered."), reasons(second));
-            assertEquals("remedial", guidanceJson(COURSE, learner2).get("currentRecommendation").get("type").asString());
-        }
-
-        // CT25.init (B6-V10 init half): the server-chosen diagnostic initializes its captured scope only.
-        @Test void diagnosticOfferInitializationIsolationAndRepeatedDelivery() throws Exception {
-            mastery(LEARNER2, s1, "weak");
-            JsonNode offer = guidanceJson(COURSE, learner);
-            assertTrue(offer.get("placementOffered").asBoolean());
-            assertEquals(diagnostic.toString(), offer.get("placementQuizId").asString());
-
-            UUID attempt = start(diagnostic, learner);
-            String body = answers(practiceQuestions(), true, false, true, true);
-            JsonNode result = json(submit(diagnostic, attempt, learner, body), 200);
-            assertEquals(75.0, result.get("scorePercentage").asDouble());
-
-            assertEquals("Loops=mastered,Variables=learning", masteries(LEARNER));
-            assertEquals("Variables=weak", masteries(LEARNER2));
-            assertEquals("Lesson 2:true/true", progress(enrollment));
-            assertEquals("continue@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
-            JsonNode after = guidanceJson(COURSE, learner);
-            assertFalse(after.get("placementOffered").asBoolean());
-            assertTrue(after.get("placementQuizId").isNull());
-            assertEquals(l1.toString(), after.get("currentRecommendation").get("targetLessonId").asString());
-            JsonNode map = json(call(new Operation(HttpMethod.GET, "/api/courses/" + COURSE + "/mastery-map", null), learner), 200);
-            assertEquals(Map.of(s1.toString(), "learning", s2.toString(), "mastered", s3.toString(), "unknown"), states(map));
-
-            String before = masteries(LEARNER) + progress(enrollment) + recommendations(enrollment);
-            json(submit(diagnostic, attempt, learner, body), 200);
-            assertEquals(before, masteries(LEARNER) + progress(enrollment) + recommendations(enrollment));
-            assertEquals(409, http.perform(request(HttpMethod.POST, java.net.URI.create(attemptsPath(diagnostic)))
-                    .header(HttpHeaders.AUTHORIZATION, learner)).andReturn().getResponse().getStatus(),
-                    "the one-diagnostic gate refuses a second diagnostic attempt");
-        }
-
-        @Test void diagnosticRecomputesInScopeStatesReversiblyAndKeepsOutOfScopeRows() throws Exception {
-            mastery(LEARNER, s1, "mastered");
-            mastery(LEARNER, s3, "weak");
-            UUID attempt = start(diagnostic, learner);
-            json(submit(diagnostic, attempt, learner, answers(practiceQuestions(), true, false, true, true)), 200);
-            assertEquals("Functions=weak,Loops=mastered,Variables=learning", masteries(LEARNER));
-            // Functions is Weak but its prerequisite Loops is Mastered: no remedial candidate.
-            assertEquals("continue@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
-        }
-
-        @ParameterizedTest @CsvSource({"0,weak", "1,learning", "2,mastered"})
-        void diagnosticInitializesEveryEvidenceBackedStateAndPreservesOtherCourseRows(int correct, String expected)
-                throws Exception {
-            UUID otherSkill = skillRow(SECOND, "Other Course skill");
-            mastery(LEARNER, otherSkill, "learning");
-            mastery(LEARNER, s3, "weak");
-            UUID attempt = start(diagnostic, learner);
-            json(submit(diagnostic, attempt, learner,
-                    answers(practiceQuestions(), correct >= 1, correct == 2, true, true)), 200);
-            assertEquals(expected, jdbc.queryForObject("SELECT state FROM public.learner_skill_masteries "
-                    + "WHERE user_id = ? AND skill_id = ?", String.class, LEARNER, s1));
-            assertEquals("mastered", jdbc.queryForObject("SELECT state FROM public.learner_skill_masteries "
-                    + "WHERE user_id = ? AND skill_id = ?", String.class, LEARNER, s2));
-            assertEquals("weak", jdbc.queryForObject("SELECT state FROM public.learner_skill_masteries "
-                    + "WHERE user_id = ? AND skill_id = ?", String.class, LEARNER, s3));
-            assertEquals("learning", jdbc.queryForObject("SELECT state FROM public.learner_skill_masteries "
-                    + "WHERE user_id = ? AND skill_id = ?", String.class, LEARNER, otherSkill));
-        }
-
-        @Test void diagnosticRepeatedConsumerDeliveryRecomputesFromRealRowsWithoutDuplicateEffects() throws Exception {
-            // A test-scoped interceptor invokes the one registered listener's consumer twice inside
-            // the real Assessment scope. Both runs use real evidence, native upserts and fresh reads.
-            org.mockito.Mockito.doAnswer(call -> {
-                call.callRealMethod();
-                return call.callRealMethod();
-            }).when(spied(masteryUpdate)).applySubmittedEvidence(org.mockito.ArgumentMatchers.any());
-            UUID attempt = start(diagnostic, learner);
-            json(submit(diagnostic, attempt, learner, answers(practiceQuestions(), true, false, true, true)), 200);
-            assertEquals("Loops=mastered,Variables=learning", masteries(LEARNER));
-            assertEquals(2, count("SELECT count(*) FROM public.learner_skill_masteries WHERE user_id = ?", LEARNER));
-            assertEquals("Lesson 2:true/true", progress(enrollment));
-            assertEquals("continue@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
-            assertEquals(2, count("SELECT count(*) FROM public.path_recommendations WHERE enrollment_id = ?", enrollment));
-        }
-
-        @Test void diagnosticInAnUnconfiguredCourseInitializesNothingButCommitsTheResult() throws Exception {
-            jdbc.update("UPDATE public.courses SET adaptive_enabled = false, adaptive_settings = NULL WHERE id = ?", COURSE);
-            UUID attempt = start(diagnostic, learner);
-            json(submit(diagnostic, attempt, learner, answers(practiceQuestions(), true, true, true, true)), 200);
-            assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
-            assertEquals("", masteries(LEARNER));
-            assertEquals("|0", recommendations(enrollment));
-        }
-
-        // AD13-IR-01 (ADR011 §24): a foreign mapping target is an integrity failure; disabled Courses never check it.
-        @Test void foreignMappingAncestryFailsTheWholeSubmissionWhileADisabledCourseCommitsMasteryOnly() throws Exception {
-            UUID foreign = lesson(chapter(SECOND, 1), 1);
-            map(foreign, s1);
-            UUID attempt = start(practice, learner);
-            String all = answers(practiceQuestions(), true, true, true, true);
-            assertProblem(submit(practice, attempt, learner, all), 500, null);
-            assertEquals("false", submitted(attempt));
-            assertEquals("", masteries(LEARNER));
-            assertEquals("", progress(enrollment));
-            assertEquals("|0", recommendations(enrollment));
-
-            jdbc.update("UPDATE public.courses SET adaptive_enabled = false WHERE id = ?", COURSE);
-            json(submit(practice, attempt, learner, all), 200);
-            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
-            assertEquals("|0", recommendations(enrollment));
-        }
-
-        // B6-V09 for the new participant: no root, wrong Course, read-only snapshot all refuse before any read.
-        @Test void executionAncestryParticipantAdmitsOnlyThisCoursesHeldRoot() throws Exception {
-            UUID foreign = lesson(chapter(SECOND, 1), 1);
-            assertThrows(IllegalStateException.class, () -> participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1)));
-            assertThrows(IllegalStateException.class, () -> outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true)
-                    .execute(status -> { participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1)); return null; }));
-            assertThrows(IllegalStateException.class, () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false)
-                    .execute(status -> { participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1)); return null; }));
-            as(LEARNER, Role.LEARNER, () -> courseGuard.withLearnerAssessmentWrite(COURSE, () -> {
-                participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1, hidden));
-                participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of());
-                Future<?> otherThread = workers.submit(() -> participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1)));
-                try {
-                    assertInstanceOf(IllegalStateException.class, failureOf(otherThread));
-                } catch (Exception failure) {
-                    throw new AssertionError("Execution ancestry must refuse another thread", failure);
-                }
-                assertThrows(IllegalStateException.class, () -> participation.requireExecutionMappedLessonsInCourse(SECOND, Set.of()));
-                assertThrows(IllegalStateException.class, () -> participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(foreign)));
-                assertThrows(IllegalStateException.class,
-                        () -> participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1, UUID.randomUUID())));
-                return null;
-            }));
-            assertThrows(IllegalStateException.class,
-                    () -> participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1)),
-                    "the Course guard must not leak after its callback returns");
-        }
-
-        // B6-V11: route (c) relieves step 6-7 failures only; NOWAIT settings contention is visible and repeatable.
-        @ParameterizedTest @ValueSource(strings = {"COVERAGE", "HISTORY"})
-        void v11DisablingThroughSettingsRelievesStepSixAndSevenFaultsButNotStepFiveFaults(String stage) throws Exception {
-            UUID attempt = start(practice, learner);
-            String all = answers(practiceQuestions(), true, true, true, true);
-            ad13Fault = Ad13Fault.valueOf(stage);
-            assertProblem(submit(practice, attempt, learner, all), 500, null);
-            assertEquals(List.of(stage), faultWitnesses, "the selected recovery fault must actually execute");
-            String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
-            String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
-            assertEquals(200, putSettings(path, owner, settingsBody(false, 1, 2, 4, 5, 2), tag, null).getResponse().getStatus());
-            org.mockito.Mockito.clearInvocations(spied(coverage));
-            json(submit(practice, attempt, learner, all), 200);
-            org.mockito.Mockito.verify(spied(coverage), org.mockito.Mockito.never()).readCoverageForExecution(
-                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
-            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
-            assertEquals("|0", recommendations(enrollment));
-
-            ad13Fault = Ad13Fault.MASTERY_WRITE;
-            UUID next = start(practice, learner);
-            faultWitnesses.clear();
-            assertProblem(submit(practice, next, learner, answers(practiceQuestions(), false, false, false, false)), 500, null);
-            assertEquals(List.of(Ad13Fault.MASTERY_WRITE.name()), faultWitnesses, "a fresh mastery-write fault must block submission");
-            assertEquals("false", submitted(next));
-            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
-        }
-
-        @Test void v11SettingsEntryMeetsNowaitWhileASubmissionHoldsTheRootAndSucceedsWhenRepeated() throws Exception {
-            UUID attempt = start(practice, learner);
-            var all = input(practiceQuestions(), true, true, true, true);
-            String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
-            String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
-            ad13Fault = Ad13Fault.PAUSE;
-            Future<?> submission = workers.submit(() -> as(LEARNER, Role.LEARNER, () -> liveAttempts.submit(COURSE, practice, attempt, all)));
-            await(ad13Paused);
-            assertEquals(409, putSettings(path, owner, settingsBody(false, 1, 2, 4, 5, 2), tag, null).getResponse().getStatus());
-            ad13Release.countDown();
-            submission.get(WAIT_SECONDS, TimeUnit.SECONDS);
-            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
-            assertEquals(200, putSettings(path, owner, settingsBody(false, 1, 2, 4, 5, 2), tag, null).getResponse().getStatus());
-        }
-
-        // B6-V12: another client's accepted save survives the rolled-back POST and is what expiry grades.
-        @ParameterizedTest @ValueSource(booleans = {true, false})
-        void v12FinalizationGradesTheLatestCommittedSaveAfterARolledBackSubmit(boolean otherSaveBeforePost) throws Exception {
-            UUID attempt = start(practice, learner);
-            String m = answers(practiceQuestions(), true, true, true, true), n = answers(practiceQuestions(), true, true, false, false);
-            save(practice, attempt, learner, m);
-            CountDownLatch allowOtherSave = new CountDownLatch(1);
-            Future<?> otherClient = workers.submit(() -> {
-                await(allowOtherSave);
-                save(practice, attempt, learner, n);
-                return null;
-            });
+    class Qa05SeedLifecycle {
+        @Test void confirmedPartialSeedFailureDiscoversAndCleansOnlyOwnedRows() {
+            UUID owned = UUID.randomUUID();
+            String prior = qa05Attestation();
+            var discovered = new ArrayList<UUID>();
             try {
-                if (otherSaveBeforePost) {
-                    allowOtherSave.countDown();
-                    otherClient.get(WAIT_SECONDS, TimeUnit.SECONDS); // B received 200 before A POSTs M.
-                }
-                ad13Fault = Ad13Fault.HISTORY;
-                assertProblem(submit(practice, attempt, learner, m), 500, null);
-                assertEquals(List.of(Ad13Fault.HISTORY.name()), faultWitnesses);
-                assertEquals("100.00/true/RRRR/graded", historyAttemptState,
-                        "A's POST must persist and grade its own answers inside the transaction before rollback");
-                assertEquals(otherSaveBeforePost ? "RRWW" : "RRRR", masks(attempt));
-                assertEquals("|0", recommendations(enrollment));
-                if (!otherSaveBeforePost) {
-                    allowOtherSave.countDown();
-                    otherClient.get(WAIT_SECONDS, TimeUnit.SECONDS); // B saves after A's rollback, before expiry.
-                }
+                assertThrows(org.opentest4j.AssertionFailedError.class, () -> qa05SeedSetup(() -> {
+                    qa05Attestation("disposable:123");
+                    var result = qa05SeedProcess(() -> POSTGRES.execInContainer("psql", "-X", "-At",
+                            "-v", "ON_ERROR_STOP=1", "-U", POSTGRES.getUsername(), "-d", POSTGRES.getDatabaseName(),
+                            "-c", "INSERT INTO public.users(id,email,password_hash,display_name,role,account_status) VALUES ('"
+                                    + owned + "','" + owned + "@example.test','not-a-login-fixture','QA05 partial seed','learner','active')",
+                            "-c", "SELECT 1/0"));
+                    assertEquals(0, result.getExitCode(), "Confirmed seed failure; output withheld");
+                }, () -> discovered.addAll(jdbc.queryForList("SELECT id FROM public.users WHERE id=?", UUID.class, owned)),
+                        () -> qa05Attestation(prior)));
+                assertEquals(List.of(owned), discovered, "First psql command committed before the later command failed");
+                assertEquals(prior, qa05Attestation());
+                assertNull(isolationLoss(), "Nonzero exit is confirmed completion");
             } finally {
-                allowOtherSave.countDown();
+                cleanupSharedPostgresql(() -> jdbc.update("DELETE FROM public.users WHERE id=?", owned));
             }
-            assertEquals("false", submitted(attempt));
-            assertEquals("", masteries(LEARNER));
-            assertEquals("", progress(enrollment));
-            assertEquals("active", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
-            ad13Fault = Ad13Fault.NONE;
-
-            var finalizer = at(expiresAt(attempt).plusSeconds(1));
-            finalizer.finalizeExpired(attempt);
-            assertEquals("50.00/true/RRWW/graded", attemptState(attempt));
-            assertEquals("Loops=weak,Variables=mastered", masteries(LEARNER));
-            assertEquals("Lesson 1:true/true", progress(enrollment));
-            assertEquals("continue@Lesson 2,skip@Lesson 1|1", recommendations(enrollment));
-            finalizer.finalizeExpired(attempt);
-            assertEquals("continue@Lesson 2,skip@Lesson 1|1", recommendations(enrollment));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM public.users WHERE id=?", Integer.class, owned));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM public.users WHERE id=?", Integer.class, OWNER));
         }
 
-        @ParameterizedTest @CsvSource({"PARTICIPATION,practice", "HISTORY,practice",
-                "PARTICIPATION,diagnostic", "HISTORY,diagnostic"})
-        void v02EnrollmentCompletionReallyOccursBeforeTheFaultAndRollsBack(Ad13Fault point, String kind) throws Exception {
-            UUID manualRow = UUID.randomUUID();
-            jdbc.update("INSERT INTO public.lesson_progress (id,enrollment_id,lesson_id,completed,mastery_skipped) "
-                    + "VALUES (?,?,?,true,false)", manualRow, enrollment, l3);
-            UUID quiz = kind.equals("diagnostic") ? diagnostic : practice;
-            UUID attempt = start(quiz, learner);
-            String all = answers(practiceQuestions(), true, true, true, true);
-            save(quiz, attempt, learner, all);
-            expectCompletionAtFault = true;
-            ad13Fault = point;
-            assertProblem(submit(quiz, attempt, learner, all), 500, null);
-            assertEquals(List.of(point.name()), faultWitnesses);
-            assertEquals("active", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
-            assertEquals("Lesson 3:true/false", progress(enrollment));
-            assertEquals(manualRow, jdbc.queryForObject("SELECT id FROM public.lesson_progress WHERE enrollment_id=? AND lesson_id=?",
-                    UUID.class, enrollment, l3));
-            assertEquals("", masteries(LEARNER));
-            assertEquals("|0", recommendations(enrollment));
-            assertEquals("-/false/RRRR/ungraded", attemptState(attempt));
-            ad13Fault = Ad13Fault.NONE;
-            json(submit(quiz, attempt, learner, all), 200);
-            assertEquals("completed", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
-            assertEquals("Lesson 1:true/true,Lesson 2:true/true,Lesson 3:true/false", progress(enrollment));
+        @Test void nanosecondInputProducesRepresentableFutureDeadline() {
+            Instant now = Instant.parse("2026-12-01T08:00:00.123456789Z");
+            String deadline = qa05Deadline(now);
+            assertEquals("2026-12-31T08:00:00.123456Z", deadline);
+            assertTrue(Instant.parse(deadline).isAfter(now));
+            assertEquals(0, Instant.parse(deadline).getNano() % 1000);
+            assertEquals(true, jdbc.queryForObject("SELECT ?::text ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$' "
+                    + "AND ?::timestamptz > ?::timestamptz", Boolean.class, deadline, deadline, now.toString()));
         }
 
-        @Test void failurePathCleanupRetiresWorkersAndReleasesOuterLocksBeforeFixtureDeletion() throws Exception {
-            enroll(LEARNER2, COURSE);
-            UUID attempt = start(practice, bearer(LEARNER2));
-            Connection holder = dataSource.getConnection(); held.add(holder); holder.setAutoCommit(false);
-            try (var lock = holder.prepareStatement("SELECT id FROM public.attempts WHERE id = ? FOR UPDATE")) {
-                lock.setObject(1, attempt); lock.executeQuery().close();
-            }
-            workers.submit(() -> jdbc.update("UPDATE public.attempts SET started_at=started_at WHERE id=?", attempt));
-            awaitLockWaiters(1);
+        @ParameterizedTest
+        @CsvSource({"success,false", "success,true", "nonzero,false", "ownership,true", "restore,true", "both,true",
+                "unknown,true", "interrupted,false", "error,true", "fatal,false"})
+        void setupFailuresRestorePriorSettingAndFenceUnsafeCleanup(String fault, boolean priorPresent) {
+            String original = qa05Attestation();
+            String prior = priorPresent ? "prior:'quoted'" : null;
+            var ownershipRead = new java.util.concurrent.atomic.AtomicBoolean();
+            var restored = new java.util.concurrent.atomic.AtomicBoolean();
+            var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+            var processExited = new java.util.concurrent.atomic.AtomicBoolean();
+            var knownFailure = new IllegalStateException("confirmed seed failure");
+            var ownershipFailure = new IllegalStateException("injected ownership diagnostics");
+            var restorationFailure = new IllegalStateException("injected restoration diagnostics");
+            Throwable processFailure = switch (fault) {
+                case "interrupted" -> new InterruptedException("injected provider diagnostics");
+                case "error" -> new java.util.ServiceConfigurationError("injected provider diagnostics");
+                case "fatal" -> new StackOverflowError("safely injected; no recursive execution");
+                default -> new java.io.IOException("injected provider diagnostics");
+            };
+            var qualification = new Qa05FailureQualification();
+            Throwable bodyFailure = null;
             try {
-                outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).execute(status -> {
-                    jdbc.execute("SET LOCAL lock_timeout='300ms'");
-                    ad13Cleanup();
-                    return null;
-                });
-                assertTrue(holder.isClosed(), "the outer-owned blocker must be released before nested cleanup SQL");
-                assertTrue(workers.isTerminated(), "cancellation alone does not prove fixture isolation");
-                assertEquals(0, count("SELECT count(*) FROM public.users WHERE id=?", LEARNER2));
-            } finally {
-                if (!holder.isClosed()) { holder.rollback(); holder.close(); held.remove(holder); }
-            }
-        }
-
-        @ParameterizedTest @ValueSource(strings = {"explicit", "qualified", "composed", "generic", "duplicateIdentity", "securityDelegate"})
-        void v04SubscriberOracleRejectsEveryActualUnapprovedRegistration(String form) throws Exception {
-            Object multicaster = application.getBean(
-                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
-            var bus = (org.springframework.context.event.SimpleApplicationEventMulticaster) multicaster;
-            var event = new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent(UUID.randomUUID(), LEARNER,
-                    COURSE, practice, "practice", 1, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), Instant.EPOCH.plusSeconds(1),
-                    List.of(new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence(q1a, 1, s1, true)));
-            var added = new java.util.ArrayList<org.springframework.context.ApplicationListener<?>>();
-            java.util.List<?> securityDelegates = null;
-            Object securityDelegate = null;
-            try {
-                if (form.equals("securityDelegate")) {
-                    var security = application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
-                            .values().iterator().next();
-                    securityDelegate = new org.springframework.context.event.SmartApplicationListener() {
-                        @Override public boolean supportsEventType(Class<? extends org.springframework.context.ApplicationEvent> type) { return true; }
-                        @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) { }
-                    };
-                    securityDelegates = (java.util.List<?>) org.springframework.test.util.ReflectionTestUtils.getField(security, "listeners");
-                    security.addListener((org.springframework.context.event.SmartApplicationListener) securityDelegate);
-                } else if (form.equals("generic") || form.equals("duplicateIdentity")) {
-                    int count = form.equals("duplicateIdentity") ? 2 : 1;
-                    for (int i = 0; i < count; i++) added.add(new org.springframework.context.ApplicationListener<org.springframework.context.ApplicationEvent>() {
-                        @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) { }
-                        @Override public String toString() { return "same display identity"; }
-                    });
+                qa05Attestation(prior);
+                Runnable setup = () -> qa05SeedSetup(() -> {
+                    qa05Attestation("disposable:123");
+                    var exit = qa05SeedProcess(() -> {
+                        var result = POSTGRES.execInContainer("psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
+                                "-U", POSTGRES.getUsername(), "-d", POSTGRES.getDatabaseName(),
+                                "-c", fault.equals("nonzero") ? "SELECT 1/0" : "SELECT 1");
+                        processExited.set(true); // Fault injector's exit witness, unavailable to the harness.
+                        if (Set.of("unknown", "interrupted", "error", "fatal").contains(fault)) {
+                            qualification.reached(processFailure);
+                            if (processFailure instanceof Error error) throw error;
+                            throw (Exception) processFailure;
+                        }
+                        return result;
+                    }, qualification::observed);
+                    if (exit.getExitCode() != 0 || fault.equals("both")) throw knownFailure;
+                }, () -> {
+                    ownershipRead.set(true);
+                    if (fault.equals("ownership") || fault.equals("both")) {
+                        qualification.reached(ownershipFailure);
+                        throw ownershipFailure;
+                    }
+                }, () -> {
+                    restored.set(true);
+                    qa05Attestation(prior); // A real failure here never reaches the injection checkpoint.
+                    if (fault.equals("restore") || fault.equals("both")) {
+                        qualification.reached(restorationFailure);
+                        throw restorationFailure;
+                    }
+                }, qualification::observed);
+                if (fault.equals("success")) setup.run();
+                else {
+                    Throwable failure = fault.equals("fatal")
+                            ? assertThrows(Error.class, setup::run) : assertThrows(IllegalStateException.class, setup::run);
+                    if (fault.equals("nonzero") || fault.equals("both")) assertSame(knownFailure, failure);
+                    else if (fault.equals("fatal")) assertSame(processFailure, failure);
+                    else assertNull(failure.getCause(), "Do not retain provider diagnostics");
+                    if (fault.equals("both")) {
+                        assertEquals(2, failure.getSuppressed().length);
+                        assertSame(qualification.tokens.get(ownershipFailure), failure.getSuppressed()[0]);
+                        assertSame(qualification.tokens.get(restorationFailure), failure.getSuppressed()[1]);
+                    } else if (!fault.equals("nonzero")) {
+                        assertFalse(qualification.orderedTokens.isEmpty(), "Every injected unknown completion must record its exact token");
+                        assertSame(qualification.orderedTokens.getFirst(), isolationLoss());
+                        if (!fault.equals("fatal")) assertSame(isolationLoss(), failure);
+                    }
+                }
+                if (fault.equals("interrupted")) assertTrue(Thread.interrupted(), "Preserve caller interrupt after finalizers");
+                assertTrue(restored.get(), "Restoration is independent of ownership/process success");
+                assertEquals(prior, qa05Attestation(), "Restore actual prior value or absence");
+                assertEquals(!Set.of("unknown", "interrupted", "error", "fatal").contains(fault), ownershipRead.get());
+                if (Set.of("success", "nonzero").contains(fault)) {
+                    assertNull(isolationLoss());
+                    cleanupSharedPostgresql(() -> deleted.set(true));
+                    assertTrue(deleted.get(), "Known process exit permits owned cleanup");
                 } else {
-                    added.add(new org.springframework.context.event.ApplicationListenerMethodAdapter("oracleProbe", QuizSubscriberOracleProbe.class,
-                            QuizSubscriberOracleProbe.class.getDeclaredMethod(form)));
+                    assertNotNull(isolationLoss());
+                    assertNull(isolationLoss().getCause(), "The ledger retains no provider diagnostics");
+                    assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> deleted.set(true)));
+                    assertFalse(deleted.get());
+                    assertThrows(IllegalStateException.class, () -> requireSharedPostgresqlIsolation());
                 }
-                added.forEach(bus::addApplicationListener);
-                if (form.equals("duplicateIdentity")) assertEquals(4, matchingListeners(event).size(), "do not deduplicate display identities");
-                assertThrows(AssertionError.class, () -> assertApprovedQuizSubscribers(event), form);
+            } catch (RuntimeException | Error failure) {
+                bodyFailure = failure;
+                throw failure;
             } finally {
-                added.forEach(bus::removeApplicationListener);
-                if (securityDelegates != null) securityDelegates.remove(securityDelegate);
+                boolean interrupted = Thread.interrupted();
+                try {
+                    qa05FinalAttestationReset(() -> qa05Attestation(original));
+                    if (!qualification.orderedTokens.isEmpty()) {
+                        assertTrue(processExited.get(), "Only confirmed process exit permits retiring its simulation");
+                        assertTrue(qualification.retire(), "Never retire unrecognized or concurrent isolation losses");
+                    }
+                } catch (RuntimeException | Error cleanupFailure) {
+                    if (bodyFailure == null) throw cleanupFailure;
+                    bodyFailure.addSuppressed(cleanupFailure);
+                } finally {
+                    if (interrupted) Thread.currentThread().interrupt();
+                }
             }
-            assertApprovedQuizSubscribers(event);
         }
 
-        private void witnessWrites(Ad13Fault stage) {
-            assertNotNull(executingAttempt);
-            assertEquals(publisherTransaction, txid(), "all participant writes must use the publisher's physical transaction");
-            assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT submitted_at IS NOT NULL AND score_percentage IS NOT NULL "
-                    + "FROM public.attempts WHERE id=?", Boolean.class, executingAttempt));
-            assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT count(*)>0 AND bool_and(is_correct IS NOT NULL) "
-                    + "FROM public.attempt_answers WHERE attempt_id=?", Boolean.class, executingAttempt));
-            assertFalse(masteries(LEARNER).isEmpty(), "mastery SQL must have executed before the fault");
-            if (stage == Ad13Fault.PARTICIPATION || stage == Ad13Fault.HISTORY) {
-                assertFalse(progress(enrollment).isEmpty(), "Course progress SQL must have executed");
-                if (expectCompletionAtFault) assertEquals("completed", jdbc.queryForObject(
-                        "SELECT status FROM public.enrollments WHERE id=?", String.class, enrollment));
+        @ParameterizedTest @ValueSource(strings = {"restoration", "final-reset"})
+        void realRestorationFailuresRemainFencedInAnIsolatedJvm(String stage) throws Exception {
+            // A genuine loss must never be cleared for suite continuity. Its JVM owns a separate container.
+            var output = java.nio.file.Files.createTempFile("qa05-isolation-", ".log");
+            Process child = null;
+            try {
+                child = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                        "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                        Qa05IsolationProbe.class.getName(), stage).redirectErrorStream(true).redirectOutput(output.toFile()).start();
+                assertTrue(child.waitFor(60, TimeUnit.SECONDS), "Isolated restoration probe did not settle");
+                String transcript = java.nio.file.Files.readString(output);
+                String checkpoints = transcript.lines().filter(line -> line.startsWith("QA05 PROBE "))
+                        .collect(Collectors.joining("; "));
+                assertEquals(0, child.exitValue(), "Isolated restoration probe failed; diagnostics withheld; " + checkpoints);
+                assertTrue(transcript.contains("QA05 RESTORATION FENCE PASS " + stage));
+            } finally {
+                if (child != null && child.isAlive()) {
+                    child.destroyForcibly();
+                    assertTrue(child.waitFor(20, TimeUnit.SECONDS), "Isolated probe process did not terminate");
+                }
+                java.nio.file.Files.deleteIfExists(output);
             }
-            if (stage == Ad13Fault.HISTORY) assertTrue(count(
-                    "SELECT count(*) FROM public.path_recommendations WHERE enrollment_id=?", enrollment)>0,
-                    "real recommendation INSERT must precede this fault");
-            faultWitnesses.add(stage.name());
+        }
+    }
+
+    /** Deliberately retains a real loss until this isolated JVM and its disposable PostgreSQL exit. */
+    public static final class Qa05IsolationProbe extends IntegrationTestLifecycle {
+        public static void main(String[] args) {
+            var qualification = new Qa05FailureQualification();
+            var ownership = new IllegalStateException("intentional ownership injection");
+            var restoration = new IllegalStateException("intentional restoration injection");
+            var primary = new IllegalStateException("confirmed seed failure");
+            var infrastructure = new AtomicReference<RuntimeException>();
+            var observed = new java.util.IdentityHashMap<Throwable, IllegalStateException>();
+            java.util.function.BiConsumer<Throwable, IllegalStateException> observer = (source, token) -> {
+                qualification.observed(source, token);
+                observed.put(source, token);
+            };
+            Runnable actualSqlFailure = () -> {
+                try (var connection = java.sql.DriverManager.getConnection(
+                        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                     var statement = connection.createStatement()) {
+                    statement.execute("SELECT 1/0");
+                    fail("Expected real PostgreSQL failure");
+                } catch (SQLException failure) {
+                    assertEquals("22012", failure.getSQLState());
+                    var actual = new IllegalStateException("real restoration statement failed", failure);
+                    infrastructure.set(actual);
+                    throw actual;
+                }
+            };
+            try {
+                var failure = assertThrows(IllegalStateException.class, () -> qa05SeedSetup(() -> { throw primary; },
+                        () -> { qualification.reached(ownership); throw ownership; }, () -> {
+                            if (args[0].equals("restoration")) actualSqlFailure.run();
+                            qualification.reached(restoration); throw restoration;
+                        }, observer));
+                assertSame(primary, failure);
+                assertEquals(2, failure.getSuppressed().length);
+                assertSame(qualification.tokens.get(ownership), failure.getSuppressed()[0]);
+                if (args[0].equals("restoration")) {
+                    assertNotNull(infrastructure.get());
+                    assertFalse(qualification.reached.contains(restoration));
+                    assertFalse(qualification.tokens.containsKey(restoration));
+                    assertSame(observed.get(infrastructure.get()), failure.getSuppressed()[1]);
+                    assertNotSame(qualification.tokens.get(ownership), failure.getSuppressed()[1]);
+                    assertNull(failure.getSuppressed()[1].getCause(), "Sanitize the actual SQL error");
+                } else {
+                    assertSame(qualification.tokens.get(restoration), failure.getSuppressed()[1]);
+                    assertThrows(IllegalStateException.class, () -> qa05FinalAttestationReset(actualSqlFailure));
+                    assertNotNull(infrastructure.get());
+                }
+                boolean retired = qualification.retire();
+                System.out.println("QA05 PROBE " + args[0] + " actual SQL failure reached; retired=" + retired);
+                assertFalse(retired, "A real loss cannot be retired with the reached injection tokens");
+                var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+                assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> deleted.set(true)));
+                assertFalse(deleted.get());
+                assertThrows(IllegalStateException.class, () -> new Qa05IsolationProbe().requireSharedPostgresqlIsolation());
+                System.out.println("QA05 RESTORATION FENCE PASS " + args[0]);
+            } finally {
+                POSTGRES.stop(); // This JVM's entire owned fixture; never the parent test JVM's container.
+            }
+        }
+    }
+
+    /** CT36 real final-v1 evaluation. Expected masks are the independent SD04 oracle, never SQL keys. */
+    @org.junit.jupiter.api.Nested
+    class Qa05FinalEvaluation {
+        // Same reviewed 20×6 oracle as SampleDataSeedIntegrationTest.SD04_ANSWERS. Kept local because
+        // initializing that suite also starts its unrelated MinIO infrastructure.
+        private static final List<String> ANSWERS = List.of(
+                "2 4 3 34 12 4", "2 2 24 4 2 124", "1 1 124 2 2 134", "2 2 3 124 4 134",
+                "1 3 2 234 13 1", "3 2 1 234 124 2", "1 1 134 2 4 124", "1 1 1 234 13 3",
+                "2 2 123 4 1 134", "2 4 2 234 2 134", "1 2 124 3 2 123", "1 1 2 123 4 234",
+                "2 2 2 123 124 2", "1 1 4 123 124 4", "2 2 1 123 134 3", "3 1 123 4 3 234",
+                "1 1 3 124 134 3", "2 3 134 3 134 2", "2 1 123 1 4 234", "1 4 134 3 124 2");
+        private static final List<String> SEEDS = List.of("01-users.sql", "02-course-python-fundamentals.sql",
+                "03-skill-graph-and-lesson-mapping.sql", "04-questions-quizzes-assignments.sql", "05-learner-profiles.sql");
+        private static final List<String> EMAILS = List.of("instructor@example.test", "learner@example.test",
+                "admin@example.test", "p1@example.test", "p2@example.test", "p3@example.test");
+        private static final Map<String,String> SEED_HASHES = seedHashes();
+        private static Map<String,String> seedHashes() {
+            Map<String,String> env = new HashMap<>();
+            var bcrypt = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(
+                    org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder.BCryptVersion.$2B, 14);
+            for (String account : List.of("instructor", "learner", "admin", "p1", "p2", "p3")) {
+                env.put("CODEMASTERY_SEED_" + account.toUpperCase(java.util.Locale.ROOT) + "_PASSWORD_HASH",
+                        bcrypt.encode(UUID.randomUUID().toString()));
+            }
+            return Map.copyOf(env);
+        }
+        private final com.codemastery.support.ScenarioLoader.AdaptiveScenario topology =
+                com.codemastery.support.ScenarioLoader.loadDefaultProfiles().getFirst();
+        private final UUID course = topology.courseId(), learner = topology.learnerId();
+        private final Map<UUID, List<Boolean>> masks = new HashMap<>();
+        private final Map<UUID, Integer> questionSkills = new HashMap<>();
+        private List<UUID> seededUsers = List.of();
+        // SD01 final-v1 retains the two interim-v1 identities; only the four added accounts use final-v1.
+        private final List<UUID> seedUserIds = List.of(
+                UUID.fromString("1eacfb14-e494-596c-bb53-3d012e7caf72"),
+                UUID.fromString("6ae6a0b2-7ef7-5500-a2ac-db04127da8fa"),
+                fid("user/admin"), fid("user/p1"), fid("user/p2"), fid("user/p3"));
+        private UUID instructor;
+
+        private UUID fid(String key) { return com.codemastery.support.ScenarioLoader.finalId(key); }
+        private UUID practice(int skill) { return fid(String.format(java.util.Locale.ROOT, "course/python/quiz/practice/S%02d", skill)); }
+
+        @BeforeEach void loadFinalDataset() throws Exception {
+            List<Object> occupied = new ArrayList<>(EMAILS); occupied.addAll(seedUserIds);
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM public.users WHERE email IN (?,?,?,?,?,?) OR id IN (?,?,?,?,?,?)",
+                    Integer.class, occupied.toArray()), "canonical seed identities must be unoccupied");
+            var control = POSTGRES.execInContainer(org.testcontainers.containers.ExecConfig.builder()
+                    .user("postgres").command(new String[] {"pg_controldata"}).build());
+            assertEquals(0, control.getExitCode());
+            String identifier = control.getStdout().lines().filter(l -> l.startsWith("Database system identifier:"))
+                    .map(l -> l.substring(l.indexOf(':') + 1).trim()).findFirst().orElseThrow();
+            assertTrue(identifier.matches("[1-9][0-9]{0,19}"));
+            String priorAttestation = qa05Attestation();
+            Map<String, String> env = new HashMap<>();
+            env.put("CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER", identifier);
+            env.put("CODEMASTERY_SEED_DATASET", "final-v1");
+            env.put("CODEMASTERY_SEED_ADAPTIVE_WEAK", "1/2");
+            env.put("CODEMASTERY_SEED_ADAPTIVE_MASTERED", "4/5");
+            env.put("CODEMASTERY_SEED_ADAPTIVE_MINIMUM_QUESTIONS_PER_SKILL", "6");
+            String deadline = qa05Deadline(Instant.now());
+            env.put("CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE", deadline);
+            env.put("CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE", deadline);
+            env.putAll(SEED_HASHES);
+            qa05SeedSetup(() -> {
+                qa05Attestation("disposable:" + identifier);
+                for (String file : SEEDS) {
+                    try {
+                        POSTGRES.copyFileToContainer(org.testcontainers.utility.MountableFile.forHostPath(
+                                java.nio.file.Path.of("..", "sample-data", "seed", file)), "/qa05/" + file);
+                    } catch (Exception copyFailure) {
+                        throw new IllegalStateException("QA05 seed copy failed: " + file + " (diagnostics withheld)");
+                    }
+                    var result = qa05SeedProcess(() -> POSTGRES.execInContainer(org.testcontainers.containers.ExecConfig.builder()
+                            .envVars(env).command(new String[] {"psql", "-X", "-q", "-U", POSTGRES.getUsername(),
+                                    "-d", POSTGRES.getDatabaseName(), "-f", "/qa05/" + file}).build()));
+                    // Never expose seed output: an SQL error could include a credential-bearing row.
+                    assertEquals(0, result.getExitCode(), "final-v1 seed failed: " + file);
+                }
+            }, () -> seededUsers = jdbc.queryForList("SELECT id FROM public.users WHERE id IN (?,?,?,?,?,?)",
+                    UUID.class, seedUserIds.toArray()), () -> qa05Attestation(priorAttestation));
+            instructor = jdbc.queryForObject("SELECT id FROM public.users WHERE email='instructor@example.test'", UUID.class);
+            for (int k = 1; k <= 20; k++) {
+                String[] row = ANSWERS.get(k - 1).split(" ");
+                for (int j = 0; j < 6; j++) {
+                    String difficulty = List.of("easy", "medium", "hard").get(j / 2);
+                    UUID q = fid(String.format(java.util.Locale.ROOT, "course/python/skill/S%02d/question/%s/%d", k, difficulty, j % 2 + 1));
+                    List<Boolean> mask = new ArrayList<>();
+                    for (int option = 1; option <= 4; option++) mask.add(row[j].contains(String.valueOf(option)));
+                    masks.put(q, List.copyOf(mask)); questionSkills.put(q, k);
+                }
+            }
+            assertSeedMatchesFixtures();
         }
 
-        // ---- helpers ----
-
-        /** The spy behind Spring's transactional proxy: stub and verify it, call the proxy. */
-        private static <T> T spied(T bean) { return AopTestUtils.getUltimateTargetObject(bean); }
-
-        private List<UUID> practiceQuestions() { return List.of(q1a, q1b, q2a, q2b); }
-
-        private void map(UUID lesson, UUID skill) {
-            jdbc.update("INSERT INTO public.lesson_skills (id,lesson_id,skill_id) VALUES (?,?,?)", UUID.randomUUID(), lesson, skill);
+        @AfterEach void removeFinalDataset() {
+            cleanupSharedPostgresql(() -> {
+                for (UUID user : seededUsers) {
+                    jdbc.update("DELETE FROM public.notifications WHERE user_id=?", user);
+                    jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id=?", user);
+                }
+                for (UUID user : seededUsers) for (UUID c : jdbc.queryForList(
+                        "SELECT id FROM public.courses WHERE instructor_id=?", UUID.class, user)) {
+                    jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE course_id=?)", c);
+                    jdbc.update("DELETE FROM public.lesson_progress WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE course_id=?)", c);
+                    jdbc.update("DELETE FROM public.enrollments WHERE course_id=?", c);
+                    purgeAssessmentAndGraph(c);
+                    jdbc.update("DELETE FROM public.assignments WHERE course_id=?", c);
+                    jdbc.update("DELETE FROM public.learning_materials WHERE lesson_id IN (SELECT l.id FROM public.lessons l JOIN public.chapters ch ON ch.id=l.chapter_id WHERE ch.course_id=?)", c);
+                    jdbc.update("DELETE FROM public.lessons WHERE chapter_id IN (SELECT id FROM public.chapters WHERE course_id=?)", c);
+                    jdbc.update("DELETE FROM public.chapters WHERE course_id=?", c);
+                    jdbc.update("DELETE FROM public.courses WHERE id=?", c);
+                }
+                for (UUID user : seededUsers) jdbc.update("DELETE FROM public.users WHERE id=?", user);
+            });
         }
 
-        private UUID enroll(UUID user, UUID course) {
-            UUID id = UUID.randomUUID();
-            jdbc.update("INSERT INTO public.enrollments (id,user_id,course_id,status) VALUES (?,?,?,'active')", id, user, course);
-            return id;
+        private void assertSeedMatchesFixtures() {
+            assertEquals(120, jdbc.queryForObject("SELECT count(*) FROM public.questions WHERE skill_id IN (SELECT id FROM public.skills WHERE course_id=?)", Integer.class, course));
+            assertEquals(82, jdbc.queryForObject("SELECT count(*) FROM public.quizzes WHERE course_id=?", Integer.class, course));
+            List<UUID> lessons = jdbc.queryForList("SELECT l.id FROM public.lessons l JOIN public.chapters ch ON ch.id=l.chapter_id WHERE ch.course_id=? ORDER BY ch.position,l.position", UUID.class, course);
+            assertEquals(topology.lessons().stream().map(com.codemastery.support.ScenarioLoader.LessonSpec::id).toList(), lessons);
+            assertEquals(topology.toCoursePolicyMap(), serviceConfiguration());
+            for (var l : topology.lessons()) assertEquals(l.title(), jdbc.queryForObject(
+                    "SELECT l.title FROM public.lessons l JOIN public.chapters ch ON ch.id=l.chapter_id WHERE l.id=? AND l.chapter_id=? AND l.position=? AND ch.position=?", String.class, l.id(), l.chapterId(), l.lessonPosition(), l.chapterPosition()));
+            for (var s : topology.skills()) assertEquals(s.name(), jdbc.queryForObject("SELECT name FROM public.skills WHERE id=? AND course_id=?", String.class, s.id(), course));
+            assertEquals(24, jdbc.queryForObject("SELECT count(*) FROM public.skill_prerequisites WHERE course_id=?", Integer.class, course));
+            for (var e : topology.prerequisites()) assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM public.skill_prerequisites WHERE id=? AND course_id=? AND skill_id=? AND prerequisite_skill_id=?", Integer.class, e.id(), course, e.skillId(), e.prerequisiteSkillId()));
+            assertEquals(20, jdbc.queryForObject("SELECT count(*) FROM public.lesson_skills WHERE skill_id IN (SELECT id FROM public.skills WHERE course_id=?)", Integer.class, course));
+            for (var m : topology.mappings()) assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM public.lesson_skills WHERE id=? AND lesson_id=? AND skill_id=?", Integer.class, m.id(), m.lessonId(), m.skillId()));
+            List<UUID> placementQuestions = new ArrayList<>();
+            for (int k = 1; k <= 10; k++) for (String d : List.of("easy", "medium"))
+                placementQuestions.add(fid(String.format(java.util.Locale.ROOT, "course/python/skill/S%02d/question/%s/1", k, d)));
+            assertEquals(placementQuestions, members(topology.placementQuizId()));
+            List<UUID> finalQuestions = new ArrayList<>();
+            for (int k = 1; k <= 20; k++) {
+                List<UUID> practiceQuestions = new ArrayList<>();
+                for (String d : List.of("easy", "medium", "hard")) for (int n = 1; n <= 2; n++) {
+                    UUID q = fid(String.format(java.util.Locale.ROOT, "course/python/skill/S%02d/question/%s/%d", k, d, n));
+                    practiceQuestions.add(q);
+                    assertEquals(topology.skills().get(k - 1).id(), jdbc.queryForObject("SELECT skill_id FROM public.questions WHERE id=? AND difficulty=?", UUID.class, q, d));
+                }
+                assertEquals(practiceQuestions, members(practice(k)), "Six canonical practice Questions in deterministic order");
+                finalQuestions.add(fid(String.format(java.util.Locale.ROOT, "course/python/skill/S%02d/question/hard/1", k)));
+            }
+            assertEquals(finalQuestions, members(fid("course/python/quiz/final-test")));
+            for (var p : com.codemastery.support.ScenarioLoader.loadDefaultProfiles()) assertEquals(p.enrollmentId(),
+                    jdbc.queryForObject("SELECT id FROM public.enrollments WHERE user_id=? AND course_id=? AND status='active'", UUID.class, p.learnerId(), course));
         }
 
-        private void mastery(UUID user, UUID skill, String state) {
-            jdbc.update("INSERT INTO public.learner_skill_masteries (id,user_id,skill_id,state) VALUES (?,?,?,?)",
-                    UUID.randomUUID(), user, skill, state);
+        @SuppressWarnings("unchecked") private Map<String,Object> serviceConfiguration() {
+            return JSON.readValue(jdbc.queryForObject("SELECT adaptive_settings::text FROM public.courses WHERE id=? AND adaptive_enabled", String.class, course), Map.class);
         }
 
-        private UUID otherCourseAttempt() throws Exception {
-            UUID skill = skillRow(SECOND, "Other"), question = question(skill, "easy");
-            UUID quiz = practiceQuiz(SECOND, "Other", "practice", "published", question);
-            enroll(LEARNER, SECOND);
-            MvcResult started = http.perform(request(HttpMethod.POST, java.net.URI.create("/api/courses/" + SECOND + "/quizzes/"
-                    + quiz + "/attempts")).header(HttpHeaders.AUTHORIZATION, learner)).andReturn();
-            assertEquals(201, started.getResponse().getStatus(), started.getResponse().getContentAsString());
-            return jdbc.queryForObject("SELECT id FROM public.attempts WHERE quiz_id = ?", UUID.class, quiz);
+        private List<UUID> members(UUID quiz) {
+            return jdbc.queryForList("SELECT question_id FROM public.quiz_questions WHERE quiz_id=? ORDER BY position", UUID.class, quiz);
+        }
+
+        private com.codemastery.modules.assessment.application.service.AttemptService.AnswersInput input(UUID quiz, java.util.function.Predicate<UUID> correct) {
+            return new com.codemastery.modules.assessment.application.service.AttemptService.AnswersInput(members(quiz).stream().map(q -> {
+                int options = jdbc.queryForObject("SELECT cardinality(options) FROM public.questions WHERE id=?", Integer.class, q);
+                assertTrue(masks.get(q).subList(options, masks.get(q).size()).stream().noneMatch(Boolean::booleanValue), "Independent answer index exceeds definition");
+                List<Boolean> chosen = correct.test(q) ? masks.get(q).subList(0, options) : java.util.Collections.nCopies(options, false);
+                return new com.codemastery.modules.assessment.application.service.AttemptService.AnswerInput(q, chosen);
+            }).toList());
+        }
+
+        private com.codemastery.modules.assessment.application.service.AttemptService.AttemptResult submit(UUID user, UUID quiz, java.util.function.Predicate<UUID> correct) {
+            return submit(user, quiz, correct, attemptService);
+        }
+
+        private com.codemastery.modules.assessment.application.service.AttemptService.AttemptResult submit(UUID user, UUID quiz,
+                java.util.function.Predicate<UUID> correct,
+                com.codemastery.modules.assessment.application.service.AttemptService attempts) {
+            return as(user, Role.LEARNER, () -> {
+                var attempt = attempts.start(course, quiz).attempt();
+                var result = attempts.submit(course, quiz, attempt.attemptId(), input(quiz, correct));
+                assertEquals(members(quiz).size(), result.answers().size());
+                for (var a : result.answers()) assertEquals(correct.test(a.questionId()), a.correct(), "Independent SD04 grading oracle");
+                return result;
+            });
+        }
+
+        private Map<UUID, String> masteryRows(UUID user) {
+            return jdbc.query("SELECT skill_id,state FROM public.learner_skill_masteries WHERE user_id=? AND skill_id IN (SELECT id FROM public.skills WHERE course_id=?) ORDER BY skill_id",
+                    rs -> { Map<UUID,String> rows = new HashMap<>(); while (rs.next()) rows.put(rs.getObject(1, UUID.class), rs.getString(2)); return rows; }, user, course);
+        }
+
+        private void assertStates(UUID user, Map<UUID, MasteryState> expected) {
+            Map<UUID,String> stored = new HashMap<>();
+            expected.forEach((id,state) -> { if (state != MasteryState.UNKNOWN) stored.put(id,state.getCode()); });
+            assertEquals(stored, masteryRows(user), "Exact assessed writes and all unassessed skills");
+        }
+
+        private void assertRoute(UUID user, UUID enrollment, List<UUID> skips, Set<UUID> manual,
+                                 RecommendationType type, UUID target, String reason, int divergence, String name) throws Exception {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            var rows = committedHistory(enrollment);
+            assertEquals(skips.size() + 1, rows.size(), "One complete processing run, with no hidden extra history");
+            var current = rows.getFirst();
+            assertEquals(type, current.recommendationType()); assertEquals(target, current.lessonId()); assertEquals(reason, current.reason());
+            var skipRows = rows.stream().filter(h -> h.recommendationType() == RecommendationType.SKIP).toList();
+            assertEquals(Set.copyOf(skips), skipRows.stream().map(PathRecommendation::lessonId).collect(java.util.stream.Collectors.toSet()));
+            for (var row : skipRows) {
+                String nameOfSkill = topology.lessons().stream().filter(l -> l.id().equals(row.lessonId())).findFirst().orElseThrow().title();
+                assertEquals("Tested out: you have mastered every skill in this lesson (\"" + nameOfSkill + "\").", row.reason());
+                assertEquals(current.recommendedAt(), row.recommendedAt());
+            }
+            var progress = jdbc.queryForList("SELECT lesson_id FROM public.lesson_progress WHERE enrollment_id=? AND completed AND mastery_skipped", UUID.class, enrollment);
+            assertEquals(Set.copyOf(skips), Set.copyOf(progress));
+            assertEquals(manual.size() + skips.size(), jdbc.queryForObject("SELECT count(*) FROM public.lesson_progress WHERE enrollment_id=? AND completed", Integer.class, enrollment));
+            for (UUID l : manual) assertEquals(false, jdbc.queryForObject("SELECT mastery_skipped FROM public.lesson_progress WHERE enrollment_id=? AND lesson_id=? AND completed", Boolean.class, enrollment, l));
+            UUID linear = topology.lessons().stream().map(com.codemastery.support.ScenarioLoader.LessonSpec::id)
+                    .filter(l -> !skips.contains(l) && !manual.contains(l)).findFirst().orElse(null);
+            int inserted = type == RecommendationType.REMEDIAL && !target.equals(linear) ? 1 : 0;
+            assertEquals(divergence, skipRows.size() + inserted);
+            JsonNode guidance = guidanceJson(course, bearer(user)).get("currentRecommendation");
+            assertEquals(type.getCode(), guidance.get("type").asString());
+            assertEquals(target.toString(), guidance.get("targetLessonId").asString());
+            assertEquals(reason, guidance.get("reason").asString());
+            System.out.printf("CT36 %s PASS skipped=%d inserted=%d divergence=%d type=%s target=%s reason=%s%n", name, skips.size(), inserted, divergence, type.getCode(), target, reason);
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"P1", "P2", "P3", "P2-R"})
+        void qa05Profiles(String name) throws Exception {
+            int profile = name.equals("P2-R") ? 2 : Integer.parseInt(name.substring(1));
+            var p = com.codemastery.support.ScenarioLoader.loadDefaultProfiles().get(profile - 1);
+            boolean review = name.equals("P2-R");
+            Set<UUID> manual = review ? p.discriminatingVariant().orElseThrow().completedLessonIds() : Set.of();
+            for (UUID l : manual) as(p.learnerId(), Role.LEARNER, () -> learnerStates.complete(course, l));
+            submit(p.learnerId(), p.placementQuizId(), q -> profile == 1 || profile == 2 && questionSkills.get(q) <= 7);
+            assertStates(p.learnerId(), p.expected().masteryBySkill());
+            JsonNode map = json(call(new Operation(HttpMethod.GET, "/api/courses/" + course + "/mastery-map", null),
+                    bearer(p.learnerId())), 200);
+            Map<UUID, String> visibleStates = new HashMap<>();
+            map.get("skills").valueStream().forEach(node -> assertNull(visibleStates.put(
+                    UUID.fromString(node.get("id").asString()), node.get("state").asString()), "Duplicate Mastery Map skill"));
+            Map<UUID, String> expectedStates = new HashMap<>();
+            p.expected().masteryBySkill().forEach((id, state) -> expectedStates.put(id, state.getCode()));
+            assertEquals(expectedStates, visibleStates, "Full learner Mastery Map, including all Unknown skills");
+            var expected = review ? p.discriminatingVariant().orElseThrow().expected() : p.expected();
+            var next = expected.recommendations().getLast();
+            assertRoute(p.learnerId(), p.enrollmentId(), expected.testOutLessonIds(), manual, next.type(), next.targetLessonId(), next.reason(), expected.divergence().total(), name);
+            if (profile == 2) {
+                String token = bearer(p.learnerId());
+                for (int index : List.of(9, 10)) {
+                    // A successful content read proves US-06 access despite the real prerequisite gaps.
+                    json(call(new Operation(HttpMethod.GET, "/api/courses/" + course + "/lessons/" + p.lessons().get(index).id(), null), token), 200);
+                }
+            }
+        }
+
+        @ParameterizedTest @CsvSource({"G10,10,8,false", "G14,12,11,false", "G24,20,19,false",
+                "G'10,10,8,true", "G'14,12,11,true", "G'24,20,19,true"})
+        void qa05IntegratedGaps(String name, int weak, int prerequisite, boolean review) throws Exception {
+            UUID target = topology.lessons().get(prerequisite - 1).id();
+            Set<UUID> manual = review ? Set.of(target) : Set.of();
+            if (review) as(learner, Role.LEARNER, () -> learnerStates.complete(course, target));
+            submit(learner, fid("course/python/quiz/final-test"), q -> questionSkills.get(q) != weak && questionSkills.get(q) != prerequisite);
+            Map<UUID,MasteryState> expected = new HashMap<>();
+            for (int k = 1; k <= 20; k++) expected.put(topology.skills().get(k-1).id(), k == weak || k == prerequisite ? MasteryState.WEAK : MasteryState.MASTERED);
+            assertStates(learner, expected);
+            var skips = topology.lessons().stream().map(com.codemastery.support.ScenarioLoader.LessonSpec::id)
+                    .filter(l -> !l.equals(target) && !l.equals(topology.lessons().get(weak - 1).id())).toList();
+            String reason = "Review this lesson first: your skill \"" + topology.skills().get(weak - 1).name()
+                    + "\" is Weak and its prerequisite \"" + topology.skills().get(prerequisite - 1).name() + "\" is not yet Mastered.";
+            assertRoute(learner, topology.enrollmentId(), skips, manual, RecommendationType.REMEDIAL, target, reason, review ? 19 : 18, name);
+            if (review) assertNotEquals(target, topology.lessons().get(weak - 1).id());
+        }
+
+        private UUID oneQuestionQuiz(int skill) {
+            UUID question = fid(String.format(java.util.Locale.ROOT, "course/python/skill/S%02d/question/easy/1", skill));
+            UUID quiz = as(instructor, Role.INSTRUCTOR, () -> quizService.create(course,
+                    new QuizInput("QA05 one-question", "practice", 600, List.of(question))).id());
+            // Publication is test setup, not a substitute for Attempt execution.
+            jdbc.update("UPDATE public.quizzes SET publication_status='published' WHERE id=?", quiz);
+            return quiz;
+        }
+
+        private UUID oneQuestionQuiz(int skill, UUID quiz) {
+            UUID question = fid(String.format(java.util.Locale.ROOT, "course/python/skill/S%02d/question/easy/1", skill));
+            // Fixed IDs belong only to this test fixture; submissions still use the production unit.
+            jdbc.update("INSERT INTO public.quizzes (id,course_id,title,kind,time_limit_seconds,publication_status) "
+                    + "VALUES (?,?,'QA05 one-question','practice',600,'published')", quiz, course);
+            jdbc.update("INSERT INTO public.quiz_questions (id,quiz_id,question_id,position) VALUES (?,?,?,1)",
+                    UUID.randomUUID(), quiz, question);
+            return quiz;
+        }
+
+        @Test void qa05M01ThroughM10AndSimulatedGain() throws Exception {
+            Instant t = Instant.parse("2026-12-01T08:00:00Z");
+            int evidenceSecond = 0;
+            // M08: real placement persists only S01-S10, S11-S20 stay absent/Unknown.
+            var p2 = com.codemastery.support.ScenarioLoader.loadDefaultProfiles().get(1);
+            UUID user = p2.learnerId();
+            submit(user, p2.placementQuizId(), q -> questionSkills.get(q) <= 7, at(t.plusSeconds(evidenceSecond++)));
+            assertStates(user, p2.expected().masteryBySkill());
+            System.out.println("CT36 M08 PASS (only S01-S10 initialized)");
+            var simulation = p2.learningGainSimulation().orElseThrow();
+            List<Map<String,Object>> unchangedRows = jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", user, simulation.skillId());
+            Map<UUID,String> before = new HashMap<>(masteryRows(user));
+            var pre = submit(user, simulation.quizId(), q -> false, at(t.plusSeconds(evidenceSecond++))); // M02, all incorrect 0/6
+            assertEquals(new BigDecimal("0.00"), pre.scorePercentage());
+            assertEquals("weak", masteryRows(user).get(simulation.skillId()));
+            before.remove(simulation.skillId());
+            var unassessed = new HashMap<>(masteryRows(user)); unassessed.remove(simulation.skillId());
+            assertEquals(before, unassessed, "M07 no changes to any unassessed persisted skill");
+            var preHistory = committedHistory(p2.enrollmentId());
+            for (UUID l : simulation.completedLessonIds()) as(user, Role.LEARNER, () -> learnerStates.complete(course, l));
+            assertEquals(preHistory, committedHistory(p2.enrollmentId()), "Manual completion never appends or rewrites history");
+            var post = submit(user, simulation.quizId(), q -> true, at(t.plusSeconds(evidenceSecond++))); // M01 all correct 6/6
+            assertEquals(new BigDecimal("100.00"), post.scorePercentage());
+            assertEquals("mastered", masteryRows(user).get(simulation.skillId()));
+            var after = new HashMap<>(masteryRows(user)); after.remove(simulation.skillId());
+            assertEquals(before, after, "Practice writes exactly its assessed skill");
+            assertEquals(unchangedRows, jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", user, simulation.skillId()));
+            var finalHistory = committedHistory(p2.enrollmentId());
+            assertEquals(9, finalHistory.size(), "Placement run plus one new continue");
+            assertEquals(preHistory.size() + 1, finalHistory.size(), "The post-test submission appends exactly one recommendation");
+            assertEquals(preHistory, finalHistory.subList(1, finalHistory.size()), "All pre-submission history is preserved");
+            assertEquals(RecommendationType.CONTINUE, finalHistory.getFirst().recommendationType());
+            assertEquals(p2.lessons().get(8).id(), finalHistory.getFirst().lessonId());
+            assertEquals("Continue with the next lesson in the course order.", finalHistory.getFirst().reason());
+            JsonNode finalGuidance = guidanceJson(course, bearer(user)).get("currentRecommendation");
+            assertEquals("continue", finalGuidance.get("type").asString());
+            assertEquals(p2.lessons().get(8).id().toString(), finalGuidance.get("targetLessonId").asString());
+            assertEquals("Continue with the next lesson in the course order.", finalGuidance.get("reason").asString());
+            double preScore = pre.answers().stream().filter(a -> a.correct()).count() / (double) pre.answers().size();
+            double postScore = post.answers().stream().filter(a -> a.correct()).count() / (double) post.answers().size();
+            assertEquals(0.0, preScore); assertEquals(1.0, postScore); assertEquals(1.0, postScore - preScore);
+            for (UUID l : simulation.completedLessonIds()) assertEquals(true, jdbc.queryForObject(
+                    "SELECT completed FROM public.lesson_progress WHERE enrollment_id=? AND lesson_id=?", Boolean.class, p2.enrollmentId(), l));
+            System.out.printf("CT36 learning-gain PASS pre=%s post=%s difference=%s; scripted pipeline only, no educational-effectiveness evidence%n", preScore, postScore, postScore - preScore);
+            System.out.println("CT36 M01 PASS; M02 PASS; M07 PASS");
+
+            // M03-M06: actual latest-per-skill selection across different sample sizes and repeated Attempts.
+            UUID single = oneQuestionQuiz(1), skill = topology.skills().getFirst().id();
+            var older = submit(user, practice(1), q -> true, at(t.plusSeconds(evidenceSecond++))); // exact older 6/6
+            assertEquals("mastered", masteryRows(user).get(skill));
+            var newer = submit(user, single, q -> false, at(t.plusSeconds(evidenceSecond++))); // exact newer 0/1, never pooled
+            assertEquals(t.plusSeconds(3), older.submittedAt());
+            assertEquals(t.plusSeconds(4), newer.submittedAt());
+            assertEquals("weak", masteryRows(user).get(skill));
+            System.out.println("CT36 M04 PASS; M06 PASS (older 6/6 replaced by newer 0/1)");
+            for (boolean correct : List.of(true, false, true)) {
+                Instant next = t.plusSeconds(evidenceSecond++);
+                var result = submit(user, single, q -> correct, at(next));
+                assertEquals(next, result.submittedAt(), "M05 evidence order is controlled independently of wall time");
+                assertEquals(correct ? "mastered" : "weak", masteryRows(user).get(skill));
+            }
+            System.out.println("CT36 M03 PASS; M05 PASS (Mastered -> Weak -> Mastered)");
+            // M09: smallest k for 1/2 <= k/6 < 4/5 is 3. Execute both sides of its lower boundary.
+            for (int k : List.of(2, 3)) {
+                Set<UUID> correct = Set.copyOf(members(practice(2)).subList(0, k));
+                submit(user, practice(2), correct::contains, at(t.plusSeconds(evidenceSecond++)));
+                assertEquals(k == 2 ? "weak" : "learning", masteryRows(user).get(topology.skills().get(1).id()));
+            }
+            System.out.println("CT36 M09 PASS k=3; N/A=none for recorded policy");
+            // M10: real bank mutation, no new Attempt; preserve physical row versions, IDs and states exactly.
+            List<Map<String,Object>> snapshot = jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? ORDER BY skill_id", user);
+            int attemptsBefore = jdbc.queryForObject("SELECT count(*) FROM public.attempts WHERE user_id=?", Integer.class, user);
+            int bankBefore = jdbc.queryForObject("SELECT count(*) FROM public.questions WHERE skill_id=?", Integer.class, skill);
+            as(instructor, Role.INSTRUCTOR, () -> questionBank.create(course, new QuestionInput(skill,
+                    "QA05 extra unused question", "true_false", "easy", List.of("True", "False"), List.of(true, false))));
+            assertEquals(bankBefore + 1, jdbc.queryForObject("SELECT count(*) FROM public.questions WHERE skill_id=?", Integer.class, skill));
+            assertEquals(snapshot, jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? ORDER BY skill_id", user));
+            assertEquals(attemptsBefore, jdbc.queryForObject("SELECT count(*) FROM public.attempts WHERE user_id=?", Integer.class, user));
+            System.out.println("CT36 M10 PASS (question added, no submission, row values and MVCC versions retained)");
+        }
+
+        @Test void qa05M07PreservesEveryUnassessedRowAndUnknownAbsence() {
+            UUID learningQuiz = practice(11);
+            Set<UUID> correct = Set.copyOf(members(learningQuiz).subList(0, 3));
+            submit(learner, learningQuiz, correct::contains);
+            submit(learner, practice(12), q -> true);
+            submit(learner, practice(13), q -> false);
+            assertEquals(Map.of(topology.skills().get(10).id(), "learning", topology.skills().get(11).id(), "mastered",
+                    topology.skills().get(12).id(), "weak"), masteryRows(learner));
+            UUID assessed = topology.skills().getFirst().id();
+            var before = jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", learner, assessed);
+            submit(learner, practice(1), q -> false);
+            assertEquals(before, jdbc.queryForList("SELECT xmin::text AS row_version, * FROM public.learner_skill_masteries WHERE user_id=? AND skill_id<>? ORDER BY skill_id", learner, assessed));
+            assertEquals(4, masteryRows(learner).size(), "All sixteen absent/Unknown rows stay absent");
+            assertEquals("weak", masteryRows(learner).get(assessed));
+            System.out.println("CT36 M07 PASS Learning/Mastered/Weak rows including identity and MVCC versions retained; Unknown absence preserved");
         }
 
         private com.codemastery.modules.assessment.application.service.AttemptService at(Instant now) {
-            return new com.codemastery.modules.assessment.application.service.AttemptService(attemptRepository, quizzes, grading,
-                    courseAccess, identities, courseGuard, skillGraph, Clock.fixed(now, ZoneOffset.UTC), application);
+            return new com.codemastery.modules.assessment.application.service.AttemptService(
+                    context.getBean(com.codemastery.modules.assessment.domain.repository.AttemptRepository.class), quizRepository,
+                    context.getBean(com.codemastery.modules.assessment.application.service.QuizGradingService.class),
+                    context.getBean(com.codemastery.modules.course.application.service.CourseAccessService.class),
+                    context.getBean(com.codemastery.modules.auth.application.service.UserAccountService.class), service, graph,
+                    Clock.fixed(now, ZoneOffset.UTC), context);
         }
 
-        private com.codemastery.modules.assessment.application.service.AttemptService.AnswersInput input(
-                List<UUID> questions, boolean... correct) {
-            var items = new ArrayList<com.codemastery.modules.assessment.application.service.AttemptService.AnswerInput>();
-            for (int i = 0; i < questions.size(); i++) {
-                items.add(new com.codemastery.modules.assessment.application.service.AttemptService.AnswerInput(
-                        questions.get(i), correct[i] ? List.of(true, false) : List.of(false, true)));
-            }
-            return new com.codemastery.modules.assessment.application.service.AttemptService.AnswersInput(items);
-        }
-
-        /** True/false keys are [true,false]; a wrong answer selects the other option. */
-        private String answers(List<UUID> questions, boolean... correct) {
-            var entries = new ArrayList<String>();
-            for (int i = 0; i < questions.size(); i++) {
-                entries.add("{\"questionId\":\"" + questions.get(i) + "\",\"selectedOptions\":"
-                        + (correct[i] ? "[true,false]" : "[false,true]") + "}");
-            }
-            return "{\"answers\":[" + String.join(",", entries) + "]}";
-        }
-
-        private String attemptsPath(UUID quiz) { return "/api/courses/" + COURSE + "/quizzes/" + quiz + "/attempts"; }
-
-        private UUID start(UUID quiz, String token) throws Exception {
-            MvcResult result = http.perform(request(HttpMethod.POST, java.net.URI.create(attemptsPath(quiz)))
-                    .header(HttpHeaders.AUTHORIZATION, token)).andReturn();
-            assertEquals(201, result.getResponse().getStatus(), result.getResponse().getContentAsString());
-            return UUID.fromString(JSON.readTree(result.getResponse().getContentAsString()).get("attemptId").asString());
-        }
-
-        private void save(UUID quiz, UUID attempt, String token, String body) throws Exception {
-            MvcResult result = http.perform(request(HttpMethod.PUT, java.net.URI.create(attemptsPath(quiz) + "/" + attempt + "/answers"))
-                    .header(HttpHeaders.AUTHORIZATION, token).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
-            assertEquals(200, result.getResponse().getStatus(), result.getResponse().getContentAsString());
-        }
-
-        private MvcResult submit(UUID quiz, UUID attempt, String token, String body) throws Exception {
-            return http.perform(request(HttpMethod.POST, java.net.URI.create(attemptsPath(quiz) + "/" + attempt + "/submission"))
-                    .header(HttpHeaders.AUTHORIZATION, token).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
-        }
-
-        private Instant expiresAt(UUID attempt) {
-            return jdbc.queryForObject("SELECT expires_at FROM public.attempts WHERE id = ?", OffsetDateTime.class, attempt).toInstant();
-        }
-
-        private String submitted(UUID attempt) {
-            return String.valueOf(jdbc.queryForObject("SELECT submitted_at IS NOT NULL FROM public.attempts WHERE id = ?",
-                    Boolean.class, attempt));
-        }
-
-        private int count(String sql, UUID parameter) { return jdbc.queryForObject(sql, Integer.class, parameter); }
-
-        /** Masks visible to the current connection (including uncommitted hook reads): R = key, W = wrong. */
-        private String masks(UUID attempt) {
-            return jdbc.queryForObject("SELECT string_agg(CASE WHEN selected_options = ARRAY[true,false] THEN 'R' "
-                    + "WHEN selected_options = ARRAY[false,true] THEN 'W' ELSE '?' END, '' ORDER BY position) "
-                    + "FROM public.attempt_answers WHERE attempt_id = ?", String.class, attempt);
-        }
-
-        private String attemptState(UUID attempt) {
-            return jdbc.queryForObject("SELECT coalesce(a.score_percentage::text, '-') || '/' || (a.submitted_at IS NOT NULL) "
-                    + "|| '/' || ? || '/' || CASE WHEN bool_and(x.is_correct IS NOT NULL) THEN 'graded' "
-                    + "WHEN bool_and(x.is_correct IS NULL) THEN 'ungraded' ELSE 'mixed' END "
-                    + "FROM public.attempts a JOIN public.attempt_answers x ON x.attempt_id = a.id WHERE a.id = ? "
-                    + "GROUP BY a.id", String.class, masks(attempt), attempt);
-        }
-
-        private String masteries(UUID user) {
-            return jdbc.queryForObject("SELECT coalesce(string_agg(s.name || '=' || m.state, ',' ORDER BY s.name), '') "
-                    + "FROM public.learner_skill_masteries m JOIN public.skills s ON s.id = m.skill_id "
-                    + "WHERE m.user_id = ? AND s.course_id = ?", String.class, user, COURSE);
-        }
-
-        private String progress(UUID enrollmentId) {
-            return jdbc.queryForObject("SELECT coalesce(string_agg(l.title || ':' || p.completed || '/' || p.mastery_skipped, ',' "
-                    + "ORDER BY l.position), '') FROM public.lesson_progress p JOIN public.lessons l ON l.id = p.lesson_id "
-                    + "WHERE p.enrollment_id = ?", String.class, enrollmentId);
-        }
-
-        /** Rows by type@title in a stable text order, then the number of distinct run instants. */
-        private String recommendations(UUID enrollmentId) {
-            return jdbc.queryForObject("SELECT coalesce(string_agg(r.recommendation_type || '@' || l.title, ',' "
-                    + "ORDER BY r.recommendation_type, l.position), '') || '|' || count(DISTINCT r.recommended_at) "
-                    + "FROM public.path_recommendations r JOIN public.lessons l ON l.id = r.lesson_id "
-                    + "WHERE r.enrollment_id = ?", String.class, enrollmentId);
-        }
-
-        private List<String> reasons(UUID enrollmentId) {
-            return jdbc.queryForList("SELECT r.reason FROM public.path_recommendations r JOIN public.lessons l ON l.id = r.lesson_id "
-                    + "WHERE r.enrollment_id = ? ORDER BY (r.recommendation_type <> 'skip'), l.position", String.class, enrollmentId);
-        }
-
-        private Map<String, String> states(JsonNode map) {
-            var result = new java.util.HashMap<String, String>();
-            map.get("skills").forEach(skill -> result.put(skill.get("id").asString(), skill.get("state").asString()));
-            return result;
-        }
-
-        /** Every matching registration counts, including generic listeners. Only the exact security
-         * infrastructure instance is exempted, after checking its delegates cannot consume this payload. */
-        private List<Object> matchingListeners(Object payload) {
-            Object multicaster = application.getBean(
-                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
-            assertEquals(org.springframework.context.event.SimpleApplicationEventMulticaster.class, multicaster.getClass());
-            assertNull(org.springframework.test.util.ReflectionTestUtils.getField(multicaster, "taskExecutor"));
-            assertNull(org.springframework.test.util.ReflectionTestUtils.getField(multicaster, "errorHandler"));
-            var event = new org.springframework.context.PayloadApplicationEvent<>(application, payload);
-            java.util.Collection<?> selected = org.springframework.test.util.ReflectionTestUtils.invokeMethod(multicaster,
-                    "getApplicationListeners", event, event.getResolvableType());
-            var result = new java.util.ArrayList<Object>();
-            for (Object listener : selected) {
-                if (listener.getClass() == org.springframework.security.context.DelegatingApplicationListener.class
-                        && application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
-                                .containsValue(listener)) {
-                    var delegates = (java.util.Collection<?>) org.springframework.test.util.ReflectionTestUtils
-                            .getField(listener, "listeners");
-                    assertNotNull(delegates);
-                    for (Object delegate : delegates) {
-                        var smart = (org.springframework.context.event.SmartApplicationListener) delegate;
-                        assertFalse(smart.supportsEventType(event.getClass()) && smart.supportsSourceType(application.getClass()),
-                                "Security infrastructure must not conceal a matching business subscriber: " + delegate);
+        @ParameterizedTest @ValueSource(strings = {"started_at", "quiz_id", "attempt_number", "attempt_number_correct", "quiz_before_attempt", "submitted_before_started", "quiz_id_winner_last"})
+        void qa05M11ProductionTieBreakers(String tie) {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            Instant t = Instant.parse("2026-12-01T08:00:00Z");
+            UUID low = oneQuestionQuiz(1, UUID.fromString("10000000-0000-4000-8000-000000000351"));
+            UUID high = oneQuestionQuiz(1, UUID.fromString("90000000-0000-4000-8000-000000000351"));
+            assertTrue(low.toString().compareTo(high.toString()) < 0);
+            assertTrue(low.compareTo(high) > 0, "Every M11 fixture must discriminate canonical text from signed UUID order");
+            as(learner, Role.LEARNER, () -> {
+                if (tie.startsWith("attempt_number")) {
+                    boolean secondCorrect = tie.equals("attempt_number_correct");
+                    var first = at(t).start(course, low).attempt();
+                    at(t.plusSeconds(60)).submit(course, low, first.attemptId(), input(low, q -> !secondCorrect));
+                    assertEquals(secondCorrect ? "weak" : "mastered", masteryRows(learner).get(topology.skills().getFirst().id()));
+                    var second = at(t).start(course, low).attempt();
+                    at(t.plusSeconds(60)).submit(course, low, second.attemptId(), input(low, q -> secondCorrect));
+                    assertEquals(2, second.attemptNumber());
+                } else if (tie.equals("submitted_before_started")) {
+                    var winner = at(t).start(course, low).attempt();
+                    var loser = at(t.plusSeconds(1)).start(course, high).attempt();
+                    at(t.plusSeconds(59)).submit(course, high, loser.attemptId(), input(high, q -> true));
+                    at(t.plusSeconds(60)).submit(course, low, winner.attemptId(), input(low, q -> false));
+                } else if (tie.equals("quiz_id_winner_last")) {
+                    var loser = at(t).start(course, low).attempt();
+                    var winner = at(t).start(course, high).attempt();
+                    at(t.plusSeconds(60)).submit(course, low, loser.attemptId(), input(low, q -> true));
+                    assertEquals("mastered", masteryRows(learner).get(topology.skills().getFirst().id()));
+                    at(t.plusSeconds(60)).submit(course, high, winner.attemptId(), input(high, q -> false));
+                } else {
+                    if (tie.equals("quiz_before_attempt")) {
+                        var earlier = at(t.minusSeconds(2)).start(course, low).attempt();
+                        at(t.minusSeconds(1)).submit(course, low, earlier.attemptId(), input(low, q -> true));
                     }
-                } else result.add(listener);
-            }
-            return result;
-        }
-
-        private void assertApprovedQuizSubscribers(Object payload) throws NoSuchMethodException {
-            var selected = matchingListeners(payload);
-            assertEquals(2, selected.size(), selected::toString);
-            assertQuizSubscriber(selected, "quizSubmittedEventListener",
-                    com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener.class, false);
-            assertQuizSubscriber(selected, "notificationEventListener",
-                    com.codemastery.modules.interaction.application.listener.NotificationEventListener.class, true);
-        }
-
-        private void assertQuizSubscriber(List<Object> selected, String beanName, Class<?> type,
-                boolean afterCommit) throws NoSuchMethodException {
-            var expected = type.getMethod("onQuizSubmitted",
-                    com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class);
-            var members = selected.stream().filter(listener -> beanName.equals(
-                    org.springframework.test.util.ReflectionTestUtils.getField(listener, "beanName"))).toList();
-            assertEquals(1, members.size(), beanName);
-            Object listener = members.getFirst();
-            assertEquals(afterCommit
-                    ? org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter.class
-                    : org.springframework.context.event.ApplicationListenerMethodAdapter.class, listener.getClass());
-            assertEquals(expected, org.springframework.test.util.ReflectionTestUtils.getField(listener, "targetMethod"));
-            assertEquals(type, org.springframework.aop.support.AopUtils.getTargetClass(application.getBean(beanName)));
-            assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
-                    org.springframework.scheduling.annotation.Async.class));
-            assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(type,
-                    org.springframework.scheduling.annotation.Async.class));
-            if (afterCommit) {
-                var adapter = (org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter) listener;
-                assertEquals(org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT, adapter.getTransactionPhase());
-                var annotation = org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(expected,
-                        org.springframework.transaction.event.TransactionalEventListener.class);
-                assertNotNull(annotation); assertFalse(annotation.fallbackExecution());
-                var attribute = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
-                        .getTransactionAttribute(expected, type);
-                assertNotNull(attribute);
-                assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, attribute.getPropagationBehavior());
-                assertFalse(attribute.isReadOnly());
-                assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(application.getBean(beanName)));
-            } else {
-                assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
-                        org.springframework.transaction.event.TransactionalEventListener.class));
-                assertNull(new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
-                        .getTransactionAttribute(expected, type), "Adaptive must not introduce a transaction boundary");
-            }
+                    // Insert the winner first, then deliver a losing correct Attempt at the same submitted instant.
+                    UUID winnerQuiz = tie.equals("started_at") ? low : high;
+                    UUID loserQuiz = winnerQuiz.equals(low) ? high : low;
+                    var winner = at(t.plusSeconds(tie.equals("started_at") ? 1 : 0)).start(course, winnerQuiz).attempt();
+                    var loser = at(t).start(course, loserQuiz).attempt();
+                    if (tie.equals("quiz_before_attempt")) {
+                        assertEquals(high, winner.quizId()); assertEquals(1, winner.attemptNumber());
+                        assertEquals(low, loser.quizId()); assertEquals(2, loser.attemptNumber());
+                    }
+                    at(t.plusSeconds(60)).submit(course, winnerQuiz, winner.attemptId(), input(winnerQuiz, q -> false));
+                    assertEquals("weak", masteryRows(learner).get(topology.skills().getFirst().id()));
+                    at(t.plusSeconds(60)).submit(course, loserQuiz, loser.attemptId(), input(loserQuiz, q -> true));
+                }
+                assertEquals(tie.equals("attempt_number_correct") ? "mastered" : "weak",
+                        masteryRows(learner).get(topology.skills().getFirst().id()), "Production latest-evidence tuple " + tie);
+                var tuples = jdbc.queryForList("SELECT submitted_at,started_at,quiz_id,attempt_number FROM public.attempts WHERE user_id=? ORDER BY submitted_at,started_at,quiz_id::text,attempt_number", learner);
+                assertEquals(tie.equals("quiz_before_attempt") ? 3 : 2, tuples.size());
+                var runnerUp = tuples.get(tuples.size() - 2);
+                if (tie.equals("submitted_before_started")) {
+                    assertTrue(((java.sql.Timestamp) runnerUp.get("submitted_at")).before((java.sql.Timestamp) tuples.getLast().get("submitted_at")));
+                    assertTrue(((java.sql.Timestamp) runnerUp.get("started_at")).after((java.sql.Timestamp) tuples.getLast().get("started_at")));
+                } else {
+                    assertEquals(runnerUp.get("submitted_at"), tuples.getLast().get("submitted_at"));
+                    if (!tie.equals("started_at")) assertEquals(runnerUp.get("started_at"), tuples.getLast().get("started_at"));
+                }
+                if (tie.equals("quiz_before_attempt")) {
+                    assertEquals(low, runnerUp.get("quiz_id")); assertEquals(2, runnerUp.get("attempt_number"));
+                    assertEquals(high, tuples.getLast().get("quiz_id")); assertEquals(1, tuples.getLast().get("attempt_number"));
+                } else if (tie.startsWith("attempt_number")) {
+                    assertEquals(low, runnerUp.get("quiz_id")); assertEquals(low, tuples.getLast().get("quiz_id"));
+                    assertEquals(1, runnerUp.get("attempt_number")); assertEquals(2, tuples.getLast().get("attempt_number"));
+                }
+                assertEquals(1, masteryRows(learner).size(), "No unassessed writes");
+                return null;
+            });
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive(), "Real guard committed before readback");
+            System.out.println("CT36 M11 PASS " + tie + " via production AttemptService and synchronous Adaptive subscriber");
         }
     }
+
 }

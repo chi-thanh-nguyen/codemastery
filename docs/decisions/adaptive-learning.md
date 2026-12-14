@@ -2687,3 +2687,7 @@ Full original rationale, alternatives, source-by-source reconciliation and dated
 ## Related records
 
 [Current guides](../adaptive-learning.md) · [Decision index](README.md)
+
+### Read-only Teaching readiness — CT06-READINESS-2026-12-03-r1
+
+The Leader's expanded PR #340 completion instruction authorizes the bounded addition `GET /api/me/teaching/readiness?page=&size=` (Instructor-only; default page 0, size 5; maximum 5). Adaptive consumes CourseManagementService.listOwnedCourses solely to enumerate the caller's owned page, then reuses its existing enablement-readiness calculation and approved structure/skill/coverage reads in a read-only REPEATABLE READ snapshot. Rows retain the Course page order and include ready Courses with empty problems. Missing policy returns a configure-policy problem; no threshold is invented. No settings write, enablement, mastery evaluation or mutation replay occurs. Existing enablement admission and write guards are unchanged. Independent review and integration remain separate.

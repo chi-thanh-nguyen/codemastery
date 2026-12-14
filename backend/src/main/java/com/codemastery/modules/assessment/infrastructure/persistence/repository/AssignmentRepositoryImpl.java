@@ -17,6 +17,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -26,7 +29,6 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class AssignmentRepositoryImpl implements AssignmentRepository {
-
     private final AssignmentJpaRepository assignments;
     private final SubmissionJpaRepository submissions;
     private final EntityManager entityManager;
@@ -37,6 +39,26 @@ public class AssignmentRepositoryImpl implements AssignmentRepository {
         this.assignments = Objects.requireNonNull(assignments, "assignments");
         this.submissions = Objects.requireNonNull(submissions, "submissions");
         this.entityManager = Objects.requireNonNull(entityManager, "entityManager");
+    }
+
+    @Override
+    public Page<AttentionCount> teachingAttention(UUID instructorId, Pageable page) {
+        String grouped = """
+                FROM public.submissions s
+                JOIN public.assignments a ON a.id = s.assignment_id
+                JOIN public.courses c ON c.id = a.course_id
+                WHERE c.instructor_id = :owner AND s.graded_at IS NULL
+                GROUP BY c.id, c.title
+                """;
+        long total = ((Number) entityManager.createNativeQuery("SELECT count(*) FROM (SELECT c.id " + grouped + ") counts")
+                .setParameter("owner", instructorId).getSingleResult()).longValue();
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("SELECT c.id, c.title, count(*) " + grouped
+                        + " ORDER BY c.title COLLATE \"C\", c.id LIMIT :limit OFFSET :offset")
+                .setParameter("owner", instructorId).setParameter("limit", page.getPageSize())
+                .setParameter("offset", page.getOffset()).getResultList();
+        return new PageImpl<>(rows.stream().map(row -> new AttentionCount(
+                (UUID) row[0], (String) row[1], ((Number) row[2]).longValue())).toList(), page, total);
     }
 
     @Override

@@ -34,15 +34,18 @@ export function PathSpine({ sections, listLabel, density = 'tiles', headingLevel
             <Box component="ol" aria-label={listLabel?.(section)} sx={{ listStyle: 'none', m: 0, p: 0 }}>
                 {section.items.map((item, index) => {
                     const first = index === 0, last = index === section.items.length - 1;
-                    const solid = item.node === 'done';
+                    const segments = [
+                        ...(!first ? [{ side: 'incoming', solid: section.items[index - 1].node === 'done' }] : []),
+                        ...(!last ? [{ side: 'outgoing', solid: item.node === 'done' }] : []),
+                    ];
                     return <Box component="li" key={item.id} data-node={item.node} sx={{ position: 'relative', display: 'grid', gridTemplateColumns: { xs: `${gutter.xs}px minmax(0, 1fr)`, sm: `${gutter.sm}px minmax(0, 1fr)` },
                         pb: last ? 0 : density === 'tiles' ? 2 : 0 }}>
-                        {section.items.length > 1 && <Box aria-hidden data-path-line={solid && !last ? 'solid' : 'dashed'} sx={{ position: 'absolute', left: { xs: gutter.xs / 2 - 1, sm: gutter.sm / 2 - 1 }, width: pathLine.width,
-                            top: first ? nodeTop : 0, bottom: last ? `calc(100% - ${nodeTop}px)` : 0,
+                        {segments.map(segment => <Box key={segment.side} aria-hidden data-path-segment={segment.side} data-path-line={segment.solid ? 'solid' : 'dashed'} sx={{ position: 'absolute', left: { xs: gutter.xs / 2 - 1, sm: gutter.sm / 2 - 1 }, width: pathLine.width,
+                            top: segment.side === 'incoming' ? 0 : nodeTop, bottom: segment.side === 'incoming' ? `calc(100% - ${nodeTop}px)` : 0,
                             // A drawn 4/6 dash (pathLine), the same rhythm as the map's prerequisite edges; CSS `dashed` borders vary by browser.
-                            background: solid && !last ? roles.tone.mint.strong
+                            background: segment.solid ? roles.tone.mint.strong
                                 : `repeating-linear-gradient(to bottom, ${roles.accent.path} 0 ${pathLine.dash}px, transparent ${pathLine.dash}px ${pathLine.dash + pathLine.gap}px)`,
-                            transition: `background-color ${motion.signature}ms ${motion.easeIn}` }} />}
+                            transition: `background-color ${motion.signature}ms ${motion.easeIn}` }} />)}
                         <Box aria-hidden sx={{ position: 'relative', zIndex: 1 }}><SpineDot node={item.node} top={nodeTop} /></Box>
                         <Box sx={{ minWidth: 0 }}>{item.content}</Box>
                     </Box>;

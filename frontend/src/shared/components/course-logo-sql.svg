@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+<!-- Original non-brand SQL language identifier for CodeMastery, created with OpenAI Codex.
+     SQL lettering and a relational table; not a database vendor logo. Repository MIT license. -->
+<g fill="#287e9f">
+  <path d="M7 16H23V20H11V26H23V40H7V36H19V30H7Z"/>
+  <path fill-rule="evenodd" d="M30 16H42L46 20V36L42 40H30L26 36V20ZM31 20L30 21V35L31 36H41L42 35V21L41 20Z"/>
+  <path d="M37 31L49 43H43L34 34ZM52 16H56V36H67V40H52Z"/>
+  <path fill-rule="evenodd" d="M7 48H67V64H7ZM10 51V54H25V51ZM28 51V54H46V51ZM49 51V54H64V51ZM10 57V61H25V57ZM28 57V61H46V57ZM49 57V61H64V57Z"/>
+</g>
+</svg>

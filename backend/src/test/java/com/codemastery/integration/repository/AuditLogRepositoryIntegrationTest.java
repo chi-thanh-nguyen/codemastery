@@ -70,7 +70,6 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -81,7 +80,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * placement {@code CT14-IN10-PLACEMENT-2026-11-24-r1}): insert, filtered/ordered/paged reads, execution
  * under a role holding exactly the CT17-P6 r10 {@code audit_logs} row (SELECT, INSERT), the row written by
  * {@link AuditLogService#record}, and the read over HTTP. Repository and service tests run in one
- * transaction that is always rolled back; the HTTP tests commit their fixtures and remove them.
+ * transaction that is always rolled back; service search and HTTP tests commit and remove owned fixtures.
  * Transaction atomicity is in {@code InteractionAdminIntegrationTest}; the authorization, precedence and
  * no-store matrix is in {@code AuthorizationIntegrationTest} (ADR012 section 19.3).
  */
@@ -253,6 +252,37 @@ class AuditLogRepositoryIntegrationTest extends AbstractIntegrationTest {
         });
     }
 
+    @Test
+    void nativeLongOffsetFallbackPreservesFiltersAndDatabaseOrdering() {
+        inRolledBackTransaction(() -> {
+            UUID actor = user("admin", "Audit Native Admin");
+            UUID otherActor = user("admin", "Audit Other Native Admin");
+            String target = UUID.randomUUID().toString();
+            AuditLog first = new AuditLog(UUID.randomUUID(), actor, "user_locked", "user", target, T0);
+            AuditLog second = new AuditLog(UUID.randomUUID(), actor, "user_locked", "user", target, T0.plusSeconds(1));
+            for (AuditLog row : List.of(first, second,
+                    new AuditLog(UUID.randomUUID(), otherActor, "user_locked", "user", target, T0),
+                    new AuditLog(UUID.randomUUID(), actor, "user_unlocked", "user", target, T0),
+                    new AuditLog(UUID.randomUUID(), actor, "user_locked", "course", target, T0),
+                    new AuditLog(UUID.randomUUID(), actor, "user_locked", "user", UUID.randomUUID().toString(), T0),
+                    new AuditLog(UUID.randomUUID(), actor, "user_locked", "user", target, T0.minusNanos(1000)),
+                    new AuditLog(UUID.randomUUID(), actor, "user_locked", "user", target, T0.plusSeconds(2)))) {
+                audits.append(row);
+            }
+            flushAndClear();
+            var filter = new AuditLogFilter(actor, "user_locked", "user", target, T0, T0.plusSeconds(2));
+            // Exercise the same native fallback at a small offset: billions of fixture rows are unnecessary
+            // to verify PostgreSQL parameter types, every predicate and the actual ordered row result.
+            Object adapter = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(audits);
+            List<AuditLog> nativeRows = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                    adapter, "readNativePage", filter, PageRequest.of(0, 20));
+            assertEquals(List.of(second.getId(), first.getId()), nativeRows.stream().map(AuditLog::getId).toList());
+            List<AuditLog> nativeSecondPage = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                    adapter, "readNativePage", filter, PageRequest.of(1, 1));
+            assertEquals(List.of(first.getId()), nativeSecondPage.stream().map(AuditLog::getId).toList());
+        });
+    }
+
     // ---------------------------------------------------------------- append-only
 
     @Test
@@ -367,13 +397,22 @@ class AuditLogRepositoryIntegrationTest extends AbstractIntegrationTest {
     // ---------------------------------------------------------------- AuditLogService.search
 
     @Test
-    void searchResolvesActorDisplayNamesFromTheAccounts() {
-        inRolledBackTransaction(() -> {
-            UUID admin = user("admin", "Audit Admin");
-            UUID other = user("admin", "Second Admin");
-            audits.append(row(admin, AuditAction.USER_LOCKED, T0));
-            audits.append(row(other, AuditAction.COURSE_HIDDEN, T0.plusSeconds(1)));
-            flushAndClear();
+    void searchResolvesActorDisplayNamesFromTheAccounts() throws Exception {
+        List<UUID> actors = new ArrayList<>();
+        try (AutoCloseable cleanup = () -> cleanupSharedPostgresql(() -> {
+            for (UUID actor : actors) {
+                jdbc.update("DELETE FROM public.audit_logs WHERE actor_id=?", actor);
+                jdbc.update("DELETE FROM public.users WHERE id=?", actor);
+            }
+        })) {
+            new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                actors.add(user("admin", "Audit Admin"));
+                actors.add(user("admin", "Second Admin"));
+                audits.append(row(actors.get(0), AuditAction.USER_LOCKED, T0));
+                audits.append(row(actors.get(1), AuditAction.COURSE_HIDDEN, T0.plusSeconds(1)));
+                flushAndClear();
+            });
+            UUID admin = actors.get(0), other = actors.get(1);
             signIn(admin, Role.ADMIN);
 
             PageResponse<AuditLogView> mine = auditService.search(admin, null, null, null, null, null, 0, 10);
@@ -385,7 +424,7 @@ class AuditLogRepositoryIntegrationTest extends AbstractIntegrationTest {
                     () -> assertEquals("user_locked", mine.content().get(0).action()),
                     () -> assertEquals(1, theirs.totalElements()),
                     () -> assertEquals("Second Admin", theirs.content().get(0).actorDisplayName()));
-        });
+        }
     }
 
     /** CT31.read: the page and its count are read in one read-only REPEATABLE READ transaction. */

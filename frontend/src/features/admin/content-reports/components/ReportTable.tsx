@@ -13,7 +13,7 @@ export function ReportTable({ rows, onOpen, selectedId, loading, footer }: { loa
         empty={<EmptyView icon="flag" title="No reports here" message="Reports from learners and instructors appear in this queue." />}
         columns={[
             { key: 'item', header: 'Reported item', primary: true, render: (row) => <Typography sx={{ fontWeight: 600, whiteSpace: 'pre-wrap' }}>{row.targetLabel}</Typography> },
-            { key: 'type', header: 'Type', render: (row) => row.targetType },
+            { key: 'type', header: 'Type', render: (row) => <Typography component="span" variant="inherit" sx={{ whiteSpace: { sm: 'nowrap' } }}>{row.targetType}</Typography> },
             { key: 'course', header: 'Course', render: (row) => row.courseTitle },
             { key: 'reporter', header: 'Reporter', render: (row) => row.reporter },
             { key: 'reported', header: 'Reported at', render: (row) => row.reportedAtLabel },

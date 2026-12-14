@@ -7,7 +7,7 @@ import type { Crumb } from '../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { StatusPill } from '../../../shared/components/StatusPill';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
-import { ThemeControl } from '../../../shared/components/AppHeader';
+import { ThemeControl, useStickyHeaderScrollPadding } from '../../../shared/components/AppHeader';
 import { FactList, Tile } from '../../../shared/components/Tile';
 import { QuestionRenderer } from '../components/QuestionRenderer';
 import { QuizTimer, formatClock } from '../components/QuizTimer';
@@ -67,6 +67,7 @@ export interface QuizAttemptPageProps {
 
 /** S11 Quiz attempt (Focus archetype): no primary navigation; timer and navigator always visible. */
 export function QuizAttemptPage({ quizTitle, questions, answers, currentIndex, onAnswer, onNavigate, remainingSeconds, totalSeconds, phase, onSubmit, onExit, submitError, guardUnload, banner }: QuizAttemptPageProps) {
+    const stickyHeader = useStickyHeaderScrollPadding();
     const [dialog, setDialog] = useState<'submit' | 'leave' | null>(null);
     const question = questions[currentIndex];
     const answered = questions.filter((item) => (answers[item.id] ?? []).length > 0).length;
@@ -85,6 +86,7 @@ export function QuizAttemptPage({ quizTitle, questions, answers, currentIndex, o
                     <ButtonBase onClick={() => onNavigate(index)} aria-current={current ? 'step' : undefined} aria-label={`Question ${index + 1}, ${done ? 'answered' : 'not answered'}`}
                         sx={{
                             width: 44, height: 44, borderRadius: '50%', fontWeight: 600, fontSize: '0.9375rem', bgcolor: done ? control.primary : roles.bg.surface, color: done ? roles.control.primary.text : roles.text.primary,
+                            '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: done ? control.primaryHover : roles.bg.hover } },
                             border: done ? 0 : `1.5px solid ${roles.line.strong}`, boxShadow: current ? `0 0 0 3px ${roles.bg.canvas}, 0 0 0 5px ${roles.accent.progress}` : 'none'
                         }}>{index + 1}</ButtonBase>
                 </Box>;
@@ -94,13 +96,13 @@ export function QuizAttemptPage({ quizTitle, questions, answers, currentIndex, o
     </Box>;
     return <Box sx={{ minHeight: '100dvh', bgcolor: roles.bg.frame, display: 'flex', flexDirection: 'column' }}>
         {banner}
-        <Box component="header" sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: roles.text.onChrome, '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome }}>
+        <Box component="header" ref={stickyHeader} data-sticky-header sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: roles.text.onChrome, '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, minHeight: { xs: 64, sm: 72 }, px: { xs: 1.5, sm: 3 }, flexWrap: 'wrap', py: { xs: 1, sm: 0 } }}>
                 <IconButton aria-label="Leave quiz" onClick={() => setDialog('leave')} disabled={locked} sx={{ color: roles.text.onChrome, '&:hover': { bgcolor: roles.chrome.raised } }}><PresentationIcon name="close" /></IconButton>
                 <ThemeControl />
                 {/* Below 600 px the bar keeps exit, Theme, timer and Submit; title and counter move into the navigator strip (D10-1). */}
                 <Typography component="p" sx={{ display: { xs: 'none', sm: 'block' }, fontWeight: 600, fontSize: '1rem', minWidth: 0, flex: { sm: '1 1 auto', md: '0 1 auto' }, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quizTitle}</Typography>
-                <Typography component="p" className="cm-tabular" sx={{ color: roles.chrome.muted, flex: 1, textAlign: 'center', display: { xs: 'none', md: 'block' } }}>Question {currentIndex + 1} of {questions.length}</Typography>
+                <Typography component="p" className="cm-tabular" sx={{ color: roles.text.onChromeMuted, flex: 1, textAlign: 'center', display: { xs: 'none', md: 'block' } }}>Question {currentIndex + 1} of {questions.length}</Typography>
                 <Box sx={{ display: 'contents', '& > *': { ml: { xs: 'auto', sm: 0 } } }}><QuizTimer remainingSeconds={remainingSeconds} totalSeconds={totalSeconds} /></Box>
                 <Button variant="contained" color="onChrome" size="small" onClick={() => setDialog('submit')} disabled={locked}>Submit quiz</Button>
             </Box>
@@ -141,7 +143,7 @@ export function QuizAttemptPage({ quizTitle, questions, answers, currentIndex, o
     </Box>;
 }
 
-export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId: string; quizId: string; courseTitle: string }) {
+export function LiveQuizIntroPage({ courseId, quizId }: { courseId: string; quizId: string }) {
     const auth = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
@@ -277,7 +279,7 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
             <PageHeader
                 title={displayTitle}
                 subtitle={summary ? quizKindLabel[summary.kind] : undefined}
-                back={{ label: 'Assessments', href: `/courses/${encodeURIComponent(courseId)}/assessments` }}
+                back={{ label: 'Assessments', href: `/courses/${encodeURIComponent(courseId)}/assessments`, contextual: true }}
                 actions={
                     history && history.length > 0 && (
                         <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}/history`} variant="outlined">
@@ -300,7 +302,6 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
                         items={[
                             { label: 'Questions', value: summary.questionCount },
                             { label: 'Time limit', value: <span className="cm-tabular">{formatClock(summary.timeLimitSeconds)}</span> },
-                            { label: 'Course', value: courseTitle },
                             { label: 'Attempt', value: activeAttempt ? `Attempt ${activeAttempt.attemptNumber} (Active)` : `Attempt ${nextNumber}` },
                         ]}
                     />
@@ -333,6 +334,7 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
 }
 
 export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; quizId: string }) {
+    const stickyHeader = useStickyHeaderScrollPadding();
     const auth = useAuth();
     const location = useLocation();
     const [searchParams] = useSearchParams();
@@ -463,7 +465,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
     }
 
     if (loadErrorMessage || !attempt) {
-        return <Page><ErrorView title="We couldn't load this attempt" message={loadErrorMessage ?? 'Please try again.'} onRetry={retryLoad} /></Page>;
+        return <Page><ErrorView headingLevel="h1" title="We couldn't load this attempt" message={loadErrorMessage ?? 'Please try again.'} onRetry={retryLoad} /></Page>;
     }
 
     const questions = attempt.questions.slice().sort((a, b) => a.position - b.position);
@@ -509,7 +511,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
 
     return (
         <Box sx={{ minHeight: '100dvh', bgcolor: roles.bg.frame, display: 'flex', flexDirection: 'column' }}>
-            <Box component="header" sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: roles.text.onChrome, '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome }}>
+            <Box component="header" ref={stickyHeader} data-sticky-header sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: roles.text.onChrome, '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, minHeight: { xs: 64, sm: 72 }, px: { xs: 1.5, sm: 3 }, flexWrap: 'wrap', py: { xs: 1, sm: 0 } }}>
                     <IconButton aria-label="Leave quiz" onClick={() => setDialog('leave')} sx={{ color: roles.text.onChrome, '&:hover': { bgcolor: roles.chrome.raised } }}>
                         <PresentationIcon name="close" />
@@ -518,7 +520,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                     <Typography component="p" sx={{ display: { xs: 'none', sm: 'block' }, fontWeight: 600, fontSize: '1rem', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: { sm: '1 1 auto', md: '0 1 auto' } }}>
                         {cachedQuizSummary(auth.generation, courseId, quizId)?.title ?? `Attempt ${attempt.attemptNumber}`}
                     </Typography>
-                    <Typography component="p" className="cm-tabular" sx={{ color: roles.chrome.muted, flex: 1, textAlign: 'center', display: { xs: 'none', md: 'block' } }}>
+                    <Typography component="p" className="cm-tabular" sx={{ color: roles.text.onChromeMuted, flex: 1, textAlign: 'center', display: { xs: 'none', md: 'block' } }}>
                         Question {currentIndex + 1} of {questions.length}
                     </Typography>
                     <Box sx={{ display: 'contents', '& > *': { ml: { xs: 'auto', sm: 0 } } }}>
@@ -621,6 +623,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                                             width: 44, height: 44, borderRadius: '50%', fontWeight: 600, fontSize: '0.9375rem',
                                             bgcolor: done ? control.primary : roles.bg.surface,
                                             color: done ? roles.control.primary.text : roles.text.primary,
+                                            '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: done ? control.primaryHover : roles.bg.hover } },
                                             border: diff ? `2px solid ${roles.tone.butter.strong}` : done ? 0 : `1.5px solid ${roles.line.strong}`,
                                             boxShadow: isCur ? `0 0 0 3px ${roles.bg.canvas}, 0 0 0 5px ${roles.accent.progress}` : 'none',
                                         }}
@@ -745,7 +748,7 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
         actions={<Button component={Link} to={coursePath} variant="contained">View course details</Button>} /></Page>;
     if (error instanceof ApiError && error.status === 404) return <Page><SystemStateView icon="search" title="Course not available" message="This course doesn't exist or isn't published."
         actions={<Button component={Link} to="/courses" variant="contained">Back to catalogue</Button>} /></Page>;
-    if (error || !value) return <Page><ErrorView title="Couldn't load the placement diagnostic" message="Please try again." onRetry={() => reload((n) => n + 1)} /></Page>;
+    if (error || !value) return <Page><ErrorView headingLevel="h1" title="Couldn't load the placement diagnostic" message="Please try again." onRetry={() => reload((n) => n + 1)} /></Page>;
     if (!value.quizId) return <Page><SystemStateView icon="quiz" title={recovery?.kind === 'refused' || value.withdrawn ? NO_LONGER_AVAILABLE : "The placement diagnostic isn't available for you in this course."}
         message="You can follow the lessons in course order."
         actions={<><Button component={Link} to={pathHref} variant="contained">Back to course</Button>

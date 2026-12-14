@@ -2,8 +2,15 @@
 import { act, StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { BrowserRouter, matchRoutes, Route, Routes, useNavigate } from 'react-router';
-import { currentSection, isDestinationLive, notificationsAvailable, roleNavigation, roleStartPath, ROUTE_PATHS, WORKSPACE_ROUTES } from './routePaths';
+import type { ReactNode } from 'react';
+import { BrowserRouter, matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { currentSection, isDestinationLive, notificationsAvailable, returnPlace, roleNavigation, roleStartPath, ROUTE_PATHS, searchTags, WORKSPACE_ROUTES } from './routePaths';
+import * as searchMetadata from './routePaths';
+import { NavigationHistoryProvider, useEntryScroll, useEntryState, useReturnTo } from '../shared/hooks/useNavigationHistory';
+import { PageHeader, PageSearchMetadata } from '../shared/components/PageHeader';
+import { AssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
+import { MarkdownRenderer } from '../shared/components/MarkdownRenderer';
+import type { Crumb } from '../shared/components/PageHeader';
 import type { UserRole } from '../features/auth/types/authTypes';
 import { ProtectedRoute } from './guards/ProtectedRoute';
 import type { RouteObject } from 'react-router';
@@ -11,7 +18,8 @@ import type { NavigateFunction } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRouter } from './index';
-import { useNavigationGuard } from '../layouts/DashboardLayout';
+import { ShellNavigationContext, useNavigationGuard, useShellNavigationRegistry } from '../layouts/DashboardLayout';
+import type { NavigationGuard } from '../layouts/DashboardLayout';
 import { AuthProvider } from '../app/providers/AuthProvider';
 import type { AuthContextValue } from '../app/providers/AuthProvider';
 import { useAuth } from '../features/auth/hooks/useAuth';
@@ -24,12 +32,14 @@ const id = '00000000-0000-4000-8000-000000000001';
 const encode = (value: unknown) => btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 function loginResponse(name = 'Person A', role = 'Learner') {
     const iat = Math.floor(Date.now() / 1000);
-    return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, iss: 'codemastery', aud: 'codemastery-api', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id, displayName: name, role } };
+    return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, iss: 'codemastery', aud: 'codemastery-api', sid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id, displayName: name, role } };
 }
 const course = { id, title: 'Course details', description: 'Programming foundations', instructorId: id, instructorDisplayName: 'Instructor Demo' };
 const page = { content: [course], page: 0, size: 20, totalElements: 1, totalPages: 1 };
 const detail = { ...course, prerequisiteDescription: null, syllabus: [] };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+const adminUser = { userId: '00000000-0000-4000-8000-000000000002', displayName: 'Server directory row', email: 'directory@example.test', role: 'Learner', accountStatus: 'active' };
+const adminUsersPage = { content: [adminUser], page: 0, size: 20, totalElements: 1, totalPages: 1 };
 function Probe() { auth = useAuth(); navigate = useNavigate(); return null; }
 beforeEach(() => {
     // The lazy landing illustration may mount during any direct-entry test, independently of import timing.
@@ -38,6 +48,8 @@ beforeEach(() => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-25T10:00:00Z')); vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     fetcher = vi.fn((url: string, _init?: RequestInit) => {
         const pathname = new URL(url).pathname;
+        if (pathname === '/api/admin/metrics/courses') return Promise.resolve(json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+        if (pathname === '/api/admin/users') return Promise.resolve(json(adminUsersPage));
         if (pathname === '/api/me/notifications/unread-count') return Promise.resolve(json({ unreadCount: 0 }));
         if (pathname === '/api/me/notifications') return Promise.resolve(json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
         if (pathname === '/api/instructor/courses') return Promise.resolve(json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
@@ -47,8 +59,8 @@ beforeEach(() => {
     window.history.replaceState(null, '', '/'); localStorage.clear(); sessionStorage.clear(); host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); window.history.replaceState(null, '', '/'); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
-async function mount(path = '/') {
-    window.history.replaceState(null, '', path); await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
+async function mount(path = '/', preview?: ReactNode) {
+    window.history.replaceState(null, '', path); await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider><Probe /><AppRouter preview={preview} /></AuthProvider></BrowserRouter></ThemeProvider>));
 }
 async function go(path: string) { await act(async () => navigate(path)); }
 async function login(name = 'Person A', role = 'Learner') { fetcher.mockResolvedValueOnce(json(loginResponse(name, role))); await act(async () => { await auth.login({ email: 'learner@example.com', password: 'synthetic' }); }); }
@@ -72,6 +84,16 @@ async function signOutFromMenu() {
     const item = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) => node.textContent === 'Sign out')!; expect(item).toBeTruthy(); await act(async () => item.click());
 }
 describe('real declarative routing and Profile', () => {
+    it.each([['learn', "Couldn't load course"], [`lessons/${id}`, "Couldn't load lesson"]])('focuses the primary error heading when the %s route fails to load', async (suffix, title) => {
+        await mount('/login'); await login();
+        fetcher.mockImplementation((url: string) => Promise.resolve(json(new URL(url).pathname === '/api/me/notifications/unread-count' ? { unreadCount: 0 } : {}, 500)));
+        await go(`/courses/${id}/${suffix}`);
+        const heading = host.querySelector('main h1');
+        expect(heading?.textContent).toBe(title);
+        expect(host.querySelectorAll('main h1')).toHaveLength(1);
+        expect(heading?.closest('[role="alert"]')).not.toBeNull();
+        expect(document.activeElement).toBe(heading);
+    });
     it.each([['/login', 'email'], ['/login', 'password'], ['/register', 'displayName'], ['/register', 'email'], ['/register', 'password'], ['/register', 'confirmPassword']])('blurs %s %s while connected before Back removes its form', async (path, name) => {
         vi.useRealTimers(); await mount('/courses'); await go(path);
         expect(document.activeElement).toBe(host.querySelector('main h1'));
@@ -112,8 +134,8 @@ describe('real declarative routing and Profile', () => {
         await formLogin(); expect(location.pathname).toBe('/profile'); expect(location.search + location.hash).toBe(''); // Consumed once: a second read falls back to the Learner's start page, never /profile again.
         expect(auth.consumeReturn()).toBe('/home'); expect(host.querySelector('dl')?.textContent).toContain('Person A');
     });
-    // CT16.routes: Learner starts at /home, Instructor at /teach once Teaching home is routed, Administrator at /courses.
-    it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/courses']])('login sends a %s to %s for arbitrary supplied return targets', async (role, start) => {
+    // CT16.routes: Learner starts at /home, Instructor at /teach once Teaching home is routed, Administrator at /admin.
+    it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/admin']])('login sends a %s to %s for arbitrary supplied return targets', async (role, start) => {
         await mount('/login?returnTo=/api/secrets'); await formLogin('Person A', role); expect(location.pathname).toBe(start); expect(location.search + location.hash).toBe('');
     });
     it.each(['Learner', 'Instructor', 'Administrator'])('shows exactly the validated three fields for %s without any Profile request', async (role) => {
@@ -143,7 +165,7 @@ describe('real declarative routing and Profile', () => {
     });
     it.each(['timer', 'pageshow'])('expiry via %s removes active Profile before redirect', async (mode) => {
         await mount('/courses'); await login(); await go('/profile');
-        if (mode === 'timer') await act(async () => vi.advanceTimersByTime(900000)); else { vi.setSystemTime(new Date(Date.now() + 900000)); await act(async () => window.dispatchEvent(new Event('pageshow'))); }
+        if (mode === 'timer') await act(async () => vi.advanceTimersByTime(900000)); else { vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 900000); await act(async () => window.dispatchEvent(new Event('pageshow'))); }
         expect(location.pathname).toBe('/login'); expect(host.querySelector('dl')).toBeNull(); expect(host.textContent).not.toContain('Person A'); await formLogin('Person B'); expect(location.pathname).toBe('/profile');
     });
     it('eligible current 401 removes Profile; public 401 does not remove it', async () => {
@@ -176,13 +198,16 @@ describe('real declarative routing and Profile', () => {
         expect(location.pathname).toBe('/login'); expect(host.textContent).not.toContain('Your session ended');
     });
     it('composes the actual public catalogue/detail with current Auth navigation', async () => {
-        window.history.replaceState(null, '', '/courses');
+        // The Catalogue back link returns by a real history step (popstate), which jsdom delivers on a real timer.
+        vi.useRealTimers(); window.history.replaceState(null, '', '/courses');
         await act(async () => root.render(<App />));
         expect(location.pathname).toBe('/courses'); expect(host.textContent).toContain('Course catalogue');
         await act(async () => host.querySelector<HTMLAnchorElement>('a[data-tile-link]')!.click()); expect(location.pathname).toBe(`/courses/${id}`); expect(host.querySelector('h1')?.textContent).toBe('Course details');
         expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Catalogue');
         const back = [...host.querySelectorAll<HTMLAnchorElement>('main a')].find((link) => link.textContent === 'Catalogue')!;
-        await act(async () => back.click()); expect(location.pathname).toBe('/courses');
+        const entries = history.length;
+        await act(async () => { const popped = new Promise<void>((done) => window.addEventListener('popstate', () => done(), { once: true })); back.click(); await popped; });
+        expect(location.pathname).toBe('/courses'); expect(history.length).toBe(entries);
         expect(fetcher.mock.calls.every(([, init]) => !new Headers((init as RequestInit).headers).has('Authorization'))).toBe(true);
         await click('Sign in'); expect(location.pathname).toBe('/login'); expect(host.querySelector('h1')?.textContent).toBe('Sign in');
     });
@@ -209,20 +234,46 @@ it('mounts real learner My Courses with authenticated transport and removes it a
 
 const membershipPage = (status: 'active' | 'left' = 'active') => ({ ...page, content: [{ ...course, title: 'Active course', status }] });
 class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
+it('retains header observation while the same-role workspace changes only its query', async () => {
+    const observers: { targets: Element[]; disconnected: boolean }[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+        record = { targets: [] as Element[], disconnected: false };
+        constructor() { observers.push(this.record); }
+        observe(target: Element) { this.record.targets.push(target); }
+        unobserve() {}
+        disconnect() { this.record.disconnected = true; }
+    });
+    await mount('/courses'); await login('Instructor', 'Instructor'); await go('/teach/grading');
+    const header = host.querySelector('header[data-sticky-header]')!;
+    const headerObservers = () => observers.filter(observer => observer.targets.includes(header));
+    const original = headerObservers().filter(observer => !observer.disconnected), count = headerObservers().length;
+    expect(original.length).toBeGreaterThan(0);
+    await go(`/teach/grading?courseId=${id}`); await go('/teach/grading');
+    expect(host.querySelector('header[data-sticky-header]')).toBe(header);
+    expect(headerObservers()).toHaveLength(count);
+    expect(original.every(observer => !observer.disconnected)).toBe(true);
+    expect(host.querySelector('header a[aria-current="page"]')?.getAttribute('href')).toBe('/teach/grading');
+});
 it('serves the public landing page at / with public navigation and no request', async () => {
     vi.stubGlobal('ResizeObserver', ResizeObserverStub); vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
     await mount('/');
-    for (let attempt = 0; attempt < 50 && !host.textContent?.includes('Illustration'); attempt++) await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    await act(async () => { await import('../features/mastery/components/ExampleMasteryMap'); });
     expect(host.querySelector('main h1')?.textContent).toBe('Learn programming at the pace of what you actually know.');
-    const nav = host.querySelector('nav[aria-label="Main navigation"]')!;
-    expect([...nav.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Catalogue', '/courses'], ['Sign in', '/login'], ['Create account', '/register']]);
+    expect(host.querySelector('header nav')).toBeNull();
+    expect(host.querySelector('main a[href="/courses"]')?.textContent).toBe('Browse courses');
+    expect(host.querySelector('header a[href="/login"]')?.textContent).toBe('Sign in');
+    expect(host.querySelector('header a[href="/register"]')?.textContent).toBe('Create account');
     expect(host.querySelector('a[href="#main-content"]')?.textContent).toBe('Skip to main content');
-    expect(host.textContent).toContain('Illustration · not learner data');
+    expect(host.querySelector('h2')?.textContent).toBe('Mastery Map');
+    expect(host.textContent).not.toContain('Illustration · not learner data');
+    expect(host.textContent).not.toContain('Mastery follows submitted quiz evidence, not lesson completion.');
+    expect(host.textContent).not.toContain('Illustrative quiz journey');
+    expect(host.textContent).toContain('Conditionals');
     expect(fetcher).not.toHaveBeenCalled();
-    await click('Catalogue'); expect(location.pathname).toBe('/courses');
+    await click('Browse courses'); expect(location.pathname).toBe('/courses');
     expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/');
 });
-it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/courses']])('sends a signed-in %s from / to %s and points the logo there', async (role, start) => {
+it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/admin']])('sends a signed-in %s from / to %s and points the logo there', async (role, start) => {
     fetcher.mockImplementation((url: string) => {
         const pathname = new URL(url).pathname;
         if (pathname === '/api/me/courses') return Promise.resolve(json(membershipPage()));
@@ -235,8 +286,14 @@ it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/cou
     expect(location.pathname).toBe(start);
     expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe(start);
 });
-it('shows a Learner home of active courses from the membership API only', async () => {
-    fetcher.mockImplementation((url: string) => Promise.resolve(json(new URL(url).pathname === '/api/me/courses' ? membershipPage() : page)));
+it('keeps active memberships visible while independently rendering approved FE33 empty states', async () => {
+    fetcher.mockImplementation((url: string) => {
+        const path = new URL(url).pathname;
+        if (path === '/api/me/resume') return Promise.resolve(json({ position: null }));
+        if (path === '/api/me/recommendations') return Promise.resolve(json({ ...page, content: [], totalElements: 0, totalPages: 0 }));
+        if (path === '/api/me/course-progress') return Promise.resolve(json({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 }));
+        return Promise.resolve(json(path === '/api/me/courses' ? membershipPage() : page));
+    });
     await mount('/courses'); await login();
     expect([...host.querySelectorAll('header nav a')].map((link) => link.textContent)).toEqual(['Home', 'Catalogue', 'My courses']);
     await go('/home');
@@ -247,15 +304,17 @@ it('shows a Learner home of active courses from the membership API only', async 
     const list = host.querySelector('ul[aria-label="Your active courses"]')!;
     expect(list.textContent).toContain('Active course'); expect(list.textContent).toContain('Instructor · Instructor Demo');
     expect(list.querySelector('a')?.getAttribute('href')).toBe(`/courses/${id}`);
-    // Resume, progress and recommendations have no contract yet, so their sections are absent.
-    expect(host.textContent).not.toMatch(/Continue learning|Up next|lessons ·|Resume/);
-    expect(fetcher.mock.calls.every(([url]) => ['/api/auth/login', '/api/courses', '/api/me/courses', '/api/me/notifications/unread-count'].includes(new URL(url).pathname))).toBe(true);
+    // Null resume is omitted, a successful null recommendation page has the specified empty slot.
+    expect(host.textContent).not.toMatch(/Continue learning|lessons ·|Resume/);
+    expect(host.textContent).toContain('No current recommendations.');
+    expect(host.textContent).toContain('Your courses changed');
+    expect(fetcher.mock.calls.every(([url]) => ['/api/auth/login', '/api/courses', '/api/me/courses', '/api/me/course-progress', '/api/me/resume', '/api/me/recommendations', '/api/me/notifications/unread-count', '/api/me/up-next/deadlines', '/api/me/up-next/results', '/api/me/up-next/replies'].includes(new URL(url).pathname))).toBe(true);
 });
 it('links "See all N active courses" to My courses filtered by Active, which reads ?status= and keeps Joined as the default', async () => {
     // 25 active memberships: Home lists the first 20 and links to the rest.
     const statusOf = (url: string) => new URL(url).searchParams.get('status');
     fetcher.mockImplementation((url: string) => Promise.resolve(json(new URL(url).pathname === '/api/me/courses'
-        ? { ...membershipPage(), totalElements: statusOf(url) === 'active' ? 25 : 28, totalPages: 2 } : page)));
+        ? { ...membershipPage(), content: Array.from({ length: 20 }, (_, i) => ({ ...membershipPage().content[0], id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}` })), totalElements: statusOf(url) === 'active' ? 25 : 28, totalPages: 2 } : page)));
     await mount('/courses'); await login(); await go('/home');
     const more = [...host.querySelectorAll<HTMLAnchorElement>('main a')].find((link) => link.textContent === 'See all 25 active courses in My courses')!;
     expect(more.getAttribute('href')).toBe('/my-courses?status=active');
@@ -301,7 +360,8 @@ it('shows Learner home empty and retryable error states', async () => {
     });
     await mount('/courses'); await login(); await go('/home');
     expect(host.textContent).toContain("Couldn't load your courses");
-    fail = false; await click('Try again');
+    fail = false; const courses = host.querySelector('[aria-labelledby="home-courses"]')!;
+    await act(async () => [...courses.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'Try again')!.click());
     expect(host.textContent).toContain("You haven't joined a course yet"); expect(host.querySelector('a[href="/courses"]')?.textContent).toBeTruthy();
 });
 describe('FE34 theme preference across routes and the session', () => {
@@ -353,15 +413,15 @@ describe('FE34 theme preference across routes and the session', () => {
         expect(themeButton()?.getAttribute('aria-label')).toBe('Theme: Light');
         expect(fetcher).toHaveBeenCalledTimes(1);
     });
-    it('orders the landing header Catalogue → Theme → Sign in → Create account in the DOM, so tab and reading order follow (D13-2)', async () => {
+    it('keeps landing utilities in DOM and tab order without duplicate Catalogue navigation (D21-4)', async () => {
         vi.stubGlobal('matchMedia', desktopMedia);
         vi.stubGlobal('ResizeObserver', class { observe() { /* test double */ } unobserve() { /* test double */ } disconnect() { /* test double */ } });
         fetcher.mockResolvedValueOnce(unauthorized());
         window.history.replaceState(null, '', '/');
         await act(async () => root.render(<App />));
-        const nav = host.querySelector('header nav[aria-label="Main navigation"]')!;
-        expect([...nav.querySelectorAll('a, button')].map((node) => node.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : node.textContent))
-            .toEqual(['Catalogue', 'Theme', 'Sign in', 'Create account']);
+        const header = host.querySelector('header')!;
+        expect([...header.querySelectorAll('a, button')].map((node) => node.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : node.textContent))
+            .toEqual(['Theme', 'Sign in', 'Create account']);
     });
     it('keeps "Create account" out of the mobile drawer while the restore runs, with the drawer Theme control still there (F2)', async () => {
         vi.stubGlobal('ResizeObserver', class { observe() { /* test double */ } unobserve() { /* test double */ } disconnect() { /* test double */ } });
@@ -386,7 +446,7 @@ describe('FE34 theme preference across routes and the session', () => {
         expect(createAccount(after)).toHaveLength(1);
         expect(after.querySelector('[role="radiogroup"]')).not.toBeNull();
     });
-    it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/courses']])('sends a restored %s from the landing restore view to %s with the theme unchanged', async (role, start) => {
+    it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/admin']])('sends a restored %s from the landing restore view to %s with the theme unchanged', async (role, start) => {
         vi.stubGlobal('matchMedia', desktopMedia);
         localStorage.setItem('codemastery.theme', 'dark');
         let resolve!: (response: Response) => void;
@@ -884,7 +944,7 @@ describe('FE32 complete model and actual route activation', () => {
         expect(items.some(({ href }) => href === '/notifications')).toBe(false);
     });
     it.each([
-        ['Learner', ['Home', 'Catalogue', 'My courses']], ['Instructor', ['Teaching', 'Grading', 'Learners', 'Catalogue']], ['Administrator', ['Courses', 'Reports', 'Catalogue']],
+        ['Learner', ['Home', 'Catalogue', 'My courses']], ['Instructor', ['Teaching', 'Grading', 'Learners', 'Catalogue']], ['Administrator', ['Overview', 'Users', 'Courses', 'Reports', 'Audit log', 'Catalogue']],
     ] as const)('filters %s against the actual delivered route tree', (role, labels) => {
         expect(roleNavigation(role).map(({ label }) => label)).toEqual(labels);
         expect(notificationsAvailable(role)).toBe(role !== 'Administrator');
@@ -892,12 +952,12 @@ describe('FE32 complete model and actual route activation', () => {
     });
     it('activates future start pages by registration alone, while constants and preview do not activate them', () => {
         expect(roleStartPath('Instructor', [])).toBe('/courses');
-        expect(roleStartPath('Administrator')).toBe('/courses');
+        expect(roleStartPath('Administrator')).toBe('/admin');
         expect(roleStartPath('Instructor', activatedRoutes)).toBe('/teach');
         expect(roleStartPath('Administrator', activatedRoutes)).toBe('/admin');
         expect(roleStartPath('Learner', [])).toBe('/home');
         expect(ROUTE_PATHS.ADMIN).toBe('/admin');
-        expect(isDestinationLive('/admin', 'Administrator')).toBe(false);
+        expect(isDestinationLive('/admin', 'Administrator')).toBe(true);
         expect(roleStartPath('Administrator', [{ path: '/admin', handle: { roles: ['Instructor'] } }])).toBe('/courses');
         expect(roleNavigation('Administrator', [{ path: '/admin/users', handle: { roles: ['Administrator'] } }]).map(({ label }) => label)).toEqual(['Users']);
     });
@@ -931,11 +991,11 @@ describe('FE32 complete model and actual route activation', () => {
         expect(currentSection('/courses/one/learn', 'Learner')).toBe('/my-courses');
         expect(currentSection('/teach/grading', 'Instructor')).toBe('/teach/grading');
         expect(currentSection('/teach/grading/one', 'Instructor')).toBe('/teach/grading');
-        expect(currentSection('/admin', 'Administrator')).toBeUndefined();
+        expect(currentSection('/admin', 'Administrator')).toBe('/admin');
         expect(currentSection('/courses/one')).toBe('/courses');
         expect(currentSection('/home')).toBeUndefined();
     });
-    it.each(['/admin', '/admin/users', '/admin/audit'])
+    it.each(['/admin/not-delivered'])
     ('leaves inactive %s unregistered for anonymous visitors and every authenticated role', async (path) => {
         await mount(path);
         expect(location.pathname).toBe(path); expect(host.querySelector('main h1')?.textContent).toBe('Page not found');
@@ -953,8 +1013,8 @@ describe('FE32 complete model and actual route activation', () => {
         expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Teaching', 'Grading', 'Learners', 'Catalogue']);
         expect(host.querySelector('header nav [aria-current]')).toBeNull();
         await login('C', 'Administrator');
-        expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Courses', 'Reports', 'Catalogue']);
-        expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/courses');
+        expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Overview', 'Users', 'Courses', 'Reports', 'Audit log', 'Catalogue']);
+        expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/admin');
     });
     it.each(['Learner', 'Instructor', 'Administrator'])('a pending Profile return wins once for %s sign-in', async (role) => {
         await mount('/PROFILE/?returnTo=https://outside.test#ignored'); await formLogin('A', role);
@@ -989,7 +1049,7 @@ describe('FE32 registered role guard composition (test-only Administrator screen
     }
     it('redirects an anonymous registered visit with replace and captures no return', async () => {
         await mountRegistered(); expect(location.pathname).toBe('/login'); expect(mounted).not.toHaveBeenCalled();
-        await login('A', 'Administrator'); expect(auth.consumeReturn()).toBe('/courses');
+        await login('A', 'Administrator'); expect(auth.consumeReturn()).toBe('/admin');
     });
     it.each(['Learner', 'Instructor'])('denies %s without mounting personal content or starting its effects', async (role) => {
         await mountRegistered(); await login('Wrong role', role); fetcher.mockClear(); await go('/admin');
@@ -1048,6 +1108,24 @@ it('a cancelled editor logo navigation and a modified click never consume the pe
 
 
 describe('B1-F02 navigation-scoped delayed heading focus', () => {
+    it('retains native main focus on a same-page skip fragment', async () => {
+        await mount('/');
+        const main = host.querySelector<HTMLElement>('main')!;
+        main.tabIndex = -1; main.focus();
+        await go('/#main-content');
+        expect(document.activeElement).toBe(main);
+        await go('/#other-section');
+        expect(document.activeElement).toBe(main);
+    });
+    it('owns discussion entry but preserves native focus when leaving the fragment', async () => {
+        window.history.replaceState(null, '', '/courses');
+        await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider><Probe /><AppRouter catalogue={<><h1>Course catalogue</h1><section id="discussion">Discussion</section></>} /></AuthProvider></BrowserRouter></ThemeProvider>));
+        await go('/courses#discussion');
+        expect(document.activeElement).toBe(host.querySelector('#discussion'));
+        const main = host.querySelector<HTMLElement>('main')!; main.tabIndex = -1; main.focus();
+        await go('/courses#main-content');
+        expect(document.activeElement).toBe(main);
+    });
     const deferredHeading = () => {
         let resolve!: () => void;
         const promise = new Promise<void>((done) => { resolve = done; });
@@ -1201,7 +1279,7 @@ describe('FE22 production Administrator moderation activation', () => {
         await go('/admin/reports');
         expect(host.querySelector('main h1')?.textContent).toBe('Content reports');
         expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Reports');
-        expect(roleStartPath('Administrator')).toBe('/courses');
+        expect(roleStartPath('Administrator')).toBe('/admin');
         expect(WORKSPACE_ROUTES.filter(route => route.id === 'administrator')).toHaveLength(1);
         expect(currentSection('/ADMIN/REPORTS/?status=open', 'Administrator')).toBe('/admin/reports');
         expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname === '/api/admin/content-reports')).toBe(true);
@@ -1218,7 +1296,7 @@ describe('FE22 production Administrator moderation activation', () => {
     });
 });
 
-// FE21 and FE22 bind one Administrator group; unfinished Administrator screens stay inactive.
+// FE20–FE23 bind all five delivered destinations in one Administrator group.
 describe('FE21 production Administrator Courses route', () => {
     const adminCourse = { courseId: id, title: 'Server administration row', publicationStatus: 'published', instructorId: id, instructorDisplayName: null };
     function coursesResponse() {
@@ -1234,12 +1312,12 @@ describe('FE21 production Administrator Courses route', () => {
         expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page");
         expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/'))).toBe(false);
     });
-    it('loads server rows, highlights Courses and keeps Administrator start at catalogue', async () => {
+    it('loads server rows, highlights Courses and keeps Administrator start at the reporting overview', async () => {
         await mount('/login'); await login('Administrator', 'Administrator'); coursesResponse(); fetcher.mockClear(); await go('/admin/courses');
         expect(host.textContent).toContain('Server administration row'); expect(host.textContent).toContain('Name unavailable'); expect(host.textContent).not.toContain('Enrolments');
         expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Courses'); expect(document.activeElement).toBe(host.querySelector('main h1'));
-        expect(roleNavigation('Administrator').map(r => r.href)).toEqual(['/admin/courses', '/admin/reports', '/courses']); expect(roleStartPath('Administrator')).toBe('/courses');
-        for (const path of ['/admin', '/admin/users', '/admin/audit']) expect(isDestinationLive(path, 'Administrator')).toBe(false);
+        expect(roleNavigation('Administrator').map(r => r.href)).toEqual(['/admin', '/admin/users', '/admin/courses', '/admin/reports', '/admin/audit', '/courses']); expect(roleStartPath('Administrator')).toBe('/admin');
+        for (const path of ['/admin', '/admin/users', '/admin/courses', '/admin/reports', '/admin/audit']) expect(isDestinationLive(path, 'Administrator')).toBe(true);
         expect(currentSection('/ADMIN/COURSES/?page=1#top', 'Administrator')).toBe('/admin/courses');
         expect(fetcher.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/api/admin/courses']);
     });
@@ -1260,7 +1338,7 @@ describe('FE21 production Administrator Courses route', () => {
     });
 });
 
-it('FE21/FE22 composition keeps the delivered sibling unique without another role group or navigation registry', () => {
+it('FE20/FE21/FE22 composition keeps the delivered sibling unique without another role group or navigation registry', () => {
     const routes: RouteObject[] = WORKSPACE_ROUTES.map(route => route.id === 'administrator' && route.index !== true
         ? { ...route, children: route.children!.some(child => child.id === 'admin-reports') ? route.children
             : [...route.children!, { id: 'admin-reports', path: ROUTE_PATHS.ADMIN_REPORTS }] } : route);
@@ -1268,7 +1346,7 @@ it('FE21/FE22 composition keeps the delivered sibling unique without another rol
     const adminChildren = routes.find(route => route.id === 'administrator')!.children!;
     expect(adminChildren.filter(route => route.id === 'admin-reports')).toHaveLength(1);
     expect(new Set(adminChildren.map(route => route.id)).size).toBe(adminChildren.length);
-    expect(roleNavigation('Administrator', routes).map(route => route.href)).toEqual(['/admin/courses', '/admin/reports', '/courses']);
+    expect(roleNavigation('Administrator', routes).map(route => route.href)).toEqual(['/admin', '/admin/users', '/admin/courses', '/admin/reports', '/admin/audit', '/courses']);
     expect(currentSection('/admin/reports', 'Administrator', routes)).toBe('/admin/reports');
     for (const role of ['Learner', 'Instructor'] as const) expect(isDestinationLive('/admin/reports', role, routes)).toBe(false);
     expect(isDestinationLive('/admin/reports', 'Administrator')).toBe(true);
@@ -1429,7 +1507,7 @@ describe('FE12 production Mastery Map and FE09 diagnostic activation', () => {
 describe('FE09 live route composition',()=>{
     const first='00000000-0000-4000-8000-000000000051',second='00000000-0000-4000-8000-000000000052',skill='00000000-0000-4000-8000-000000000053',quiz='00000000-0000-4000-8000-000000000054';
     let offered:boolean,enabled:boolean,mapEnabled:boolean,historyReads:number;
-    function install(){fetcher.mockImplementation(async(url:string,init:RequestInit={})=>{
+    function install(quizList?: Promise<Response>){fetcher.mockImplementation(async(url:string,init:RequestInit={})=>{
         const u=new URL(url),p=u.pathname;
         if(p==='/api/me/notifications/unread-count')return json({unreadCount:0});
         if(p===`/api/courses/${id}`)return json({...detail,syllabus:[{id,title:'Chapter',position:1,lessons:[{id:first,title:'First canonical',position:1},{id:second,title:'Second target',position:2}]}]});
@@ -1439,19 +1517,62 @@ describe('FE09 live route composition',()=>{
         if(p===`/api/courses/${id}/adaptive-guidance`)return json({courseId:id,adaptiveEnabled:enabled,placementOffered:enabled&&offered,placementQuizId:enabled&&offered?quiz:null,currentRecommendation:enabled&&!offered?{type:'continue',targetLessonId:second,reason:'Server guidance verbatim',recommendedAt:'2026-10-24T10:00:00Z',targetCompleted:false}:null,lessons:[first,second].map(lessonId=>({lessonId,unmasteredPrerequisiteSkillIds:[]}))});
         if(p.endsWith('/practice-recommendation'))return json({courseId:id,lessonId:p.split('/').at(-2),adaptiveEnabled:enabled,recommendation:enabled&&!offered?{quizId:quiz,quizTitle:'Server practice',difficulty:'medium',targetDifficulty:'medium',fallback:false,skillId:skill,skillName:'Server skill',skillState:'learning',reason:'Verbatim practice'}:null});
         if(p===`/api/courses/${id}/lessons/${first}`)return json({id:first,courseId:id,chapterId:id,title:'First canonical',contentMarkdown:'Actual production reader',materials:[]});
-        if(p===`/api/courses/${id}/quizzes/${quiz}/attempts`&&init.method==='GET'){historyReads++;expect(u.searchParams.get('page')).toBe('0');expect(u.searchParams.get('size')).toBe('1');return json({content:[],page:0,size:1,totalElements:0,totalPages:0});}
+        if(quizList && p===`/api/courses/${id}/quizzes`)return quizList;
+        if(p===`/api/courses/${id}/quizzes/${quiz}/attempts`&&init.method==='GET'){
+            const size=quizList?20:1;
+            historyReads++;expect(u.searchParams.get('page')).toBe('0');expect(u.searchParams.get('size')).toBe(String(size));
+            return json({content:[],page:0,size,totalElements:0,totalPages:0});
+        }
         return json({},404);
     });}
     beforeEach(()=>{offered=false;enabled=true;mapEnabled=true;historyReads=0;});
     it('S7 reads guidance once through route composition and practice for its visible target, preserving native hrefs',async()=>{
         await mount('/courses');await login();install();await go(`/courses/${id}/learn`);
-        expect(host.textContent).toContain('Server guidance verbatim');expect(host.textContent).toContain('Server practice');
+        expect(host.textContent).toContain('Server guidance verbatim');await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Next entry"]')!.click());expect(host.textContent).toContain('Server practice');
         expect(host.querySelector('a[href$="/quizzes/'+quiz+'"]')?.textContent).toContain('Start practice');expect(host.querySelector('a[href$="/mastery"]')).not.toBeNull();
         const links=[...host.querySelectorAll<HTMLAnchorElement>('a')];const practice=links.find(a=>a.textContent?.includes('Start practice'))!;
         const before=location.pathname;let native=true;await act(async()=>{native=practice.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true}));});expect(native).toBe(true);expect(location.pathname).toBe(before);
         expect(fetcher.mock.calls.filter(([url])=>new URL(url).pathname.endsWith('/adaptive-guidance'))).toHaveLength(1);
         expect(fetcher.mock.calls.filter(([url])=>new URL(url).pathname.endsWith('/practice-recommendation')).at(-1)![0]).toContain(`/lessons/${second}/`);
         expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1); // Only the explicit login.
+    });
+    it('ignores a practice click from the previous generation before a same-user sign-in renders', async () => {
+        await mount('/courses'); await login(); install();
+        const path = `/courses/${id}/learn`;
+        await go(path);
+        await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Next entry"]')!.click());
+        const practice = host.querySelector<HTMLAnchorElement>(`a[href$="/quizzes/${quiz}"]`)!;
+        const generation = auth.generation;
+        fetcher.mockResolvedValueOnce(json(loginResponse()));
+        await act(async () => {
+            await auth.login({ email: 'learner@example.com', password: 'synthetic' });
+            expect(auth.generation).toBeGreaterThan(generation);
+            expect(practice.isConnected).toBe(true);
+            practice.click();
+        });
+        expect(location.pathname).toBe(path);
+        expect(history.state.usr?.quizId).toBeUndefined();
+    });
+    it.each(['learn', `lessons/${first}`])('practice from %s carries only hints until the authoritative summary arrives', async (source) => {
+        let finish!: (response: Response) => void;
+        const list = new Promise<Response>(resolve => { finish = resolve; });
+        await mount('/courses'); await login(); install(list); fetcher.mockClear();
+        await go(`/courses/${id}/${source}`);
+        await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Next entry"]')?.click());
+        const practice = host.querySelector<HTMLAnchorElement>(`a[href$="/quizzes/${quiz}"]`)!;
+        expect(practice.textContent).toContain('Start practice');
+        await act(async () => practice.click());
+        expect(host.querySelector('main h1')?.textContent).toBe('Server practice');
+        expect(Object.keys(history.state.usr).sort()).toEqual(['courseId', 'difficulty', 'docInstance', 'provisionalTitle', 'quizId', 'sessionGeneration', 'userId']);
+        expect(host.textContent).toContain('Medium');
+        await act(async () => finish(json({ page: 0, size: 100, totalElements: 1, totalPages: 1, content: [
+            { id: quiz, courseId: id, title: 'Authoritative practice', kind: 'practice', published: true, questionCount: 1, timeLimitSeconds: 300 },
+        ] })));
+        expect(host.querySelector('main h1')?.textContent).toBe('Authoritative practice');
+        expect(host.textContent).toContain('Medium');
+        expect([...host.querySelectorAll('dt')].map(term => term.textContent)).not.toContain('Course');
+        expect(historyReads).toBe(1);
+        expect(fetcher.mock.calls.some(([,init]) => init?.method === 'POST')).toBe(false);
     });
     it('S7 placement Skip follows progress canonical next, saves no preference and offers again on a later visit',async()=>{
         await mount('/courses');await login();offered=true;install();await go(`/courses/${id}/learn`);
@@ -1465,5 +1586,816 @@ describe('FE09 live route composition',()=>{
     it('mixed adaptive flags fail advisory composition without preventing canonical course access',async()=>{
         await mount('/courses');await login();mapEnabled=false;install();await go(`/courses/${id}/learn`);
         expect(host.textContent).toContain('First canonical');expect(host.textContent).toContain("Couldn't load course skills");expect(host.textContent).not.toContain('Server guidance verbatim');expect(host.textContent).not.toContain('Server practice');
+    });
+});
+
+
+describe('FE23 real reporting route registration', () => {
+    const emptyPage = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 };
+    it.each(['/admin', '/admin/audit'])('guards %s before fetching and activates the real Administrator screen', async path => {
+        await mount(path); expect(location.pathname).toBe('/login'); expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/'))).toBe(false);
+        await login('Administrator', 'Administrator'); fetcher.mockResolvedValue(json(emptyPage)); fetcher.mockClear(); await go(path);
+        expect(host.querySelector('main h1')?.textContent).toBe(path === '/admin' ? 'Platform overview' : 'Audit log');
+        expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe(path === '/admin' ? 'Overview' : 'Audit log');
+        expect(fetcher.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([path === '/admin' ? '/api/admin/metrics/courses' : '/api/admin/audit-logs']);
+    });
+    it.each(['Learner', 'Instructor'])('never admits %s or fetches reporting data', async role => {
+        await mount('/login'); await login('Other role', role); fetcher.mockClear();
+        for (const path of ['/admin', '/admin/audit']) { await go(path); expect(host.textContent).toContain("You don't have access"); }
+        expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/'))).toBe(false);
+    });
+    it('uses /admin for Administrator root and logo destinations', async () => {
+        await mount('/login'); await login('Administrator', 'Administrator'); fetcher.mockResolvedValue(json(emptyPage)); await go('/');
+        expect(location.pathname).toBe('/admin'); expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/admin');
+    });
+});
+
+describe('FE20/FE23 shared transport and departed screen ownership', () => {
+    it.each([
+        ['/admin', '/admin/users', 403, 'Users'],
+        ['/admin/users', '/admin', 403, 'Platform overview'],
+        ['/admin', '/admin/users', 401, 'Sign in'],
+    ] as const)('delivered %s refusal after departure to %s (status %s) respects screen/session ownership', async (from, to, status, heading) => {
+        await mount('/courses'); await login('Administrator', 'Administrator');
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        await go(from);
+        const dispatched = fetcher.mock.calls.at(-1)!;
+        expect(new URL(dispatched[0]).pathname).toBe(from === '/admin' ? '/api/admin/metrics/courses' : '/api/admin/users');
+        await go(to); expect(dispatched[1].signal?.aborted).toBe(true);
+        expect(host.querySelector('main h1')?.textContent).toBe(to === '/admin' ? 'Platform overview' : 'Users');
+        const refused = new Response('{}', { status, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refused, 'json').mockReturnValue(new Promise(() => {}));
+        await act(async () => deliver(refused));
+        expect(host.querySelector('main h1')?.textContent).toBe(heading);
+        expect(auth.isAuthenticated).toBe(status !== 401);
+        expect(location.pathname).toBe(status === 401 ? '/login' : to);
+        expect(body).not.toHaveBeenCalled();
+        if (to === '/admin/users' && status === 403) expect(host.textContent).toContain(adminUser.email);
+    });
+
+    it.each([401, 403])('isolates a replacement Administrator from a delivered old-session %s', async status => {
+        await mount('/courses'); await login('Original Administrator', 'Administrator');
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        await go('/admin'); const old = fetcher.mock.calls.at(-1)!;
+        expect(new URL(old[0]).pathname).toBe('/api/admin/metrics/courses');
+        const generation = auth.generation;
+        await login('Replacement Administrator', 'Administrator');
+        expect(auth.generation).toBeGreaterThan(generation); expect(old[1].signal?.aborted).toBe(true);
+        const refusal = new Response(new ReadableStream(), { status, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refusal, 'json');
+        await act(async () => deliver(refusal));
+        expect(auth.isAuthenticated).toBe(true); expect(location.pathname).toBe('/admin');
+        expect(host.querySelector('main h1')?.textContent).toBe('Platform overview');
+        expect(host.textContent).toContain('Replacement Administrator'); expect(body).not.toHaveBeenCalled();
+    });
+
+    it('does not let a departed reporting instance deny a new instance of the same route', async () => {
+        await mount('/courses'); await login('Administrator', 'Administrator');
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        await go('/admin'); const old = fetcher.mock.calls.at(-1)!;
+        await go('/admin/users'); await go('/admin');
+        expect(old[1].signal?.aborted).toBe(true);
+        expect(fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/api/admin/metrics/courses')).toHaveLength(2);
+        const refusal = new Response(new ReadableStream(), { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refusal, 'json'); await act(async () => deliver(refusal));
+        expect(location.pathname).toBe('/admin'); expect(auth.isAuthenticated).toBe(true);
+        expect(host.querySelector('main h1')?.textContent).toBe('Platform overview'); expect(body).not.toHaveBeenCalled();
+    });
+
+    it('withdraws same-screen admission for a superseded reporting read even after its replacement succeeded', async () => {
+        await mount('/courses'); await login('Administrator', 'Administrator');
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        await go('/admin'); const old = fetcher.mock.calls.at(-1)!;
+        await click('Refresh'); expect(old[1].signal?.aborted).toBe(true);
+        expect(host.textContent).toContain('No courses yet');
+        const refusal = new Response(new ReadableStream(), { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refusal, 'json'); await act(async () => deliver(refusal));
+        expect(auth.isAuthenticated).toBe(true); expect(location.pathname).toBe('/admin');
+        expect(host.textContent).toContain("You don't have access to this page");
+        expect(host.textContent).not.toContain('No courses yet'); expect(body).not.toHaveBeenCalled();
+    });
+
+    it.each([401, 403])('preserves a renewed bearer while applying old-bearer %s to the current reporting owner', async status => {
+        fetcher.mockResolvedValueOnce(json(loginResponse('Administrator', 'Administrator')));
+        window.history.replaceState(null, '', '/profile');
+        await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider refreshSessions><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
+        expect(auth.isAuthenticated).toBe(true);
+        const generation = auth.generation, sessionSignal = auth.sessionSignal;
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        await go('/admin'); const old = fetcher.mock.calls.at(-1)!;
+        // The actual provider rotates in-place after 14 minutes, retaining the screen/request owner.
+        fetcher.mockImplementationOnce(async () => json(loginResponse('Administrator', 'Administrator')));
+        await act(async () => vi.advanceTimersByTime(840_000));
+        expect(auth.generation).toBe(generation); expect(auth.sessionSignal).toBe(sessionSignal);
+        expect(old[1].signal?.aborted).toBe(false);
+        expect(host.querySelector('main h1')?.textContent, JSON.stringify(fetcher.mock.calls.map(([url]) => new URL(url).pathname))).toBe('Platform overview');
+        await click('Refresh'); const renewed = fetcher.mock.calls.at(-1)!;
+        expect(new URL(renewed[0]).pathname).toBe('/api/admin/metrics/courses');
+        expect(renewed[1].headers.get('Authorization')).not.toBe(old[1].headers.get('Authorization'));
+        const refusal = new Response(new ReadableStream(), { status, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refusal, 'json'); await act(async () => deliver(refusal));
+        expect(auth.isAuthenticated).toBe(true); expect(auth.generation).toBe(generation);
+        expect(sessionSignal?.aborted).toBe(false); expect(location.pathname).toBe('/admin');
+        expect(host.textContent).toContain(status === 403 ? "You don't have access to this page" : 'No courses yet');
+        expect(body).not.toHaveBeenCalled();
+    });
+
+    it('owns canonical CT12 Actor searches independently of Audit reads and observes superseded Actor refusals', async () => {
+        await mount('/courses'); await login('Administrator', 'Administrator');
+        let deliverAudit!: (response: Response) => void, deliverActor!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliverAudit = resolve; }));
+        await go('/admin/audit'); const auditRead = fetcher.mock.calls.at(-1)!;
+        expect(new URL(auditRead[0]).pathname).toBe('/api/admin/audit-logs');
+        const search = async (query: string) => {
+            const input = host.querySelector<HTMLInputElement>('section[aria-label="Actor filter"] input')!;
+            await act(async () => {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, query);
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await act(async () => host.querySelector('form[aria-label="Actor search"]')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+        };
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliverActor = resolve; }));
+        await search('obsolete'); const oldActor = fetcher.mock.calls.at(-1)!;
+        expect(new URL(oldActor[0]).pathname).toBe('/api/admin/users');
+        expect(new URL(oldActor[0]).searchParams.get('query')).toBe('obsolete');
+        await search('directory'); const currentActor = fetcher.mock.calls.at(-1)!;
+        expect(new URL(currentActor[0]).searchParams.get('query')).toBe('directory');
+        expect(oldActor[1].signal?.aborted).toBe(true); expect(auditRead[1].signal?.aborted).toBe(false);
+        expect(currentActor[1].headers.get('Authorization')).toBe(auditRead[1].headers.get('Authorization'));
+        expect(host.textContent).toContain(adminUser.email);
+        await act(async () => deliverAudit(json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })));
+        expect(host.textContent).toContain('No entries match these filters'); expect(host.textContent).toContain(adminUser.email);
+        const refusal = new Response(new ReadableStream(), { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refusal, 'json'); await act(async () => deliverActor(refusal));
+        expect(auth.isAuthenticated).toBe(true); expect(host.textContent).toContain("You don't have access to this page");
+        expect(host.textContent).not.toContain(adminUser.email); expect(body).not.toHaveBeenCalled();
+    });
+});
+
+describe('FE20 production Administrator Users route', () => {
+    it('activates exactly one delivered Users destination in the native role group', () => {
+        const groups = WORKSPACE_ROUTES.filter(r => r.id === 'administrator');
+        expect(groups).toHaveLength(1); expect(groups[0].children?.filter(r => r.id === 'admin-users')).toHaveLength(1);
+        expect(isDestinationLive('/ADMIN/USERS/', 'Administrator')).toBe(true);
+        expect(currentSection('/admin/users?query=x#top', 'Administrator')).toBe('/admin/users');
+        expect(roleStartPath('Administrator')).toBe('/admin');
+    });
+    it('redirects anonymous direct entry before any private request', async () => {
+        await mount('/admin/users'); expect(location.pathname).toBe('/login'); expect(fetcher).not.toHaveBeenCalled();
+    });
+    it.each(['Learner', 'Instructor'])('refuses %s without mounting or reading the directory', async role => {
+        await mount('/login'); await login('Other', role); fetcher.mockClear(); await go('/admin/users');
+        expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page");
+        expect(host.textContent).not.toContain(adminUser.email); expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/users'))).toBe(false);
+    });
+    it('reaches Users through navigation, focuses its heading and uses the actual shared transport', async () => {
+        await mount('/login'); await login('Administrator', 'Administrator'); await go('/courses'); fetcher.mockClear(); await click('Users');
+        expect(location.pathname).toBe('/admin/users'); expect(host.querySelector('main h1')?.textContent).toBe('Users');
+        expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Users'); expect(document.activeElement).toBe(host.querySelector('main h1'));
+        expect(host.textContent).toContain(adminUser.email); expect(host.textContent).not.toContain('Sample user');
+        const calls = fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/api/admin/users'); expect(calls).toHaveLength(1); expect(calls[0][1].headers.has('Authorization')).toBe(true);
+        expect(calls[0][1].cache).toBe('no-store');
+    });
+    it('waits for restore and clears directory and detail on session replacement', async () => {
+        let restore!: (response: Response) => void; const response = new Promise<Response>(r => { restore = r; });
+        fetcher.mockImplementation((url: string) => Promise.resolve(new URL(url).pathname === '/api/auth/refresh' ? response : json(adminUsersPage)));
+        window.history.replaceState(null, '', '/admin/users');
+        await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider refreshSessions><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
+        expect(host.textContent).toContain('Restoring your session'); expect(fetcher).toHaveBeenCalledTimes(1); expect(location.pathname).toBe('/admin/users');
+        await act(async () => restore(json(loginResponse('Restored Administrator', 'Administrator')))); expect(host.textContent).toContain(adminUser.email);
+        await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.getAttribute('aria-label') === `View user: ${adminUser.displayName}`)!.click());
+        expect([...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.textContent?.includes(adminUser.email))).toBe(true);
+        await login('Learner replacement', 'Learner'); expect(host.textContent).not.toContain(adminUser.email); expect([...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.textContent?.includes(adminUser.email))).toBe(false);
+    });
+    it('withdraws Users immediately at 403 headers even when its error body never completes', async () => {
+        await mount('/login'); await login('Administrator', 'Administrator'); await go('/admin/users');
+        expect(host.textContent).toContain(adminUser.email);
+        const refused = new Response('{}', { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refused, 'json').mockReturnValue(new Promise(() => {})); fetcher.mockResolvedValueOnce(refused);
+        await click('Refresh users');
+        expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page");
+        expect(host.textContent).not.toContain(adminUser.email); expect(host.querySelector('main form')).toBeNull();
+        expect(auth.isAuthenticated).toBe(true); expect(body).not.toHaveBeenCalled();
+    });
+    it('uses the canonical current-401 session-ended path', async () => {
+        await mount('/login'); await login('Administrator', 'Administrator');
+        fetcher.mockResolvedValueOnce(json({}, 401)); await go('/admin/users');
+        expect(auth.isAuthenticated).toBe(false); expect(location.pathname).toBe('/login'); expect(host.textContent).not.toContain(adminUser.email);
+    });
+});
+
+describe('PR #345 navigation semantics: returns, history memory and restoration', () => {
+    const c = '/courses/00000000-0000-4000-8000-0000000000aa', other = '/courses/00000000-0000-4000-8000-0000000000bb';
+    let at: ReturnType<typeof useLocation>;
+    function Where() { at = useLocation(); navigate = useNavigate(); return null; }
+    function Screen({ title, back }: { title: string; back?: Crumb }) {
+        const [view, setView] = useEntryState<'graph' | 'list'>('test.view', 'graph');
+        return <><PageHeader title={title} back={back} /><button type="button" onClick={() => setView('list')}>List</button><output>{view}</output></>;
+    }
+    const routes = <Routes>
+        <Route path="/courses" element={<Screen key="catalogue" title="Catalogue" />} />
+        <Route path="/courses/:courseId" element={<Screen key="Course details" title="Course details" back={{ label: 'Catalogue', href: '/courses' }} />} />
+        <Route path="/courses/:courseId/learn" element={<Screen key="Workspace" title="Workspace" back={{ label: 'My courses', href: '/my-courses', contextual: true }} />} />
+        <Route path="/courses/:courseId/mastery" element={<Screen key="Mastery Map" title="Mastery Map" back={{ label: 'Course title', href: `${c}/learn`, contextual: true }} />} />
+        <Route path="/courses/:courseId/assessments" element={<Screen key="Assessments" title="Assessments" back={{ label: 'Course path', href: `${c}/learn`, contextual: true }} />} />
+        <Route path="/courses/:courseId/lessons/:lessonId" element={<Screen key="Lesson" title="Lesson" back={{ label: 'Course title', href: `${c}/learn`, contextual: true }} />} />
+        <Route path="/my-courses" element={<Screen key="mine" title="My courses" />} />
+    </Routes>;
+    async function start(path: string, scope = 's1', fresh = true) {
+        // A fresh document has a new router; the same router with another scope models a session change.
+        if (fresh) await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={[path]}><NavigationHistoryProvider scope={scope} describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />{routes}</NavigationHistoryProvider></MemoryRouter>));
+    }
+    const backLink = () => host.querySelector<HTMLAnchorElement>('main header a, header a')!;
+    const title = () => host.querySelector('h1')!.textContent;
+    async function press(element: Element, init: MouseEventInit = {}) {
+        let event!: MouseEvent;
+        await act(async () => { event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }); element.dispatchEvent(event); });
+        return event;
+    }
+    it('labels returns from the route registry and refuses unknown, ineligible and non-returnable places', () => {
+        expect(returnPlace(`${c}/mastery`, 'Learner')).toEqual({ label: 'Mastery Map', lineage: ['learner-mastery', 'learner-course', 'my-courses'], scope: c.split('/')[2] });
+        expect(returnPlace('/courses', undefined)).toEqual({ label: 'Catalogue', lineage: ['catalogue-index'], scope: undefined });
+        expect(returnPlace(`${c}/quizzes/q/attempt`, 'Learner')).toBeNull();
+        expect(returnPlace(`${c}/mastery`, 'Instructor')).toBeNull();
+        expect(returnPlace('/teach/grading', 'Learner')).toBeNull();
+        expect(returnPlace('/nowhere', 'Learner')).toBeNull();
+    });
+    it.each([
+        ['Learner', '/courses/COURSE/mastery'],
+        ['Instructor', '/teach/learners/COURSE'],
+        ['Instructor', '/teach/learners/COURSE/00000000-0000-4000-8000-000000000001'],
+        ['Instructor', '/teach/courses/COURSE/learners'],
+    ] as const)('normalizes only the Course resource scope for %s %s', (role, pattern) => {
+        const id = c.split('/')[2], lower = pattern.replace('COURSE', id), upper = pattern.replace('COURSE', id.toUpperCase());
+        expect(upper).not.toBe(lower);
+        expect(returnPlace(upper, role)).toEqual(returnPlace(lower, role));
+        expect(returnPlace(upper, role)?.scope).toBe(id);
+        const encoded = upper.replace(id.toUpperCase(), id.toUpperCase().replace(/A/g, '%41'));
+        expect(returnPlace(encoded, role)).toEqual(returnPlace(lower, role));
+        expect(returnPlace(pattern.replace('COURSE', other.split('/')[2]), role)?.scope).not.toBe(id);
+    });
+    it('restores the exact uppercase-origin entry, query, fragment and local view without folding route paths', async () => {
+        const origin = `${c.slice(0, -2)}AA/mastery?selection=KeepCase#SkillAA`;
+        await start(origin); const originKey = at.key;
+        await press(host.querySelector('button')!); expect(host.querySelector('output')?.textContent).toBe('list');
+        await go(`${c}/assessments`);
+        expect(backLink().getAttribute('href')).toBe(origin);
+        const modified = await press(backLink(), { ctrlKey: true }); expect(modified.defaultPrevented).toBe(false);
+        await press(backLink());
+        expect(at.key).toBe(originKey); expect(at.pathname + at.search + at.hash).toBe(origin);
+        expect(host.querySelector('output')?.textContent).toBe('list');
+        await act(async () => navigate(1)); expect(at.pathname).toBe(`${c}/assessments`);
+        await act(async () => navigate(-1)); expect(at.key).toBe(originKey);
+        await start(`${other.slice(0, -2)}BB/mastery`); await go(`${c}/assessments`);
+        expect(backLink().getAttribute('href')).toBe(`${c}/learn`);
+        expect(backLink().textContent).toBe('Course path');
+    });
+    it('returns to the page it came from with a history step that adds no entry', async () => {
+        await start(`${c}/learn`); await go(`${c}/assessments`);
+        expect(backLink().textContent).toBe('Course path'); expect(backLink().getAttribute('href')).toBe(`${c}/learn`);
+        const event = await press(backLink());
+        expect(event.defaultPrevented).toBe(true); expect(at.pathname).toBe(`${c}/learn`);
+        // A history step leaves the later entry in place.
+        await act(async () => navigate(1)); expect(at.pathname).toBe(`${c}/assessments`);
+    });
+    it('returns contextually to another page it may return to, never across courses or into its own subtree', async () => {
+        await start(`${c}/mastery`); await go(`${c}/assessments`);
+        expect(backLink().textContent).toBe('Mastery Map'); expect(backLink().getAttribute('href')).toBe(`${c}/mastery`);
+        await press(backLink()); expect(title()).toBe('Mastery Map');
+        await start(`${other}/mastery`); await go(`${c}/assessments`);
+        expect(backLink().textContent).toBe('Course path');
+        await start(`${c}/lessons/l1`); await go(`${c}/learn`);
+        expect(backLink().textContent).toBe('My courses');
+    });
+    it('records no origin for an upward step, so returns cannot loop, and starts canonical after a direct entry', async () => {
+        await start(`${c}/assessments`);
+        expect(backLink().textContent).toBe('Course path');
+        await press(backLink()); expect(at.pathname).toBe(`${c}/learn`);
+        expect(backLink().textContent).toBe('My courses');
+        await act(async () => navigate(-1)); expect(at.pathname).toBe(`${c}/assessments`);
+    });
+    it('keeps a replaced entry\'s origin, and drops an origin whose entry was replaced', async () => {
+        await start(`${c}/mastery`); await go(`${c}/assessments`);
+        await act(async () => navigate(`${c}/assessments?view=quizzes`, { replace: true }));
+        expect(backLink().textContent).toBe('Mastery Map');
+        await act(async () => navigate(-1)); expect(title()).toBe('Mastery Map');
+        await act(async () => navigate(`${c}/mastery?skill=s`, { replace: true }));
+        await act(async () => navigate(1)); expect(title()).toBe('Assessments');
+        expect(backLink().textContent).toBe('Course path');
+    });
+    it('restores entry presentation state on history return only, and forgets it with the session', async () => {
+        await start('/courses');
+        await press([...host.querySelectorAll('button')].find((b) => b.textContent === 'List')!);
+        expect(host.querySelector('output')!.textContent).toBe('list');
+        await go(`${c}`); expect(host.querySelector('output')!.textContent).toBe('graph');
+        await press(backLink()); expect(title()).toBe('Catalogue'); expect(host.querySelector('output')!.textContent).toBe('list');
+        await go('/my-courses'); await go('/courses'); expect(host.querySelector('output')!.textContent).toBe('graph');
+        await act(async () => navigate(-2)); expect(host.querySelector('output')!.textContent).toBe('list');
+        await go(`${c}`); await start(`${c}`, 's2', false); await act(async () => navigate(-1));
+        expect(title()).toBe('Catalogue'); expect(host.querySelector('output')!.textContent).toBe('graph');
+    });
+    it('keeps modified clicks native and navigates in the application on a plain click', async () => {
+        await start(`${c}/learn`); await go(`${c}/assessments`);
+        const modified = await press(backLink(), { ctrlKey: true });
+        expect(modified.defaultPrevented).toBe(false); expect(at.pathname).toBe(`${c}/assessments`);
+        const middle = await press(backLink(), { button: 1 });
+        expect(middle.defaultPrevented).toBe(false);
+    });
+    const routable = (pathname: string) => !!matchRoutes(WORKSPACE_ROUTES, pathname);
+    /** A shell whose guard (an editor with unsaved edits) holds every navigation until `held` is called. */
+    function GuardedShell({ children, guard }: { children: ReactNode; guard?: NavigationGuard }) {
+        const shell = useShellNavigationRegistry();
+        return <ShellNavigationContext.Provider value={shell}>{guard && <Guard guard={guard} />}{children}</ShellNavigationContext.Provider>;
+    }
+    function Guard({ guard }: { guard: NavigationGuard }) { useNavigationGuard(guard); return null; }
+    it('opens an in-app link in authored Markdown in the application, keeping external, API, file and modified clicks native', async () => {
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" describe={() => null} routable={routable}><Where />
+            <MarkdownRenderer markdown={`[Next](${c}/lessons/l2) and [Docs](https://example.test/docs) and [File](/api/files/f.pdf) and [Asset](/assets/a.png)`} /></NavigationHistoryProvider></MemoryRouter>));
+        const [inApp, external, api, asset] = [...host.querySelectorAll('a')];
+        expect((await press(inApp, { metaKey: true })).defaultPrevented).toBe(false); expect(at.pathname).toBe('/courses');
+        expect((await press(external)).defaultPrevented).toBe(false);
+        // Same-origin paths that are not application routes load natively (the server answers them).
+        expect((await press(api)).defaultPrevented).toBe(false); expect((await press(asset)).defaultPrevented).toBe(false); expect(at.pathname).toBe('/courses');
+        expect((await press(inApp)).defaultPrevented).toBe(true); expect(at.pathname).toBe(`${c}/lessons/l2`);
+    });
+    it('asks a mounted editor with unsaved edits before a Markdown link or a back link leaves it (Stay and Leave)', async () => {
+        let held: (() => void) | null = null;
+        const guard: NavigationGuard = (proceed) => { held = proceed; return true; };
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/learn`]}><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')} routable={routable}><Where />
+            <GuardedShell guard={guard}>{routes}<MarkdownRenderer markdown={`[Next](${c}/lessons/l2)`} /></GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await go(`${c}/assessments`);
+        const markdownLink = () => [...host.querySelectorAll('a')].find((link) => link.textContent === 'Next')!;
+        // Stay: the guard takes over, nothing navigates and nothing loads natively.
+        expect((await press(markdownLink())).defaultPrevented).toBe(true); expect(at.pathname).toBe(`${c}/assessments`); expect(held).not.toBeNull();
+        expect((await press(backLink())).defaultPrevented).toBe(true); expect(at.pathname).toBe(`${c}/assessments`);
+        // Leave: the held return takes its history step.
+        await act(async () => held!()); expect(at.pathname).toBe(`${c}/learn`);
+        await act(async () => navigate(1)); expect(at.pathname).toBe(`${c}/assessments`);
+        held = null; await press(markdownLink()); await act(async () => held!()); expect(at.pathname).toBe(`${c}/lessons/l2`);
+        // A clean page is never asked: the guard declines and the link navigates at once.
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" describe={() => null} routable={routable}><Where />
+            <GuardedShell guard={() => false}><MarkdownRenderer markdown={`[Next](${c}/lessons/l2)`} /></GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await press(markdownLink()); expect(at.pathname).toBe(`${c}/lessons/l2`);
+    });
+    it('opens the canonical destination when a confirmed return runs after the reader moved to another entry', async () => {
+        let held: (() => void) | null = null;
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/learn`]}><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />
+            <GuardedShell guard={(proceed) => { held = proceed; return true; }}>{routes}</GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await go(`${c}/assessments`); await press(backLink());
+        // Before Leave, the reader goes elsewhere (browser history, which no guard intercepts).
+        await go('/my-courses');
+        await act(async () => held!()); expect(at.pathname).toBe(`${c}/learn`);
+        await act(async () => navigate(-1)); expect(at.pathname).toBe('/my-courses');
+    });
+    it('keeps a restored page through render-time filter checks on a direct history jump (the page stays mounted)', async () => {
+        function Paged() {
+            const [params] = useSearchParams(), filter = params.get('status') ?? 'active';
+            const [paging, setPaging] = useEntryState('test.paging', { filter, page: 0 });
+            if (paging.filter !== filter) setPaging({ filter, page: 0 });
+            const page = paging.filter === filter ? paging.page : 0;
+            return <><button type="button" onClick={() => setPaging({ filter, page: page + 1 })}>Next page</button><output>{`${filter}:${page}`}</output></>;
+        }
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={['/my-courses']}><NavigationHistoryProvider scope="s1" describe={() => null}><Where />
+            <Routes><Route path="/my-courses" element={<Paged />} /><Route path="/courses/:courseId" element={<Screen title="Course details" />} /></Routes></NavigationHistoryProvider></MemoryRouter>));
+        const next = () => press([...host.querySelectorAll('button')].find((b) => b.textContent === 'Next page')!), shown = () => host.querySelector('output')!.textContent;
+        await next(); await next(); expect(shown()).toBe('active:2');
+        await go(c); await go('/my-courses?status=completed'); expect(shown()).toBe('completed:0');
+        await next(); expect(shown()).toBe('completed:1');
+        // Two entries back in one step, to the same mounted page with another filter: its own page returns.
+        await act(async () => navigate(-2)); expect(shown()).toBe('active:2');
+        await act(async () => navigate(2)); expect(shown()).toBe('completed:1');
+        await act(async () => navigate(-2)); expect(shown()).toBe('active:2');
+        // Changing the filter in place still starts at page 0.
+        await go('/my-courses?status=completed'); expect(shown()).toBe('completed:0');
+    });
+    it('starts entry state from its initial value when the session changes under a mounted page', async () => {
+        await start('/courses');
+        await press([...host.querySelectorAll('button')].find((b) => b.textContent === 'List')!); expect(host.querySelector('output')!.textContent).toBe('list');
+        await start('/courses', 's2', false); expect(host.querySelector('output')!.textContent).toBe('graph');
+    });
+    it('opens the canonical destination when the browser index shows the recorded origin is not one step back', async () => {
+        vi.useRealTimers();
+        window.history.replaceState(null, '', `${c}/learn`);
+        await act(async () => root.render(null));
+        await act(async () => root.render(<BrowserRouter><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />{routes}</NavigationHistoryProvider></BrowserRouter>));
+        // An entry the application never rendered (two navigations batched into one render) lies in between.
+        window.history.pushState({ ...window.history.state, key: 'unseen', idx: (window.history.state as { idx: number }).idx + 1 }, '', `${c}/mastery`);
+        await go(`${c}/assessments`);
+        expect(backLink().textContent).toBe('Course path');
+        const entries = history.length;
+        await press(backLink()); expect(at.pathname).toBe(`${c}/learn`); expect(history.length).toBe(entries + 1);
+    });
+    it('keeps the closed-assignment "Back to assessments" button working, as a real link to Assessments', async () => {
+        const assessments = `${c}/assessments`;
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/learn`]}><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />
+            <Routes>{routes.props.children}<Route path="/courses/:courseId/assignments/:assignmentId" element={<AssignmentDetailPage assignment={{ id: 'a1', title: 'Closed work', instructions: [], deadlineLabel: 'Oct 1', deadlineState: 'closed' }}
+                upload={{ kind: 'idle' }} onSelectFile={() => undefined} back={{ label: 'Assessments', href: assessments, contextual: true }} />} /></Routes></NavigationHistoryProvider></MemoryRouter>));
+        await go(assessments); await go(`${c}/assignments/a1`);
+        const button = () => [...host.querySelectorAll('a')].find((link) => link.textContent === 'Back to assessments')!;
+        expect(button().getAttribute('href')).toBe(assessments);
+        expect((await press(button(), { metaKey: true })).defaultPrevented).toBe(false);
+        expect((await press(button())).defaultPrevented).toBe(true); expect(at.pathname).toBe(assessments);
+        await act(async () => navigate(1)); expect(at.pathname).toBe(`${c}/assignments/a1`);
+        // After a direct entry it opens Assessments as a new entry.
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/assignments/a1`]}><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />
+            <Routes>{routes.props.children}<Route path="/courses/:courseId/assignments/:assignmentId" element={<AssignmentDetailPage assignment={{ id: 'a1', title: 'Closed work', instructions: [], deadlineLabel: 'Oct 1', deadlineState: 'closed' }}
+                upload={{ kind: 'idle' }} onSelectFile={() => undefined} back={{ label: 'Assessments', href: assessments, contextual: true }} />} /></Routes></NavigationHistoryProvider></MemoryRouter>));
+        await press(button()); expect(at.pathname).toBe(assessments);
+        await act(async () => navigate(-1)); expect(at.pathname).toBe(`${c}/assignments/a1`);
+    });
+    it('returns Course details contextually to My courses or Home, and to the catalogue it came from', async () => {
+        const detail = <Route path="/courses/:courseId" element={<Screen title="Course details" back={{ label: 'Catalogue', href: '/courses', contextual: true }} />} />;
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={['/my-courses']}><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />
+            <Routes>{detail}<Route path="/my-courses" element={<Screen title="My courses" />} /><Route path="/home" element={<Screen title="Home" />} /><Route path="/courses" element={<Screen title="Catalogue" />} /></Routes></NavigationHistoryProvider></MemoryRouter>));
+        await go(c); expect(backLink().textContent).toBe('My courses'); expect(backLink().getAttribute('href')).toBe('/my-courses');
+        await press(backLink()); expect(title()).toBe('My courses');
+        await go('/home'); await go(c); expect(backLink().textContent).toBe('Home');
+        await go('/courses'); await go(c); expect(backLink().textContent).toBe('Catalogue');
+        await press(backLink()); expect(title()).toBe('Catalogue'); await act(async () => navigate(1)); expect(title()).toBe('Course details');
+    });
+    it('starts a new page at the top and returns Back to the saved position, with manual browser restoration', async () => {
+        const scrollTo = vi.fn((options: ScrollToOptions) => { Object.defineProperty(window, 'scrollY', { configurable: true, value: options.top }); });
+        vi.stubGlobal('scrollTo', scrollTo);
+        Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 5000 });
+        Object.defineProperty(history, 'scrollRestoration', { configurable: true, writable: true, value: 'auto' });
+        try {
+            await start('/courses'); expect(history.scrollRestoration).toBe('manual');
+            Object.defineProperty(window, 'scrollY', { configurable: true, value: 640 }); window.dispatchEvent(new Event('scroll'));
+            await go(`${c}`); expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' });
+            await press(backLink()); expect(scrollTo).toHaveBeenLastCalledWith({ top: 640, behavior: 'instant' });
+            await act(async () => root.render(null)); expect(history.scrollRestoration).toBe('auto');
+        } finally {
+            Reflect.deleteProperty(document.documentElement, 'scrollHeight'); Reflect.deleteProperty(window, 'scrollY'); Reflect.deleteProperty(history, 'scrollRestoration');
+        }
+    });
+    it.each([false, true])('preserves visible scroll through a query-only entry without a scroll event (replace=%s)', async replace => {
+        vi.stubGlobal('scrollTo', vi.fn((options: ScrollToOptions) => Object.defineProperty(window, 'scrollY', { configurable: true, value: options.top })));
+        Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 5000 });
+        try {
+            await start('/courses');
+            Object.defineProperty(window, 'scrollY', { configurable: true, value: 200 });
+            await act(async () => navigate('/courses?q=programming', { replace }));
+            await go(c); expect(window.scrollY).toBe(0);
+            await act(async () => navigate(-1)); expect(at.search).toBe('?q=programming'); expect(window.scrollY).toBe(200);
+            await act(async () => navigate(1)); expect(window.scrollY).toBe(0);
+            await act(async () => navigate(-1)); expect(window.scrollY).toBe(200);
+        } finally { Reflect.deleteProperty(document.documentElement, 'scrollHeight'); Reflect.deleteProperty(window, 'scrollY'); }
+    });
+    it('discards a held contextual return and Markdown activation when the session changes on the same entry', async () => {
+        let held: (() => void) | null = null;
+        const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={[`${c}/mastery`]}><NavigationHistoryProvider scope={scope} describe={p => returnPlace(p, 'Learner')} routable={routable}><Where />
+            <GuardedShell guard={go => { held = go; return true; }}>{routes}<MarkdownRenderer markdown={`[Next](${c}/lessons/l2)`} /></GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await render('s1'); await go(`${c}/assessments`); await press(backLink()); const staleReturn = held!;
+        await press([...host.querySelectorAll('a')].find(a => a.textContent === 'Next')!); const staleMarkdown = held!;
+        await render('s2');
+        await act(async () => staleReturn()); expect(at.pathname).toBe(`${c}/assessments`);
+        await act(async () => staleMarkdown()); expect(at.pathname).toBe(`${c}/assessments`);
+    });
+    it('uses the canonical fallback when a delayed contextual origin is stale', async () => {
+        let held: (() => void) | null = null;
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/mastery`]}><NavigationHistoryProvider scope="s1" describe={p => returnPlace(p, 'Learner')}><Where />
+            <GuardedShell guard={go => { held = go; return true; }}>{routes}</GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await go(`${c}/assessments`); await press(backLink()); await go('/my-courses');
+        await act(async () => held!()); expect(at.pathname).toBe(`${c}/learn`);
+    });
+    it('does not let a retained entry setter change another entry or session', async () => {
+        let set!: (value: string | ((previous: string) => string)) => void;
+        function State() { const [value, update] = useEntryState('late', 'initial'); set = update; return <output>{value}</output>; }
+        const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope={scope} describe={() => null}><Where /><State /></NavigationHistoryProvider></MemoryRouter>));
+        await render('s1'); const stale = set; await go('/courses?q=next');
+        await act(async () => stale('obsolete')); expect(host.textContent).toBe('initial');
+        await act(async () => set(value => value + '-current')); expect(host.textContent).toBe('initial-current');
+        const oldSession = set; await render('s2'); await act(async () => oldSession('private')); expect(host.textContent).toBe('initial');
+    });
+    it.each(['missing', 'inconsistent', 'native-moved', 'pending'] as const)('never blindly traverses native history: %s', async scenario => {
+        window.history.replaceState(null, '', `${c}/learn`);
+        await act(async () => root.render(<BrowserRouter><NavigationHistoryProvider scope="s1" describe={p => returnPlace(p, 'Learner')}><Where />{routes}</NavigationHistoryProvider></BrowserRouter>));
+        await go(`${c}/assessments`);
+        const nativeGo = vi.spyOn(history, 'go').mockImplementation(() => undefined);
+        if (scenario === 'missing') { const { idx: _idx, ...state } = history.state; history.replaceState(state, ''); }
+        if (scenario === 'inconsistent') history.replaceState({ ...history.state, idx: history.state.idx + 5 }, '');
+        if (scenario === 'native-moved') history.pushState({ key: 'not-painted', idx: history.state.idx + 1 }, '', '/my-courses');
+        if (scenario === 'pending') {
+            await act(async () => { backLink().click(); backLink().click(); });
+            expect(nativeGo).toHaveBeenCalledTimes(1);
+        } else { await press(backLink()); expect(nativeGo).not.toHaveBeenCalled(); expect(at.pathname).toBe(`${c}/learn`); }
+    });
+    it('keeps the resolved href and history destination identical including query and fragment', async () => {
+        await start(`${c}/learn?view=outline#discussion`); await go(`${c}/assessments`);
+        expect(backLink().getAttribute('href')).toBe(`${c}/learn?view=outline#discussion`);
+        await press(backLink()); expect(at.search).toBe('?view=outline'); expect(at.hash).toBe('#discussion');
+    });
+    it('ignores a pending repeat after the native position changes before React commits', async () => {
+        window.history.replaceState(null, '', `${c}/mastery`);
+        await act(async () => root.render(<BrowserRouter><NavigationHistoryProvider scope="s1" describe={p => returnPlace(p, 'Learner')}><Where />{routes}</NavigationHistoryProvider></BrowserRouter>));
+        const originState = history.state;
+        await go(`${c}/assessments`);
+        const nativeGo = vi.spyOn(history, 'go').mockImplementation(() => { history.replaceState(originState, '', `${c}/mastery`); });
+        const push = vi.spyOn(history, 'pushState');
+        await act(async () => { backLink().click(); backLink().click(); });
+        expect(nativeGo).toHaveBeenCalledTimes(1); expect(push).not.toHaveBeenCalled();
+    });
+    it.each(['logout', 'replacement'] as const)('rejects old navigation and state callbacks with the actual AuthProvider: %s', async change => {
+        let held!: () => void, update!: (value: string) => void;
+        function SessionHistory() {
+            const current = useAuth(), generation = current.generation, user = current.user;
+            return <NavigationHistoryProvider scope={`${generation}|${user?.id ?? ''}|${user?.role ?? ''}`} sessionSignal={current.sessionSignal}
+                sessionCurrent={() => current.generation === generation && current.user?.id === user?.id && current.user?.role === user?.role} describe={p => returnPlace(p, user?.role)}>
+                <Where /><GuardedShell guard={go => { held = go; return true; }}>{routes}<State /></GuardedShell>
+            </NavigationHistoryProvider>;
+        }
+        function State() { const [value, set] = useEntryState('auth-owned', 'initial'); update = set; return <output data-auth-state>{value}</output>; }
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/mastery`]}><AuthProvider><Probe /><SessionHistory /></AuthProvider></MemoryRouter>));
+        await login(); await go(`${c}/assessments`); await press(backLink()); const oldGo = held, oldSet = update, lifetime = auth.sessionSignal!;
+        await act(async () => {
+            if (change === 'logout') auth.logout();
+            else { fetcher.mockResolvedValueOnce(json(loginResponse('Replacement', 'Instructor'))); await auth.login({ email: 'teacher@example.com', password: 'synthetic' }); }
+            expect(lifetime.aborted).toBe(true);
+            oldGo(); oldSet('obsolete');
+        });
+        expect(at.pathname).toBe(`${c}/assessments`); expect(host.querySelector('[data-auth-state]')!.textContent).toBe('initial');
+    });
+    it('does not replace an explicit requested fragment with a different origin fragment', async () => {
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses#old']}><NavigationHistoryProvider scope="s1" describe={p => returnPlace(p, 'Learner')}><Where />
+            <PageHeader title="Fragment return" back={{ label: 'Catalogue', href: '/courses#new', contextual: true }} /></NavigationHistoryProvider></MemoryRouter>));
+        await go(c); await press(backLink()); expect(at.pathname).toBe('/courses'); expect(at.hash).toBe('#new');
+        await act(async () => navigate(-1)); expect(at.pathname).toBe(c);
+    });
+    it.each(['signal', 'role'] as const)('rejects a held activation before the session change renders: %s', async change => {
+        const lifetime = new AbortController(); let current = true, held!: () => void;
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/learn`]}><NavigationHistoryProvider scope="s1" sessionSignal={lifetime.signal} sessionCurrent={() => current} describe={p => returnPlace(p, 'Learner')}><Where />
+            <GuardedShell guard={go => { held = go; return true; }}>{routes}</GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await go(`${c}/assessments`); await press(backLink());
+        if (change === 'signal') lifetime.abort(); else current = false;
+        await act(async () => held()); expect(at.pathname).toBe(`${c}/assessments`);
+    });
+    it('adopts and updates entry state under StrictMode without losing functional updates', async () => {
+        function Counter() { const [value, set] = useEntryState('strict.counter', 0); return <button onClick={() => { set(v => v + 1); set(v => v + 1); }}>{value}</button>; }
+        await act(async () => root.render(<StrictMode><MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" describe={() => null}><Where /><Counter /></NavigationHistoryProvider></MemoryRouter></StrictMode>));
+        await press(host.querySelector('button')!); expect(host.textContent).toBe('2');
+        await go('/courses?q=next'); await press(host.querySelector('button')!); expect(host.textContent).toBe('4');
+        await act(async () => navigate(-1)); expect(host.textContent).toBe('2');
+        await act(async () => navigate(1)); expect(host.textContent).toBe('4');
+    });
+    it('restores contextual offsets per history entry and clears them on session replacement', async () => {
+        function ScrollView() {
+            const ref = useEntryScroll('contextual-scroll', true);
+            return <div data-scroll ref={node => {
+                ref.current = node;
+                if (node) Object.defineProperties(node, { clientHeight: { configurable: true, value: 200 }, scrollHeight: { configurable: true, value: 1000 } });
+            }}><div>Contextual content</div></div>;
+        }
+        const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope={scope} describe={() => null}><Where /><ScrollView /></NavigationHistoryProvider></MemoryRouter>));
+        const scroller = () => host.querySelector<HTMLElement>('[data-scroll]')!;
+        const scroll = async (top: number) => act(async () => { scroller().scrollTop = top; scroller().dispatchEvent(new Event('scroll')); });
+        await render('s1'); await scroll(240);
+        await go(c); expect(scroller().scrollTop).toBe(0); await scroll(120);
+        await act(async () => navigate(-1)); expect(scroller().scrollTop).toBe(240);
+        await act(async () => navigate(1)); expect(scroller().scrollTop).toBe(120);
+        await render('s2'); expect(scroller().scrollTop).toBe(0);
+        await act(async () => navigate(-1)); expect(scroller().scrollTop).toBe(0);
+    });
+    it('cancels a pending contextual restore when its session ends before content grows', async () => {
+        const lifetime = new AbortController();
+        let height = 1000, resize = () => {};
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(private callback: () => void) {}
+            observe(element: Element) { if (element.hasAttribute('data-scroll')) resize = this.callback; }
+            disconnect() {}
+        });
+        function ScrollView() {
+            const ref = useEntryScroll('contextual-scroll', true);
+            return <div data-scroll ref={node => {
+                ref.current = node;
+                if (node) Object.defineProperties(node, { clientHeight: { configurable: true, value: 200 }, scrollHeight: { configurable: true, get: () => height } });
+            }}><div>Contextual content</div></div>;
+        }
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" sessionSignal={lifetime.signal} describe={() => null}><Where /><ScrollView /></NavigationHistoryProvider></MemoryRouter>));
+        const node = host.querySelector<HTMLElement>('[data-scroll]')!;
+        await act(async () => { node.scrollTop = 240; node.dispatchEvent(new Event('scroll')); });
+        await go(c); height = 200;
+        await act(async () => navigate(-1));
+        expect(node.scrollTop).toBe(0);
+        lifetime.abort(); height = 1000;
+        await act(async () => resize());
+        // Assert before navigation or remount can independently reset the DOM offset.
+        expect(node.scrollTop).toBe(0);
+    });
+    it('does not accept a stale session scroll event before its replacement renders', async () => {
+        const lifetime = new AbortController();
+        function ScrollView() {
+            const ref = useEntryScroll('contextual-scroll', true);
+            return <div data-scroll ref={ref}><div>Contextual content</div></div>;
+        }
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" sessionSignal={lifetime.signal} describe={() => null}><Where /><ScrollView /></NavigationHistoryProvider></MemoryRouter>));
+        const node = host.querySelector<HTMLElement>('[data-scroll]')!;
+        await act(async () => { node.scrollTop = 200; node.dispatchEvent(new Event('scroll')); lifetime.abort(); node.scrollTop = 600; node.dispatchEvent(new Event('scroll')); });
+        await go(c); await act(async () => navigate(-1));
+        expect(host.querySelector<HTMLElement>('[data-scroll]')!.scrollTop).toBe(0);
+    });
+    it('drops a workflow return captured by a previous session', async () => {
+        let workflow!: (href: string) => void;
+        function Workflow() { workflow = useReturnTo(); return null; }
+        const render = async (scope: string) => act(async () => root.render(<MemoryRouter initialEntries={[`${c}/assessments`]}><NavigationHistoryProvider scope={scope} describe={() => null}><Where /><Workflow /></NavigationHistoryProvider></MemoryRouter>));
+        await render('s1'); const old = workflow; await render('s2');
+        await act(async () => old(`${c}/learn`)); expect(at.pathname).toBe(`${c}/assessments`);
+    });
+});
+
+
+describe('public search metadata lifecycle', () => {
+    const content = (selector: string) => document.head.querySelector(selector)?.getAttribute('content');
+    const canonical = () => document.head.querySelector('link[rel="canonical"]')?.getAttribute('href');
+    const websites = () => [...document.head.querySelectorAll('script[type="application/ld+json"]')].map(node => JSON.parse(node.textContent!));
+    const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'CodeMastery', url: 'https://codemastery.app/' };
+    beforeEach(() => {
+        const origin = document.createElement('meta'); origin.name = 'application-public-origin'; origin.content = 'https://codemastery.app'; document.head.append(origin);
+    });
+    afterEach(() => { document.head.querySelector('meta[name="application-public-origin"]')?.remove(); });
+    it('preserves JSON and prevents script breakout through the actual Vite HTML transform', async () => {
+        const { default: config } = await import('../../vite.config');
+        const entity = { ...website, name: '</ScRiPt><script id="breakout">window.injected=true</script><!-- & \u2028\u2029' };
+        vi.spyOn(searchMetadata, 'searchTags').mockReturnValue([
+            { tag: 'script', attrs: { type: 'application/ld+json' }, text: JSON.stringify(entity) },
+        ]);
+        const plugin = config.plugins?.flat().find(value => value && typeof value === 'object' && 'name' in value && value.name === 'codemastery-search');
+        if (!plugin || typeof plugin !== 'object' || !('transformIndexHtml' in plugin)) throw new Error('Missing search transform');
+        const transform = plugin.transformIndexHtml as (html: string) => string;
+        const html = transform('<html><head><!-- search metadata --><!-- /search metadata --></head><body></body></html>');
+        const parsed = new DOMParser().parseFromString(html, 'text/html');
+        const scripts = parsed.querySelectorAll('script');
+        expect(scripts).toHaveLength(1);
+        expect(scripts[0].type).toBe('application/ld+json');
+        expect(scripts[0].textContent).not.toContain('<');
+        expect(JSON.parse(scripts[0].textContent!)).toEqual(entity);
+        expect(parsed.querySelector('#breakout')).toBeNull();
+    });
+    it('retains one entity during StrictMode effect replay and clears it on unmount', async () => {
+        await act(async () => root.render(<StrictMode><PageSearchMetadata title="CodeMastery" path="/" indexable /></StrictMode>));
+        expect(websites()).toEqual([website]);
+        await act(async () => root.render(null));
+        expect(websites()).toEqual([]);
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+    });
+    it('derives the homepage identity from the release origin without page-specific data or aliases', () => {
+        const tags = searchTags({ title: '<script>untrusted page title</script>', description: 'Page description', path: '/', indexable: true }, 'https://ingress.codemastery.test');
+        const scripts = tags.filter(tag => tag.tag === 'script');
+        expect(scripts).toHaveLength(1);
+        expect(scripts[0].attrs).toEqual({ type: 'application/ld+json' });
+        expect(JSON.parse(scripts[0].text!)).toEqual({ ...website, url: 'https://ingress.codemastery.test/' });
+    });
+    it.each([
+        ['', '/', true], ['https://codemastery.app', '/', false], ['https://codemastery.app', '/', undefined],
+        ['https://codemastery.app', '/courses', true], ['https://codemastery.app', undefined, true],
+        ['https://codemastery.app', '/profile', false],
+    ] as const)('omits the entity for origin=%s path=%s indexable=%s', (origin, path, indexable) => {
+        expect(searchTags({ title: 'CodeMastery', path, indexable }, origin).filter(tag => tag.tag === 'script')).toEqual([]);
+    });
+    it.each(['/', '/?tracking=synthetic#intro'])('reconciles initial homepage JSON-LD on direct load and remount at %s', async (path) => {
+        const initial = document.createElement('script');
+        initial.type = 'application/ld+json'; initial.setAttribute('data-search-metadata', '');
+        initial.textContent = JSON.stringify(website); document.head.append(initial);
+        await mount(path);
+        expect(initial.isConnected).toBe(false);
+        expect(websites()).toEqual([website]);
+        expect(canonical()).toBe(website.url);
+        expect(content('meta[property="og:site_name"]')).toBe(website.name);
+        await act(async () => root.unmount());
+        expect(websites()).toEqual([]);
+        root = createRoot(host); await mount(path);
+        expect(websites()).toEqual([website]);
+    });
+    it('recreates one homepage entity through SPA navigation and real Back/Forward events', async () => {
+        vi.useRealTimers(); await mount('/');
+        expect(websites()).toEqual([website]);
+        await go('/courses'); expect(websites()).toEqual([]);
+        await go('/?tracking=synthetic#intro'); expect(websites()).toEqual([website]);
+        const travel = async (delta: number) => act(async () => {
+            const popped = new Promise<void>(done => window.addEventListener('popstate', () => done(), { once: true }));
+            navigate(delta); await popped;
+        });
+        await travel(-1); expect(window.location.pathname).toBe('/courses'); expect(websites()).toEqual([]);
+        await travel(1); expect(window.location.pathname).toBe('/'); expect(websites()).toEqual([website]);
+    });
+    it('replaces initial tags and clears public metadata across private, preview, invalid and signed-in routes', async () => {
+        document.head.insertAdjacentHTML('beforeend', '<title data-search-metadata>Initial title</title><meta data-search-metadata name="robots" content="index, follow">');
+        await mount('/courses?tracking=synthetic#section', <div>Design preview</div>);
+        expect(document.title).toBe('Course catalogue | CodeMastery');
+        expect(canonical()).toBe('https://codemastery.app/courses');
+        expect(content('meta[name="robots"]')).toBe('index, follow');
+        expect(content('meta[property="og:url"]')).toBe(canonical());
+        expect(document.head.querySelectorAll('title')).toHaveLength(1);
+        expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(1);
+        for (const path of ['/login', '/register', '/profile', '/preview', '/unknown-url', '/courses/x/unknown']) {
+            await go('/'); expect(websites()).toEqual([website]);
+            await go(path); expect(websites()).toEqual([]);
+            expect(content('meta[name="robots"]'), path).toBe('noindex, follow');
+            expect(canonical()).toBeUndefined();
+            expect(content('meta[property="og:title"]')).toBeUndefined();
+            expect(content('meta[name="description"]')).toBeUndefined();
+        }
+        await go('/courses'); await login('Private synthetic display name');
+        await go('/profile');
+        expect(websites()).toEqual([]);
+        expect(document.title).toBe('CodeMastery');
+        expect(document.head.textContent).not.toContain('Private synthetic display name');
+        await go('/courses');
+        expect(canonical()).toBe('https://codemastery.app/courses');
+        await go('/'); // Preserve the existing one-use profile return, then the role start page.
+        expect(window.location.pathname).toBe('/profile');
+        await go('/');
+        expect(window.location.pathname).toBe('/home');
+        expect(websites()).toEqual([]);
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+    });
+    it('uses only decoded published data and removes it on failed reads and private navigation', async () => {
+        await mount(`/courses/${id}?tracking=synthetic`);
+        expect(document.title).toBe('Course details | CodeMastery');
+        expect(canonical()).toBe(`https://codemastery.app/courses/${id}`);
+        expect(content('meta[name="description"]')).toBe(detail.description);
+        expect(content('meta[property="og:title"]')).toBe(document.title);
+        for (const status of [400, 403, 404, 500]) {
+            fetcher.mockResolvedValueOnce(json({ title: 'Unavailable', status }, status));
+            await go(`/courses/00000000-0000-4000-8000-00000000000${status === 400 ? 2 : status === 403 ? 3 : status === 404 ? 4 : 5}`);
+            expect(content('meta[name="robots"]')).toBe('noindex, follow');
+            expect(canonical()).toBeUndefined();
+            expect(content('meta[name="description"]')).toBeUndefined();
+        }
+        await go('/courses');
+        expect(canonical()).toBe('https://codemastery.app/courses');
+        await go('/login'); expect(canonical()).toBeUndefined();
+    });
+    it('cannot leak a late public course response into a private route', async () => {
+        let finish!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        await mount(`/courses/${id}`);
+        expect(canonical()).toBeUndefined();
+        expect(content('meta[name="description"]')).toBeUndefined();
+        await go('/login');
+        await act(async () => finish(json({ ...detail, title: 'Obsolete public title' })));
+        expect(document.title).toBe('CodeMastery');
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+        expect(document.head.textContent).not.toContain('Obsolete public title');
+    });
+    it.each(['network', 'unavailable', 'malformed'])('restores published metadata after a %s failure and a successful retry', async (failure) => {
+        if (failure === 'network') fetcher.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        else fetcher.mockResolvedValueOnce(failure === 'unavailable'
+            ? json({ title: 'Service unavailable', status: 503 }, 503)
+            : json({ ...detail, title: 'Undecoded course title', syllabus: 'invalid' }));
+        await mount(`/courses/${id}`);
+        expect(host.textContent).toContain("Couldn't load this course");
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+        expect(content('meta[name="description"]')).toBeUndefined();
+        expect(document.head.querySelectorAll('meta[property^="og:"]')).toHaveLength(0);
+        expect(document.head.textContent).not.toContain('Undecoded course title');
+        const heading = host.querySelector('h1');
+        await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Try again')!.click());
+        expect(host.querySelector('h1')).toBe(heading);
+        expect(content('meta[name="robots"]')).toBe('index, follow');
+        expect(canonical()).toBe(`https://codemastery.app/courses/${id}`);
+        expect(content('meta[name="description"]')).toBe(detail.description);
+        expect(content('meta[property="og:url"]')).toBe(canonical());
+        expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(1);
+        expect(document.head.querySelectorAll('link[rel="canonical"]')).toHaveLength(1);
+    });
+    it('keeps markup in decoded course metadata inert', async () => {
+        const title = '<script>window.injected=true</script> & "Course"';
+        const description = '<img src=x onerror=alert(1)> & "Description"';
+        fetcher.mockResolvedValueOnce(json({ ...detail, title, description }));
+        await mount(`/courses/${id}`);
+        expect(document.title).toBe(`${title} | CodeMastery`);
+        expect(content('meta[name="description"]')).toBe(description);
+        expect(content('meta[property="og:title"]')).toBe(document.title);
+        expect(content('meta[property="og:description"]')).toBe(description);
+        expect(document.head.querySelector('script, img')).toBeNull();
+        expect(document.head.querySelectorAll('title')).toHaveLength(1);
+    });
+    it('keeps ordinary local builds noindex and omits canonical/social URLs', async () => {
+        document.head.querySelector('meta[name="application-public-origin"]')?.remove();
+        await mount('/');
+        expect(websites()).toEqual([]);
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
+        await go('/courses'); expect(websites()).toEqual([]);
+        await go(`/courses/${id}`);
+        expect(content('meta[name="robots"]')).toBe('noindex, follow');
+        expect(canonical()).toBeUndefined();
     });
 });

@@ -1,6 +1,7 @@
 package com.codemastery.modules.interaction.api.controller;
 
 import com.codemastery.common.api.PageResponse;
+import com.codemastery.common.api.QueryParameters;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.modules.auth.application.service.UserAccountService;
 import com.codemastery.modules.interaction.api.dto.InteractionResponses.MarkedCountResponse;
@@ -41,14 +42,23 @@ public class NotificationController {
     @GetMapping
     public ResponseEntity<PageResponse<NotificationResponse>> list(
             @RequestParam MultiValueMap<String, String> params) {
-        UUID userId = currentUserId();
         String unreadOnly = singleValue(params, "unreadOnly");
         if (unreadOnly != null && !unreadOnly.equals("true") && !unreadOnly.equals("false")) {
             throw new BusinessRuleException("Invalid unreadOnly");
         }
         int page = pageValue(params, "page", PageResponse.DEFAULT_PAGE);
         int size = pageValue(params, "size", PageResponse.DEFAULT_SIZE);
-        var result = notifications.listOwn(userId, "true".equals(unreadOnly), page, size);
+        PageResponse.validateRequest(page, size);
+        var result = notifications.listOwn(currentUserId(), "true".equals(unreadOnly), page, size);
+        return noStore(PageResponse.from(result.map(NotificationResponse::from)));
+    }
+
+    /** Unread typed activity (CT11); read-only, never acknowledges or looks up a target. */
+    @GetMapping("/activity")
+    public ResponseEntity<PageResponse<NotificationResponse>> activity(@RequestParam MultiValueMap<String, String> params) {
+        QueryParameters.allowOnly(params, "page", "size");
+        var page = QueryParameters.page(params, PageResponse.DEFAULT_SIZE);
+        var result = notifications.listActivity(currentUserId(), page.page(), page.size());
         return noStore(PageResponse.from(result.map(NotificationResponse::from)));
     }
 
@@ -59,7 +69,6 @@ public class NotificationController {
 
     @PutMapping("/{notificationId}/read")
     public ResponseEntity<NotificationResponse> markRead(@PathVariable("notificationId") String notificationId) {
-        UUID userId = currentUserId();
         UUID id;
         try {
             id = UUID.fromString(notificationId);
@@ -69,7 +78,7 @@ public class NotificationController {
         if (!id.toString().equalsIgnoreCase(notificationId)) {
             throw new BusinessRuleException("Invalid notification identifier");
         }
-        return noStore(NotificationResponse.from(notifications.markRead(userId, id)));
+        return noStore(NotificationResponse.from(notifications.markRead(currentUserId(), id)));
     }
 
     @PutMapping("/read-all")

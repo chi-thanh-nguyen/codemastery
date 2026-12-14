@@ -10,7 +10,7 @@ bash -c '
   set -euo pipefail
   source "$1"
   runtime_matrix_values >/dev/null
-  [[ "$(runtime_matrix_values | wc -l | tr -d " ")" == 27 ]]  # CT17 r1 (24, V001-V006) + r2 password_reset_tokens + r3 refresh_sessions/refresh_tokens (V008); r4 (V009), r5, r6, r7, r8, r10, r11, r12, r13, r14, r15 and r16 change rows only
+  [[ "$(runtime_matrix_values | wc -l | tr -d " ")" == 30 ]]  # CT17 r1 (24, V001-V006) + r2 password_reset_tokens + r3 refresh_sessions/refresh_tokens (V008); r4 (V009), r5, r6, r7, r8, r10, r11, r12, r13, r14, r15 and r16 change rows only
   approved="$RUNTIME_PRIVILEGE_MATRIX"
   reject() {
     RUNTIME_PRIVILEGE_MATRIX="$2"
@@ -51,10 +51,15 @@ python3 - "$script" docs/deployment.md <<'PY'
 import re, sys
 script, record = (open(path, encoding="utf-8").read() for path in sys.argv[1:3])
 block = re.search(r"^RUNTIME_PRIVILEGE_MATRIX='\n(.*?)^'$", script, re.M | re.S).group(1)
-# CT17-P6 r4: only V009's enrollments.last_visited_at may be deferred, and only if reviewed.
+# Only reviewed columns may be deferred on an exact predecessor of their adding migration.
 added = re.search(r"^RUNTIME_MIGRATION_ADDED_COLUMNS='\n(.*?)^'$", script, re.M | re.S).group(1)
 added_rows = [tuple(line.split()) for line in added.splitlines() if line.strip()]
-assert added_rows == [("enrollments", "last_visited_at", "9")], f"unexpected migration-added columns: {added_rows}"
+assert added_rows == [("enrollments", "last_visited_at", "9"),
+                      ("notifications", "destination_kind", "10"),
+                      ("notifications", "destination_course_id", "10"),
+                      ("notifications", "destination_resource_id", "10"),
+                      ("notifications", "destination_quiz_id", "11"),
+                      ("notifications", "notification_type", "13")], f"unexpected migration-added columns: {added_rows}"
 reviewed = {line.split()[0]: line.split()[3].split(",") for line in block.splitlines() if line.strip()}
 assert all(col in reviewed[rel] for rel, col, _ in added_rows), "a migration-added column must be a reviewed matrix column"
 def normalize(table_privs, column_privs):
@@ -194,11 +199,19 @@ r19_part = record.split("### CT17-P6-PRIVILEGES-2026-11-29-r19", 1)[1].split("\n
 r19 = documented_rows(r19_part)
 assert r19 == {"courses": normalize({"SELECT", "INSERT"}, {f"UPDATE:{c}" for c in
     ("id", "title", "description", "prerequisite_description", "publication_status", "adaptive_enabled", "adaptive_settings")})}, "r19 must add only the AD08 settings columns to r12"
-documented = {**r1, **r2, **r3, **r4, **r5, **r6, **r7, **r8, **r10, **r11, **r12, **r13, **r14, **r15, **r16, **r17, **r18, **r19}
+r20_part = record.split("### CT17-P6-PRIVILEGES-2026-12-02-r20", 1)[1].split("\n## ", 1)[0].split("\n### ", 1)[0]
+r20 = documented_rows(r20_part)
+assert r20 == {"users": normalize({"SELECT", "INSERT"}, {"UPDATE:password_hash", "UPDATE:role", "UPDATE:account_status"})}, "r20 adds only CT12.user columns"
+r21_part = record.split("### CT17-P6-PRIVILEGES-2026-12-07-r21", 1)[1].split("\n## ", 1)[0].split("\n### ", 1)[0]
+r21 = documented_rows(r21_part)
+assert r21 == {"registration_challenges": normalize({"SELECT","INSERT","DELETE"}, {"UPDATE:"+c for c in ("code_digest","issued_at","expires_at","sends","failures")}),
+               "auth_email_limits": normalize({"SELECT","INSERT","DELETE"}, {"UPDATE:uses"}),
+               "auth_email_budgets": normalize({"SELECT","INSERT","DELETE"}, {"UPDATE:recovery","UPDATE:registration"})}, "r21 must match only the Auth email consumers"
+documented = {**r1, **r2, **r3, **r4, **r5, **r6, **r7, **r8, **r10, **r11, **r12, **r13, **r14, **r15, **r16, **r17, **r18, **r19, **r20, **r21}
 if executable != documented:
     for rel in sorted(set(executable) | set(documented)):
         if executable.get(rel) != documented.get(rel):
             print(f"mismatch for {rel}: script={executable.get(rel)} record={documented.get(rel)}", file=sys.stderr)
-    sys.exit("RUNTIME_PRIVILEGE_MATRIX differs from CT17-P6-PRIVILEGES r1 plus the r2, r3, r4, r5, r6, r7, r8, r10, r11, r12, r13, r14, r15, r16 r17 r18 and r19 rows")
-print(f"MATRIX_CONTRACT_SYNC_PASS: {len(executable)} relations match r1 ({len(r1)} rows, history intact) plus approved r2 ({len(r2)} rows), r3 ({len(r3)} rows) and ceiling-bounded r4 ({len(r4)} rows) r5 ({len(r5)} rows), r6 ({len(r6)} rows), r7 ({len(r7)} rows), r8 ({len(r8)} rows), r10 ({len(r10)} rows), r11 ({len(r11)} rows) r12 ({len(r12)} rows) r13 ({len(r13)} row) and r14 ({len(r14)} row), r15 ({len(r15)} rows) r16 ({len(r16)} row) r17 ({len(r17)} rows) r18 ({len(r18)} row) and r19 ({len(r19)} row)")
+    sys.exit("RUNTIME_PRIVILEGE_MATRIX differs from CT17-P6-PRIVILEGES r1 plus the r2, r3, r4, r5, r6, r7, r8, r10, r11, r12, r13, r14, r15, r16 r17 r18 and r19/r20 rows")
+print(f"MATRIX_CONTRACT_SYNC_PASS: {len(executable)} relations match r1 ({len(r1)} rows, history intact) plus approved r2 ({len(r2)} rows), r3 ({len(r3)} rows) and ceiling-bounded r4 ({len(r4)} rows) r5 ({len(r5)} rows), r6 ({len(r6)} rows), r7 ({len(r7)} rows), r8 ({len(r8)} rows), r10 ({len(r10)} rows), r11 ({len(r11)} rows) r12 ({len(r12)} rows) r13 ({len(r13)} row) and r14 ({len(r14)} row), r15 ({len(r15)} rows) r16 ({len(r16)} row) r17 ({len(r17)} rows) r18 ({len(r18)} row) and r19 ({len(r19)} row), r20 ({len(r20)} row)")
 PY

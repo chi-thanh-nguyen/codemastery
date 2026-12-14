@@ -1,5 +1,6 @@
 import { request } from '../../../shared/api/httpClient';
-import { ApiError, isRecord, protocolError } from '../../../shared/types/apiTypes';
+import { ApiError, decodeResourceActivity, fixedPageQuery, isRecord, protocolError, UP_NEXT_PAGE_SIZE } from '../../../shared/types/apiTypes';
+import type { PagedReadOptions } from '../../../shared/types/apiTypes';
 import type {
     B3AnswersWrite,
     B3Attempt,
@@ -306,4 +307,10 @@ function sameSelections(questions: B3AttemptQuestion[], payload: B3AnswersWrite)
 function instant(value: string): bigint {
     const fraction = /\.(\d+)(?:Z|[+-])/.exec(value)?.[1] ?? '';
     return BigInt(Date.parse(value)) * 1000n + BigInt(fraction.padEnd(6, '0').slice(3, 6));
+}
+
+/** CT16-UP-NEXT-RESOURCES: the Learner's finalized quiz and assignment results. */
+export async function readMyAssessmentResults(courseId: string | undefined, page: number, options: PagedReadOptions = {}) {
+    return request('/me/up-next/results', { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200,
+        query: fixedPageQuery(page, UP_NEXT_PAGE_SIZE, courseId), decode: value => decodeResourceActivity(value, page, courseId, 'results') });
 }

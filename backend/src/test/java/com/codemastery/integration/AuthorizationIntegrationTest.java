@@ -7,9 +7,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import com.codemastery.modules.auth.api.dto.AuthRequests.LoginRequest;
+import com.codemastery.modules.auth.api.dto.AuthRequests.PasswordResetRequest;
+import com.codemastery.modules.auth.api.dto.AuthRequests.RegisterRequest;
+import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent;
 import com.codemastery.modules.auth.infrastructure.security.JwtTokenProvider;
 import com.codemastery.modules.auth.application.service.RefreshSessionService;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailDelivery;
+import com.codemastery.modules.auth.api.dto.AuthRequests;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.health.contributor.Health;
@@ -20,7 +25,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -39,6 +43,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
@@ -55,10 +62,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.context.ApplicationEvent;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.PayloadApplicationEvent;
+import org.springframework.context.event.ApplicationEventMulticaster;
+import org.springframework.mock.http.MockHttpInputMessage;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -75,7 +90,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
 /** Actual registration, login rejection and persistence over the configured Auth stack. */
-@Import(AuthorizationIntegrationTest.RequiredDependencyHealth.class)
+@Import({AuthorizationIntegrationTest.RequiredDependencyHealth.class, RegistrationMailbox.class})
 class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -96,6 +111,10 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private WebApplicationContext context;
 
+    @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("accountJsonConverter")
+    private HttpMessageConverter<Object> accountConverter;
+
     private MockMvc mvc;
 
     @Autowired
@@ -107,7 +126,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private javax.sql.DataSource dataSource;
 
-    @MockitoBean
+    // Reset only after the real asynchronous FIFO has settled, including failed test bodies.
+    @MockitoBean(reset = org.springframework.test.context.bean.override.mockito.MockReset.NONE)
     private ResetEmailDelivery resetEmailDelivery;
 
     @Autowired
@@ -140,6 +160,12 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     @DynamicPropertySource
     static void provideEphemeralJwtSecret(DynamicPropertyRegistry registry) {
         registry.add("JWT_SECRET", () -> JWT_SECRET);
+        registry.add("REGISTRATION_EMAIL_ENABLED", () -> "true");
+        registry.add("REGISTRATION_OTP_SECRET", () -> "12".repeat(32));
+        registry.add("AUTH_EMAIL_DAILY_LIMIT", () -> "100000");
+        registry.add("AUTH_EMAIL_MONTHLY_LIMIT", () -> "10000000");
+        registry.add("AUTH_EMAIL_RECOVERY_DAILY_RESERVE", () -> "1000");
+        registry.add("AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE", () -> "10000");
         // F02 forces 11 concurrent issuance transactions plus one lock holder.
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "20");
     }
@@ -147,8 +173,12 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     @AfterEach
     void cleanCommittedUsersAndSecurityContext() {
         try {
+            releaseResources(this::settleRegistrationWork, this::settleRecoveryWork);
             cleanupSharedPostgresql(() -> {
+                org.mockito.Mockito.reset(resetEmailDelivery);
                 for (String email : testEmails) {
+                    jdbc.update("DELETE FROM public.registration_challenges WHERE email=?", email);
+                    RegistrationMailbox.CODES.remove(email);
                     jdbc.update("DELETE FROM public.password_reset_tokens WHERE user_id IN "
                             + "(SELECT id FROM public.users WHERE email = ?)", email);
                     jdbc.update("DELETE FROM public.refresh_tokens WHERE session_id IN (SELECT s.id FROM "
@@ -162,6 +192,70 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         } finally {
             REQUIRED_DEPENDENCY.set(Health.up().build());
             SecurityContextHolder.clearContext();
+        }
+    }
+
+    // Retain ownership while the context is open: quarantine may close it before another cleanup.
+    private java.util.concurrent.ExecutorService recoveryWorker;
+
+    @Autowired
+    void retainRecoveryWorker(com.codemastery.modules.auth.application.service.PasswordResetService bean) {
+        Object service = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(bean);
+        recoveryWorker = (java.util.concurrent.ExecutorService)
+                org.springframework.test.util.ReflectionTestUtils.getField(service, "executor");
+    }
+
+    private java.util.concurrent.ExecutorService registrationWorker;
+    @Autowired void retainRegistrationWorker(com.codemastery.modules.auth.application.service.AuthEmailService bean) {
+        Object service=org.springframework.test.util.AopTestUtils.getUltimateTargetObject(bean);
+        registrationWorker=(java.util.concurrent.ExecutorService)org.springframework.test.util.ReflectionTestUtils.getField(service,"executor");
+    }
+    private void settleRegistrationWork() {
+        RegistrationMailbox.settle(registrationWorker,java.time.Duration.ofSeconds(20),
+                () -> ((org.springframework.context.ConfigurableApplicationContext)context).close());
+    }
+
+    private void settleRecoveryWork() {
+        settleRecoveryWorker(recoveryWorker, java.time.Duration.ofSeconds(20),
+                () -> ((org.springframework.context.ConfigurableApplicationContext) context).close());
+    }
+
+    /** A completed queue marker proves the entire previous runnable returned, unlike a delivery latch. */
+    private static void settleRecoveryWorker(java.util.concurrent.ExecutorService worker,
+                                             java.time.Duration budget, Runnable quarantine) {
+        boolean interrupted = Thread.interrupted();
+        try {
+            if (isolationLoss() != null) {
+                // Release even an already quarantined context; never submit more work or reset mocks.
+                releaseResources(quarantine, () -> shutdownWorkers(worker));
+                return;
+            }
+            settleReusableRecoveryWorker(worker, budget, quarantine);
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void settleReusableRecoveryWorker(java.util.concurrent.ExecutorService worker,
+                                                      java.time.Duration budget, Runnable quarantine) {
+        boolean interrupted = false;
+        try {
+            var marker = worker.submit(() -> { });
+            long deadline = System.nanoTime() + budget.toNanos();
+            while (true) {
+                try {
+                    marker.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                    return;
+                } catch (InterruptedException signal) { interrupted = true; }
+            }
+        } catch (Exception failure) {
+            var loss = new IllegalStateException("Recovery worker settlement unproved; context quarantined", failure);
+            recordIsolationLoss(loss);
+            try { releaseResources(quarantine, () -> shutdownWorkers(worker)); }
+            catch (RuntimeException | Error secondary) { loss.addSuppressed(secondary); }
+            throw loss;
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 
@@ -201,6 +295,244 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         assertTrue(storedHash.startsWith("$2b$14$"));
         assertNotEquals(password, storedHash);
         assertTrue(PASSWORDS.matches(password, storedHash));
+    }
+
+    @Test
+    void registrationRejectsUnpairedSurrogateDisplayNameWithoutPersistence() throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        // Send the ASCII JSON escape itself; constructing request bytes from an unpaired
+        // Java surrogate would replace it before the production JSON decoder sees it.
+        String json = "{\"email\":\"" + email + "\",\"password\":\"" + syntheticPassword()
+                + "\",\"displayName\":\"Synthetic " + "\\" + "ud800\"}";
+        MvcResult result = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(json)).andReturn();
+        List<String> stored = jdbc.queryForList(
+                "SELECT display_name FROM public.users WHERE email=?", String.class, email);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(400, result.getResponse().getStatus()),
+                () -> assertTrue(stored.isEmpty(), "Invalid display names must not create an account"),
+                () -> {
+                    if (!stored.isEmpty()) {
+                        assertEquals("Synthetic " + (char) 0xD800, stored.getFirst(),
+                                "An accepted display name must never be silently replaced in PostgreSQL");
+                    }
+                });
+    }
+
+    @Test
+    void registrationRejectsNonShortestUtf8WithoutPersistence() throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        byte[] prefix = ("{\"email\":\"" + email + "\",\"password\":\"" + syntheticPassword()
+                + "\",\"displayName\":\"Synthetic ").getBytes(StandardCharsets.UTF_8);
+        byte[] suffix = "\"}".getBytes(StandardCharsets.UTF_8);
+        byte[] json = java.nio.ByteBuffer.allocate(prefix.length + 2 + suffix.length)
+                .put(prefix).put((byte) 0xC1).put((byte) 0xA1).put(suffix).array();
+        // C1 A1 is an invalid non-shortest encoding of 'a'. Jackson's byte parser
+        // accepts it unless the HTTP boundary validates UTF-8 before deserialization.
+        MvcResult result = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(json)).andReturn();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(400, result.getResponse().getStatus()),
+                () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
+                () -> assertEquals(0L, userCount(email)));
+    }
+
+    @Test
+    void loginRejectsNonShortestUtf8WithoutIssuingSession() throws Exception {
+        String email = newEmail();
+        String password = "a".repeat(15);
+        testEmails.add(email);
+        register(Map.of("email", email, "password", password, "displayName", "Synthetic Learner"))
+                .andExpect(status().isCreated());
+        UUID userId = jdbc.queryForObject("SELECT id FROM public.users WHERE email = ?", UUID.class, email);
+        byte[] prefix = ("{\"email\":\"" + email + "\",\"password\":\"" + "a".repeat(14))
+                .getBytes(StandardCharsets.UTF_8);
+        byte[] json = java.nio.ByteBuffer.allocate(prefix.length + 4)
+                .put(prefix).put((byte) 0xC1).put((byte) 0xA1).put((byte) '\"').put((byte) '}').array();
+        MvcResult result = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(json)).andReturn();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(400, result.getResponse().getStatus()),
+                () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
+                () -> assertEquals(0L, jdbc.queryForObject(
+                        "SELECT count(*) FROM public.refresh_sessions WHERE user_id = ?", Long.class, userId)));
+    }
+
+    @Test
+    void accountHttpBindingPreservesValidUnicodeCredentialsAndTrailingSpaces() throws Exception {
+        String email = newEmail();
+        String password = "\uFFFD\uD83D\uDE00" + " ".repeat(13);
+        String name = "Synthetic \uFFFD\uD83D\uDE00";
+        testEmails.add(email);
+        register(Map.of("email", email, "password", password, "displayName", name))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.displayName").value(name));
+        String hash = jdbc.queryForObject("SELECT password_hash FROM public.users WHERE email = ?", String.class, email);
+        assertTrue(PASSWORDS.matches(password, hash));
+        assertFalse(PASSWORDS.matches(password.strip(), hash));
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsBytes(Map.of("email", email, "password", password))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.displayName").value(name));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "UTF-8, false, application/json", "UTF-8, true, application/json",
+            "UTF-16, false, application/json;charset=UTF-16", "UTF-16BE, false, application/json",
+            "UTF-16LE, false, application/json", "UTF-16LE, true, application/json",
+            "UTF-32BE, false, application/json", "UTF-32LE, false, application/json",
+            "UTF-32BE, true, application/json", "UTF-32LE, true, application/json",
+            "UTF-16BE, false, application/json;charset=UTF-32LE",
+            "US-ASCII, false, application/json;charset=US-ASCII",
+            "ISO-8859-1, false, application/json;charset=ISO-8859-1",
+            "UTF-8, false, application/vnd.codemastery+json"})
+    void accountHttpBindingPreservesExistingJsonEncodingCompatibility(String encoding, boolean bom,
+                                                                      String contentType) throws Exception {
+        String email = newEmail();
+        String password = "a".repeat(15);
+        testEmails.add(email);
+        var charset = Charset.forName(encoding);
+        String prefix = bom ? "\uFEFF" : "";
+        String name = switch (encoding) {
+            case "US-ASCII" -> "Learner";
+            case "ISO-8859-1" -> "René";
+            default -> "René 🌱";
+        };
+        byte[] registerJson = (prefix + JSON.writeValueAsString(withRegistrationProof(Map.of(
+                "email", email, "password", password, "displayName", name)))).getBytes(charset);
+        byte[] loginJson = (prefix + JSON.writeValueAsString(Map.of("email", email, "password", password)))
+                .getBytes(charset);
+        mvc.perform(post("/api/auth/register").contentType(contentType).content(registerJson))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.displayName").value(name));
+        mvc.perform(post("/api/auth/login").contentType(contentType).content(loginJson))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"UTF-32BE,2", "UTF-32LE,2", "UTF-16BE,2", "UTF-8,2", "GB18030,1"})
+    void accountBindingRejectsExtraLeadingCharacters(String encoding, int markers) throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        var charset = Charset.forName(encoding);
+        String prefix = "\uFEFF".repeat(markers);
+        byte[] registration = (prefix + JSON.writeValueAsString(Map.of("email", email,
+                "password", syntheticPassword(), "displayName", "Synthetic Learner"))).getBytes(charset);
+        byte[] login = (prefix + JSON.writeValueAsString(Map.of("email", email, "password", syntheticPassword())))
+                .getBytes(charset);
+        String media = "application/vnd.codemastery+json;charset=" + encoding;
+        mvc.perform(post("/api/auth/register").contentType(media).content(registration))
+                .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(post("/api/auth/login").contentType(media).content(login))
+                .andExpect(status().isBadRequest()).andExpect(header().doesNotExist("Set-Cookie"));
+        assertEquals(0L, userCount(email));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-32BE", "UTF-32LE"})
+    void accountBindingRequiresCompleteUtf32Scalars(String encoding) throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        String json = JSON.writeValueAsString(Map.of("email", email, "password", syntheticPassword(),
+                "displayName", "XX"));
+        byte[] valid = json.getBytes(Charset.forName(encoding));
+        byte[] surrogateWords = valid.clone();
+        int offset = json.indexOf("XX") * Integer.BYTES;
+        ByteBuffer.wrap(surrogateWords).order(encoding.endsWith("BE") ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN)
+                .putInt(offset, Character.MIN_HIGH_SURROGATE).putInt(offset + Integer.BYTES, Character.MIN_LOW_SURROGATE);
+        // Also consume and reject an incomplete word after an otherwise complete JSON object.
+        for (byte[] invalid : List.of(surrogateWords, java.util.Arrays.copyOf(valid, valid.length + 1))) {
+            mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(invalid))
+                    .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(header().doesNotExist("Set-Cookie"));
+            assertEquals(0L, userCount(email));
+        }
+    }
+
+    @Test
+    void accountConverterPrecedesTheDefaultForOnlyTheTwoJsonRequestTypes() {
+        var converters = context.getBean(RequestMappingHandlerAdapter.class).getMessageConverters();
+        for (var media : List.of(MediaType.APPLICATION_JSON, MediaType.valueOf("application/vnd.codemastery+json"))) {
+            for (var type : List.of(RegisterRequest.class, LoginRequest.class)) {
+                assertSame(accountConverter, converters.stream().filter(c -> c.canRead(type, media)).findFirst().orElseThrow());
+                assertFalse(accountConverter.canWrite(type, media));
+                assertFalse(accountConverter.canRead(type, MediaType.TEXT_PLAIN));
+            }
+            assertFalse(accountConverter.canRead(byte[].class, media));
+            assertFalse(accountConverter.canRead(PasswordResetRequest.class, media));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-8", "UTF-16BE", "UTF-16LE", "UTF-32BE", "UTF-32LE"})
+    void accountBindingHandlesFragmentedCharactersWithoutClosingTheServletStream(String encoding) throws Exception {
+        var request = new LoginRequest(newEmail(), "🌱" + " ".repeat(14));
+        byte[] wire = ("\uFEFF" + JSON.writeValueAsString(request)).getBytes(Charset.forName(encoding));
+        var fragmented = new java.io.ByteArrayInputStream(wire) {
+            @Override public int available() { return 0; }
+            @Override public int read(byte[] target, int offset, int length) {
+                return super.read(target, offset, Math.min(1, length));
+            }
+            @Override public void close() { throw new AssertionError("The servlet owns the request stream"); }
+        };
+        var input = new MockHttpInputMessage(fragmented);
+        input.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        assertEquals(request, accountConverter.read(LoginRequest.class, input));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-8", "US-ASCII"})
+    void accountBindingKeepsTheMappersPropertyNameByteLimit(String encoding) throws Exception {
+        int limit = context.getBean(JsonMapper.class).tokenStreamFactory().streamReadConstraints().getMaxNameLength();
+        String key = (encoding.equals("UTF-8") ? "é" : "\\u00e9").repeat(limit / 2 + 1);
+        var result = mvc.perform(post("/api/auth/register").contentType("application/json;charset=" + encoding)
+                        .content(("{\"" + key + "\":null}").getBytes(Charset.forName(encoding))))
+                .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        org.junit.jupiter.api.Assertions.assertInstanceOf(tools.jackson.core.exc.StreamConstraintsException.class,
+                org.springframework.core.NestedExceptionUtils.getMostSpecificCause(result.getResolvedException()));
+    }
+
+    @Test
+    void accountBindingKeepsEscapedInvalidPasswordsOnTheirCredentialFailurePaths() throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        String password = syntheticPassword();
+        String fields = "{\"email\":\"" + email + "\",\"password\":\"" + password + "\\ud800\"";
+        var registration = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(fields + ",\"displayName\":\"Learner\"}"))
+                .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        var login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(fields + "}"))
+                .andExpect(status().isUnauthorized()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().doesNotExist("Set-Cookie")).andReturn();
+        assertEquals(0L, userCount(email));
+        assertFalse(registration.getResponse().getContentAsString().contains(password));
+        assertFalse(login.getResponse().getContentAsString().contains(password));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unknown", "typed", "trailing", "unsupported-charset", "text-plain"})
+    void accountHttpBindingRetainsDtoAndMediaValidation(String malformed) throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        String json = JSON.writeValueAsString(Map.of(
+                "email", email, "password", "a".repeat(15), "displayName", "Synthetic Learner"));
+        json = switch (malformed) {
+            case "unknown" -> json.substring(0, json.length() - 1) + ",\"role\":\"Administrator\"}";
+            case "typed" -> json.replace("\"displayName\":\"Synthetic Learner\"", "\"displayName\":7");
+            case "trailing" -> json + " {}";
+            default -> json;
+        };
+        String media = switch (malformed) {
+            case "unsupported-charset" -> "application/json;charset=not-a-charset";
+            case "text-plain" -> "text/plain";
+            default -> "application/json";
+        };
+        MvcResult result = mvc.perform(post("/api/auth/register").header("Content-Type", media)
+                        .content(json.getBytes(StandardCharsets.UTF_8))).andReturn();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(media.equals("application/json") ? 400 : 415, result.getResponse().getStatus()),
+                () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
+                () -> assertEquals(0L, userCount(email)));
     }
 
     @Test
@@ -643,7 +975,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void duplicateCanonicalEmailReturns409WithoutChangingPersistedAccount() throws Exception {
+    void duplicateWithoutProofIsGenericAndDoesNotChangeTheAccount() throws Exception {
         String email = newEmail();
         String password = syntheticPassword();
         testEmails.add(email);
@@ -657,12 +989,12 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 "email", "  " + email.toUpperCase(Locale.ROOT) + " ",
                 "password", syntheticPassword(),
                 "displayName", "Replacement QA01 Learner"))
-                .andExpect(status().isConflict())
+                .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("about:blank"))
-                .andExpect(jsonPath("$.title").value("Conflict"))
-                .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.detail").value("The request conflicts with an existing resource."))
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.detail").value("Verification code is invalid or expired. Request a new code if needed."))
                 .andExpect(jsonPath("$.instance").value("/api/auth/register"))
                 .andReturn();
 
@@ -675,15 +1007,15 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void concurrentCanonicalRegistrationsProduceOneCreatedAndOneConflict() throws Exception {
+    void concurrentCanonicalRegistrationsConsumeOneProofAndCreateOnlyOneAccount() throws Exception {
         String email = newEmail();
         String password = syntheticPassword();
         testEmails.add(email);
-        String firstBody = JSON.writeValueAsString(Map.of(
-                "email", email, "password", password, "displayName", "QA01 Concurrent Learner"));
-        String secondBody = JSON.writeValueAsString(Map.of(
+        String firstBody = JSON.writeValueAsString(withRegistrationProof(Map.of(
+                "email", email, "password", password, "displayName", "QA01 Concurrent Learner")));
+        String secondBody = JSON.writeValueAsString(withRegistrationProof(Map.of(
                 "email", " " + email.toUpperCase(Locale.ROOT) + " ",
-                "password", password, "displayName", "QA01 Concurrent Learner"));
+                "password", password, "displayName", "QA01 Concurrent Learner")));
 
         ExecutorService executor = boundedWorkers(Executors.newFixedThreadPool(2));
         CountDownLatch ready = new CountDownLatch(2);
@@ -699,7 +1031,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             List<Integer> statuses = new ArrayList<>(List.of(
                     first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS)));
             statuses.sort(Integer::compareTo);
-            assertEquals(List.of(201, 409), statuses);
+            assertEquals(201, statuses.getFirst());
+            assertEquals(400, statuses.getLast(), "The consumed proof must be rejected without an account probe");
             assertEquals(1L, userCount(email));
             String storedHash = jdbc.queryForObject(
                     "SELECT password_hash FROM public.users WHERE email = ?", String.class, email);
@@ -877,6 +1210,23 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         }
 
         @Test
+        void questionRepositorySupportsLongOffsetsWithoutJpaIntegerPagination() {
+            var repository = context.getBean(
+                    com.codemastery.modules.assessment.domain.repository.QuestionRepository.class);
+            var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+            snapshot.setReadOnly(true);
+            snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            snapshot.executeWithoutResult(tx -> {
+                assertEquals(List.of(question), repository.findPageInSkills(List.of(skill), 0, 100).stream()
+                        .map(com.codemastery.modules.assessment.domain.model.Question::id).toList());
+                for (int[] request : List.of(new int[]{Integer.MAX_VALUE - 1, 1},
+                        new int[]{Integer.MAX_VALUE, 1}, new int[]{21_474_837, 100})) {
+                    assertTrue(repository.findPageInSkills(List.of(skill), request[0], request[1]).isEmpty());
+                }
+            });
+        }
+
+        @Test
         void unauthenticatedRequestsAre401WithNoStoreAndNoEffect() throws Exception {
             String before = bank();
             for (var request : operations(course, null)) {
@@ -960,6 +1310,49 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(header().string("Cache-Control", "no-store"));
             assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM public.questions WHERE skill_id = ?", Integer.class, skill));
+        }
+
+        @Test
+        void malformedUtf8JsonIsRejectedAfterCourseAdmission() throws Exception {
+            String path = "/api/courses/" + course + "/questions";
+            String owned = sessionToken(owner);
+            String outsider = sessionToken(insertUser("instructor", "active"));
+            byte[] malformed = validBody().replace("Predict the output", "Predict x(")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            int invalidByte = validBody().replace("Predict the output", "Predict x(").indexOf("x(");
+            malformed[invalidByte] = (byte) 0xC3; // A UTF-8 lead byte followed by ASCII '(' is invalid.
+            assertThrows(java.nio.charset.CharacterCodingException.class,
+                    () -> java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                            .decode(java.nio.ByteBuffer.wrap(malformed)));
+
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(malformed))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(post(path).header("Authorization", "Bearer " + outsider)
+                            .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                    .andExpect(status().isForbidden())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            mvc.perform(post("/api/courses/{c}/questions", hiddenCourse)
+                            .header("Authorization", "Bearer " + outsider)
+                            .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                    .andExpect(status().isNotFound())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+
+            // A genuine Unicode replacement character is valid data; it must remain distinct
+            // from accepting a malformed byte sequence and silently manufacturing that character.
+            String validUnicode = validBody().replace("Predict the output", "Predict \uFFFD(");
+            mvc.perform(post(path).header("Authorization", "Bearer " + owned)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(validUnicode.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.prompt").value("Predict \uFFFD("));
+
+            String before = bank();
+            mvc.perform(post(path).header("Authorization", "Bearer " + owned)
+                            .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            assertEquals(before, bank(), "Malformed JSON bytes must not create a modified Question");
         }
 
         @Test
@@ -1168,8 +1561,13 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             String email = newEmail();
             String password = syntheticPassword();
             testEmails.add(email);
-            register(Map.of("email", email, "password", password, "displayName", "QA01 Inactive Recovery"))
-                    .andExpect(status().isCreated());
+            // Existing accounts remain usable; disabled transport must not create an
+            // unverified replacement account through the newly proof-required API.
+            jdbc.update("INSERT INTO public.users VALUES (?,?,?,?,?,?)", UUID.randomUUID(), email,
+                    PASSWORDS.encode(password), "QA01 Existing Account", "learner", "active");
+            mvc.perform(post("/api/auth/registration-email-requests").contentType(MediaType.APPLICATION_JSON)
+                    .content(JSON.writeValueAsString(Map.of("email",newEmail()))))
+                    .andExpect(status().isServiceUnavailable());
             mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                             .content(JSON.writeValueAsString(Map.of("email", email, "password", password))))
                     .andExpect(status().isOk());
@@ -1699,6 +2097,48 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             }
         }
 
+        @Test
+        void clockRollbackStillRevokesPresentedSession() {
+            UUID userId = insertUser("learner", "active");
+            var account = userRepository.findById(userId).orElseThrow();
+            Instant issuedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            var issued = clockedSessions(issuedAt).start(account, java.util.Optional.empty());
+            var afterRollback = clockedSessions(issuedAt.minusSeconds(5));
+
+            afterRollback.end(java.util.Optional.of(issued.refreshToken()));
+            afterRollback.end(java.util.Optional.of(issued.refreshToken()));
+
+            assertEquals(issuedAt, jdbc.queryForObject(
+                    "SELECT revoked_at FROM public.refresh_sessions WHERE id = ?",
+                    java.sql.Timestamp.class, issued.sessionId()).toInstant());
+            assertTrue(userRepository.findSessionUser(userId, issued.sessionId(), issuedAt).isEmpty());
+        }
+
+        @Test
+        void clockRollbackCapRevokesOlderSessionsAndRetainsNewIssuance() {
+            UUID userId = insertUser("learner", "active");
+            var account = userRepository.findById(userId).orElseThrow();
+            Instant issuedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            var beforeRollback = clockedSessions(issuedAt);
+            for (int i = 0; i < RefreshSessionService.MAX_ACTIVE_SESSIONS; i++) {
+                beforeRollback.start(account, java.util.Optional.empty());
+            }
+
+            var issued = clockedSessions(issuedAt.minusSeconds(5))
+                    .start(account, java.util.Optional.empty());
+
+            assertFalse(revoked(issued.sessionId()), "the new session survives cap enforcement");
+            assertEquals(RefreshSessionService.MAX_ACTIVE_SESSIONS, activeSessions(userId));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM public.refresh_sessions "
+                    + "WHERE user_id = ? AND revoked_at = created_at", Integer.class, userId));
+        }
+
+        private RefreshSessionService clockedSessions(Instant instant) {
+            return new RefreshSessionService(userRepository, transactionManager,
+                    java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC),
+                    new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+        }
+
         // ---- Second independent-review remediation N01 (ADR014 §16). ----
 
         @Test
@@ -1953,6 +2393,144 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
         private String validBody() {
             return "{\"title\":\"Loops II\",\"kind\":\"test\",\"timeLimitSeconds\":120,\"questionIds\":[\"" + q1 + "\"]}";
+        }
+
+        @Test
+        void quizUtf8JsonIsRejectedAfterCourseAdmissionWithoutChangingValidUnicode() throws Exception {
+            String owned = sessionToken(owner);
+            String outsider = sessionToken(insertUser("instructor", "active"));
+            String template = validBody().replace("Loops II", "X(");
+            byte[] malformed = template.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            malformed[template.indexOf("X(")] = (byte) 0xC3;
+            for (String route : List.of("POST /quizzes", "PUT /quizzes/" + quiz)) {
+                String[] operation = route.split(" ");
+                for (UUID scope : List.of(course, hiddenCourse)) {
+                    mvc.perform(request(HttpMethod.valueOf(operation[0]),
+                                    "/api/courses/" + scope + operation[1])
+                                    .header("Authorization", "Bearer " + outsider)
+                                    .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                            .andExpect(scope.equals(course) ? status().isForbidden() : status().isNotFound())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+                mvc.perform(request(HttpMethod.valueOf(operation[0]), "/api/courses/" + course + operation[1])
+                                .header("Authorization", "Bearer " + owned)
+                                .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+            }
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM public.quizzes WHERE course_id=?", Integer.class, course));
+            assertEquals("Loops", jdbc.queryForObject("SELECT title FROM public.quizzes WHERE id=?", String.class, quiz));
+            mvc.perform(post("/api/courses/{c}/quizzes", course).header("Authorization", "Bearer " + owned)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(validBody().replace("Loops II", "\uFFFD\uD83D\uDE00")
+                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.title").value("\uFFFD\uD83D\uDE00"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"answers", "submission"})
+        void attemptAnswerBodiesRejectOverlongUtf8WithoutSavingOrSubmitting(String operation) throws Exception {
+            UUID learner = insertUser("learner", "active");
+            enrol(learner, course, "active");
+            String bearer = sessionToken(learner);
+            UUID fixedQuestion = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+            jdbc.update("INSERT INTO public.questions (id, skill_id, prompt, kind, difficulty, options, correct_options) "
+                            + "VALUES (?, ?, 'UTF8 prompt', 'single_choice', 'easy', ARRAY['A','B'], ARRAY[true,false])",
+                    fixedQuestion, skill);
+            UUID live = insertQuiz(course, "UTF8 attempts", "published", fixedQuestion);
+            String base = "/api/courses/" + course + "/quizzes/" + live + "/attempts";
+            MvcResult started = mvc.perform(post(base).header("Authorization", "Bearer " + bearer))
+                    .andExpect(status().isCreated()).andReturn();
+            UUID attempt = UUID.fromString(JSON.readTree(started.getResponse().getContentAsString())
+                    .get("attemptId").asString());
+            var submissions = new java.util.concurrent.atomic.AtomicInteger();
+            ApplicationListener<ApplicationEvent> observer = event -> {
+                if (event instanceof PayloadApplicationEvent<?> payload && payload.getPayload() instanceof
+                        QuizSubmittedEvent submitted && submitted.attemptId().equals(attempt)) {
+                    submissions.incrementAndGet();
+                }
+            };
+            var multicaster = context.getBean("applicationEventMulticaster", ApplicationEventMulticaster.class);
+            multicaster.addApplicationListener(observer);
+            try {
+                String json = "{\"answers\":[{\"questionId\":\"" + fixedQuestion
+                        + "\",\"selectedOptions\":[true,false]}]}";
+                int replaced = json.indexOf(fixedQuestion.toString());
+                byte[] before = json.substring(0, replaced).getBytes(StandardCharsets.UTF_8);
+                byte[] after = json.substring(replaced + 1).getBytes(StandardCharsets.UTF_8);
+                byte[] malformed = java.nio.ByteBuffer.allocate(before.length + 2 + after.length)
+                        .put(before).put((byte) 0xC1).put((byte) 0xA1).put(after).array();
+                MvcResult result = mvc.perform(request(operation.equals("answers") ? HttpMethod.PUT : HttpMethod.POST,
+                                base + "/" + attempt + "/" + operation)
+                                .header("Authorization", "Bearer " + bearer)
+                                .contentType(MediaType.APPLICATION_JSON).content(malformed)).andReturn();
+                org.junit.jupiter.api.Assertions.assertAll(
+                        () -> assertEquals(400, result.getResponse().getStatus()),
+                        () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
+                        () -> assertEquals(0, submissions.get()),
+                        () -> assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                                "SELECT submitted_at IS NULL AND score_percentage IS NULL FROM public.attempts WHERE id = ?",
+                                Boolean.class, attempt)),
+                        () -> assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                                "SELECT selected_options = ARRAY[false,false] AND is_correct IS NULL "
+                                        + "FROM public.attempt_answers WHERE attempt_id = ?",
+                                Boolean.class, attempt)));
+                mvc.perform(put(base + "/" + attempt + "/answers").header("Authorization", "Bearer " + bearer)
+                                .contentType(MediaType.APPLICATION_JSON).content(json))
+                        .andExpect(status().isOk());
+                assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                        "SELECT selected_options = ARRAY[true,false] FROM public.attempt_answers WHERE attempt_id = ?",
+                        Boolean.class, attempt));
+                // The pre-decoder byte parser accepted exactly one leading UTF-8 signature.
+                byte[] withBom = ("\uFEFF" + json).getBytes(StandardCharsets.UTF_8);
+                mvc.perform(request(operation.equals("answers") ? HttpMethod.PUT : HttpMethod.POST,
+                                base + "/" + attempt + "/" + operation)
+                                .header("Authorization", "Bearer " + bearer)
+                                .contentType(MediaType.APPLICATION_JSON).content(withBom))
+                        .andExpect(status().isOk());
+                assertEquals(operation.equals("submission"), jdbc.queryForObject(
+                        "SELECT submitted_at IS NOT NULL FROM public.attempts WHERE id = ?", Boolean.class, attempt));
+                assertEquals(operation.equals("submission") ? 1 : 0, submissions.get());
+            } finally {
+                multicaster.removeApplicationListener(observer);
+                jdbc.update("DELETE FROM public.notifications WHERE user_id = ?", learner);
+                jdbc.update("DELETE FROM public.attempt_answers WHERE attempt_id = ?", attempt);
+                jdbc.update("DELETE FROM public.attempts WHERE id = ?", attempt);
+            }
+        }
+
+        @Test
+        void attemptFormBodyDoesNotPreemptCourseAdmission() throws Exception {
+            UUID member = insertUser("learner", "active");
+            enrol(member, course, "active");
+            String admitted = sessionToken(member);
+            String outsider = sessionToken(insertUser("learner", "active"));
+            UUID attempt = UUID.randomUUID();
+            for (String route : List.of("POST /attempts", "PUT /attempts/" + attempt + "/answers",
+                    "POST /attempts/" + attempt + "/submission")) {
+                String[] operation = route.split(" ");
+                for (UUID scope : List.of(course, hiddenCourse)) {
+                    mvc.perform(request(HttpMethod.valueOf(operation[0]),
+                                    "/api/courses/" + scope + "/quizzes/" + quiz + operation[1])
+                                    .header("Authorization", "Bearer " + outsider)
+                                    .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("answers=invalid"))
+                            .andExpect(scope.equals(course) ? status().isForbidden() : status().isNotFound())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+                mvc.perform(request(HttpMethod.valueOf(operation[0]),
+                                "/api/courses/" + course + "/quizzes/" + quiz + operation[1])
+                                .header("Authorization", "Bearer " + admitted)
+                                .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("answers=invalid"))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+                mvc.perform(request(HttpMethod.valueOf(operation[0]),
+                                "/api/courses/" + course + "/quizzes/" + quiz + operation[1] + "?unexpected=1")
+                                .header("Authorization", "Bearer " + outsider)
+                                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                        .andExpect(status().isBadRequest());
+            }
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM public.attempts WHERE quiz_id=?", Integer.class, quiz));
         }
 
         /** The six Instructor operations against one Course; bodies are valid. */
@@ -2481,6 +3059,16 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
      */
     @Nested
     class AuditLogReadEndpoint {
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        org.springframework.transaction.PlatformTransactionManager auditTransactions;
+        @AfterEach void restoreTransactionManager() { org.mockito.Mockito.reset(auditTransactions); }
+
+        @Test void acquisitionCannotPreemptAuditRoleAdmission() throws Exception {
+            String auth="Bearer "+sessionToken(insertUser("learner","active"));
+            rejectExplicitAdminTransactions(auditTransactions);
+            mvc.perform(get(PATH).header("Authorization",auth)).andExpect(status().isForbidden())
+                    .andExpect(header().string("Cache-Control","no-store"));
+        }
 
         private static final String PATH = "/api/admin/audit-logs";
         private final List<UUID> actors = new ArrayList<>();
@@ -2904,11 +3492,24 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         };
     }
 
+    private Map<String,String> withRegistrationProof(Map<String,String> request) throws Exception {
+        var result=new HashMap<>(request);
+        String email=new AuthRequests.PasswordResetRequest(request.get("email")).email();
+        result.put("challenge", "A".repeat(43)); result.put("code", "123456");
+        if (email==null || !context.getBean(jakarta.validation.Validator.class).validate(new AuthRequests.PasswordResetRequest(email)).isEmpty()
+                || userCount(email)>0) return result;
+        var response=mvc.perform(post("/api/auth/registration-email-requests").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(Map.of("email",email)))).andExpect(status().isAccepted()).andReturn();
+        result.put("challenge",JSON.readTree(response.getResponse().getContentAsString()).get("challenge").asString());
+        result.put("code",RegistrationMailbox.await(email));
+        return result;
+    }
+
     private org.springframework.test.web.servlet.ResultActions register(Map<String, String> request)
             throws Exception {
         return mvc.perform(post("/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(JSON.writeValueAsString(request)));
+                .content(JSON.writeValueAsString(withRegistrationProof(request))));
     }
 
     private long userCount(String email) {
@@ -2921,6 +3522,70 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
     private static String syntheticPassword() {
         return "qa01-" + UUID.randomUUID() + "-synthetic";
+    }
+
+    @Test
+    void courseAuthoringRejectsMalformedUtf8AfterAdmission() throws Exception {
+        UUID owner = insertUser("instructor", "active"), other = insertUser("instructor", "active");
+        UUID course = UUID.randomUUID(), hidden = UUID.randomUUID(), chapter = UUID.randomUUID(), lesson = UUID.randomUUID();
+        jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) "
+                + "VALUES (?,?,'Original','Description','published',false), (?,?,'Hidden','Description','hidden',false)",
+                course, owner, hidden, owner);
+        jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES (?,?,'Original chapter',1)", chapter, course);
+        jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status) VALUES (?,?,'Original lesson',1,'hidden')",
+                lesson, chapter);
+        try {
+            String ownerToken = "Bearer " + sessionToken(owner), otherToken = "Bearer " + sessionToken(other);
+            byte[] createBody = "{\"title\":\"AøB\",\"description\":\"Description\",\"prerequisiteDescription\":null}"
+                    .getBytes(StandardCharsets.UTF_8);
+            for (int index = 0; index < createBody.length; index++) {
+                if (createBody[index] == (byte) 0xB8) createBody[index] = 0x28;
+            }
+            mvc.perform(post("/api/instructor/courses").header("Authorization", ownerToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(createBody))
+                    .andExpect(status().isBadRequest());
+            assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM courses WHERE instructor_id=?", Integer.class, owner));
+            for (String route : List.of("PUT /api/instructor/courses/" + course,
+                    "POST /api/instructor/courses/" + course + "/chapters",
+                    "PUT /api/instructor/courses/" + course + "/lessons/" + lesson)) {
+                String[] operation = route.split(" ");
+                String body = operation[1].endsWith("/chapters") ? "{\"title\":\"MARKER\"}"
+                        : operation[1].contains("/lessons/") ? "{\"title\":\"MARKER\",\"contentMarkdown\":null}"
+                        : "{\"title\":\"MARKER\",\"description\":\"Description\",\"prerequisiteDescription\":null}";
+                byte[] malformed = body.replace("MARKER", "AøB").getBytes(StandardCharsets.UTF_8);
+                // U+00F8 is C3 B8; replacing its continuation byte leaves invalid C3 28.
+                for (int index = 0; index < malformed.length; index++) {
+                    if (malformed[index] == (byte) 0xB8) malformed[index] = 0x28;
+                }
+                mvc.perform(request(HttpMethod.valueOf(operation[0]), operation[1]).header("Authorization", ownerToken)
+                                .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                        .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store"));
+                mvc.perform(request(HttpMethod.valueOf(operation[0]), operation[1]).header("Authorization", otherToken)
+                                .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                        .andExpect(status().isForbidden());
+                mvc.perform(request(HttpMethod.valueOf(operation[0]), operation[1]).contentType(MediaType.APPLICATION_JSON)
+                                .content(malformed)).andExpect(status().isUnauthorized());
+                if (!operation[1].contains("/lessons/")) {
+                    mvc.perform(request(HttpMethod.valueOf(operation[0]), operation[1].replace(course.toString(), hidden.toString()))
+                                    .header("Authorization", otherToken).contentType(MediaType.APPLICATION_JSON).content(malformed))
+                            .andExpect(status().isNotFound());
+                }
+            }
+            assertEquals("Original", jdbc.queryForObject("SELECT title FROM courses WHERE id=?", String.class, course));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM chapters WHERE course_id=?", Integer.class, course));
+            assertEquals("Original lesson", jdbc.queryForObject("SELECT title FROM lessons WHERE id=?", String.class, lesson));
+            String valid = "{\"title\":\"Valid � 😀\",\"description\":\"Description\",\"prerequisiteDescription\":null}";
+            mvc.perform(put("/api/instructor/courses/" + course).header("Authorization", ownerToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(valid.getBytes(StandardCharsets.UTF_8)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Valid � 😀"));
+            assertEquals("Valid � 😀", jdbc.queryForObject("SELECT title FROM courses WHERE id=?", String.class, course));
+        } finally {
+            cleanupSharedPostgresql(() -> {
+                jdbc.update("DELETE FROM lessons WHERE chapter_id=?", chapter);
+                jdbc.update("DELETE FROM chapters WHERE course_id=?", course);
+                jdbc.update("DELETE FROM courses WHERE id IN (?,?)", course, hidden);
+            });
+        }
     }
 
     @ParameterizedTest
@@ -2995,9 +3660,662 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             jdbc.update("DELETE FROM lessons WHERE id=?",lesson);jdbc.update("DELETE FROM chapters WHERE id=?",chapter);jdbc.update("DELETE FROM courses WHERE id=?",course);
         }
     }
+    private void rejectExplicitAdminTransactions(org.springframework.transaction.PlatformTransactionManager manager) {
+        doAnswer(call -> {
+            org.springframework.transaction.TransactionDefinition definition=call.getArgument(0);
+            if (definition.getIsolationLevel()==org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED && !definition.isReadOnly()
+                    || definition.getIsolationLevel()==org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ)
+                throw new org.springframework.transaction.CannotCreateTransactionException("Sensitive acquisition failure");
+            return call.callRealMethod();
+        }).when(manager).getTransaction(any(org.springframework.transaction.TransactionDefinition.class));
+    }
+
+    @Nested
+    class AdminUserEndpoints {
+        private static final String PATH="/api/admin/users";
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean(
+                reset = org.springframework.test.context.bean.override.mockito.MockReset.NONE)
+        org.springframework.transaction.PlatformTransactionManager userTransactions;
+        private UUID admin,target;
+        @BeforeEach void fixtures() { admin=insertUser("admin","active");target=insertUser("learner","active"); }
+        @AfterEach void auditCleanup() {
+            settleRecoveryWork();
+            cleanupSharedPostgresql(() -> {
+                org.mockito.Mockito.reset(userTransactions, sessionUsers);
+                jdbc.update("DELETE FROM audit_logs WHERE actor_id=?",admin);
+            });
+        }
+        private String bearer(UUID id) {return "Bearer "+sessionToken(id);}
+        private String path(Object id,String op){return PATH+"/"+id+"/"+op;}
+
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean(
+                reset = org.springframework.test.context.bean.override.mockito.MockReset.NONE)
+        com.codemastery.modules.auth.domain.repository.UserRepository sessionUsers;
+
+        private UUID originatingSession(String bearer) {
+            return tokens.parse(bearer.substring("Bearer ".length())).sessionId();
+        }
+
+        private org.springframework.test.web.servlet.ResultActions accountStatus(String auth, String state) throws Exception {
+            return mvc.perform(put(path(target, "account-status")).header("Authorization", auth)
+                    .contentType("application/json").content(JSON.writeValueAsString(Map.of("accountStatus", state))));
+        }
+
+        /** Owned scope settles the real FIFO even when a delivery or the test body fails. */
+        private final class RecoveryMailbox implements AutoCloseable {
+            final List<ResetEmailMessage> messages = java.util.Collections.synchronizedList(new ArrayList<>());
+            final Map<String, CountDownLatch> barriers = new ConcurrentHashMap<>();
+            RecoveryMailbox() {
+                doAnswer(call -> {
+                    ResetEmailMessage message = call.getArgument(0);
+                    messages.add(message);
+                    CountDownLatch barrier = barriers.get(message.recipient());
+                    if (barrier != null) barrier.countDown();
+                    return null;
+                }).when(resetEmailDelivery).send(any(ResetEmailMessage.class));
+            }
+            String issue(String email) throws Exception {
+                CountDownLatch delivered = new CountDownLatch(1); barriers.put(email, delivered);
+                assertEquals(RESET_ACK, requestReset(email));
+                assertTrue(delivered.await(20, TimeUnit.SECONDS), "recovery worker delivery");
+                return capabilityOf(messages.stream().filter(m -> m.recipient().equals(email)).reduce((a,b) -> b).orElseThrow());
+            }
+            void drain() { settleRecoveryWork(); }
+            @Override public void close() { drain(); }
+        }
+
+        @Test void actualLockPermanentlyRetiresPreLockRecoveryAndAllowsFreshPostUnlockRecovery() throws Exception {
+            String auth = bearer(admin), targetBearer = bearer(target), old = storedCapability(target);
+            String hash = storedHash(target);
+            UUID other = insertUser("learner", "active");
+            String otherCapability = storedCapability(other);
+            String email = jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, target);
+            try (var mailbox = new RecoveryMailbox()) {
+                assertEquals(1, resetTokenCount(target));
+                mvc.perform(get("/api/me/notifications").header("Authorization", targetBearer)).andExpect(status().isOk());
+                accountStatus(auth, "locked").andExpect(status().isOk())
+                        .andExpect(header().string("Cache-Control", "no-store"))
+                        .andExpect(jsonPath("$.changed").value(true));
+                assertEquals(0, resetTokenCount(target));
+                assertEquals("locked", jdbc.queryForObject("SELECT account_status FROM users WHERE id=?", String.class, target));
+                assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE user_id=? AND revoked_at IS NULL", Integer.class, target));
+                mvc.perform(get("/api/me/notifications").header("Authorization", targetBearer)).andExpect(status().isUnauthorized());
+                confirmReset(old, syntheticPassword()).andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.detail").value("Reset link is invalid or expired."));
+                assertEquals(RESET_ACK, requestReset(email));
+                mailbox.drain();
+                assertTrue(mailbox.messages.stream().noneMatch(m -> m.recipient().equals(email)));
+                accountStatus(auth, "locked").andExpect(status().isOk()).andExpect(jsonPath("$.changed").value(false));
+                accountStatus(auth, "active").andExpect(status().isOk()).andExpect(jsonPath("$.changed").value(true));
+                confirmReset(old, syntheticPassword()).andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"))
+                        .andExpect(jsonPath("$.detail").value("Reset link is invalid or expired."));
+                assertEquals(hash, storedHash(target));
+                assertEquals(0, resetTokenCount(target));
+                assertEquals(1, resetTokenCount(other));
+                assertTrue(java.util.Arrays.equals(sha256(java.util.Base64.getUrlDecoder().decode(otherCapability)),
+                        jdbc.queryForObject("SELECT token_digest FROM password_reset_tokens WHERE user_id=?", byte[].class, other)));
+                String fresh = mailbox.issue(email), password = syntheticPassword();
+                assertNotEquals(old, fresh);
+                confirmReset(fresh, password).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.message").value("Password reset. Sign in with your new password."));
+                assertTrue(PASSWORDS.matches(password, storedHash(target)));
+                assertEquals(0, resetTokenCount(target));
+                confirmReset(fresh, syntheticPassword()).andExpect(status().isBadRequest());
+                assertEquals(List.of("user_locked", "user_unlocked"), jdbc.queryForList(
+                        "SELECT action FROM audit_logs WHERE actor_id=? ORDER BY occurred_at,id", String.class, admin));
+            }
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void recoveryIssuanceAndAccountLockSerializeOnTheUserRow(boolean issuanceFirst) throws Exception {
+            String auth = bearer(admin), email = jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, target);
+            var issued = new CountDownLatch(1); var release = new CountDownLatch(1);
+            var waiter = new java.util.concurrent.atomic.AtomicInteger();
+            var issuer = new java.util.concurrent.atomic.AtomicInteger();
+            var pool = boundedWorkers(Executors.newFixedThreadPool(1));
+            try (var mailbox = new RecoveryMailbox(); pool; AutoCloseable gate = release::countDown) {
+                if (issuanceFirst) {
+                    doAnswer(call -> {
+                        Object result = call.callRealMethod();
+                        if (target.equals(call.getArgument(0))) {
+                            issuer.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                            issued.countDown();
+                            assertTrue(release.await(20, TimeUnit.SECONDS), "release issuance");
+                        }
+                        return result;
+                    }).when(sessionUsers).replaceResetToken(any(), any(), any(), any());
+                    doAnswer(call -> {
+                        if (target.equals(call.getArgument(0))) waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                        return call.callRealMethod();
+                    }).when(sessionUsers).lockAdministrationTarget(any());
+                    requestReset(email); assertTrue(issued.await(20, TimeUnit.SECONDS));
+                    var locking = pool.submit(() -> accountStatus(auth, "locked").andReturn());
+                    blockedBy(waiter, issuer.get(), locking);
+                    release.countDown();
+                    assertEquals(200, locking.get(20, TimeUnit.SECONDS).getResponse().getStatus());
+                } else {
+                    doAnswer(call -> {
+                        if (email.equals(call.getArgument(0))) waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                        return call.callRealMethod();
+                    }).when(sessionUsers).findByEmailForUpdate(any());
+                    var outer = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+                    outer.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+                    outer.executeWithoutResult(tx -> {
+                        try {
+                            int holder = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                            accountStatus(auth, "locked").andExpect(status().isOk());
+                            requestReset(email);
+                            // Worker is asynchronous; observe its actual PostgreSQL wait on this owner.
+                            blockedBy(waiter, holder, null);
+                        } catch (Exception failure) { throw new IllegalStateException(failure); }
+                    });
+                }
+                mailbox.drain();
+                assertEquals("locked", jdbc.queryForObject("SELECT account_status FROM users WHERE id=?", String.class, target));
+                assertEquals(0, resetTokenCount(target));
+                assertEquals(issuanceFirst ? 1 : 0, mailbox.messages.stream().filter(m -> m.recipient().equals(email)).count());
+                accountStatus(auth, "active").andExpect(status().isOk());
+                if (issuanceFirst) {
+                    String retired = capabilityOf(mailbox.messages.stream().filter(m -> m.recipient().equals(email)).findFirst().orElseThrow());
+                    confirmReset(retired, syntheticPassword()).andExpect(status().isBadRequest());
+                }
+            }
+        }
+
+        @Test
+        void unprovedRecoverySettlementQuarantinesBeforeCleanupAndPreservesPrimaryFailure() throws Exception {
+            var worker = Executors.newSingleThreadExecutor();
+            var active = new CountDownLatch(1); var release = new CountDownLatch(1);
+            var quarantined = new java.util.concurrent.atomic.AtomicBoolean();
+            var primary = new AssertionError("controlled test-body failure");
+            var simulated = new AtomicReference<Throwable>();
+            worker.submit(() -> {
+                active.countDown();
+                while (release.getCount() != 0) {
+                    try { release.await(); } catch (InterruptedException ignored) { /* cancellation is not settlement */ }
+                }
+            });
+            try {
+                assertTrue(active.await(5, TimeUnit.SECONDS));
+                Thread.currentThread().interrupt();
+                assertSame(primary, assertThrows(AssertionError.class, () -> {
+                    try (AutoCloseable scope = () -> {
+                        try {
+                            settleRecoveryWorker(worker, java.time.Duration.ZERO, () -> {
+                                quarantined.set(true); release.countDown();
+                            });
+                        } catch (IllegalStateException loss) {
+                            // Only this blocked worker's controlled timeout is a simulated loss.
+                            if (loss.getCause() instanceof java.util.concurrent.TimeoutException) simulated.set(loss);
+                            throw loss;
+                        }
+                    }) { throw primary; }
+                }));
+                assertTrue(Thread.currentThread().isInterrupted());
+                assertTrue(quarantined.get()); assertTrue(worker.isTerminated());
+                assertSame(simulated.get(), primary.getSuppressed()[0]);
+                assertSame(simulated.get(), isolationLoss());
+                var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+                assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> deleted.set(true)));
+                assertFalse(deleted.get());
+                assertThrows(IllegalStateException.class,
+                        () -> new IntegrationTestLifecycle() { }.requireSharedPostgresqlIsolation());
+                assertEquals(org.springframework.test.context.bean.override.mockito.MockReset.NONE,
+                        getClass().getDeclaredField("sessionUsers").getAnnotation(
+                                org.springframework.test.context.bean.override.mockito.MockitoSpyBean.class).reset());
+            } finally {
+                Thread.interrupted(); release.countDown(); shutdownWorkers(worker);
+                if (worker.isTerminated() && simulated.get() != null)
+                    assertTrue(clearSimulatedIsolationLoss(simulated.get()));
+            }
+        }
+
+        @Test
+        void settledRecoveryWorkerRemainsReusableAndPreservesInterruption() {
+            var worker = boundedWorkers(Executors.newSingleThreadExecutor());
+            var completed = new java.util.concurrent.atomic.AtomicInteger();
+            try (worker) {
+                for (int i = 0; i < 2; i++) {
+                    worker.submit(completed::incrementAndGet);
+                    Thread.currentThread().interrupt();
+                    settleRecoveryWorker(worker, java.time.Duration.ofSeconds(5),
+                            () -> { throw new AssertionError("settled worker must remain reusable"); });
+                    assertTrue(Thread.currentThread().isInterrupted());
+                    Thread.interrupted();
+                    assertEquals(i + 1, completed.get()); assertFalse(worker.isShutdown());
+                }
+            } finally { Thread.interrupted(); }
+            assertTrue(worker.isTerminated());
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void earlierIsolationLossStillReleasesRecoveryWorkerWithoutResetOrDeletion(boolean releaseFails) throws Exception {
+            var worker = Executors.newSingleThreadExecutor();
+            var active = new CountDownLatch(1); var release = new CountDownLatch(1);
+            var releases = new java.util.concurrent.atomic.AtomicInteger();
+            var earlier = new IllegalStateException("controlled earlier isolation loss");
+            var secondary = new IllegalStateException("controlled quarantine failure");
+            var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+            var reset = new java.util.concurrent.atomic.AtomicBoolean();
+            worker.submit(() -> {
+                active.countDown();
+                while (release.getCount() != 0) {
+                    try { release.await(); } catch (InterruptedException ignored) { /* still owned */ }
+                }
+            });
+            try {
+                assertTrue(active.await(5, TimeUnit.SECONDS));
+                recordIsolationLoss(earlier);
+                Thread.currentThread().interrupt();
+                Runnable quarantine = () -> {
+                    releases.incrementAndGet(); release.countDown();
+                    if (releaseFails) throw secondary;
+                };
+                if (releaseFails) {
+                    var primary = new AssertionError("controlled test-body failure");
+                    assertSame(primary, assertThrows(AssertionError.class, () -> {
+                        try (AutoCloseable scope = () -> settleRecoveryWorker(worker, java.time.Duration.ZERO, quarantine)) {
+                            throw primary;
+                        }
+                    }));
+                    assertSame(secondary, primary.getSuppressed()[0]);
+                } else {
+                    settleRecoveryWorker(worker, java.time.Duration.ZERO, quarantine);
+                }
+                assertTrue(Thread.currentThread().isInterrupted());
+                Thread.interrupted();
+                assertEquals(1, releases.get()); assertTrue(worker.isTerminated());
+                assertSame(earlier, isolationLoss());
+                var refusal = assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(
+                        () -> reset.set(true), () -> deleted.set(true)));
+                assertSame(earlier, refusal.getCause());
+                assertFalse(reset.get()); assertFalse(deleted.get());
+                if (releaseFails) {
+                    assertTrue(java.util.Arrays.stream(refusal.getSuppressed()).anyMatch(loss -> loss == secondary));
+                    assertFalse(clearSimulatedIsolationLoss(earlier), "a second loss must survive single-identity clearing");
+                }
+                // Already-closed context/terminated worker: no bean lookup, submission or unsafe reset.
+                settleRecoveryWorker(worker, java.time.Duration.ZERO, releases::incrementAndGet);
+                assertEquals(2, releases.get()); assertTrue(worker.isTerminated());
+                assertSame(earlier, isolationLoss());
+                assertThrows(IllegalStateException.class,
+                        () -> new IntegrationTestLifecycle() { }.requireSharedPostgresqlIsolation());
+            } finally {
+                Thread.interrupted(); release.countDown(); shutdownWorkers(worker);
+                if (worker.isTerminated() && isolationLoss() == earlier)
+                    assertTrue(clearSimulatedIsolationLosses(earlier, java.util.Set.of(earlier, secondary)));
+            }
+            new IntegrationTestLifecycle() { }.requireSharedPostgresqlIsolation();
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void observedOldRecoveryCannotConfirmAfterLockEvenWhenUnlockCommitsBeforeItResumes(boolean unlockFirst) throws Exception {
+            String auth = bearer(admin), old = storedCapability(target), hash = storedHash(target);
+            var observed = new CountDownLatch(1); var proceed = new CountDownLatch(unlockFirst ? 1 : 0);
+            var waiter = new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call -> {
+                if (target.equals(call.getArgument(0))) {
+                    observed.countDown(); assertTrue(proceed.await(20, TimeUnit.SECONDS));
+                    waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                }
+                return call.callRealMethod();
+            }).when(sessionUsers).findByIdForUpdate(any());
+            var pool = boundedWorkers(Executors.newFixedThreadPool(1));
+            try {
+                var outer = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+                outer.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+                Future<MvcResult> confirming;
+                if (unlockFirst) {
+                    confirming = pool.submit(() -> confirmReset(old, syntheticPassword()).andReturn());
+                    assertTrue(observed.await(20, TimeUnit.SECONDS), "confirmation resolved the genuine old digest");
+                    accountStatus(auth, "locked").andExpect(status().isOk());
+                    outer.executeWithoutResult(tx -> {
+                        try {
+                            accountStatus(auth, "active").andExpect(status().isOk());
+                            int holder = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                            proceed.countDown(); blockedBy(waiter, holder, confirming);
+                        } catch (Exception failure) { throw new IllegalStateException(failure); }
+                    });
+                } else {
+                    var pending = new AtomicReference<Future<MvcResult>>();
+                    outer.executeWithoutResult(tx -> {
+                        try {
+                            accountStatus(auth, "locked").andExpect(status().isOk());
+                            int holder = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                            pending.set(pool.submit(() -> confirmReset(old, syntheticPassword()).andReturn()));
+                            blockedBy(waiter, holder, pending.get());
+                        } catch (Exception failure) { throw new IllegalStateException(failure); }
+                    });
+                    confirming = pending.get();
+                }
+                var response = confirming.get(20, TimeUnit.SECONDS).getResponse();
+                assertEquals(400, response.getStatus()); assertEquals("no-store", response.getHeader("Cache-Control"));
+                assertEquals("Reset link is invalid or expired.", JSON.readTree(response.getContentAsString()).get("detail").asString());
+                assertEquals(hash, storedHash(target)); assertEquals(0, resetTokenCount(target));
+                assertEquals(unlockFirst ? "active" : "locked", jdbc.queryForObject("SELECT account_status FROM users WHERE id=?", String.class, target));
+                assertEquals(unlockFirst ? 2 : 1, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+            } finally { proceed.countDown(); shutdownWorkers(pool); org.mockito.Mockito.reset(sessionUsers); }
+        }
+
+        private String resetCapability() throws Exception {
+            byte[] raw = new byte[32]; new SecureRandom().nextBytes(raw);
+            String capability = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw);
+            jdbc.update("INSERT INTO password_reset_tokens(id,user_id,token_digest,issued_at,expires_at) "
+                    + "VALUES(?,?,?,now()-interval '1 second',now()+interval '1 hour')", UUID.randomUUID(), admin, digest);
+            return JSON.writeValueAsString(Map.of("token", capability, "password", syntheticPassword()));
+        }
+
+        private org.springframework.test.web.servlet.ResultActions mutation(String operation, String auth) throws Exception {
+            String body = operation.equals("role") ? "{\"role\":\"Instructor\"}" : "{\"accountStatus\":\"locked\"}";
+            return mvc.perform(put(path(target, operation)).header("Authorization", auth)
+                    .contentType("application/json").content(body));
+        }
+
+        private void unchangedAndUnaudited() {
+            assertEquals("learner/active", jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?", String.class, target));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+        }
+
+        private void blockedBy(java.util.concurrent.atomic.AtomicInteger waiter, int holder,
+                               java.util.concurrent.Future<?> worker) throws Exception {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+            while (System.nanoTime() < deadline) {
+                if (worker != null && worker.isDone()) { worker.get(); throw new AssertionError("Worker finished before its required lock wait"); }
+                if (waiter.get() != 0 && Boolean.TRUE.equals(jdbc.queryForObject(
+                        "SELECT ?=ANY(pg_blocking_pids(?))", Boolean.class, holder, waiter.get()))) return;
+                java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+            }
+            throw new AssertionError("Worker did not block on the owned PostgreSQL lock");
+        }
+
+        @ParameterizedTest @ValueSource(strings={"role", "account-status"})
+        void resetCommittedDuringMutexWaitRefusesOriginatingSession(String operation) throws Exception {
+            String auth = bearer(admin), reset = resetCapability();
+            UUID session = originatingSession(auth);
+            var waiter = new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call -> { waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)); return call.callRealMethod(); })
+                    .when(sessionUsers).lockAdministratorRows();
+            try (var gate = dataSource.getConnection(); var pool = boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor())) {
+                gate.setAutoCommit(false);
+                int holder;
+                try (var statement = gate.createStatement(); var row = statement.executeQuery(
+                        "SELECT pg_backend_pid(),pg_advisory_xact_lock(1129136468,12)")) { assertTrue(row.next()); holder = row.getInt(1); }
+                var request = pool.submit(() -> mutation(operation, auth).andReturn());
+                try {
+                    blockedBy(waiter, holder, request);
+                    mvc.perform(post("/api/auth/password-resets").contentType("application/json").content(reset))
+                            .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+                    assertTrue(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id=?", Boolean.class, session));
+                    mvc.perform(get(PATH).header("Authorization", auth)).andExpect(status().isUnauthorized());
+                    unchangedAndUnaudited();
+                } finally { gate.rollback(); }
+                var response = request.get(15, TimeUnit.SECONDS).getResponse();
+                assertEquals(401, response.getStatus()); assertEquals("Bearer", response.getHeader("WWW-Authenticate"));
+                assertEquals("no-store", response.getHeader("Cache-Control"));
+                assertTrue(response.getContentAsString().contains("Authentication failed."));
+                unchangedAndUnaudited();
+            }
+        }
+
+        @ParameterizedTest @ValueSource(strings={"role", "account-status"})
+        void mutationAuthorizedBeforeResetSerializesAndCommitsFirst(String operation) throws Exception {
+            String auth = bearer(admin), reset = resetCapability(); UUID session = originatingSession(auth);
+            var held = new CountDownLatch(1); var release = new CountDownLatch(1);
+            var holder = new java.util.concurrent.atomic.AtomicInteger(); var waiter = new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call -> {
+                Object result = call.callRealMethod(); holder.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                held.countDown(); assertTrue(release.await(20, TimeUnit.SECONDS)); return result;
+            }).when(sessionUsers).findRefreshSession(session);
+            doAnswer(call -> { waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)); return call.callRealMethod(); })
+                    .when(sessionUsers).findByIdForUpdate(admin);
+            try (var pool = boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2))) {
+                var change = pool.submit(() -> mutation(operation, auth).andReturn());
+                try {
+                    assertTrue(held.await(15, TimeUnit.SECONDS));
+                    var recovery = pool.submit(() -> mvc.perform(post("/api/auth/password-resets")
+                            .contentType("application/json").content(reset)).andReturn());
+                    blockedBy(waiter, holder.get(), recovery);
+                    assertFalse(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id=?", Boolean.class, session));
+                    unchangedAndUnaudited(); release.countDown();
+                    assertEquals(200, change.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+                    assertEquals(200, recovery.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+                    assertEquals(operation.equals("role") ? "instructor/active" : "learner/locked",
+                            jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?", String.class, target));
+                    assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+                    assertTrue(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id=?", Boolean.class, session));
+                    mvc.perform(get(PATH).header("Authorization", auth)).andExpect(status().isUnauthorized());
+                } finally { release.countDown(); }
+            }
+        }
+
+        @ParameterizedTest @ValueSource(strings={"missing", "revoked", "expired", "mismatched", "demoted", "locked", "no-op"})
+        void freshSessionAndAccountStateAfterActualLockWait(String invalidation) throws Exception {
+            String auth = bearer(admin); UUID session = originatingSession(auth);
+            // Another valid session must not substitute for the originating one.
+            bearer(admin);
+            if (invalidation.equals("no-op")) jdbc.update("UPDATE users SET role='instructor' WHERE id=?", target);
+            var waiter = new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call -> { waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)); return call.callRealMethod(); })
+                    .when(sessionUsers).lockAdministratorRows();
+            try (var gate = dataSource.getConnection(); var pool = boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor())) {
+                gate.setAutoCommit(false); int holder;
+                try (var statement = gate.createStatement(); var row = statement.executeQuery(
+                        "SELECT pg_backend_pid(),pg_advisory_xact_lock(1129136468,12)")) { assertTrue(row.next()); holder = row.getInt(1); }
+                var request = pool.submit(() -> mutation("role", auth).andReturn());
+                try {
+                    blockedBy(waiter, holder, request);
+                    switch (invalidation) {
+                        case "missing" -> jdbc.update("DELETE FROM refresh_sessions WHERE id=?", session);
+                        case "expired" -> jdbc.update("UPDATE refresh_sessions SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE id=?", session);
+                        case "mismatched" -> jdbc.update("UPDATE refresh_sessions SET user_id=? WHERE id=?", target, session);
+                        case "demoted" -> jdbc.update("UPDATE users SET role='learner' WHERE id=?", admin);
+                        case "locked" -> {
+                            jdbc.update("UPDATE users SET account_status='locked' WHERE id=?", admin);
+                            jdbc.update("UPDATE refresh_sessions SET revoked_at=now() WHERE user_id=?", admin);
+                        }
+                        default -> jdbc.update("UPDATE refresh_sessions SET revoked_at=now() WHERE id=?", session);
+                    }
+                } finally { gate.rollback(); }
+                var response = request.get(15, TimeUnit.SECONDS).getResponse();
+                assertEquals(Set.of("demoted", "locked").contains(invalidation) ? 403 : 401, response.getStatus());
+                assertEquals("no-store", response.getHeader("Cache-Control"));
+                assertEquals(invalidation.equals("no-op") ? "instructor/active" : "learner/active",
+                        jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?", String.class, target));
+                assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+            }
+        }
+
+        @Test void logoutAfterProtectedReadDoesNotCancelTheAuthorizedMutation() throws Exception {
+            var issued=refreshSessions.start(userRepository.findById(admin).orElseThrow(), java.util.Optional.empty());
+            String auth="Bearer "+tokens.createToken(admin,issued.sessionId());
+            var held=new CountDownLatch(1);var release=new CountDownLatch(1);
+            doAnswer(call -> {
+                Object result=call.callRealMethod(); held.countDown();
+                assertTrue(release.await(20,TimeUnit.SECONDS));return result;
+            }).when(sessionUsers).findRefreshSession(issued.sessionId());
+            try(var pool=boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor())) {
+                var change=pool.submit(()->mutation("account-status",auth).andReturn());
+                try {
+                    assertTrue(held.await(15,TimeUnit.SECONDS));
+                    // Session-only writer completes while the mutation still owns its User locks.
+                    // Restore the discovery read for logout after recording the mutation's snapshot.
+                    org.mockito.Mockito.doCallRealMethod().when(sessionUsers).findRefreshSession(issued.sessionId());
+                    mvc.perform(post("/api/auth/logout").header("Origin","http://localhost:5173")
+                                    .cookie(new jakarta.servlet.http.Cookie("cm_refresh",issued.refreshToken())))
+                            .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control","no-store"));
+                    assertTrue(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id=?",Boolean.class,issued.sessionId()));
+                    unchangedAndUnaudited();
+                } finally {release.countDown();}
+                assertEquals(200,change.get(15,TimeUnit.SECONDS).getResponse().getStatus());
+                assertEquals("locked",jdbc.queryForObject("SELECT account_status FROM users WHERE id=?",String.class,target));
+                assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+                mvc.perform(get(PATH).header("Authorization",auth)).andExpect(status().isUnauthorized());
+            }
+        }
+
+        @Test void sessionReadFailureFailsClosedAfterAdmissionWithSafe500() throws Exception {
+            String auth = bearer(admin); UUID session = originatingSession(auth);
+            org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("SQL secret=do-not-disclose"))
+                    .when(sessionUsers).findRefreshSession(session);
+            try {
+                String body = mutation("account-status", auth).andExpect(status().isInternalServerError())
+                        .andExpect(header().string("Cache-Control", "no-store")).andReturn().getResponse().getContentAsString();
+                assertFalse(body.contains("do-not-disclose")); unchangedAndUnaudited();
+            } finally { org.mockito.Mockito.reset(sessionUsers); }
+        }
+
+        @Test void transactionSetupFailureCannotPreemptValidationOrAdministratorAdmission() throws Exception {
+            String administrator=bearer(admin),learner=bearer(target);
+            String instructor=bearer(insertUser("instructor","active"));
+            doAnswer(call->{
+                org.springframework.transaction.TransactionDefinition definition=call.getArgument(0);
+                if(definition.getIsolationLevel()==org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ
+                        || definition.getIsolationLevel()==org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED) {
+                    throw new org.springframework.transaction.CannotCreateTransactionException("Sensitive user transaction failure");
+                }
+                return call.callRealMethod();
+            }).when(userTransactions).getTransaction(any(org.springframework.transaction.TransactionDefinition.class));
+            for(String token:List.of(administrator,learner,instructor)) {
+                for(String query:List.of("size=0","size=101","page=-1","role=invalid","accountStatus=invalid")) {
+                    mvc.perform(get(PATH+"?"+query).header("Authorization",token)).andExpect(status().isBadRequest())
+                            .andExpect(header().string("Cache-Control","no-store"));
+                }
+            }
+            for(String token:List.of(learner,instructor)) {
+                mvc.perform(get(PATH).header("Authorization",token)).andExpect(status().isForbidden())
+                        .andExpect(header().string("Cache-Control","no-store"));
+            }
+            for(String op:List.of("role","account-status")) {
+                String property=op.equals("role")?"role":"accountStatus";
+                mvc.perform(put(path(target,op)).header("Authorization",administrator).contentType("application/json")
+                                .content("{\""+property+"\":\"invalid\"}"))
+                        .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+                String value=op.equals("role")?"Instructor":"locked";
+                String body=mvc.perform(put(path(target,op)).header("Authorization",administrator).contentType("application/json")
+                                .content("{\""+property+"\":\""+value+"\"}"))
+                        .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control","no-store"))
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andReturn().getResponse().getContentAsString();
+                assertFalse(body.contains("Sensitive"));
+            }
+            mvc.perform(get(PATH).header("Authorization",administrator)).andExpect(status().isInternalServerError())
+                    .andExpect(header().string("Cache-Control","no-store"));
+            assertEquals("learner/active",jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?",String.class,target));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+        }
+
+        @Test void authenticationMediaPathQueryRoleResourceAndBodyPrecedence() throws Exception {
+            for(String op:List.of("role","account-status")) {
+                mvc.perform(put(path("bad",op)).contentType("text/plain").content("bad"))
+                        .andExpect(status().isUnauthorized()).andExpect(header().string("Cache-Control","no-store"));
+                String learner=bearer(target),administrator=bearer(admin);
+                mvc.perform(put(path(target,op)).header("Authorization",learner).contentType("text/plain").content("bad"))
+                        .andExpect(status().isUnsupportedMediaType()).andExpect(header().string("Cache-Control","no-store"));
+                mvc.perform(put(path("1-1-1-1-1",op)).header("Authorization",learner).contentType("application/json").content("bad"))
+                        .andExpect(status().isBadRequest());
+                mvc.perform(put(path(target,op)).param("extra","1").header("Authorization",learner).contentType("application/json").content("bad"))
+                        .andExpect(status().isBadRequest());
+                mvc.perform(put(path(UUID.randomUUID(),op)).header("Authorization",learner).contentType("application/json").content("bad"))
+                        .andExpect(status().isForbidden());
+                mvc.perform(put(path(UUID.randomUUID(),op)).header("Authorization",administrator).contentType("application/json").content("bad"))
+                        .andExpect(status().isNotFound()).andExpect(header().string("Cache-Control","no-store"));
+                for(String body:List.of("", "null", "[]", "{}", "bad", "{\"role\":\"Learner\",\"role\":\"Instructor\"}","{\"role\":\"Learner\"} {}", "{\"role\":4}","{\"role\":\"admin\"}","{\"accountStatus\":\"LOCKED\"}")) {
+                    mvc.perform(put(path(target,op)).header("Authorization",administrator).contentType("application/json").content(body))
+                            .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+                }
+                mvc.perform(put(path(target,op)).header("Authorization",administrator))
+                        .andExpect(status().isUnsupportedMediaType());
+            }
+            assertEquals("learner/active",jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?",String.class,target));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+        }
+
+        @Test void queryValidationAndNoStoreApplyBeforeRoleAndDefaultDenyStaysClosed() throws Exception {
+            String learner=bearer(target);
+            for(String key:List.of("unknown","size","role","accountStatus")) {
+                mvc.perform(get(PATH).param(key,key.equals("size")?"0":"invalid").header("Authorization",learner))
+                        .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+            }
+            mvc.perform(get(PATH).param("page","0","1").header("Authorization",learner)).andExpect(status().isBadRequest());
+            mvc.perform(get(PATH).header("Authorization",learner)).andExpect(status().isForbidden());
+            mvc.perform(get(PATH).header("Authorization",bearer(insertUser("instructor","active")))).andExpect(status().isForbidden());
+            mvc.perform(get(PATH).param("page","2147483647").param("size","100").header("Authorization",bearer(admin)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty()).andExpect(header().string("Cache-Control","no-store"));
+            for(HttpMethod method:List.of(HttpMethod.POST,HttpMethod.DELETE,HttpMethod.PATCH))
+                mvc.perform(request(method,PATH).header("Authorization",bearer(admin))).andExpect(status().isForbidden());
+            mvc.perform(get(PATH+"/unrecognized").header("Authorization",bearer(admin))).andExpect(status().isForbidden());
+        }
+
+        @Test void auditInsertFailureReturnsSafeNoStore500AndRollsBackAccount() throws Exception {
+            String fault="in11_http_"+UUID.randomUUID().toString().replace("-", "");
+            try {
+                jdbc.execute("CREATE FUNCTION public."+fault+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+                        +"IF NEW.actor_id='"+admin+"'::uuid THEN RAISE EXCEPTION 'SQL password=must-not-leak' USING ERRCODE='P2001'; END IF; RETURN NEW; END $$");
+                jdbc.execute("CREATE TRIGGER "+fault+" BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION public."+fault+"()");
+                var result=mvc.perform(put(path(target,"account-status")).header("Authorization",bearer(admin)).contentType("application/json").content("{\"accountStatus\":\"locked\"}"))
+                        .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control","no-store")).andReturn();
+                assertFalse(result.getResponse().getContentAsString().contains("must-not-leak"));
+                assertEquals("active",jdbc.queryForObject("SELECT account_status FROM users WHERE id=?",String.class,target));
+                assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+            } finally { cleanupSharedPostgresql(()->jdbc.execute("DROP TRIGGER IF EXISTS "+fault+" ON audit_logs"),()->jdbc.execute("DROP FUNCTION IF EXISTS public."+fault+"()")); }
+        }
+
+        @Test void encodingValidationPreservesStageOrder() throws Exception {
+            for(String charset:List.of("ISO-8859-1","unsupported-charset")) {
+                mvc.perform(put(path(target,"role")).header("Authorization",bearer(target)).contentType("application/json;charset="+charset).content("{}"))
+                        .andExpect(status().isUnsupportedMediaType());
+            }
+            byte[] invalid={(byte)0xff};
+            mvc.perform(put(path(target,"role")).header("Authorization",bearer(target)).contentType("application/json").content(invalid)).andExpect(status().isForbidden());
+            mvc.perform(put(path(UUID.randomUUID(),"role")).header("Authorization",bearer(admin)).contentType("application/json").content(invalid)).andExpect(status().isNotFound());
+            mvc.perform(put(path(target,"role")).header("Authorization",bearer(admin)).contentType("application/json").content(invalid)).andExpect(status().isBadRequest());
+        }
+
+        @Test void formTransportDoesNotPreemptAuthenticationOrMediaType() throws Exception {
+            var transport=webAppContextSetup(context).addFilters(context.getBean("formContentFilter",jakarta.servlet.Filter.class),
+                    new DelegatingFilterProxy("springSecurityFilterChain",context)).build();
+            transport.perform(put(path("bad","role")).contentType("application/x-www-form-urlencoded").content("bad=%Q"))
+                    .andExpect(status().isUnauthorized());
+            transport.perform(put(path(target,"role")).header("Authorization",bearer(admin)).contentType("application/x-www-form-urlencoded").content("bad=%Q"))
+                    .andExpect(status().isUnsupportedMediaType());
+        }
+
+        @Test void roleChangesApplyToExistingJwtAndLockRevocationSurvivesUnlock() throws Exception {
+            String administrator=bearer(admin), old=bearer(target);
+            mvc.perform(put(path(target,"role")).header("Authorization",administrator).contentType("application/json").content("{\"role\":\"Administrator\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value("Administrator")).andExpect(jsonPath("$.changed").value(true));
+            mvc.perform(get(PATH).header("Authorization",old)).andExpect(status().isOk());
+            mvc.perform(put(path(target,"role")).header("Authorization",administrator).contentType("application/json").content("{\"role\":\"Learner\"}"))
+                    .andExpect(status().isOk());
+            mvc.perform(get(PATH).header("Authorization",old)).andExpect(status().isForbidden());
+            mvc.perform(put(path(target,"account-status")).header("Authorization",administrator).contentType("application/json").content("{\"accountStatus\":\"locked\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.user.accountStatus").value("locked"));
+            mvc.perform(get(PATH).header("Authorization",old)).andExpect(status().isUnauthorized());
+            mvc.perform(put(path(target,"account-status")).header("Authorization",administrator).contentType("application/json").content("{\"accountStatus\":\"active\"}"))
+                    .andExpect(status().isOk());
+            mvc.perform(get(PATH).header("Authorization",old)).andExpect(status().isUnauthorized());
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE user_id=? AND revoked_at IS NULL",Integer.class,target));
+        }
+    }
+
     /** CT12.rest IN20 authorization, stage order, representation and cache policy. */
     @Nested
     class AdminCourseEndpoints {
+
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        org.springframework.transaction.PlatformTransactionManager courseTransactions;
+        @AfterEach void restoreTransactionManager() { org.mockito.Mockito.reset(courseTransactions); }
+
+        @Test void acquisitionCannotPreemptCourseRoleAdmission() throws Exception {
+            String auth=bearer(owner);
+            rejectExplicitAdminTransactions(courseTransactions);
+            mvc.perform(get(PATH).header("Authorization",auth)).andExpect(status().isForbidden())
+                    .andExpect(header().string("Cache-Control","no-store"));
+        }
+
+
         private static final String PATH = "/api/admin/courses";
         @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
         com.codemastery.modules.admin.application.service.AdminCourseService adminCourses;
@@ -3195,7 +4513,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         @Test void unimplementedAdministratorOperationsRetainDefaultDeny() throws Exception {
             String auth = bearer(admin);
             for (var req : List.of(post(PATH), request(HttpMethod.DELETE, PATH + "/" + course),
-                    get(PATH + "/" + course), put(PATH + "/" + course), get("/api/admin/users"),
+                    get(PATH + "/" + course), put(PATH + "/" + course), request(HttpMethod.DELETE,"/api/admin/users"),
                     post(path(course)), request(HttpMethod.DELETE, path(course)), request(HttpMethod.HEAD, PATH))) {
                 mvc.perform(req.header("Authorization", auth)).andExpect(status().isForbidden());
             }
@@ -3205,6 +4523,31 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     /** IN21 B7-O12 uses the real Security/MVC stack and persisted reports. */
     @Nested
     class ContentModerationEndpoints {
+
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        org.springframework.transaction.PlatformTransactionManager moderationTransactions;
+        @AfterEach void restoreTransactionManager() { org.mockito.Mockito.reset(moderationTransactions); }
+
+        @Test void acquisitionCannotPreemptModerationRoleLookupOrDecisionBody() throws Exception {
+            String administrator=bearer(admin),instructor=bearer(owner);
+            rejectExplicitAdminTransactions(moderationTransactions);
+            mvc.perform(put(path(report)).header("Authorization",administrator).contentType("application/json").content("invalid"))
+                    .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+            mvc.perform(put(path(UUID.randomUUID())).header("Authorization",administrator).contentType("application/json").content(HIDE))
+                    .andExpect(status().isNotFound());
+            mvc.perform(put(path(report)).header("Authorization",instructor).contentType("application/json").content(HIDE))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get(PATH).header("Authorization",instructor)).andExpect(status().isForbidden());
+            var response=mvc.perform(put(path(report)).header("Authorization",administrator).contentType("application/json").content(HIDE))
+                    .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control","no-store"))
+                    .andReturn().getResponse();
+            assertFalse(response.getContentAsString().contains("Sensitive"));
+            assertEquals("open",jdbc.queryForObject("SELECT status FROM content_reports WHERE id=?",String.class,report));
+            assertEquals("published",jdbc.queryForObject("SELECT publication_status FROM lessons WHERE id=?",String.class,lesson));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+        }
+
+
         private static final String PATH="/api/admin/content-reports";
         private static final String HIDE="{\"decision\":\"hide\"}";
         @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
@@ -3330,7 +4673,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             for(String query:List.of("unexpected=1","page=0","x=1&x=2","%70age=0"))
                 mvc.perform(put(java.net.URI.create(path(report)+"?"+query)).header("Authorization",auth).contentType("application/json").content(HIDE))
                         .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
-            for(var req:List.of(post(PATH),request(HttpMethod.HEAD,PATH),put(PATH),get(path(report)),post(path(report)),request(HttpMethod.DELETE,path(report)),put(path(report)+"/extra"),get("/api/admin/users")))
+            for(var req:List.of(post(PATH),request(HttpMethod.HEAD,PATH),put(PATH),get(path(report)),post(path(report)),request(HttpMethod.DELETE,path(report)),put(path(report)+"/extra"),request(HttpMethod.DELETE,"/api/admin/users")))
                 mvc.perform(req.header("Authorization",auth)).andExpect(status().isForbidden());
         }
 
@@ -3343,4 +4686,175 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    /** IN12 / B7-O12 through the actual JWT filter, MVC binding and real PostgreSQL providers. */
+    @Nested
+    class MetricsEndpoints {
+        private static final String PATH = "/api/admin/metrics/courses";
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        org.springframework.transaction.PlatformTransactionManager reportingTransactions;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.course.application.service.EnrollmentService enrollments;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.assessment.application.service.AttemptService attempts;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.adaptive.application.mastery.MasteryQueryService masteries;
+        private UUID admin, owner, course, skill;
+
+        @BeforeEach void fixtures() {
+            admin = insertUser("admin", "active"); owner = insertUser("instructor", "active");
+            course = UUID.randomUUID(); skill = UUID.randomUUID();
+            jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) "
+                    + "VALUES (?,?,'IN12 <Course>','Fixture','hidden',false)", course, owner);
+            jdbc.update("INSERT INTO skills(id,course_id,name) VALUES (?,?,'<Skill>')", skill, course);
+        }
+        @AfterEach void removeFixtures() {
+            org.mockito.Mockito.reset(reportingTransactions);
+            org.mockito.Mockito.reset(target(enrollments), target(attempts), target(masteries));
+            cleanupSharedPostgresql(() -> {
+                jdbc.update("DELETE FROM skills WHERE course_id=?", course);
+                jdbc.update("DELETE FROM courses WHERE id=?", course);
+            });
+        }
+        private <T> T target(T bean) { return org.springframework.test.util.AopTestUtils.getUltimateTargetObject(bean); }
+        private String bearer(UUID user) { return "Bearer " + sessionToken(user); }
+        private void noOwnerRead() {
+            org.mockito.Mockito.verifyNoInteractions(target(enrollments), target(attempts), target(masteries));
+        }
+        @Test void authenticationPrecedesAllMalformedQueriesAndPathsAndSessionRefusal() throws Exception {
+            String locked = bearer(insertUser("admin", "locked"));
+            for (String token : List.of("", "Bearer invalid", locked)) {
+                for (String route : List.of(PATH, PATH + "?size=0", PATH + "/bad", PATH + "/0-0-0-0-1")) {
+                    mvc.perform(get(route).header("Authorization", token)).andExpect(status().isUnauthorized())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+            }
+            noOwnerRead();
+        }
+        @ParameterizedTest @ValueSource(strings={"learner", "instructor"})
+        void syntaxPrecedesRoleAndRolePrecedesMissingCourseOrActorlessRead(String role) throws Exception {
+            String token = bearer(insertUser(role, "active"));
+            for (String route : List.of(PATH, PATH + "/" + course, PATH + "/" + UUID.randomUUID())) {
+                mvc.perform(get(route).header("Authorization", token)).andExpect(status().isForbidden())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+            }
+            for (String route : invalidRoutes()) {
+                mvc.perform(get(route).header("Authorization", token)).andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+            }
+            noOwnerRead();
+        }
+        private List<String> invalidRoutes() {
+            return List.of(PATH + "?page=-1", PATH + "?size=0", PATH + "?size=101", PATH + "?page=1.5",
+                    PATH + "?page=99999999999", PATH + "?page=", PATH + "?page=0&page=1", PATH + "?sort=title",
+                    PATH + "/bad", PATH + "/0-0-0-0-1", PATH + "/" + course + "?page=0");
+        }
+        @Test void transactionSetupFailureCannotPreemptSyntaxOrAdministratorRefusal() throws Exception {
+            String administrator = bearer(admin);
+            String learner = bearer(insertUser("learner", "active"));
+            String instructor = bearer(owner);
+            doAnswer(invocation -> {
+                org.springframework.transaction.TransactionDefinition definition = invocation.getArgument(0);
+                if (definition.getIsolationLevel() == org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ) {
+                    throw new org.springframework.transaction.CannotCreateTransactionException("Sensitive reporting connection failure");
+                }
+                return invocation.callRealMethod();
+            }).when(reportingTransactions).getTransaction(any(org.springframework.transaction.TransactionDefinition.class));
+            for (String token : List.of(administrator, learner, instructor)) {
+                for (String route : List.of(PATH + "?size=0", PATH + "?size=101", PATH + "?page=-1", PATH + "/bad")) {
+                    mvc.perform(get(route).header("Authorization", token)).andExpect(status().isBadRequest())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+            }
+            for (String token : List.of(learner, instructor)) {
+                for (String route : List.of(PATH, PATH + "/" + course, PATH + "/" + UUID.randomUUID())) {
+                    mvc.perform(get(route).header("Authorization", token)).andExpect(status().isForbidden())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+            }
+            for (String route : List.of(PATH, PATH + "/" + course)) {
+                String body = mvc.perform(get(route).header("Authorization", administrator))
+                        .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control", "no-store"))
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andReturn().getResponse().getContentAsString();
+                assertFalse(body.contains("Sensitive"));
+            }
+            noOwnerRead();
+        }
+        @Test void administratorValidationLookupNullPropertiesAndExactOpenApiFields() throws Exception {
+            String token = bearer(admin);
+            for (String route : invalidRoutes()) {
+                mvc.perform(get(route).header("Authorization", token)).andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+            }
+            noOwnerRead();
+            mvc.perform(get(PATH + "/" + UUID.randomUUID()).header("Authorization", token))
+                    .andExpect(status().isNotFound()).andExpect(header().string("Cache-Control", "no-store"));
+            String pageBody = mvc.perform(get(PATH).header("Authorization", token)).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andReturn().getResponse().getContentAsString();
+            var page = JSON.readTree(pageBody);
+            assertEquals(Set.of("content", "page", "size", "totalElements", "totalPages"), Set.copyOf(page.propertyNames()));
+            var row = page.get("content").get(0);
+            Set<String> rowFields = Set.of("courseId", "title", "publicationStatus", "activeEnrollments", "completedEnrollments",
+                    "leftEnrollments", "joinedLearners", "completedLearners", "completionRatePercent", "scoredLearnerQuizPairs", "averageQuizScore");
+            assertEquals(rowFields, Set.copyOf(row.propertyNames()));
+            assertTrue(row.has("completionRatePercent") && row.get("completionRatePercent").isNull());
+            assertTrue(row.has("averageQuizScore") && row.get("averageQuizScore").isNull());
+            String detailBody = mvc.perform(get(PATH + "/" + course).header("Authorization", token)).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andReturn().getResponse().getContentAsString();
+            var detail = JSON.readTree(detailBody);
+            var detailFields = new java.util.HashSet<>(rowFields); detailFields.add("masteryDistribution");
+            assertEquals(detailFields, Set.copyOf(detail.propertyNames()));
+            for (String field : rowFields) assertEquals(row.get(field), detail.get(field));
+            var distribution = detail.get("masteryDistribution").get(0);
+            assertEquals(Set.of("skillId", "skillName", "unknown", "learning", "mastered", "weak"), Set.copyOf(distribution.propertyNames()));
+            assertEquals("<Skill>", distribution.get("skillName").asString());
+            assertEquals(0, distribution.get("unknown").asInt());
+            assertFalse(detailBody.contains("joinedLearnerIds")); assertFalse(detailBody.contains("password"));
+            mvc.perform(get(PATH).param("page", "2147483647").param("size", "100").header("Authorization", token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty()).andExpect(jsonPath("$.totalElements").value(1));
+        }
+        @Test void currentAuthorizationRejectsDemotionLockAndRevocationWithTheSameToken() throws Exception {
+            String token = bearer(admin);
+            mvc.perform(get(PATH).header("Authorization", token)).andExpect(status().isOk());
+            jdbc.update("UPDATE users SET role='instructor' WHERE id=?", admin);
+            for (String route : List.of(PATH, PATH + "/" + course)) {
+                mvc.perform(get(route).header("Authorization", token)).andExpect(status().isForbidden());
+            }
+            jdbc.update("UPDATE users SET role='admin',account_status='locked' WHERE id=?", admin);
+            mvc.perform(get(PATH).header("Authorization", token)).andExpect(status().isUnauthorized());
+            jdbc.update("UPDATE users SET account_status='active' WHERE id=?", admin);
+            String expired = bearer(admin);
+            jdbc.update("UPDATE refresh_sessions SET created_at=created_at-interval '8 days', expires_at=expires_at-interval '7 days' WHERE user_id=?", admin);
+            mvc.perform(get(PATH).header("Authorization", expired)).andExpect(status().isUnauthorized())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            // Use a fresh session to distinguish revocation from the expiry refusal above.
+            String revoked = bearer(admin);
+            jdbc.update("UPDATE refresh_sessions SET revoked_at=now() WHERE user_id=?", admin);
+            mvc.perform(get(PATH + "/" + course).header("Authorization", revoked)).andExpect(status().isUnauthorized())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+        }
+        @Test void providerFailureIsASafe500WithNoPartialSuccessfulMetrics() throws Exception {
+            org.mockito.Mockito.doThrow(new IllegalStateException("Sensitive provider detail"))
+                    .when(target(attempts)).readQuizOutcome(any(), any());
+            for (String route : List.of(PATH, PATH + "/" + course)) {
+                String body = mvc.perform(get(route).header("Authorization", bearer(admin))).andExpect(status().isInternalServerError())
+                        .andExpect(header().string("Cache-Control", "no-store"))
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andReturn().getResponse().getContentAsString();
+                assertFalse(body.contains("Sensitive")); assertFalse(body.contains("Exception")); assertFalse(body.contains("content"));
+            }
+            org.mockito.Mockito.verifyNoInteractions(target(masteries));
+        }
+        @ParameterizedTest @ValueSource(strings={"POST", "PUT", "PATCH", "DELETE", "HEAD"})
+        void unsupportedMethodsAndUnrelatedRoutesStayDenied(String method) throws Exception {
+            String token = bearer(admin);
+            for (String route : List.of(PATH, PATH + "/" + course, "/api/admin/metrics/other")) {
+                mvc.perform(request(HttpMethod.valueOf(method), route).header("Authorization", token)).andExpect(status().isForbidden());
+            }
+            mvc.perform(get("/api/admin/metrics/other").header("Authorization", token)).andExpect(status().isForbidden());
+            noOwnerRead();
+        }
+    }
 }

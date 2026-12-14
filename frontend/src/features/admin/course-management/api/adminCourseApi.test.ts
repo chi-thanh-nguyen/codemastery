@@ -10,7 +10,7 @@ const json = (value: unknown, status = 200, media = 'application/json') => new R
 let fetcher: ReturnType<typeof vi.fn>, active: boolean, invalidate: ReturnType<typeof vi.fn<(generation: number) => void>>;
 beforeEach(() => {
     active = true; invalidate = vi.fn((_generation: number) => { active = false; }); fetcher = vi.fn().mockResolvedValue(json(page())); vi.stubGlobal('fetch', fetcher);
-    const client = createHttpClient('/api', { capture: () => active ? { generation: 1, accessToken: 'synthetic', expiresAt: Date.now() + 900000 } : null,
+    const client = createHttpClient('/api', { capture: () => active ? { generation: 1, accessToken: 'synthetic', expiresAt: performance.now() + 900000 } : null,
         isCurrent: g => active && g === 1, invalidate }, 'http://localhost');
     vi.mocked(request).mockImplementation(client as HttpSend);
 });

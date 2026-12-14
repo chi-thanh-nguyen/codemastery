@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act as reactAct, useState } from 'react';
+import { createTestActHarness } from '../../../../shared/utils/testActHarness';
+import type { TestActScope } from '../../../../shared/utils/testActHarness';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
@@ -18,8 +20,11 @@ import type { OwnedCourse } from '../api/instructorCourseApi';
 import { AssessmentsPage, formatDeadlineDisplay, formatTimeLimit } from './QuestionBankPage';
 import { QuizEditor, difficultySummary, timeLimitSeconds } from './QuizEditorPage';
 import { AssignmentEditor } from './AssignmentEditorPage';
+import { QuestionEditorSheet } from '../components/QuestionForm';
 import type { SkillSource } from '../components/QuestionForm';
+import { ShellNavigationContext, useShellNavigationRegistry } from '../../../../layouts/DashboardLayout';
 import { AppRouter } from '../../../../routes';
+import { NavigationHistoryProvider } from '../../../../shared/hooks/useNavigationHistory';
 import { getCourseAdaptiveSettings, replaceCourseAdaptiveSettings, addCoursePrerequisite, createCourseSkill, getOwnedSkillGraph, mapCourseLessonSkill, removeCoursePrerequisite, unmapCourseLessonSkill, updateCourseSkill } from '../../skill-graph-editor/api/skillGraphApi';
 import type { OwnedSkillGraph } from '../../skill-graph-editor/api/skillGraphApi';
 import { listLessonDiscussion } from '../../../interaction/api/discussionApi';
@@ -109,17 +114,11 @@ const http = (status: number, message = 'The request conflicts with existing inf
     new ApiError('http', message, status, undefined, fields);
 
 let host: HTMLDivElement, root: Root, auth: AuthContextValue, skills: SkillSource, location = '';
-interface TestActScope { signal: AbortSignal; closed: boolean; pending: Set<Promise<unknown>>; timers: Set<() => void> }
 let testActScope: TestActScope;
-function requireTestScope(scope: TestActScope) {
-    if (scope.closed || scope.signal.aborted || scope !== testActScope) throw new Error('The test scope has ended.');
-}
-async function scopedAct(action: () => void | Promise<void>) {
-    const scope = testActScope; requireTestScope(scope);
-    const pending = Promise.resolve(act(action)); scope.pending.add(pending);
-    try { await pending; requireTestScope(scope); } finally { scope.pending.delete(pending); }
-}
+const { act, pause, admitTestScope, finishTestScope } = createTestActHarness(() => testActScope);
+const scopedAct = act;
 beforeEach(context => {
+    admitTestScope();
     testActScope = { signal: context.signal, closed: false, pending: new Set(), timers: new Set() };
     vi.stubGlobal('ResizeObserver', class { observe() { /* jsdom */ } unobserve() { /* jsdom */ } disconnect() { /* jsdom */ } });
     vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
@@ -132,14 +131,10 @@ beforeEach(context => {
     vi.mocked(listOwnedAssignments).mockResolvedValue(assignmentPage([assignment(), assignment({ id: '00000000-0000-4000-8000-0000000000d2', title: 'Final Project', lessonId: null, publicationStatus: 'published', submissionCount: 0, gradedCount: 0 })]));
     vi.mocked(getOwnedCourse).mockResolvedValue(ownedCourseFixture());
 });
-afterEach(async () => {
-    const scope = testActScope; scope.closed = true;
-    for (const finish of [...scope.timers]) finish();
-    // Drain the old act before opening an unmount act or creating the next test's root.
-    await Promise.allSettled([...scope.pending]);
-    await act(async () => root.unmount()); host.remove(); document.body.innerHTML = '';
+afterEach(() => finishTestScope(async () => {
+    await reactAct(async () => root.unmount()); host.remove(); document.body.innerHTML = '';
     vi.unstubAllGlobals(); vi.resetAllMocks();
-});
+}));
 
 let navigateProbe: ReturnType<typeof useNavigate>;
 function Where() { const value = useLocation(); navigateProbe = useNavigate(); location = `${value.pathname}${value.search}`; return null; }
@@ -155,14 +150,7 @@ function AssignmentRoute({ courseContext }: { courseContext: { status: 'loading'
     const id = useParams().assignmentId!;
     return <AssignmentEditor key={id} courseId={courseId} assignmentId={id} courseContext={courseContext} />;
 }
-const flush = () => scopedAct(async () => {
-    const scope = testActScope;
-    await new Promise<void>(resolve => {
-        const finish = () => { clearTimeout(timer); scope.signal.removeEventListener('abort', finish); scope.timers.delete(finish); resolve(); };
-        const timer = setTimeout(finish, 0);
-        scope.timers.add(finish); scope.signal.addEventListener('abort', finish, { once: true });
-    });
-});
+const flush = () => pause(0);
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>('button,a,[role="button"]')];
 function find(text: string, scope: ParentNode = document) {
     const node = buttons(scope).find((item) => item.textContent?.trim() === text || item.getAttribute('aria-label') === text);
@@ -175,14 +163,18 @@ const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"
 const confirmDialog = (title: string) => dialogs().find((item) => item.textContent?.includes(title))!;
 function field(label: string, scope: ParentNode = document) {
     const labelNode = [...scope.querySelectorAll('label')].find((item) => item.textContent?.replaceAll('*', '').trim() === label);
-    const input = labelNode ? document.getElementById(labelNode.getAttribute('for') ?? '') as HTMLInputElement | HTMLTextAreaElement | null : scope.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+    const input = labelNode ? document.getElementById(labelNode.getAttribute('for') ?? '') as HTMLInputElement | HTMLTextAreaElement | null : scope.querySelector<HTMLInputElement | HTMLTextAreaElement>(`input[aria-label="${label}"], textarea[aria-label="${label}"]`);
     if (!input) throw new Error(`No field "${label}"`);
     return input;
 }
-async function type(label: string, value: string, scope: ParentNode = document) {
+function setFieldValue(label: string, value: string, scope: ParentNode = document) {
     const input = field(label, scope);
     const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    await scopedAct(async () => { Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+async function type(label: string, value: string, scope: ParentNode = document) {
+    await scopedAct(async () => setFieldValue(label, value, scope));
 }
 async function choose(label: string, option: string, scope: ParentNode = document) {
     // MUI renders a select's label as a div with the InputLabel class.
@@ -504,6 +496,7 @@ describe('Assessments page (S19, D12-2)', () => {
         expect(rows[1]).toContain('—');
         expect(rows[1]).toContain('Published');
         expect(find('Open assignment: Loops Lab').getAttribute('href')).toBe(`/teach/courses/${courseId}/assignments/${assignmentId}`);
+        expect(document.querySelectorAll(`tbody a[href="/teach/courses/${courseId}/assignments/${assignmentId}"]`)).toHaveLength(1);
     });
     it('switches views by replacing the URL and reads each view from its first page', async () => {
         vi.mocked(listQuestions).mockResolvedValue(questionPage([q(1)], { totalElements: 21, totalPages: 2 }));
@@ -515,6 +508,7 @@ describe('Assessments page (S19, D12-2)', () => {
         expect(rows[0]).toContain('Loops check'); expect(rows[0]).toContain('Practice'); expect(rows[0]).toContain('1 min 35 s'); expect(rows[0]).toContain('Hidden');
         expect(rows[1]).toContain('Final test'); expect(rows[1]).toContain('10 min'); expect(rows[1]).toContain('Published');
         expect(find('Open quiz: Loops check').getAttribute('href')).toBe(`/teach/courses/${courseId}/quizzes/${quizId}`);
+        expect(document.querySelectorAll(`tbody a[href="/teach/courses/${courseId}/quizzes/${quizId}"]`)).toHaveLength(1);
         expect(find('New quiz').getAttribute('href')).toBe(`/teach/courses/${courseId}/quizzes/new`);
         await click('Questions'); expect(location).toBe(`/teach/courses/${courseId}/assessments`); expect(vi.mocked(listQuestions).mock.lastCall?.[1]).toBe(0);
     });
@@ -560,6 +554,59 @@ describe('Question form (S19, D10-4)', () => {
         await click('Save question', sheet);
         expect(createQuestion).toHaveBeenCalledWith(courseId, { skillId: arrays.id, prompt: 'x = 2\nprint(x * 2)', kind: 'single_choice', difficulty: 'medium', options: ['4', '22'], correctOptions: [true, false] }, expect.anything());
         expect(text()).toContain('Question saved.'); expect(listQuestions).toHaveBeenCalledTimes(2);
+    });
+    it('keeps fence markers out of bank labels but preserves source and multiline options on write', async () => {
+        const prompt = 'Output?\r\n```python\r\nprint(4)\r\n```';
+        const options = ['first\r\n  second\rthird', '`value`'];
+        const question = q(2, { prompt, options });
+        vi.mocked(listQuestions).mockResolvedValue(questionPage([question]));
+        vi.mocked(readQuestion).mockResolvedValue(question);
+        vi.mocked(replaceUnusedQuestion).mockResolvedValue(question);
+        await mount(`/teach/courses/${courseId}/assessments`);
+        expect(text()).toContain('Output? print(4)');
+        expect(text()).not.toContain('```');
+        await click('Edit question: Output? print(4)');
+        const sheet = dialog();
+        expect(field('Question', sheet).value).toBe(prompt.replaceAll('\r\n', '\n'));
+        expect(sheet.textContent).toContain('```python');
+        expect(field('Option 1', sheet).value).toBe('first\n  second\nthird');
+        await type('Option 2', '  A\n    B', sheet);
+        await click('Save question', sheet);
+        expect(replaceUnusedQuestion).toHaveBeenCalledWith(courseId, question.id,
+            expect.objectContaining({ prompt, options: [options[0], '  A\n    B'] }), expect.anything());
+    });
+    it('gives a code-only bank row a visible label even after leading blank lines', async () => {
+        const prompt = '```c\n' + '\n'.repeat(50) + '  int value;\n```';
+        vi.mocked(listQuestions).mockResolvedValue(questionPage([q(1, { prompt })]));
+        await mount(`/teach/courses/${courseId}/assessments`);
+        expect(find('Edit question: int value;')).toBeTruthy();
+    });
+    it('keeps distinct programs with identical prose and metadata visible before and after selection', async () => {
+        const prose = 'What will the following program print when this function runs?';
+        const programs = ['if ready:\n    print("yes")', 'if ready:\n    print("no")'];
+        const questions = programs.map((code, index) => q(index + 1, { prompt: [prose, '```python', code, '```'].join('\n') }));
+        vi.mocked(readOwnedQuiz).mockResolvedValue(quiz({ questionCount: 0, questions: [] }));
+        vi.mocked(listQuestions).mockResolvedValue(questionPage(questions));
+        await mount(`/teach/courses/${courseId}/quizzes/${quizId}`);
+        await click('Add questions');
+        const picker = confirmDialog('Add questions');
+        const rows = [...picker.querySelectorAll('li')];
+        expect(rows.map(row => row.querySelector('code')?.textContent)).toEqual(programs);
+        expect(picker.querySelector('label button, label pre')).toBeNull();
+        await act(async () => rows[1].querySelector('input')!.click());
+        await click('Add questions', picker.querySelector('.MuiDialogActions-root')!);
+        expect(document.querySelector('ol li code')?.textContent).toBe(programs[1]);
+    });
+    it('retains code-only questions in the ordered editor and picker without nested interactive panels', async () => {
+        const question = q(1, { prompt: '```c\nint n;\n```' });
+        vi.mocked(readOwnedQuiz).mockResolvedValue(quiz({ questionCount: 1, questions: [{ position: 1, question }] }));
+        vi.mocked(listQuestions).mockResolvedValue(questionPage([question]));
+        await mount(`/teach/courses/${courseId}/quizzes/${quizId}`);
+        expect(text()).toContain('int n;');
+        await click('Add questions');
+        expect(dialog().textContent).toContain('int n;');
+        expect(text()).not.toContain('```');
+        expect(document.querySelector('pre')).toBeNull();
     });
     it('lists skills alphabetically, and blocks saving without skills', async () => {
         await mount(`/teach/courses/${courseId}/assessments`);
@@ -630,6 +677,11 @@ describe('Question form (S19, D10-4)', () => {
         await click('Save question', dialog());
         expect(dialog().textContent).toContain('This question is no longer available.');
         expect(find('Save as a new question', dialog())).toBeTruthy(); expect(text()).not.toContain('Delete question');
+        await click('Back to the question bank', dialog());
+        await click('Keep editing', confirmDialog('Discard your changes?'));
+        expect(field('Question', dialog()).value).toBe('Draft');
+        await click('Back to the question bank', dialog()); await click('Discard', confirmDialog('Discard your changes?'));
+        expect(dialog()).toBeNull();
     });
 });
 
@@ -971,7 +1023,8 @@ describe('N3/N4: skill saves report exactly what CT05 committed, and no invented
         expect(createCourseSkill).toHaveBeenCalledTimes(1);
         expect(addCoursePrerequisite).toHaveBeenLastCalledWith(courseId, arraysSkill.id, variables.id, expect.anything());
         expect(text()).toContain('Skill saved.');
-    });
+    // Full-shell multi-step journey: hosted execution can exceed the default 5s budget.
+    }, 15000);
 });
 
 describe('N5: shell navigation asks before an editor with unsaved edits is left', () => {
@@ -1124,6 +1177,34 @@ describe('U2: a failed background re-read keeps the course editor, its drafts an
 });
 
 describe('U3: Create course takes part in shell navigation', () => {
+    it('announces and focuses invalid course creation, including a repeated submit', async () => {
+        await mountApp('/teach/courses/new');
+        await click('Create course');
+        const summary = document.activeElement;
+        expect(summary?.getAttribute('role')).toBe('alert');
+        expect(summary?.textContent).toContain('Fix the highlighted fields');
+        const title = field('Course title');
+        expect(title.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(title.getAttribute('aria-describedby')!)?.textContent).toBe('Enter a course title.');
+        title.focus();
+        await click('Create course');
+        expect(document.activeElement).toBe(summary);
+        expect(createOwnedCourse).not.toHaveBeenCalled();
+        await type('Course title', 'A valid title');
+        expect(document.body.contains(summary)).toBe(false);
+    });
+
+    it('announces invalid course Settings without dispatching a replacement', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        await mountApp(`/teach/courses/${courseId}/settings`);
+        await type('Course title', '');
+        await click('Save changes');
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        expect(document.activeElement?.textContent).toContain('Fix the highlighted fields');
+        expect(field('Course title').getAttribute('aria-invalid')).toBe('true');
+        expect(updateOwnedCourse).not.toHaveBeenCalled();
+    });
+
     it('asks once on Teaching and the home link; Stay keeps the draft, Leave navigates exactly once', async () => {
         await mountApp('/teach/courses/new');
         await type('Course title', 'Draft course');
@@ -1174,6 +1255,152 @@ describe('U3: Create course takes part in shell navigation', () => {
     });
 });
 
+describe('PR338 authoring validation recovery', () => {
+    it('keeps question option and correctness errors visible and associated with their controls', async () => {
+        await mount(`/teach/courses/${courseId}/assessments`);
+        await click('New question');
+        await type('Question', 'Choose one', dialog());
+        await click('Save question', dialog());
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        const option = field('Option 1', dialog());
+        expect(option.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(option.getAttribute('aria-describedby')!)?.textContent).toBe('Every option needs text.');
+        const correct = dialog().querySelector<HTMLInputElement>('input[type="radio"]')!;
+        expect(correct.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(correct.getAttribute('aria-describedby')!)?.textContent).toBe('Mark exactly one correct option.');
+        expect(createQuestion).not.toHaveBeenCalled();
+    });
+
+    it('focuses quiz validation and links both time controls to their error', async () => {
+        await mount(`/teach/courses/${courseId}/quizzes/new`);
+        await type('Quiz title', 'A quiz');
+        await type('Minutes', '0'); await type('Seconds', '0');
+        await click('Create quiz');
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        const minutes = field('Minutes'), seconds = field('Seconds');
+        expect(minutes.getAttribute('aria-invalid')).toBe('true');
+        expect(seconds.getAttribute('aria-describedby')).toBe(minutes.getAttribute('aria-describedby'));
+        expect(document.getElementById(minutes.getAttribute('aria-describedby')!)?.textContent).toContain('time limit');
+        expect(createQuiz).not.toHaveBeenCalled();
+    });
+
+    it('announces an invalid skill name before any graph mutation', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        await mountApp(`/teach/courses/${courseId}/skills`);
+        await click('Add skill');
+        await act(async () => find('Add skill', document.querySelector('form')!).click()); await flush();
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        const input = field('Skill name');
+        expect(input.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Enter a skill name.');
+        expect(createCourseSkill).not.toHaveBeenCalled();
+    });
+});
+
+describe('D32 restored authoring pagination', () => {
+    const views = ['questions', 'quizzes', 'assignments'] as const;
+    let total: number;
+    function responses() {
+        const bounds = (page: number) => ({ page, totalElements: total, totalPages: Math.ceil(total / 20) });
+        const ids = (page: number) => Array.from({ length: Math.max(0, Math.min(20, total - page * 20)) }, (_, i) => page * 20 + i + 1);
+        vi.mocked(listQuestions).mockImplementation(async (_course, page = 0) => questionPage(ids(page).map(n => q(n)), bounds(page)));
+        vi.mocked(listOwnedQuizzes).mockImplementation(async (owner, page = 0) => quizPage(ids(page).map(n => quiz({ id: q(n).id, courseId: owner, title: `Quiz ${n}` })), bounds(page)));
+        vi.mocked(listOwnedAssignments).mockImplementation(async (owner, page = 0) => assignmentPage(ids(page).map(n => assignment({ id: q(n).id, courseId: owner, title: `Assignment ${n}` })), bounds(page)));
+    }
+    const reads = (view: typeof views[number]) => view === 'questions' ? vi.mocked(listQuestions).mock.calls : view === 'quizzes' ? vi.mocked(listOwnedQuizzes).mock.calls : vi.mocked(listOwnedAssignments).mock.calls;
+    const renderHistory = () => root.render(<MemoryRouter initialEntries={[`/teach/courses/${courseId}/assessments?view=${historyView}`]}>
+        <AuthContext.Provider value={auth}><NavigationHistoryProvider scope={String(auth.generation)} describe={() => null}>
+            <Where /><Routes><Route path="/teach/courses/:courseId/assessments" element={<HistoryAssessments />} /><Route path="/away" element={<p>Away</p>} /></Routes>
+        </NavigationHistoryProvider></AuthContext.Provider></MemoryRouter>);
+    let historyView: typeof views[number];
+    function HistoryAssessments() { const id = useParams().courseId!; return <AssessmentsPage key={id} courseId={id} skills={skills} />; }
+    async function open(view: typeof views[number], count: number, page: number) {
+        historyView = view; total = count; responses();
+        await act(async () => renderHistory());
+        await click(`Go to page ${page + 1}`);
+        expect(reads(view).map(call => call[1])).toEqual([0, page]);
+        await act(async () => navigateProbe('/away'));
+    }
+    it.each(views)('preserves a valid restored %s page and rereads on Back and Forward', async view => {
+        await open(view, 61, 2);
+        await act(async () => navigateProbe(-1));
+        expect(reads(view).map(call => call[1])).toEqual([0, 2, 2]);
+        expect(text()).toContain('Showing 41–60 of 61');
+        await act(async () => navigateProbe(1));
+        expect(text()).toBe('Away');
+        await act(async () => navigateProbe(-1));
+        expect(reads(view).map(call => call[1])).toEqual([0, 2, 2, 2]);
+    });
+    for (const [scenario, initial, restored, remaining, corrected] of [
+        ['deleted final record', 21, 1, 20, 0], ['multiple pages removed', 81, 4, 21, 1], ['all records removed', 41, 2, 0, 0],
+    ] as const) it.each(views)(`reconciles %s after ${scenario} without a false empty state or read loop`, async view => {
+        await open(view, initial, restored);
+        total = remaining;
+        const observations: string[] = [];
+        const observer = new MutationObserver(records => {
+            observations.push(text(), ...records.flatMap(record => [...record.addedNodes].map(node => node.textContent ?? '')));
+        }); observer.observe(host, { childList: true, subtree: true });
+        try {
+            await act(async () => navigateProbe(-1));
+            expect(reads(view).map(call => call[1])).toEqual([0, restored, restored, corrected]);
+            if (remaining) {
+                expect(text()).toContain(`of ${remaining} ${view}`);
+                expect(observations.some(value => value.includes(`No ${view} yet`))).toBe(false);
+            } else expect(text()).toContain(`No ${view} yet`);
+            for (const value of observations) for (const match of value.matchAll(/Showing (\d+)–(\d+) of (\d+)/g)) {
+                expect(Number(match[1])).toBeLessThanOrEqual(Number(match[2]));
+                expect(Number(match[2])).toBeLessThanOrEqual(Number(match[3]));
+            }
+            await settle(); expect(reads(view)).toHaveLength(4);
+            await act(async () => navigateProbe('/away')); await act(async () => navigateProbe(-1));
+            expect(reads(view).at(-1)?.[1]).toBe(corrected);
+            expect(reads(view)).toHaveLength(5);
+        } finally { observer.disconnect(); }
+    });
+    for (const boundary of ['course', 'session'] as const) it.each(views)(`discards an aborted %s restoration before a different ${boundary}`, async view => {
+        await open(view, 61, 2);
+        let release!: () => void;
+        const held = new Promise<void>(done => { release = done; });
+        if (view === 'questions') vi.mocked(listQuestions).mockImplementationOnce(async () => { await held; return questionPage([], { page: 2, totalElements: 20, totalPages: 1 }); });
+        if (view === 'quizzes') vi.mocked(listOwnedQuizzes).mockImplementationOnce(async () => { await held; return quizPage([], { page: 2, totalElements: 20, totalPages: 1 }); });
+        if (view === 'assignments') vi.mocked(listOwnedAssignments).mockImplementationOnce(async () => { await held; return assignmentPage([], { page: 2, totalElements: 20, totalPages: 1 }); });
+        await act(async () => navigateProbe(-1));
+        const old = reads(view).at(-1)![3]!;
+        const other = boundary === 'course' ? q(999).id : courseId;
+        if (boundary === 'course') await act(async () => navigateProbe(`/teach/courses/${other}/assessments?view=${view}`));
+        else {
+            const nextGeneration = auth.generation + 1;
+            auth = { ...auth, generation: nextGeneration, isCurrent: generation => generation === nextGeneration };
+            await act(async () => renderHistory());
+        }
+        expect(old.signal?.aborted).toBe(true); expect(old.isCurrent?.()).toBe(false);
+        expect(reads(view).at(-1)?.slice(0, 2)).toEqual([other, 0]);
+        const count = reads(view).length;
+        await act(async () => release());
+        expect(reads(view)).toHaveLength(count); expect(text()).toContain('Showing 1–20 of 61');
+    });
+    it.each(views)('keeps %s loading during correction and requires deliberate retry after a failed corrected read', async view => {
+        await open(view, 21, 1); total = 20;
+        let release!: () => void;
+        const held = new Promise<void>(done => { release = done; });
+        if (view === 'questions') vi.mocked(listQuestions).mockImplementationOnce(async () => questionPage([], { page: 1, totalElements: 20, totalPages: 1 }))
+            .mockImplementationOnce(async () => { await held; throw http(503); });
+        if (view === 'quizzes') vi.mocked(listOwnedQuizzes).mockImplementationOnce(async () => quizPage([], { page: 1, totalElements: 20, totalPages: 1 }))
+            .mockImplementationOnce(async () => { await held; throw http(503); });
+        if (view === 'assignments') vi.mocked(listOwnedAssignments).mockImplementationOnce(async () => assignmentPage([], { page: 1, totalElements: 20, totalPages: 1 }))
+            .mockImplementationOnce(async () => { await held; throw http(503); });
+        await act(async () => navigateProbe(-1));
+        expect(text()).toContain(`Loading ${view}`); expect(text()).not.toContain(`No ${view} yet`);
+        expect(reads(view).map(call => call[1])).toEqual([0, 1, 1, 0]);
+        await act(async () => release());
+        expect(text()).toContain("couldn't be loaded."); expect(text()).not.toContain(`No ${view} yet`);
+        await settle(); expect(reads(view)).toHaveLength(4);
+        await click('Try again');
+        expect(reads(view).map(call => call[1])).toEqual([0, 1, 1, 0, 0]);
+        expect(text()).toContain(`Showing 1–20 of 20 ${view}`);
+    });
+});
+
 describe('U4: deleting the only question on the last page moves to the last page the server reports', () => {
     it('reads the last remaining page once, keeps the notice, and shows the real empty state only when the bank is empty', async () => {
         const second = questionPage([q(21)], { page: 1, totalElements: 21, totalPages: 2 });
@@ -1210,7 +1437,91 @@ describe('U4: deleting the only question on the last page moves to the last page
         await click('Delete question', confirmDialog('Delete this question?'));
         await settle();
         expect(text()).toContain('No questions yet');
+        expect(document.activeElement).toBe(find('New question'));
         expect(vi.mocked(listQuestions).mock.calls.map((call) => call[1])).toEqual([0, 0]);
+    });
+
+    it.each(['exit first', 'write first', 'interrupted'])('returns focus to the sheet trigger after a refused DELETE (%s)', async order => {
+        vi.mocked(readQuestion).mockResolvedValue(q(1));
+        let refuse!: () => void;
+        vi.mocked(deleteUnusedQuestion).mockImplementationOnce(() => new Promise((_, reject) => { refuse = () => reject(http(409)); }));
+        await mount(`/teach/courses/${courseId}/assessments`);
+        await click('Edit question: Question 1');
+        const sheet = dialog(), trigger = find('Delete question', sheet);
+        // Model the drawer's focus containment when MUI cannot refocus its disabled trigger.
+        await act(async () => sheet.focus());
+        await click('Delete question', sheet);
+        const confirm = confirmDialog('Delete this question?');
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            await act(async () => find('Delete question', confirm).click());
+            if (order === 'write first') await act(async () => refuse());
+            expect(document.activeElement).not.toBe(trigger);
+            await act(async () => vi.runOnlyPendingTimersAsync());
+            expect(confirm.isConnected).toBe(false);
+            if (order !== 'write first') {
+                await act(async () => sheet.focus());
+                if (order === 'interrupted') await act(async () => { window.dispatchEvent(new Event('blur')); });
+                await act(async () => refuse());
+            }
+            expect(deleteUnusedQuestion).toHaveBeenCalledOnce();
+            expect(text()).toContain("This question can't be deleted");
+            expect(document.activeElement).toBe(order === 'interrupted' ? sheet : trigger);
+        } finally { vi.useRealTimers(); }
+    });
+
+    it('rejects a second click during dialog exit after an unknown DELETE and retries only the read', async () => {
+        vi.mocked(listQuestions).mockResolvedValueOnce(questionPage([q(1)])).mockResolvedValue(questionPage([]));
+        vi.mocked(readQuestion).mockResolvedValueOnce(q(1)).mockRejectedValueOnce(http(503)).mockRejectedValueOnce(http(404));
+        vi.mocked(deleteUnusedQuestion).mockRejectedValue(http(500));
+        await mount(`/teach/courses/${courseId}/assessments`);
+        await click('Edit question: Question 1');
+        const sheet = dialog();
+        await click('Delete question', sheet);
+        const confirm = find('Delete question', confirmDialog('Delete this question?'));
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            await act(async () => confirm.click());
+            expect(text()).toContain("We couldn't confirm whether your changes were saved.");
+            expect(confirm.isConnected).toBe(true);
+            await act(async () => confirm.click());
+            expect(deleteUnusedQuestion).toHaveBeenCalledOnce();
+            expect(readQuestion).toHaveBeenCalledTimes(2);
+            await act(async () => vi.runOnlyPendingTimersAsync());
+        } finally { vi.useRealTimers(); }
+        await click('Try again', sheet);
+        expect(readQuestion).toHaveBeenCalledTimes(3);
+        expect(deleteUnusedQuestion).toHaveBeenCalledOnce();
+        expect(document.activeElement).toBe(find('New question'));
+    });
+
+    it.each(['slow delete', 'retry read', 'window blur'])('respects focus while the last question is being deleted (%s)', async scenario => {
+        vi.mocked(listQuestions).mockResolvedValueOnce(questionPage([q(1)])).mockResolvedValue(questionPage([]));
+        vi.mocked(readQuestion).mockResolvedValueOnce(q(1));
+        let complete!: () => void;
+        if (scenario === 'retry read') {
+            vi.mocked(deleteUnusedQuestion).mockRejectedValueOnce(http(500));
+            vi.mocked(readQuestion).mockRejectedValueOnce(http(503))
+                .mockImplementationOnce(() => new Promise((_, reject) => { complete = () => reject(http(404)); }));
+        } else {
+            vi.mocked(deleteUnusedQuestion).mockImplementationOnce(() => new Promise(resolve => { complete = () => resolve(q(1)); }));
+        }
+        await mount(`/teach/courses/${courseId}/assessments`);
+        const edit = find('Edit question: Question 1');
+        edit.focus();
+        await click('Edit question: Question 1');
+        const sheet = dialog();
+        await click('Delete question', sheet);
+        await click('Delete question', confirmDialog('Delete this question?'));
+        if (scenario === 'retry read') await click('Try again', sheet);
+        // Model MUI's automatic focus containment after the inner dialog exits.
+        await act(async () => { sheet.blur(); sheet.focus(); });
+        expect(document.activeElement).toBe(sheet);
+        if (scenario === 'window blur') await act(async () => { window.dispatchEvent(new Event('blur')); });
+        await act(async () => complete());
+        expect(text()).toContain('No questions yet');
+        expect(deleteUnusedQuestion).toHaveBeenCalledTimes(1);
+        expect(document.activeElement === find('New question')).toBe(scenario !== 'window blur');
     });
 });
 
@@ -1284,7 +1595,8 @@ describe('D1-R1: acknowledged Settings wait for an eligible shared read', () => 
             expect(saveStatuses()).not.toContain(unrefreshedSettings);
             expect(updateOwnedCourse).toHaveBeenCalledTimes(1);
             expect(getOwnedCourse).toHaveBeenCalledTimes(4);
-        });
+        // Match the existing long Settings journeys without changing shared helpers or assertions.
+        }, 15000);
 
     it('ignores a pre-acknowledgment shared read resolving after the Settings reload', async () => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
@@ -1349,7 +1661,8 @@ describe('D1-R1: acknowledged Settings wait for an eligible shared read', () => 
         expect(field('Course title').value).toBe('Observed after C');
         expect(saveStatuses()).toContain('Saved');
         expect(updateOwnedCourse).toHaveBeenCalledTimes(2);
-    });
+    // Two acknowledgments plus failed/retried reconciliation share the existing 15s journey budget.
+    }, 15000);
 
     it('requires first-save recovery before the second save and keeps its later result', async () => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
@@ -1723,7 +2036,7 @@ describe('D1-R2: Settings acknowledgment survives tab replacement', () => {
         }
         expect(getOwnedCourse).toHaveBeenCalledTimes(2); expect(getOwnedSkillGraph).toHaveBeenCalledTimes(1);
         expect(updateOwnedCourse).toHaveBeenCalledTimes(1);
-    });
+    }, 15000);
 
     it('discards an actual draft while preserving its earlier acknowledged baseline', async () => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
@@ -1763,7 +2076,7 @@ describe('D1-R2: Settings acknowledgment survives tab replacement', () => {
         await act(async () => eligible.resolve(ownedCourseFixture({ title: 'Observed actual state' })));
         expectMetadata(ownedCourseFixture({ title: 'Observed actual state' }));
         expect(updateOwnedCourse).toHaveBeenCalledTimes(2);
-    });
+    }, 15000);
 
     it.each(['pending', 'failed'] as const)('drops %s acknowledgment across logout and same-Course authentication replacement', async (state) => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
@@ -1852,8 +2165,13 @@ describe('FE16-IR Course refusal in production composition', () => {
     async function createWithLesson() {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
         await mountApp(`/teach/courses/${courseId}/assignments/new`);
-        await type('Assignment title', 'Private creation'); await type('Instructions', '# Private draft');
-        await type('Deadline', '2027-01-02T12:30'); await choose('Related lesson', 'While Loops');
+        // These independent inputs can share one render; preserve their real DOM input events.
+        await act(async () => {
+            for (const [label, value] of [['Assignment title', 'Private creation'], ['Instructions', '# Private draft'], ['Deadline', '2027-01-02T12:30']]) {
+                setFieldValue(label, value);
+            }
+        });
+        await choose('Related lesson', 'While Loops');
         await click('Create assignment');
     }
     it.each([403, 404])('retains a protected read-only draft after the Course GET returns %s', async status => {
@@ -1872,13 +2190,18 @@ describe('FE16-IR Course refusal in production composition', () => {
         expect(location).toBe('/courses'); expect(createAssignment).toHaveBeenCalledTimes(1);
     });
     it.each(['missing', 'present', 'network', 'protocol', '503'])('classifies a %s Course reread without inventing refusal', async outcome => {
-        vi.mocked(getOwnedCourse).mockResolvedValueOnce(ownedCourseFixture());
-        if (outcome === 'missing') vi.mocked(getOwnedCourse).mockResolvedValueOnce(ownedCourseFixture({ chapters: [] }));
-        else if (outcome === 'present') vi.mocked(getOwnedCourse).mockResolvedValueOnce(ownedCourseFixture());
-        else vi.mocked(getOwnedCourse).mockRejectedValueOnce(outcome === '503' ? http(503) : new ApiError(outcome as 'network' | 'protocol', 'Unavailable'));
+        const reread = pendingCourse();
+        vi.mocked(getOwnedCourse).mockResolvedValueOnce(ownedCourseFixture()).mockReturnValueOnce(reread.promise);
         vi.mocked(createAssignment).mockRejectedValue(http(404));
-        await createWithLesson(); await settle(3);
+        await createWithLesson();
         expect(getOwnedCourse).toHaveBeenCalledTimes(2); expect(createAssignment).toHaveBeenCalledTimes(1);
+        expect((find('Create assignment') as HTMLButtonElement).disabled).toBe(true);
+        // Settle the actual recovery read, rather than guessing how many timer turns it needs.
+        await act(async () => {
+            if (outcome === 'missing') reread.resolve(ownedCourseFixture({ chapters: [] }));
+            else if (outcome === 'present') reread.resolve(ownedCourseFixture());
+            else reread.reject(outcome === '503' ? http(503) : new ApiError(outcome as 'network' | 'protocol', 'Unavailable'));
+        });
         expect(field('Instructions').disabled).toBe(false); expect(field('Instructions').value).toBe('# Private draft');
         expect(text()).not.toContain("This course isn't available."); expect(text()).not.toContain("You don't have access");
         if (outcome === 'missing') {
@@ -2607,6 +2930,48 @@ it('FE18 test harness drains an aborted act and cancels its timer before another
     } finally { testActScope = actual; }
 });
 
+it('a failed bounded teardown quarantines the harness before cleanup and root admission', async () => {
+    const previous = testActScope;
+    testActScope = { signal: new AbortController().signal, closed: false, pending: new Set(), timers: new Set() };
+    let settle!: () => void;
+    const result = act(() => new Promise<void>(resolve => { settle = resolve; })).catch(error => error);
+    const cleanup = vi.fn(async () => {});
+    try {
+        await expect(finishTestScope(cleanup, 20)).rejects.toThrow('did not settle');
+        expect(cleanup).not.toHaveBeenCalled(); expect(admitTestScope).toThrow('previous test scope');
+        settle(); expect(await result).toMatchObject({ message: 'The test scope has ended.' });
+        await expect(finishTestScope(cleanup)).rejects.toBe(testActScope.teardownError);
+        expect(admitTestScope).toThrow('previous test scope');
+    } finally { settle(); await result; testActScope = previous; }
+});
+
+it('keeps root admission closed when suite-specific cleanup fails', async () => {
+    const original = testActScope;
+    testActScope = { signal: new AbortController().signal, closed: false, pending: new Set(), timers: new Set() };
+    const failure = new Error('Controlled unmount failure');
+    try {
+        await expect(finishTestScope(async () => { throw failure; })).rejects.toBe(failure);
+        expect(testActScope.finished).not.toBe(true);
+        expect(admitTestScope).toThrow('previous test scope');
+        await expect(finishTestScope(async () => {})).rejects.toBe(failure);
+    } finally { testActScope = original; }
+});
+
+it('the authoring harness owns direct act work as well as timed flushes', async () => {
+    const actual = testActScope, controller = new AbortController();
+    const ending: TestActScope = { signal: controller.signal, closed: false, pending: new Set(), timers: new Set() };
+    testActScope = ending;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const result = act(async () => { await wait; }).catch(error => error);
+    try {
+        expect(ending.pending.size).toBe(1);
+        controller.abort(); release();
+        expect(await result).toMatchObject({ message: 'The test scope has ended.' });
+        expect(ending.pending.size).toBe(0);
+    } finally { release(); await result; testActScope = actual; }
+});
+
 
 describe('FE18 mapping reconciliation ownership', () => {
     it.each(['confirmed', 'unknown'] as const)('keeps the row status through a deferred graph GET after a %s mutation', async outcome => {
@@ -2682,6 +3047,8 @@ it('FE18 retained graph sequence reports acknowledged steps and a later refusal 
 
 
 const graphNoticeDestinations = ['Content', 'Assessments', 'Q&A', 'Settings', 'Lesson mapping', 'Adaptive mode', 'Lesson editor', 'Quiz editor', 'Assignment editor'] as const;
+// The two full editor journeys measured >5s under concurrent verification. Keep every
+// assertion and the default budget elsewhere; these destinations get a local 15s budget.
 describe.each(graphNoticeDestinations)('FE18-IR-08 retained graph notice isolation on %s', destination => {
     it.each(['acknowledged', 'refused', 'unknown'] as const)('FE18 retains %s graph settlement and never dispatches the next step after departure', async outcome => {
         const made = { id: arrays.id, name: 'Retained arrays', description: null };
@@ -2770,7 +3137,7 @@ describe.each(graphNoticeDestinations)('FE18-IR-08 retained graph notice isolati
         await click('Content'); await click('Skills');
         expect(text()).not.toContain('Saved: the skill Retained arrays');
         expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
-    });
+    }, destination === 'Lesson editor' || destination === 'Assignment editor' ? 15000 : 5000);
 });
 
 
@@ -2820,4 +3187,65 @@ it('FE18 scopes a retained graph refusal to Graph while Settings has its own ref
     const alerts = [...document.querySelectorAll('[role="alert"]')];
     expect(alerts).toHaveLength(1); expect(alerts[0].textContent).toBe('Settings-specific refusal');
     await click('Skill graph'); await click('Leave'); expect(text()).toContain('because it would create a cycle');
+});
+
+
+describe('Question sheet draft navigation', () => {
+    const questionSheet = () => document.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="question-sheet-title"]')!;
+    function QuestionNavigation() {
+        const shell = useShellNavigationRegistry(), navigate = useNavigate();
+        const [open, setOpen] = useState(true);
+        return <ShellNavigationContext.Provider value={shell}>
+            <button onClick={() => shell.attempt(() => navigate('/courses'))}>Go to catalogue</button>
+            {open && <QuestionEditorSheet courseId={courseId} question={null} skills={skills} ensureSkills={() => undefined}
+                skillsHref={`/teach/courses/${courseId}/skills`} onClose={() => setOpen(false)} onDone={() => setOpen(false)} />}
+        </ShellNavigationContext.Provider>;
+    }
+    async function mountQuestion() {
+        await act(async () => root.render(<MemoryRouter initialEntries={[`/teach/courses/${courseId}/assessments`]}>
+            <AuthContext.Provider value={auth}><Where /><Routes>
+                <Route path="/teach/courses/:courseId/assessments" element={<QuestionNavigation />} />
+                <Route path="/teach/courses/:courseId/skills" element={<p>Skills destination</p>} />
+                <Route path="/courses" element={<p>Catalogue destination</p>} />
+            </Routes></AuthContext.Provider></MemoryRouter>));
+    }
+    it('protects dirty questions on reload and removes its unload guard after closing', async () => {
+        await mountQuestion();
+        const initial = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(initial);
+        expect(initial.defaultPrevented).toBe(false);
+        await type('Question', 'A carefully authored draft', questionSheet());
+        const dirty = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(dirty);
+        expect(dirty.defaultPrevented).toBe(true);
+        await click('Cancel', questionSheet()); await click('Discard', confirmDialog('Discard your changes?'));
+        const closed = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(closed);
+        expect(closed.defaultPrevented).toBe(false);
+    });
+    it('asks before Go to Skills discards a draft, preserves it on cancel and navigates only on confirmation', async () => {
+        skills = { status: 'ready', skills: [], reload: vi.fn() };
+        await mountQuestion();
+        await type('Question', 'Preserved until an explicit choice', questionSheet());
+        expect(find('Go to Skills', questionSheet()).getAttribute('href')).toBe(`/teach/courses/${courseId}/skills`);
+        const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+        await act(async () => { find('Go to Skills', questionSheet()).dispatchEvent(modified); });
+        expect(modified.defaultPrevented).toBe(false);
+        expect(location).toBe(`/teach/courses/${courseId}/assessments`);
+        await click('Go to Skills', questionSheet());
+        expect(location).toBe(`/teach/courses/${courseId}/assessments`);
+        await click('Keep editing', confirmDialog('Discard your changes?'));
+        expect(field('Question', questionSheet()).value).toBe('Preserved until an explicit choice');
+        await click('Go to Skills', questionSheet()); await click('Discard', confirmDialog('Discard your changes?'));
+        expect(location).toBe(`/teach/courses/${courseId}/skills`);
+        expect(createQuestion).not.toHaveBeenCalled();
+    });
+    it('registers the dirty question with the surrounding shell navigation guard', async () => {
+        await mountQuestion();
+        await type('Question', 'Shell navigation must ask', questionSheet());
+        // The modal blocks pointer interaction; this invokes the owning shell handler directly.
+        await click('Go to catalogue');
+        expect(location).toBe(`/teach/courses/${courseId}/assessments`);
+        await click('Keep editing', confirmDialog('Discard your changes?'));
+        expect(field('Question', questionSheet()).value).toBe('Shell navigation must ask');
+        await click('Go to catalogue'); await click('Discard', confirmDialog('Discard your changes?'));
+        expect(location).toBe('/courses');
+    });
 });

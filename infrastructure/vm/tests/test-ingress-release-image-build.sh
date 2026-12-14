@@ -17,6 +17,7 @@ build_image() {
   rm -f "$log"
 }
 build_image --target release --build-arg PUBLIC_ORIGIN=https://ingress.codemastery.test \
+  --build-arg MAX_UPLOAD_SIZE=2097152 \
   -t "$FRONTEND_RELEASE_IMAGE" frontend
 build_image -t "$FRONTEND_LOCAL_IMAGE" frontend
 if [[ -n "${CODEMASTERY_MAVEN_LAYER_CACHE:-}" ]]; then
@@ -36,14 +37,14 @@ docker run --rm --entrypoint sh "$FRONTEND_RELEASE_IMAGE" -ec '
 for image in "$FRONTEND_RELEASE_IMAGE" "$FRONTEND_LOCAL_IMAGE"; do
   docker run --rm --entrypoint sh "$image" -ec '
     [ "$(id -u)" = 101 ]
-    [ "$(nginx -v 2>&1)" = "nginx version: nginx/1.30.7" ]
-    # Nginx 1.30.7 (nginx.org r1) fixes the 1.30.6 base findings; every Nginx
+    [ "$(nginx -v 2>&1)" = "nginx version: nginx/1.30.8" ]
+    # Nginx 1.30.8 (nginx.org r1) retains the earlier security fixes; every Nginx
     # package, including each dynamic module, must be on that release, so no
     # module of the old build is left beside the new binary.
     pkgs="$(apk info -v 2>/dev/null | grep "^nginx")"
-    printf "%s\n" "$pkgs" | grep -qx "nginx-1.30.7-r1"
-    stale="$(printf "%s\n" "$pkgs" | grep -v -E -e "^nginx-1\.30\.7-r1$" -e "^nginx-module-[a-z-]+-1\.30\.7(\.[0-9.]+)?-r1$" || true)"
-    [ -z "$stale" ] || { echo "Nginx packages not on 1.30.7-r1: $stale" >&2; exit 1; }
+    printf "%s\n" "$pkgs" | grep -qx "nginx-1.30.8-r1"
+    stale="$(printf "%s\n" "$pkgs" | grep -v -E -e "^nginx-1\.30\.8-r1$" -e "^nginx-module-[a-z-]+-1\.30\.8(\.[0-9.]+)?-r1$" || true)"
+    [ -z "$stale" ] || { echo "Nginx packages not on 1.30.8-r1: $stale" >&2; exit 1; }
     [ -z "$(find /etc/nginx -name "*.apk-new")" ] || { echo "stock Nginx configuration left in /etc/nginx" >&2; exit 1; }
     bad="$(find /etc/nginx ! -type l \( ! -user root -o ! -group root -o -perm -g+w -o -perm -o+w \))"
     [ -z "$bad" ] || { echo "Nginx configuration not root-owned and read-only: $bad" >&2; exit 1; }
@@ -77,3 +78,10 @@ for origin in http://ingress.codemastery.test https://ingress.codemastery.test/ 
 done
 reject_origin 'not an IP address' --build-arg PUBLIC_ORIGIN=https://203.0.113.10
 reject_origin 'must not be localhost' --build-arg PUBLIC_ORIGIN=https://localhost.codemastery.test
+for size in '' 0 -1 20MB 0001 2147483648 '1;echo unsafe'; do
+  if output="$(docker build --progress=plain --target release-config \
+      --build-arg PUBLIC_ORIGIN=https://ingress.codemastery.test --build-arg "MAX_UPLOAD_SIZE=$size" frontend 2>&1)"; then
+    echo "Release accepted invalid upload size: $size" >&2; exit 1
+  fi
+  [[ "$output" == *'MAX_UPLOAD_SIZE must be explicit bytes'* ]] || { printf '%s\n' "$output" | tail -8; exit 1; }
+done

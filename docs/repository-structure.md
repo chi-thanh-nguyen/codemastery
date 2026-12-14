@@ -22,8 +22,13 @@ approved placement reference, not an exhaustive generated listing of current
 implementation. Some later additions appear in the bounded tables below; a dated
 “not yet created” or “pending integration” statement retains its observation date.
 Use `git ls-files` and current source for actual existence, and effective authority
-for approval. Existing CODEOWNERS applies by its current last-matching rule;
-dated ownership observations below are not the live coverage map.
+for approval. The [5 December 2026 scoped ownership decision](decisions/governance.md#sample-data-codeowner--5-december-2026)
+assigns all of `sample-data/` solely to `@chi-thanh-nguyen`. Every rule outside
+that directory is restored from the parent of `fa060a6`, preserving other members'
+ownership and existing uncovered paths. The earlier repository-wide consolidation
+is superseded. Dated observations below remain historical; responsibilities and
+contributor attribution are unchanged. Base-branch review rules still govern
+this change before human integration.
 
 ```text
 codemastery/
@@ -110,7 +115,8 @@ codemastery/
 │       │   │               │       │   ├── RestSecurityErrorHandler.java
 │       │   │               │       │   └── SecurityConfig.java
 │       │   │               │       └── email/
-│       │   │               │           └── SmtpPasswordResetEmailAdapter.java
+│       │   │               │           ├── SmtpPasswordResetEmailAdapter.java
+│       │   │               │           └── AuthEmailTemplate.java
 │       │   │               ├── course/
 │       │   │               │   ├── api/
 │       │   │               │   │   ├── controller/
@@ -404,6 +410,8 @@ codemastery/
 │       │   └── resources/
 │       │       ├── application.yml
 │       │       ├── logback-spring.xml
+│       │       ├── email/
+│       │       │   └── codemastery-brand.png
 │       │       └── db/
 │       │           └── migration/
 │       │               ├── V001__create_auth_schema.sql
@@ -759,6 +767,8 @@ codemastery/
 │           │   ├── StatusViews.tsx
 │           │   ├── Tile.tsx
 │           │   ├── ViewRail.tsx
+│           │   ├── course-logo-c.svg
+│           │   ├── course-logo-cpp.svg
 │           │   ├── course-logo-python.svg
 │           │   ├── course-logo-typescript.svg
 │           │   ├── presentation.browser.cjs
@@ -766,7 +776,8 @@ codemastery/
 │           │   └── presentation.test.tsx
 │           ├── hooks/
 │           │   ├── useDebounce.ts
-│           │   └── useDebounce.test.tsx
+│           │   ├── useDebounce.test.tsx
+│           │   └── useNavigationHistory.tsx
 │           ├── api/
 │           │   └── httpClient.ts
 │           ├── types/
@@ -903,6 +914,19 @@ change. No `contracts/`, archive/history hierarchy or documentation framework is
 introduced. The two CI-consumed Deployment references retain their original path.
 
 ## Frontend and presentation placement
+
+### FE20 focused verification placement — 2 December 2026
+
+The Leader's FE20 full-scope instruction for [PR #325](https://github.com/chi-thanh-nguyen/codemastery/pull/325)
+authorizes colocated `api/adminUserApi.test.ts`, `hooks/useUserManagement.test.tsx`,
+`hooks/useUserManagement.transport.test.tsx`,
+`pages/UserManagementPage.test.tsx` and `pages/UserManagementPage.browser.cjs` under
+`frontend/src/features/admin/user-management/`. The browser module enters through
+the existing owned-build runner's `--fe20` option. `e2e/tests/admin-users.spec.ts`
+uses the existing disposable-stack lifecycle; its Administrator is registered and
+promoted only in that stack by `e2e/fixtures/local-stack.ts`. Existing route and
+shared transport tests cover the integration seams. Existing CODEOWNERS apply;
+no production directory, dependency or backend interface is added.
 
 ### FE19 focused verification placement — 1 December 2026
 
@@ -1114,6 +1138,14 @@ canonical tree remains unchanged; this is an explicit addition, not a
 reinterpretation of its original inventory.
 [The testing record](testing.md#fe24-ct34-r2-lifecycle-implementation--13-november-2026)
 holds the design mapping and the verification actually performed.
+
+On 11 December 2026, the Project Leader's explicit instruction “CodeMastery —
+Independent Security and Code Quality Review, Remediation and Closure of PR #364”
+authorizes one additional module, `e2e/fixtures/registry-test-helper.mjs`, to share
+coordinated-registry reservation and cleanup support among the existing fixture
+tests. It is test-only; production registry, locking and recovery remain owned by
+the existing lifecycle implementation. No directory hierarchy, dependency or
+production interface is added.
 
 <a id="bounded-fe15-instructor-authoring-test-inventory-addition--25-november-2026"></a>
 
@@ -1421,6 +1453,17 @@ unchanged; this is an explicit addition, not a reinterpretation of its original
 inventory. No other directory, module or file and no execution of V007 against a
 shared or production database are approved.
 
+The Leader's “Premium Transactional Auth Email Design” task of 8 December 2026
+additionally authorizes `AuthEmailTemplate.java` in the same Auth-owned email
+package, solely for the two fixed presentations and their shared frame
+([format amendment](decisions/authentication.md#transactional-email-presentation--8-december-2026)).
+No template framework, resource pipeline, dependency or module boundary is added.
+The same-day critical-refinement follow-up additionally authorizes the single
+packaged `backend/src/main/resources/email/codemastery-brand.png`: the unchanged
+canonical SVG and approved Poppins wordmark, rasterized for inline CID delivery.
+Source/font hashes and rendering proportions are embedded in the PNG metadata;
+the canonical artwork, fonts and their licence remain in their original locations.
+
 <a id="adr014-hybrid-authentication-file-additions--16-november-2026"></a>
 
 ### ADR014 hybrid-authentication file additions — 16 November 2026
@@ -1570,6 +1613,14 @@ under the existing Admin test package (`modules/admin/`):
 | `backend/src/test/java/com/codemastery/modules/admin/AuditLogMapperTest.java` | Unit tests of `AuditLogMapper`: field-for-field domain/entity mapping |
 | `backend/src/test/java/com/codemastery/modules/admin/AdminRequestsTest.java` | Unit tests of the CT31.read query parsing in `AdminRequests`: known single-valued parameters, UUID text, RFC 3339 date-time grammar, digit-only paging |
 | `backend/src/test/java/com/codemastery/integration/repository/AuditLogRepositoryIntegrationTest.java` | Real-PostgreSQL IN10 persistence and read: insert and read-back, fixed ordering, AND filters with inclusive/exclusive time bounds, totals beyond the last page, no overwrite of an identifier, execution under a transaction-scoped role holding exactly the CT17-P6 r10 `audit_logs` row, the row `record` writes, and the read over HTTP (filters, paging, actor names); extends `AbstractIntegrationTest` |
+
+**3 December 2026 extension:** `CT14-PR336-REGRESSION-PLACEMENT-2026-12-03-r1`
+is **DELEGATED_APPROVED** under the Leader's explicit PR #336 backend-finalization
+instruction, which authorizes necessary feature-owned regression tests and their
+placement. Add `backend/src/test/java/com/codemastery/modules/admin/AuditLogRepositoryTest.java`
+for CT18/CT31 paging beyond JPA's integer offset bound; the existing repository
+integration suite checks the SQL. This extends placement only, retaining QA,
+independent review, CI and protected integration gates.
 
 The IN10 audit-atomicity cases (B7-O07, recording side) are added to the already approved
 `InteractionAdminIntegrationTest.java`, which this addition creates with only that part of its
@@ -1766,14 +1817,22 @@ exactly two files:
 
 | File | Responsibility |
 | --- | --- |
-| `.github/workflows/ci-e2e.yml` | The E2E job: locked installs, pinned browsers, lifecycle tests, the five-project suite against the run's own disposable stack, an `always()` recovery step and an informational summary |
-| `e2e/fixtures/ci-evidence.mjs` | Writes that summary from an allowlist of facts (pinned versions, per-project counts, titles and skip reasons of non-passing tests, run ID, inventory state, image IDs, resource outcomes) and copies no error output, trace, report or log |
+| `.github/workflows/ci-e2e.yml` | Inventory/regression planning, four isolated browser partitions covering five projects with owned recovery, and the sole required `E2E` aggregate |
+| `e2e/fixtures/ci-evidence.mjs` | Writes an informational summary from allowed version, execution and ownership facts; distinguishes discovery/unavailable/partial execution and copies no error output, trace, report or log |
+
+The Leader's 2 December 2026 CI E2E performance instruction additionally authorizes
+`e2e/fixtures/ci-partitions.mjs` (lifecycle-owned discovery, browser partition plan,
+completion qualification and aggregate guard) and `ci-partitions.test.mjs`
+(coverage/failure/provenance regressions). These extend the existing fixture
+subtree under [CT34.ci r3](decisions/verification-and-evaluation.md#adr008-ct34ci);
+no new directory, dependency or independent acceptance is introduced.
 
 The existing `/.github/workflows/` (@chi-thanh-nguyen) and `/e2e/` (@heizseung and
-@chi-thanh-nguyen) CODEOWNERS rules cover them and are unchanged. The eight existing
-jobs, their names and the `main-quality-gates` ruleset are unchanged; `E2E` is not a
-required check. No new action, action version, dependency, secret, permission or
-artifact upload is introduced: the workflow reuses `actions/checkout@v7` and
+@chi-thanh-nguyen) CODEOWNERS rules cover them and are unchanged. The original
+addition changed no required checks or permissions. CT34.ci r3 preserves the current
+required `E2E` identity and ruleset; only its aggregate adds `actions: read` to verify
+individual job outcomes. No new action, action version, dependency, secret or artifact
+upload is introduced: the workflow reuses `actions/checkout@v7` and
 `actions/setup-node@v7`. The immutable canonical tree remains unchanged; this is an
 explicit addition, not a reinterpretation of its original inventory.
 
@@ -1881,3 +1940,175 @@ retain the dated authority and exact coverage limits.
 The original governance-recording gap is corrected only under the present Leader
 documentation authorization. No test contents, directory, dependency, CODEOWNERS,
 runtime grant, QA or acceptance condition changes.
+
+
+### FE23 reporting support and test placement — 3 December 2026
+
+The Leader's PR #328 completion instruction authorizes these bounded additions:
+
+- `frontend/src/shared/api/decodePage.ts`: exact page-envelope validation for reporting reads.
+- `frontend/src/features/admin/reporting-dashboard/hooks/useReportingRead.ts`: reporting admission and independent request ownership.
+- `frontend/src/features/admin/reporting-dashboard/api/reportingApi.test.ts`: CT13, CT31 and the CT12 Actor-search read boundary.
+- `frontend/src/features/admin/reporting-dashboard/hooks/reportingHooks.test.tsx`: session/role isolation, pagination and asynchronous request ownership.
+- `frontend/src/features/admin/reporting-dashboard/pages/reportingPages.test.tsx`: S23/S24 presentation, filter recovery, preview isolation and UTC date boundaries.
+- `frontend/src/features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs`: focused production rendering and interaction through the existing optional browser harness.
+
+Existing route, AuthProvider and presentation suites retain shared integration
+coverage. The existing `user-management/api/adminUserApi.ts` owns
+`searchAdminUsers` for both Users and Actor selection, alongside FE20's role/status
+mutations; FE23 adds no user mutations or new dependencies.
+
+### PR #340 additions — 3 December 2026
+
+The Leader's explicit PR #340 instructions authorize the notification, Up next and
+Teaching attention extensions and their supporting files. All of them sit in
+existing module, layer, feature and migration directories; no module, top-level
+directory, dependency or immutable reference changes.
+
+- Shared kernel: `backend/src/main/java/com/codemastery/common/api/QueryParameters.java`
+  (strict query-key, page and UUID parsing beside `PageResponse`).
+- Assessment: `api/controller/LearnerActivityController.java`,
+  `api/controller/TeachingAssessmentController.java`,
+  `application/event/AssessmentActivityEvent.java`,
+  `application/service/LearnerActivityService.java`,
+  `domain/repository/LearnerActivityRepository.java` and
+  `infrastructure/persistence/repository/LearnerActivityRepositoryImpl.java`.
+- Adaptive: `api/controller/TeachingReadinessController.java`.
+- Interaction: `domain/model/NotificationDestination.java`; the reply and
+  unanswered-question reads extend the existing discussion controller, service and
+  repository.
+- Flyway: `V010__add_notification_destinations.sql`,
+  `V011__add_notification_quiz_context.sql`,
+  `V012__close_notification_quiz_context_shape.sql` and
+  `V013__add_typed_notification_activity.sql`.
+- Frontend: `shared/components/PagedGuidanceGroup.tsx` (the one paged Guidance
+  group used by Up next, Teaching attention and task updates),
+  `features/interaction/components/NotificationActivity.tsx` and the
+  `shared/types/apiTypes.test.ts` decoder suite.
+
+
+## SD05 opt-in expanded dataset inventory — 4 December 2026
+
+Under [CT15-SD05-2026-12-04-r1](decisions/verification-and-evaluation.md#ct15-sd05-expanded-catalogue-and-local-provisioning--4-december-2026),
+`sample-data/expanded-v1/` contains the bounded dataset manifests, loader, local
+credential helper, verifier and guide enumerated in that decision. Imported
+resources and retained notices live in `sample-data/materials/expanded-v1/`, with
+exact paths and hashes in `resources.json`. These are explicit opt-in sample-data
+additions; existing seeds, production structure and default CI remain unchanged.
+
+
+## Unified sample-data management inventory — 4 December 2026
+
+`CT15-SD05-MANAGEMENT-2026-12-04-r1` authorizes `sample-data/manage.py` as the
+shared operator entrypoint, `profiles.json` for composition and baseline checksums,
+and `ARCHITECTURE.md` for lifecycle/storage/research decisions. Under `tooling/`,
+`dataset.py` owns pure admission/payload construction, `runtime.py` owns guarded
+private lifecycle/API orchestration, `Credentials.java` reuses application BCrypt,
+and `test_manage.py` owns focused profile and failure regressions. The original
+`expanded-v1/provision.py` remains a compatibility entrypoint. All baseline seeds,
+materials, expanded content definitions, SQL loader and scenario verifier stay at
+their approved paths; no production or evaluation artifact is reorganized.
+
+
+## PR #345 navigation addition — 5 December 2026
+
+The Leader's explicit PR #345 instruction of 5 December 2026 authorizes the files
+genuinely needed for system-wide navigation consistency. One file is added, in the
+existing shared hooks directory: `frontend/src/shared/hooks/useNavigationHistory.tsx`,
+the single in-memory owner of history-entry origins, presentation state and scroll
+restoration ([CT16-NAVIGATION r1](decisions/frontend.md#pr-345-navigation--ct16-navigation-2026-12-05-r1)).
+Its tests extend the existing `routes/index.test.tsx`, `presentation.test.tsx` and
+`presentation.browser.cjs`. No directory, dependency, module or immutable reference
+changes.
+
+
+## PR #344 presentation additions — 6 December 2026
+
+The Leader's explicit PR #344 delegation authorizes these necessary supporting
+files within existing directories:
+
+- `frontend/src/features/auth/components/PasswordField.tsx`: shared native-compatible
+  password geometry and visibility control.
+- `frontend/src/shared/components/codeHighlight.tsx`: local syntax job owner and safe AST adapter.
+- `frontend/src/shared/components/codeHighlight.worker.ts`: same-origin grammar worker,
+  added under the Leader's PR #344 independent-review/remediation delegation to
+  keep adversarial tokenization off the UI thread.
+- `frontend/public/code-highlighting-NOTICES.txt`: distributed highlighting dependency licenses.
+- `frontend/src/shared/components/refinements.test.tsx`: focused component/security regressions.
+- `frontend/src/shared/components/refinements.browser.cjs`: focused responsive,
+  theme and production-consumer checks, selected through the existing browser harness.
+
+[CT37 Markdown r2 and CT16 Guidance r1](decisions/frontend.md#pr-344-local-syntax-highlighting--ct37-markdown-2026-12-06-r2)
+record the bounded contract/dependency choices. Existing architecture, directories,
+feature ownership and immutable reference artifacts are unchanged.
+
+## PR #360 transactional Auth email additions — 7 December 2026
+
+The Leader's explicit PR #360 instruction authorizes the bounded additions in
+[AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026):
+
+- Auth `application/service/AuthEmailService.java`,
+  `domain/repository/AuthEmailRepository.java` and
+  `infrastructure/persistence/repository/JdbcAuthEmailRepository.java` own
+  pre-account verification and durable email admission in the existing module.
+- Flyway `V014__create_auth_email_state.sql` adds that technical state.
+- Backend tests: `integration/AuthEmailIntegrationTest.java`,
+  `integration/RegistrationMailbox.java` and `modules/auth/AuthEmailSettingsTest.java`.
+- E2E: `fixtures/mailbox.ts` and `tests/auth-email.spec.ts` exercise actual proofs.
+- Test-only `infrastructure/testing/auth-email/` contains `Dockerfile`, `sink.py`,
+  `fixture.sh`, `proof.py` and `capacity.py`, shared by disposable infrastructure,
+  E2E and sample-data lifecycles. It is not a deployed email service.
+
+All production additions remain in existing modules/layers; no dependency,
+architecture-level directory, CODEOWNERS rule or immutable reference changes.
+
+## PR #359 registration presentation addition — 9 December 2026
+
+The Leader’s explicit F01–F15 implementation/structural delegation authorizes
+`frontend/src/features/auth/components/VerificationCodeField.tsx`: the Auth-owned
+six-position presentation of one native verification input. It consumes existing
+form/theme roles and introduces no dependency, shared authentication owner or
+architecture-level directory. Supporting regressions extend the existing Auth,
+Guidance, notification and browser harness files.
+
+### PR #359 supplementary Course Mark assets — 9 December 2026
+
+The Leader's explicit F16–F26 implementation/shared-component delegation
+authorizes two assets alongside the existing CourseMark registry:
+
+- `frontend/src/shared/components/course-logo-c.svg`: MIT-licensed Devicon
+  community C artwork, with the full upstream notice in the file.
+- `frontend/src/shared/components/course-logo-cpp.svg`: unchanged Standard C++
+  Foundation artwork under its educational-use terms.
+
+[DESIGN D25-5](../DESIGN.md#design-decisions-of-r25-9-december-2026) and the
+registry own provenance, conservative resolution and optical sizing. No module,
+dependency, API metadata or parallel structure is added; immutable originals
+and other placement decisions remain unchanged.
+
+
+## README showcase documentation additions — 12 December 2026
+
+The Leader's explicit instruction “CodeMastery — Production-Grade README, Product
+Showcase & Documentation Enhancement” authorizes the bounded documentation and
+asset additions below, including this placement record and directly affected
+provenance. They supplement the immutable tree without changing architecture,
+requirements, production behavior, API contracts or security policy.
+
+| Added path | Responsibility |
+| --- | --- |
+| `docs/credits.md` | Detailed license exclusions, academic context and retained AI/third-party disclosure moved from README, with task-specific attribution |
+| `docs/assets/readme/README.md` | Screenshot source/capture provenance, scenario bindings, maintenance and verification limits |
+| `docs/assets/readme/learner-home.webp`, `learner-home-dark.webp` | Light/Dark Learner Home on a production route with synthetic API-generated activity |
+| `docs/assets/readme/mastery-map.webp` | Learner Mastery Map from real quiz outcomes |
+| `docs/assets/readme/lesson-reader.webp` | Production Lesson reader with original CodeMastery learning content |
+| `docs/assets/readme/instructor-skills.webp` | Instructor-owned course skill graph |
+| `docs/assets/readme/admin-audit.webp` | Administrator audit events generated by the sample-data workflow |
+
+`docs/assets/` and its `readme/` subtree are documentation-only additions; no
+top-level directory, dependency, application file or immutable original changes.
+The existing `/docs/decisions/` and `/docs/repository-structure.md` CODEOWNERS rules
+retain their owners. New credits/assets are uncovered by the current exact-path
+map; this record changes no ownership or protected review requirement. Scratch
+captures, render previews, credentials and disposable custody remain untracked
+outside the repository.

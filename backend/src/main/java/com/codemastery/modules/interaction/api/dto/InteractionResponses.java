@@ -1,5 +1,8 @@
 package com.codemastery.modules.interaction.api.dto;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.codemastery.modules.interaction.domain.model.Notification;
+import com.codemastery.modules.interaction.domain.model.NotificationDestination;
+import com.codemastery.modules.interaction.domain.model.NotificationType;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -24,11 +27,22 @@ public final class InteractionResponses {
     public record MarkedCountResponse(long markedCount) {
     }
 
+    /** CT11 destination descriptor: resource identity only, never a URL or an access grant. */
+    public record NotificationDestinationResponse(
+            String kind, UUID courseId, UUID resourceId, @JsonInclude(JsonInclude.Include.NON_NULL) UUID quizId) {
+        static NotificationDestinationResponse from(NotificationDestination destination) {
+            return destination == null ? null : new NotificationDestinationResponse(destination.kind().name(),
+                    destination.courseId(), destination.resourceId(), destination.quizId());
+        }
+    }
+
     public record NotificationResponse(
             UUID id,
             String message,
             boolean read,
-            Instant createdAt
+            Instant createdAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) NotificationDestinationResponse destination,
+            @JsonInclude(JsonInclude.Include.NON_NULL) NotificationType type
     ) {
         public static NotificationResponse from(Notification notification) {
             Objects.requireNonNull(notification, "notification");
@@ -36,7 +50,9 @@ public final class InteractionResponses {
                     notification.getId(),
                     notification.getMessage(),
                     notification.isRead(),
-                    notification.getCreatedAt()
+                    notification.getCreatedAt(),
+                    NotificationDestinationResponse.from(notification.getDestination()),
+                    notification.getType()
             );
         }
     }

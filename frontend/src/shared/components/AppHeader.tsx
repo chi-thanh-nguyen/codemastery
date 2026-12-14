@@ -1,13 +1,39 @@
-import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
-import { Box, ButtonBase, ClickAwayListener, Divider, IconButton, Menu, MenuItem, MenuList, Paper, Popper, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Box, ButtonBase, ClickAwayListener, Divider, IconButton, ListItemIcon, Menu, MenuItem, MenuList, Paper, Popper, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
 import { BrandWordmark } from './BrandLogo';
 import { isPlainClick } from './SidebarNav';
 import type { NavItem } from './SidebarNav';
-import { focusRingOnChrome, motion, presentationTokens, radius, roles, shadow, ThemePreferenceContext, themeAnnouncement, themeButtonLabel, themeSystemCaption } from '../../app/theme/theme';
+import { focusRingOnChrome, interactionTransition, motion, presentationTokens, radius, roles, shadow, ThemePreferenceContext, themeAnnouncement, themeButtonLabel, themeSystemDescription, identitySlot } from '../../app/theme/theme';
 import type { ThemePreference } from '../../app/theme/theme';
+
+/** Reserve only the mounted sticky header's measured height, including a wrapped Focus navigator. */
+export function useStickyHeaderScrollPadding() {
+    return useCallback((header: HTMLElement | null) => {
+        if (!header) return;
+        const style = document.documentElement.style, property = '--cm-sticky-header-clearance';
+        const previous = style.getPropertyValue(property);
+        let owned = '', disposed = false;
+        const measure = () => {
+            if (disposed) return;
+            const height = header.getBoundingClientRect().height;
+            owned = `${height > 0 ? height + 8 : 0}px`;
+            style.setProperty(property, owned);
+        };
+        measure();
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+        observer?.observe(header);
+        window.addEventListener('resize', measure);
+        return () => {
+            disposed = true; observer?.disconnect(); window.removeEventListener('resize', measure);
+            if (style.getPropertyValue(property) === owned) {
+                if (previous) style.setProperty(property, previous); else style.removeProperty(property);
+            }
+        };
+    }, []);
+}
 
 export interface AppHeaderProps {
     /** Retained for API compatibility; the wordmark names the product. */
@@ -17,7 +43,7 @@ export interface AppHeaderProps {
     navItems?: NavItem[];
     selectedNavId?: string;
     onNavSelect?: (id: string) => void;
-    /** Page utilities left of the Theme button (for example the notification bell). */
+    /** Page utilities after Theme and before session actions (for example the notification bell). */
     utilities?: ReactNode;
     /** Session actions right of the Theme button: the account menu, or Sign in and Create account. */
     actions?: ReactNode;
@@ -81,7 +107,7 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
         setPreference(next);
     };
     const status = <Box component="span" role="status" aria-live="polite" aria-atomic="true" className="cm-visually-hidden">{announcement}</Box>;
-    const caption = themeSystemCaption(systemScheme);
+    const systemDescription = <span id={`${menuId}-system`} className="cm-visually-hidden">{themeSystemDescription(systemScheme)}</span>;
 
     if (variant === 'drawer') {
         const onRadioKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
@@ -92,7 +118,7 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
             choose(themeOptions[next].value);
         };
         return <Box data-theme-control="drawer" sx={{ minWidth: 0, containerType: 'inline-size' }}>
-            <Typography id={`${menuId}-label`} component="div" sx={{ mb: 1, color: roles.chrome.muted, fontSize: '0.8125rem', fontWeight: 600 }}>Theme</Typography>
+            <Typography id={`${menuId}-label`} component="div" sx={{ mb: 1, color: roles.text.onChromeMuted, fontSize: '0.8125rem', fontWeight: 600 }}>Theme</Typography>
             {/* At normal text size: a 44 px chrome-raised track, with three equal full-height hit areas. */}
             <Box role="radiogroup" aria-labelledby={`${menuId}-label`} sx={{ display: 'flex', height: 44, borderRadius: `${radius.pill}px`, bgcolor: roles.chrome.raised,
                 // Keep the normal 44 px track. When enlarged text cannot fit three segments, retain the glyphs and
@@ -102,12 +128,12 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                 {themeOptions.map((option, index) => {
                     const active = index === checkedIndex;
                     return <ButtonBase key={option.value} ref={(element: HTMLButtonElement | null) => { optionRefs.current[index] = element; }}
-                        role="radio" aria-checked={active} tabIndex={active ? 0 : -1} onClick={() => choose(option.value)}
+                        role="radio" aria-checked={active} aria-describedby={option.value === 'system' ? `${menuId}-system` : undefined} tabIndex={active ? 0 : -1} onClick={() => choose(option.value)}
                         onKeyDown={(event) => onRadioKeyDown(event, index)}
                         sx={{ position: 'relative', zIndex: 0, flex: '1 1 0', minWidth: 0, height: 44, gap: .5, borderRadius: `${radius.pill}px`,
-                            color: active ? roles.control.onChrome.text : roles.chrome.muted, fontSize: '0.8125rem', fontWeight: active ? 600 : 500,
+                            color: active ? roles.control.onChrome.text : roles.text.onChromeMuted, fontSize: '0.8125rem', fontWeight: active ? 600 : 500,
                             // The visible pill is 36 px tall, inset by the 4 px track padding.
-                            '&::before': { content: '""', position: 'absolute', zIndex: -1, inset: 4, borderRadius: `${radius.pill}px`,
+                            '&::before': { content: '""', position: 'absolute', zIndex: -1, inset: 4, transition: interactionTransition, borderRadius: `${radius.pill}px`,
                                 bgcolor: active ? roles.control.onChrome.background : 'transparent' },
                             '&:hover': active ? {} : { color: roles.text.onChrome, '&::before': { bgcolor: roles.chrome.hover } },
                             '&.Mui-focusVisible, &:focus-visible': { ...focusRingOnChrome, outlineOffset: -2 }, '& svg': { fontSize: 16, flexShrink: 0 } }}>
@@ -115,7 +141,7 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                     </ButtonBase>;
                 })}
             </Box>
-            {preference === 'system' && <Typography variant="caption" sx={{ display: 'block', mt: 1, color: roles.chrome.muted }}>{caption}</Typography>}
+            {systemDescription}
             {status}
         </Box>;
     }
@@ -168,7 +194,7 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                 onMouseEnter={() => { hovering.current = true; staleHover.current = false; escaped.current = false; }}
                 onMouseLeave={() => { hovering.current = false; staleHover.current = false; }}
                 onBlur={() => { restoredFocus.current = false; escaped.current = false; }}
-                sx={{ flexShrink: 0, width: 44, height: 44, bgcolor: 'transparent', color: roles.chrome.muted,
+                sx={{ flexShrink: 0, width: 44, height: 44, bgcolor: 'transparent', color: roles.text.onChromeMuted,
                     '&:hover': { bgcolor: roles.chrome.raised, color: roles.text.onChrome }, '&.Mui-focusVisible': focusRingOnChrome }}>
                 <PresentationIcon name={selected.icon} sx={{ fontSize: 20 }} />
             </IconButton>
@@ -176,8 +202,12 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
         {status}
         {/* A non-modal popup: the rest of the page (and the Focus bar's attempt) stays exposed and unchanged. */}
         {/* role="presentation" replaces the Popper's default role="tooltip", which would wrap the menu. */}
-        <Popper open={open} anchorEl={button.current} placement="bottom-start" role="presentation" sx={{ zIndex: 'modal' }}
-            modifiers={[{ name: 'offset', options: { offset: [0, 8] } }, { name: 'preventOverflow', options: { padding: 8 } }]}>
+        <Popper open={open} anchorEl={button.current} placement="bottom-end" role="presentation" sx={{ zIndex: 'modal' }}
+            popperOptions={{ strategy: 'fixed' }}
+            modifiers={[{ name: 'offset', options: { offset: [0, 8] } }, { name: 'preventOverflow', options: { padding: 8 } },
+                // A sticky trigger uses viewport coordinates. Avoid a transformed absolute layer that must
+                // counter-scroll after paint (especially in WebKit); the body portal escapes header masks.
+                { name: 'computeStyles', options: { adaptive: false, gpuAcceleration: false } }]}>
             <ClickAwayListener onClickAway={(event) => { if (!button.current?.contains(event.target as Node)) close(false); }}>
                 <Paper sx={{ width: 240, maxWidth: 'calc(100vw - 16px)', boxSizing: 'border-box', p: 1, bgcolor: roles.bg.raised, color: roles.text.primary,
                     borderRadius: `${radius.lg}px`, boxShadow: `${shadow.raised}, inset 0 0 0 1px ${roles.line.floating}` }}>
@@ -187,20 +217,23 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                         <Box role="group" aria-label="Theme">
                             {themeOptions.map((option, index) => {
                                 const active = index === checkedIndex;
-                                return <MenuItem key={option.value} component="div" role="menuitemradio" aria-checked={active} selected={active}
+                                return <Fragment key={option.value}>
+                                {index === 1 && <AccountMenuDivider />}
+                                <MenuItem component="div" role="menuitemradio" aria-checked={active} aria-describedby={option.value === 'system' ? `${menuId}-system` : undefined} selected={active}
                                     onClick={(event) => { choose(option.value); event.currentTarget.focus(); }}
-                                    sx={{ minHeight: 44, color: roles.text.primary }}>
-                                    <PresentationIcon name={option.icon} sx={{ fontSize: 20, color: roles.text.secondary, flexShrink: 0 }} />
+                                    sx={{ minHeight: 44, color: roles.text.primary,
+                                        '&&.Mui-selected': { bgcolor: 'transparent', fontWeight: 600 },
+                                        '&&:hover, &&.Mui-focusVisible, &&.Mui-selected:hover, &&.Mui-selected.Mui-focusVisible': { bgcolor: roles.bg.raisedHover, boxShadow: 'none' } }}>
+                                    <ListItemIcon sx={{ minWidth: 0 }}><PresentationIcon name={option.icon} sx={{ fontSize: 20, flexShrink: 0 }} /></ListItemIcon>
                                     <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
-                                        <Box component="span" sx={{ display: 'block', fontSize: '0.9375rem', fontWeight: 'inherit' }}>{option.label}</Box>
-                                        {option.value === 'system' && <Box component="span" sx={{ display: 'block', fontSize: '0.8125rem', fontWeight: 500, lineHeight: 1.4,
-                                            color: roles.text.secondary, whiteSpace: 'normal' }}>{caption}</Box>}
+                                        <Box component="span" sx={{ display: 'block', fontSize: 'inherit', fontWeight: 'inherit' }}>{option.label}</Box>
                                     </Box>
                                     {active && <PresentationIcon name="check" sx={{ fontSize: 20, flexShrink: 0 }} />}
-                                </MenuItem>;
+                                </MenuItem></Fragment>;
                             })}
                         </Box>
                     </MenuList>
+                    {systemDescription}
                 </Paper>
             </ClickAwayListener>
         </Popper>
@@ -242,7 +275,51 @@ const REACH_PATH = canvasReachPath(REACH, REACH_RISE);
  * header, so the bar itself is cut and the surface underneath (the canvas, or content scrolling under the
  * sticky bar) shows through. Nothing is painted to fake the cut-out.
  */
-export const REACH_MASK = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${REACH}" height="${REACH_RISE + 1}" viewBox="0 0 ${REACH} ${REACH_RISE + 1}"><path d="${REACH_PATH}"/></svg>`)}")`;
+export const REACH_MASK = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${REACH}" height="${REACH_RISE + 1}" viewBox="0 0 ${REACH} ${REACH_RISE + 1}" preserveAspectRatio="none"><path d="${REACH_PATH}"/></svg>`)}")`;
+
+/** Where the reach sits (px from the header's left edge), whether it is raised, and whether the change animates. */
+export interface ReachShape { x: number; open: boolean; animate: boolean }
+
+/**
+ * The next canvas-reach shape (DESIGN.md › Top bar › Canvas reach motion). `selected` is true when the active
+ * destination changed (navigation or history). A different destination slides the raised bell; a newly active one
+ * rises in place, so `rise` asks for a closed bell at the target first and the rise starts from zero height there;
+ * losing the active destination sinks the bell where it is painted (`painted`: mid-slide, between two items). The
+ * first placement, breakpoint and navigation-set changes and re-measurement (resize, fonts) move without motion. The
+ * same destination never restarts it.
+ */
+export function nextReachShape(previous: ReachShape | null, target: number | null, selected: boolean, painted?: number): { shape: ReachShape | null; rise: boolean } {
+    if (target === null) {
+        const x = previous && painted !== undefined && Math.abs(painted - previous.x) >= .5 ? painted : previous?.x;
+        return { shape: previous?.open ? { x: x!, open: false, animate: selected } : previous, rise: false };
+    }
+    // Back at a sinking (or sunk) bell's own item: it rises again from its current height, in place.
+    if (selected && previous && !previous.open && previous.x === target) return { shape: { x: target, open: true, animate: true }, rise: false };
+    if (selected && !previous?.open) return { shape: { x: target, open: false, animate: false }, rise: true };
+    if (previous?.open && previous.x === target) return { shape: previous, rise: false };
+    return { shape: { x: target, open: true, animate: selected && !!previous?.open }, rise: false };
+}
+
+/**
+ * Freezes the bell where it is painted and returns that x (mid-slide it lies between two items), read from the mask's
+ * second layer. A running slide is paused first, so the sink's transition starts from exactly this position in every
+ * engine (otherwise one that applies the new style a frame later would start it further along the slide).
+ */
+function freezeReachX(element: HTMLElement | null): number | undefined {
+    if (!element) return undefined;
+    for (const animation of element.getAnimations?.() ?? [])
+        // `mask-position`, `-webkit-mask-position`, or its longhands (`mask-position-x`) in Firefox.
+        // Seeking right after pausing fixes the held time now; a pending pause would otherwise hold a frame later.
+        if ('transitionProperty' in animation && String(animation.transitionProperty).includes('mask-position')) {
+            const time = animation.currentTime;
+            animation.pause();
+            if (time !== null) animation.currentTime = time;
+        }
+    const style = getComputedStyle(element);
+    const layer = (style.getPropertyValue('mask-position') || style.getPropertyValue('-webkit-mask-position')).split(',')[1]?.trim().split(/\s+/)[0];
+    const x = layer?.endsWith('px') ? Number.parseFloat(layer) : Number.NaN;
+    return Number.isFinite(x) ? x : undefined;
+}
 
 /** Ink top bar with the "canvas reach" under the active destination (DESIGN.md › Top bar). */
 export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId, onNavSelect, utilities, actions, search, brandHref, onBrandSelect }: AppHeaderProps) {
@@ -252,12 +329,43 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
     // Full role sets use the existing compact spacing; brand, labels and utilities retain their sizes.
     const denseNavigation = navItems.length >= 4;
     const bar = useRef<HTMLDivElement>(null), header = useRef<HTMLElement>(null);
-    const [reach, setReach] = useState<number | null>(null);
+    const scrollPadding = useStickyHeaderScrollPadding();
+    const headerRef = useCallback((element: HTMLElement | null) => { header.current = element; return scrollPadding(element); }, [scrollPadding]);
+    const [reach, setReach] = useState<ReachShape | null>(null);
+    const reachRef = useRef<ReachShape | null>(null), rising = useRef(false);
+    // What the last placement saw: the active destination, and the navigation set and breakpoint it was measured in.
+    const placedFor = useRef<{ selection: string; layout: string } | null>(null);
+    const placement = { selection: selectedNavId ?? '', layout: `${navItems.map((item) => item.id).join('|')}:${desktop}` };
+    const placementRef = useRef(placement);
+    placementRef.current = placement;
+    const place = useCallback((target: number | null) => {
+        const now = placementRef.current, before = placedFor.current;
+        placedFor.current = now;
+        const selected = !!before && before.layout === now.layout && before.selection !== now.selection;
+        // A sink freezes the bell where it is painted, so an interrupted slide does not keep moving while it sinks.
+        const painted = target === null && reachRef.current?.open ? freezeReachX(header.current) : undefined;
+        const { shape, rise } = nextReachShape(reachRef.current, target, selected, painted);
+        rising.current = rise;
+        if (shape === reachRef.current) return;
+        reachRef.current = shape; setReach(shape);
+    }, []);
+    // A rise starts from the closed bell at its target: commit that, flush its style so it is the transition's
+    // starting value, then raise it before the frame paints.
+    useLayoutEffect(() => {
+        if (!rising.current || !reach || reach.open) return;
+        rising.current = false;
+        if (header.current) void getComputedStyle(header.current).getPropertyValue('mask-size');
+        const raised = { ...reach, open: true, animate: true };
+        reachRef.current = raised; setReach(raised);
+    }, [reach]);
+    const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+    const reducedMotion = theme.motion?.reducedMotion === 'always' || (theme.motion?.reducedMotion !== 'never' && prefersReducedMotion);
     const [compactBrand, setCompactBrand] = useState(false);
+    const [compactNavigation, setCompactNavigation] = useState(false);
     const measure = useCallback(() => {
         const host = bar.current, frame = header.current, active = host?.querySelector<HTMLElement>('[data-nav-item][aria-current="page"]');
-        // The mobile brand slot receives the space left by the real menu and utility targets.
-        // Measure the full text even while compact, so a resize or text-size change can restore it.
+        // The brand receives the space left by the real navigation and utility targets.
+        // Measure natural text while compact so any viewport or text-size change can restore it.
         const slot = host?.querySelector<HTMLElement>('[data-brand-slot]');
         const word = slot?.querySelector<HTMLElement>('[data-wordmark]');
         const mark = slot?.querySelector('img');
@@ -266,65 +374,102 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
             if (typeof range.getBoundingClientRect === 'function') {
                 const lockup = word.parentElement!;
                 const home = getComputedStyle(lockup.parentElement!);
-                const required = mark.getBoundingClientRect().width + parseFloat(getComputedStyle(lockup).columnGap) + range.getBoundingClientRect().width + parseFloat(home.paddingLeft) + parseFloat(home.paddingRight);
-                setCompactBrand(getComputedStyle(host).getPropertyValue('--cm-mobile-header').trim() === '1' && required > slot.getBoundingClientRect().width + .5);
+                const required = mark.getBoundingClientRect().width + Number.parseFloat(getComputedStyle(lockup).columnGap) + range.getBoundingClientRect().width + Number.parseFloat(home.paddingLeft) + Number.parseFloat(home.paddingRight);
+                const style = getComputedStyle(host);
+                const siblings = [...host.children].filter((node): node is HTMLElement => node instanceof HTMLElement && node !== slot && node.getBoundingClientRect().width > 0);
+                // A desktop nav flexes into spare room; its list supplies its natural budget.
+                const navigation = host.querySelector<HTMLElement>('nav'), list = navigation?.querySelector<HTMLElement>('ul');
+                const other = siblings.filter(node => node !== navigation);
+                const navigationBudget = host.getBoundingClientRect().width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
+                    - other.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0)
+                    - (Number.parseFloat(style.columnGap) || 0) * siblings.length - Number.parseFloat(getComputedStyle(slot).minWidth);
+                const items = list ? [...list.querySelectorAll<HTMLElement>('[data-nav-item]')] : [];
+                const fullLabel = items.find(item => item.dataset.navIconOnly !== 'true');
+                const fullStyle = fullLabel ? getComputedStyle(fullLabel) : null;
+                const fullPadding = fullStyle ? Number.parseFloat(fullStyle.paddingLeft) + Number.parseFloat(fullStyle.paddingRight) : null;
+                const fullLabels = items.reduce((sum, item) => {
+                    const label = item.querySelector<HTMLElement>('[data-nav-label]');
+                    if (!label) return sum + item.getBoundingClientRect().width;
+                    const text = document.createRange(); text.selectNodeContents(label);
+                    const icon = item.querySelector('svg'), badge = item.querySelector<HTMLElement>('[data-nav-badge]'), itemStyle = getComputedStyle(item);
+                    // MUI spacing may be calc(...); read resolved padding instead of parsing that expression.
+                    const padding = fullPadding ?? (Number.parseFloat(itemStyle.paddingLeft) + Number.parseFloat(itemStyle.paddingRight)) * (2 / 1.5);
+                    return sum + text.getBoundingClientRect().width + padding
+                        + (icon ? icon.getBoundingClientRect().width + (Number.parseFloat(itemStyle.columnGap) || 0) : 0)
+                        + (badge ? badge.getBoundingClientRect().width + (Number.parseFloat(itemStyle.columnGap) || 0) : 0);
+                }, 0) + (list ? (Number.parseFloat(getComputedStyle(list).columnGap) || 0) * Math.max(0, items.length - 1) : 0);
+                setCompactNavigation(wide && fullLabels > navigationBudget + .5);
+                const reserved = siblings.reduce((sum, node) => node.hasAttribute('data-header-spacer') ? sum : sum + (node.matches('nav') ? node.querySelector('ul') ?? node : node).getBoundingClientRect().width, 0);
+                const available = host.getBoundingClientRect().width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
+                    - reserved - (Number.parseFloat(style.columnGap) || 0) * siblings.length;
+                setCompactBrand(required > available + .5);
             }
         }
-        if (!host || !frame || !active || active.offsetParent === null) { setReach(null); return; }
+        if (!host || !frame || !active || active.offsetParent === null) { place(null); return; }
         // Relative to the header element, which carries the mask (the bar is centred inside it).
         const a = active.getBoundingClientRect(), h = frame.getBoundingClientRect();
-        setReach(Math.round(a.left - h.left + a.width / 2 - REACH / 2));
-    }, []);
+        place(Math.round(a.left - h.left + a.width / 2 - REACH / 2));
+    }, [wide, place]);
     useLayoutEffect(() => {
-        measure();
+        let disposed = false;
+        const update = () => { if (!disposed) measure(); };
+        update();
         const host = bar.current;
         // Web fonts swap in after first paint and change item widths, so remeasure when they finish loading.
         const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
-        fonts?.addEventListener?.('loadingdone', measure);
-        void fonts?.ready?.then(measure);
+        fonts?.addEventListener?.('loadingdone', update);
+        void fonts?.ready?.then(update);
         if (!host || typeof ResizeObserver === 'undefined') {
-            window.addEventListener('resize', measure);
-            return () => { window.removeEventListener('resize', measure); fonts?.removeEventListener?.('loadingdone', measure); };
+            window.addEventListener('resize', update);
+            return () => { disposed = true; window.removeEventListener('resize', update); fonts?.removeEventListener?.('loadingdone', update); };
         }
         // The item list moves without resizing when a sibling changes width (for example when the
         // wordmark face swaps in), so observe the bar, every slot in it and the list itself.
-        const observer = new ResizeObserver(measure); observer.observe(host);
+        const observer = new ResizeObserver(update); observer.observe(host);
         if (header.current) observer.observe(header.current);
-        for (const slot of [...host.children, ...host.querySelectorAll('nav ul, [data-wordmark]')]) observer.observe(slot);
-        return () => { observer.disconnect(); fonts?.removeEventListener?.('loadingdone', measure); };
-    }, [measure, selectedNavId, navItems, wide]);
+        for (const slot of [...host.children, ...host.querySelectorAll('nav ul, [data-wordmark], [data-wordmark-measure]')]) observer.observe(slot);
+        return () => { disposed = true; observer.disconnect(); fonts?.removeEventListener?.('loadingdone', update); };
+    }, [measure, selectedNavId, navItems, wide, desktop]);
     const brand = <BrandWordmark size={presentationTokens.brandMark} hideTextBelow={360} />;
     // Canvas reach: the bar's own ink is cut by the bell (mask-composite: exclude), so the shape is a real
     // opening in the header, not a painted patch. Below 900 px there is no reach (the drawer marks the page).
-    const cut = reach !== null ? {
+    // It rises and sinks by height alone: the bell scales vertically (preserveAspectRatio="none") from the bar
+    // edge, keeping its tangential shoulders, and its 1 px overlap below the edge scales with it, so size and
+    // position move together on one timing and the shoulders stay on the edge at every frame.
+    const raised = !!reach?.open;
+    const reachSize = `100% 100%, ${REACH}px ${raised ? REACH_RISE + 1 : 0}px`;
+    const reachPosition = reach ? `0 0, ${reach.x}px calc(100% + ${raised ? 1 : 0}px)` : undefined;
+    const cut = reach ? {
         maskImage: `linear-gradient(#000, #000), ${REACH_MASK}`, WebkitMaskImage: `linear-gradient(#000, #000), ${REACH_MASK}`,
-        maskSize: `100% 100%, ${REACH}px ${REACH_RISE + 1}px`, WebkitMaskSize: `100% 100%, ${REACH}px ${REACH_RISE + 1}px`,
+        maskSize: reachSize, WebkitMaskSize: reachSize,
         maskRepeat: 'no-repeat', WebkitMaskRepeat: 'no-repeat',
-        maskPosition: `0 0, ${reach}px calc(100% + 1px)`, WebkitMaskPosition: `0 0, ${reach}px calc(100% + 1px)`,
+        maskPosition: reachPosition, WebkitMaskPosition: reachPosition,
         WebkitMaskComposite: 'xor', maskComposite: 'exclude',
-        transition: `mask-position ${motion.reach}ms ${motion.easeIn}, -webkit-mask-position ${motion.reach}ms ${motion.easeIn}`,
+        transition: reach.animate && !reducedMotion
+            ? ['mask-size', 'mask-position', '-webkit-mask-size', '-webkit-mask-position'].map((property) => `${property} ${motion.reach}ms ${raised ? motion.easeIn : motion.easeOut}`).join(', ')
+            : 'none',
     } : {};
-    return <Box component="header" ref={header} data-canvas-reach={reach !== null ? '' : undefined} data-reach-for={reach !== null ? selectedNavId : undefined}
-        data-reach-x={reach ?? undefined}
-        sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: 'common.white', [theme.breakpoints.up('md')]: cut }}>
+    return <Box component="header" ref={headerRef} data-sticky-header data-canvas-reach={raised ? '' : undefined} data-reach-for={raised ? selectedNavId : undefined}
+        data-reach-x={raised ? reach?.x : undefined}
+        sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: roles.text.onChrome, [theme.breakpoints.up('md')]: cut }}>
         <Box ref={bar} sx={{ position: 'relative', '--cm-mobile-header': { xs: '1', md: '0' }, display: 'flex', alignItems: 'center', gap: { xs: 1, md: denseNavigation ? 1 : 2 },
             height: { xs: presentationTokens.topBarHeightCompact, sm: presentationTokens.topBarHeight }, px: { xs: 1.5, sm: 2.5, md: denseNavigation ? 1.5 : 3 },
             maxWidth: 1600, mx: 'auto', '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome,
             // A full count can need more space than the circle. Use the existing compact lockup
             // on phones rather than abbreviating the count or shrinking neighbouring hit targets.
             '@media (max-width:599.95px)': { '&:has([data-wide-header-badge])': { gap: .5,
-                '& [data-wordmark]': { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } } },
+                '& [data-wordmark]': { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' } } },
             // FE18-HEADER-2026-11-29-r1: the complete signed-in phone header cannot
             // fit its wordmark, bell and 52px account target at 360px. Reuse the
             // existing compact lockup instead of shrinking the account hit area.
             '@media (max-width:389.95px)': { '&:has([data-header-utility]):has([data-account-menu]) [data-wordmark]': {
-                position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)',
+                position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)',
             } } }}>
             {onMenuToggle && <IconButton aria-label="Toggle navigation" aria-expanded={!!menuOpen} onClick={onMenuToggle}
-                sx={{ display: { md: 'none' }, color: 'common.white', '&:hover': { bgcolor: roles.chrome.raised } }}><PresentationIcon name="menu" /></IconButton>}
-            <Box data-brand-slot sx={{ flex: { xs: '1 1 0', md: '0 0 auto' }, minWidth: 44, display: 'flex',
-                // A clipped wordmark keeps its natural geometry for ResizeObserver and restoration.
-                ...(compactBrand ? { '& [data-wordmark]': { position: 'absolute', width: 'max-content', clipPath: 'inset(50%)' } } : {}) }}>
+                sx={{ display: { md: 'none' }, color: roles.text.onChrome, '&:hover': { bgcolor: roles.chrome.raised } }}><PresentationIcon name="menu" /></IconButton>}
+            <Box data-brand-slot sx={{ flex: { xs: '1 1 0', md: '0 1 auto' }, minWidth: 44, display: 'flex',
+                // Range measurement retains the natural text width while this one-pixel box prevents scroll overflow.
+                ...(compactBrand ? { '& [data-wordmark]': { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' } } : {}) }}>
                 {brandHref ? <ButtonBase component="a" href={brandHref} aria-label="CodeMastery home"
                     onClick={(event: MouseEvent) => { if (!onBrandSelect || !isPlainClick(event)) return; event.preventDefault(); onBrandSelect(); }}
                     sx={{ borderRadius: `${radius.sm}px`, p: .5, minWidth: 44, minHeight: 44 }}>{brand}</ButtonBase> : brand}
@@ -332,24 +477,23 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
             {navItems.length > 0 && <Box component="nav" aria-label="Main navigation" sx={{ display: { xs: 'none', md: 'flex' }, flex: '1 0 auto', justifyContent: 'center', minWidth: 'max-content' }}>
                 <Box component="ul" sx={{ display: 'flex', gap: denseNavigation ? 0 : .5, m: 0, p: 0, listStyle: 'none' }}>
                     {navItems.map((item) => <Box component="li" key={item.id}>
-                        <TopNavItem item={item} current={item.id === selectedNavId} iconOnly={!wide && item.id !== selectedNavId && !!item.icon} onSelect={onNavSelect} />
+                        <TopNavItem item={item} current={item.id === selectedNavId} iconOnly={(!wide || compactNavigation) && item.id !== selectedNavId && !!item.icon} onSelect={onNavSelect} />
                     </Box>)}
                 </Box>
             </Box>}
-            {navItems.length === 0 && <Box sx={{ display: { xs: 'none', md: 'block' }, flex: 1 }} />}
+            {navItems.length === 0 && <Box data-header-spacer sx={{ display: { xs: 'none', md: 'block' }, flex: 1 }} />}
             {search && <Box sx={{ flex: '0 1 320px', minWidth: 0, display: { xs: 'none', md: 'block' } }}>{search}</Box>}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: .5, sm: denseNavigation ? .5 : 1 }, flex: '0 1 auto', minWidth: 0, ml: { xs: 'auto', md: 0 },
-                ...(denseNavigation ? { '& [data-account-menu]': { gap: .5, pr: 1 } } : {}) }}>
-                {/* Brand → navigation → [utilities] → Theme → session actions (DESIGN.md › Top bar, D13-3): the Theme
-                    button sits right before the account menu, or before Sign in and Create account for visitors. */}
-                {utilities}{desktop && <ThemeControl />}{actions}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: .5, sm: denseNavigation ? .5 : 1 }, flex: '0 0 auto', minWidth: 0, ml: { xs: 'auto', md: 0 },
+                ...(denseNavigation ? { '& [data-account-menu]': { pr: 1 } } : {}) }}>
+                {/* DESIGN r15: Theme → page utilities → session actions, in visual and keyboard order. */}
+                {desktop && <ThemeControl />}{utilities}{actions}
             </Box>
         </Box>
     </Box>;
 }
 
 function TopNavItem({ item, current, iconOnly, onSelect }: { item: NavItem; current: boolean; iconOnly: boolean; onSelect?: (id: string) => void }) {
-    const content = <ButtonBase component={item.href ? 'a' : 'button'} href={item.href} data-nav-item aria-current={current ? 'page' : undefined}
+    const content = <ButtonBase component={item.href ? 'a' : 'button'} href={item.href} data-nav-item data-nav-icon-only={iconOnly || undefined} aria-current={current ? 'page' : undefined}
         onClick={(event: MouseEvent) => {
             // A link is routed in-app only when a handler exists and the click is plain; otherwise the
             // browser follows the href natively (including Cmd/Ctrl-click into a new tab).
@@ -358,38 +502,39 @@ function TopNavItem({ item, current, iconOnly, onSelect }: { item: NavItem; curr
             onSelect(item.id);
         }}
         sx={{ position: 'relative', height: 44, minWidth: 44, px: iconOnly ? 1.5 : 2, gap: 1, borderRadius: `${radius.pill}px`, fontSize: '0.9375rem', fontWeight: current ? 600 : 500,
-            color: current ? 'common.white' : roles.chrome.muted, whiteSpace: 'nowrap', transition: `background-color ${motion.fast}ms, color ${motion.fast}ms`,
-            '&:hover': { bgcolor: roles.chrome.raised, color: 'common.white' }, '& svg': { fontSize: 20 } }}>
+            color: current ? roles.text.onChrome : roles.text.onChromeMuted, whiteSpace: 'nowrap', transition: `background-color ${motion.fast}ms, color ${motion.fast}ms`,
+            '&:hover': { bgcolor: roles.chrome.raised, color: roles.text.onChrome }, '& svg': { fontSize: 20 } }}>
         {item.icon}
-        <Box component="span" className={iconOnly ? 'cm-visually-hidden' : undefined}>{item.label}</Box>
-        {item.badge !== undefined && item.badge !== '' && item.badge !== 0 && <Box component="span" sx={{ minWidth: 20, px: .625, borderRadius: `${radius.pill}px`,
-            bgcolor: roles.brand.badge, color: 'common.white', fontSize: '0.8125rem', fontWeight: 600, lineHeight: '20px', textAlign: 'center' }}>{item.badge}</Box>}
+        <Box component="span" data-nav-label className={iconOnly ? 'cm-visually-hidden' : undefined}>{item.label}</Box>
+        {item.badge !== undefined && item.badge !== '' && item.badge !== 0 && <Box component="span" data-nav-badge sx={{ minWidth: 20, px: .625, borderRadius: `${radius.pill}px`,
+            bgcolor: roles.brand.badge, color: roles.text.onChrome, fontSize: '0.8125rem', fontWeight: 600, lineHeight: '20px', textAlign: 'center' }}>{item.badge}</Box>}
     </ButtonBase>;
-    return iconOnly ? <Tooltip title={item.label}>{content}</Tooltip> : content;
+    // Keep the control mounted when measurement changes its presentation, preserving focus.
+    return <Tooltip describeChild title={iconOnly ? item.label : ''}>{content}</Tooltip>;
 }
 
 export interface AccountMenuProps {
+    userId?: string;
     displayName: string;
     role: string;
     /** Menu entries (rendered as MenuItem children). Receives a close callback. */
     renderItems: (close: () => void) => ReactNode;
 }
 /** Monogram account button with a menu. Shows only display name and role (CT16-PROFILE P2). */
-export function AccountMenu({ displayName, role, renderItems }: AccountMenuProps) {
+export function AccountMenu({ userId, displayName, role, renderItems }: AccountMenuProps) {
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-    const initial = Array.from(displayName.trim())[0]?.toUpperCase() ?? '?';
     return <>
         <ButtonBase data-account-menu aria-haspopup="menu" aria-expanded={!!anchor} aria-label={`Account menu, ${displayName}, ${role}`}
             onClick={(event) => setAnchor(event.currentTarget)}
-            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: { xs: 52, md: 0 }, flexShrink: { xs: 0, md: 1 }, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: 'common.white',
-                '&:hover': { bgcolor: roles.chrome.raised } }}>
-            <Monogram name={displayName} initial={initial} tone="brand" />
-            <Box sx={{ display: { xs: 'none', md: 'block' }, textAlign: 'left', width: 180, minWidth: 'min-content', maxWidth: 180, flex: '1 1 auto' }}>
-                {/* The role supplies the minimum width; a long name may use the existing ellipsis. */}
-                <Typography component="span" sx={{ display: 'block', width: 0, minWidth: '100%', fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</Typography>
-                <Typography component="span" sx={{ display: 'block', fontSize: '0.8125rem', fontWeight: 500, color: roles.chrome.muted, lineHeight: 1.3, whiteSpace: 'nowrap' }}>{role}</Typography>
+            sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: { xs: 52, md: 'min-content' }, flexShrink: { xs: 0, md: 1 }, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: roles.text.onChrome,
+                '&:hover, &[aria-expanded="true"]': { bgcolor: roles.chrome.raised } }}>
+            <Monogram name={displayName} userId={userId} />
+            <Box sx={{ display: { xs: 'none', md: 'block' }, textAlign: 'left', minWidth: 'min-content', maxWidth: 180, flex: '0 1 auto' }}>
+                {/* Intrinsic identity width groups short names; the cap ellipsizes long names. */}
+                <Typography component="span" sx={{ display: 'block', maxWidth: 180, fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</Typography>
+                <Typography component="span" sx={{ display: 'block', fontSize: '0.8125rem', fontWeight: 500, color: roles.text.onChromeMuted, lineHeight: 1.3, whiteSpace: 'nowrap' }}>{role}</Typography>
             </Box>
-            <PresentationIcon name="chevron-down" sx={{ fontSize: 18, display: { xs: 'none', md: 'block' } }} />
+            <PresentationIcon name="chevron-down" sx={{ fontSize: 16, flexShrink: 0, color: roles.text.onChromeMuted, display: { xs: 'none', md: 'block' } }} />
         </ButtonBase>
         <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
             slotProps={{ paper: { sx: { minWidth: 220 } } }}>
@@ -398,11 +543,16 @@ export function AccountMenu({ displayName, role, renderItems }: AccountMenuProps
     </>;
 }
 
-/** `brand` (solid Deep Logo Blue) is the signed-in account's own avatar (top bar, profile); `ink` marks other people (Q&A authors). */
-export function Monogram({ name, initial, size = 40, tone = 'chrome' }: { name: string; initial?: string; size?: number; tone?: 'chrome' | 'ink' | 'brand' }) {
-    const letter = initial ?? Array.from(name.trim())[0]?.toUpperCase() ?? '?';
-    return <Box component="span" aria-hidden data-monogram={tone} sx={{ width: size, height: size, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0,
-        bgcolor: tone === 'brand' ? roles.brand.identity : tone === 'chrome' ? roles.chrome.raised : roles.bg.frame, color: 'common.white', fontSize: size * 0.42, fontWeight: 600 }}>{letter}</Box>;
+/** Decorative identity: the adjacent name/control supplies its accessible name. No identifier enters the DOM. */
+export function Monogram({ name, userId, size = 40 }: { name: string; userId?: string | null; size?: number }) {
+    const text = name.trim().normalize('NFC');
+    const first = (value: string) => typeof Intl.Segmenter === 'function'
+        ? new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(value)[Symbol.iterator]().next().value?.segment
+        : Array.from(value)[0];
+    const letter = first((first(text) ?? '?').toUpperCase()) ?? '?';
+    const slot = identitySlot(userId);
+    return <Box component="span" aria-hidden data-monogram={slot} sx={{ width: size, height: size, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0,
+        bgcolor: roles.identity[slot], color: roles.identity.text, fontSize: `${size * 0.42 / 16}rem`, lineHeight: 1, fontWeight: 600 }}>{letter}</Box>;
 }
 
 export function AccountMenuDivider() { return <Divider sx={{ my: .5 }} />; }
@@ -416,10 +566,10 @@ export function HeaderIconButton({ label, icon, badge, onClick, href, current = 
     const button = <Tooltip title={label}>
         <IconButton aria-label={name} aria-current={current ? 'page' : undefined} onClick={onClick} {...(href ? { component: 'a', href } : {})}
             sx={{ position: 'relative', flexShrink: 0, gridArea: 'utility', justifySelf: 'center',
-                color: 'common.white', bgcolor: current ? roles.chrome.raised : undefined, '&:hover': { bgcolor: roles.chrome.raised } }}>
+                color: roles.text.onChrome, bgcolor: current ? roles.chrome.raised : undefined, '&:hover': { bgcolor: roles.chrome.raised } }}>
             <PresentationIcon name={icon} sx={wideBadge ? { fontSize: 20 } : undefined} />
             {!!badge && !wideBadge && <Box component="span" aria-hidden sx={{ position: 'absolute', top: 0, right: 0, minWidth: 20, height: 20, px: .5, borderRadius: `${radius.pill}px`,
-                bgcolor: roles.brand.badge, color: 'common.white', fontSize: '0.8125rem', fontWeight: 600, lineHeight: '20px', textAlign: 'center', border: `2px solid ${roles.bg.frame}`, boxSizing: 'content-box' }}>{badge}</Box>}
+                bgcolor: roles.brand.badge, color: roles.text.onChrome, fontSize: '0.8125rem', fontWeight: 600, lineHeight: '20px', textAlign: 'center', border: `2px solid ${roles.bg.frame}`, boxSizing: 'content-box' }}>{badge}</Box>}
         </IconButton>
     </Tooltip>;
     // Keep the anchor's ancestry stable when an asynchronous count crosses the badge threshold.
@@ -428,7 +578,7 @@ export function HeaderIconButton({ label, icon, badge, onClick, href, current = 
         {/* Above the glyph, inside reserved horizontal space and the compact bar's height.
             Pointer transparency supplements containment; it is not the overlap fix. */}
         {wideBadge && <Box component="span" aria-hidden sx={{ gridArea: 'utility', alignSelf: 'start', justifySelf: 'end', transform: 'translateY(-8px)', pointerEvents: 'none',
-            minWidth: 20, px: .5, borderRadius: `${radius.pill}px`, bgcolor: roles.brand.badge, color: 'common.white',
+            minWidth: 20, px: .5, borderRadius: `${radius.pill}px`, bgcolor: roles.brand.badge, color: roles.text.onChrome,
             fontSize: '0.8125rem', fontWeight: 600, lineHeight: '16px', whiteSpace: 'nowrap', border: `2px solid ${roles.bg.frame}` }}>{badge}</Box>}
     </Box>;
 }

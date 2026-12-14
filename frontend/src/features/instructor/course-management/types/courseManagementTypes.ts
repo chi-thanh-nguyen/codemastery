@@ -20,7 +20,6 @@ export interface QuestionDraft {
     id: string;
     kind: 'single_choice' | 'multiple_choice' | 'true_false';
     prompt: string;
-    code?: string;
     options: { id: string; label: string; correct: boolean }[];
     skillId: string;
     difficulty: Difficulty;

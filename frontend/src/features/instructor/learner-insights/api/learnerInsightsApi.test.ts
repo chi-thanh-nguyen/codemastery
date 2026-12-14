@@ -18,7 +18,7 @@ let fetcher: ReturnType<typeof vi.fn>, unbind: () => void;
 const reply = (value: unknown) => fetcher.mockResolvedValue(new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } }));
 beforeEach(() => {
     vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080'); fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
-    unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic', expiresAt: Date.now() + 60000 }), isCurrent: () => true, invalidate: vi.fn() });
+    unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic', expiresAt: performance.now() + 60000 }), isCurrent: () => true, invalidate: vi.fn() });
 });
 afterEach(() => { unbind(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 it('binds each approved FE19 operation through the authenticated shared transport', async () => {

@@ -1,6 +1,10 @@
 package com.codemastery.modules.assessment.api.dto;
 
 import com.codemastery.modules.assessment.application.service.QuestionBankService.QuestionInput;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +36,21 @@ public record QuestionRequest(UUID skillId, String prompt, String kind, String d
     public QuestionRequest {
         options = List.copyOf(options);
         correctOptions = List.copyOf(correctOptions);
+    }
+
+    /** Preserve malformed-body admission precedence without replacement-decoding invalid JSON bytes. */
+    public static Optional<QuestionRequest> parseUtf8(byte[] json) {
+        if (json == null) {
+            return Optional.empty();
+        }
+        try {
+            return parse(StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(json)).toString());
+        } catch (CharacterCodingException malformed) {
+            return Optional.empty();
+        }
     }
 
     /** The parsed body, or empty when it is not exactly the closed JSON shape. */

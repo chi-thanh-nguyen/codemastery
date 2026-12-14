@@ -10,9 +10,14 @@ import com.codemastery.modules.course.application.service.CourseCatalogueService
 import com.codemastery.modules.interaction.api.dto.InteractionRequests.DiscussionPostWrite;
 import com.codemastery.modules.interaction.api.dto.InteractionResponses.*;
 import com.codemastery.modules.interaction.domain.model.DiscussionPost;
+import com.codemastery.modules.interaction.domain.model.NotificationDestination;
+import com.codemastery.modules.interaction.domain.model.NotificationType;
 import com.codemastery.modules.interaction.domain.repository.DiscussionPostRepository;
+import com.codemastery.modules.interaction.domain.repository.DiscussionPostRepository.AttentionCount;
+import com.codemastery.modules.interaction.domain.repository.DiscussionPostRepository.ReplyActivity;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,11 +54,36 @@ public class DiscussionService {
         this.clock = Objects.requireNonNull(clock);
     }
 
+    /** CT16-TEACHING-ATTENTION: unanswered visible questions per owned Course. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResponse<AttentionCount> teachingAttention(int page, int size) {
+        UUID owner = requireRole(UserAccountService.IdentityRole.INSTRUCTOR, page, size);
+        return PageResponse.from(posts.teachingAttention(owner, PageRequest.of(page, size)));
+    }
+
+    /** CT16-UP-NEXT-RESOURCES: replies to the Learner's own questions, independent of notifications. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResponse<ReplyActivity> learnerReplies(UUID courseId, int page, int size) {
+        UUID learner = requireRole(UserAccountService.IdentityRole.LEARNER, page, size);
+        return PageResponse.from(posts.learnerReplies(learner, courseId, PageRequest.of(page, size)));
+    }
+
+    private UUID requireRole(UserAccountService.IdentityRole role, int page, int size) {
+        PageResponse.validateRequest(page, size);
+        var actor = identities.requireCurrentIdentity();
+        if (actor.role() != role) {
+            throw new BusinessRuleException(HttpStatus.FORBIDDEN, role == UserAccountService.IdentityRole.LEARNER
+                    ? "Learner role required" : "Instructor role required");
+        }
+        return actor.userId();
+    }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<DiscussionThread> list(UUID lessonId, int page, int size) {
         PageResponse.validateRequest(page, size);
         access.requireLessonReadAccess(lessonId);
         UUID actor = identities.requireCurrentIdentity().userId();
+        requireReadSnapshot();
         var questions = posts.findVisibleQuestions(lessonId, PageRequest.of(page, size));
         var replies = posts.findVisibleReplies(questions.stream().map(DiscussionPost::getId).collect(Collectors.toSet()));
         List<DiscussionPost> all = new ArrayList<>(questions.getContent());
@@ -106,7 +136,9 @@ public class DiscussionService {
             if ("published".equals(context.coursePublicationStatus()) && "published".equals(context.lessonPublicationStatus())) {
                 notifications.create(List.of(new NotificationService.NewNotification(
                         NotificationService.derivedId("discussion-reply", post.getId().toString()), parent.getAuthorId(),
-                        "New reply to your question in \"" + context.lessonTitle() + "\".")));
+                        "New reply to your question in \"" + context.lessonTitle() + "\".",
+                        new NotificationDestination(NotificationDestination.Kind.DISCUSSION, context.courseId(), lessonId),
+                        NotificationType.REPLY)));
             } else {
                 org.slf4j.LoggerFactory.getLogger(DiscussionService.class).debug("Skipped reply notification: unpublished context (count=1)");
             }
@@ -136,5 +168,15 @@ public class DiscussionService {
 
     private static boolean whitespace(int cp) {
         return Character.isWhitespace(cp) || Character.isSpaceChar(cp) || cp == 0x85;
+    }
+
+    /** REQUIRED must not silently inherit a weaker or writable caller snapshot (ADR012 §12). */
+    private static void requireReadSnapshot() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                && (!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    || !Integer.valueOf(java.sql.Connection.TRANSACTION_REPEATABLE_READ).equals(
+                            org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))) {
+            throw new IllegalStateException("Interaction reads require a read-only REPEATABLE READ snapshot");
+        }
     }
 }

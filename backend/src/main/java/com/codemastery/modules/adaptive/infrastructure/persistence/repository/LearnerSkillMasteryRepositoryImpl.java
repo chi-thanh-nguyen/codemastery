@@ -130,7 +130,8 @@ public class LearnerSkillMasteryRepositoryImpl implements LearnerSkillMasteryRep
         }
 
         Map<UUID, Map<UUID, MasteryState>> grouped = new HashMap<>();
-        for (Object[] row : masteries.findStatesForLearners(requestedLearners, requestedSkills)) {
+        for (Object[] row : masteries.findStatesForLearners(
+                requestedLearners.toArray(UUID[]::new), requestedSkills.toArray(UUID[]::new))) {
             if (row == null || row.length != 3
                     || !(row[0] instanceof UUID userId)
                     || !(row[1] instanceof UUID skillId)

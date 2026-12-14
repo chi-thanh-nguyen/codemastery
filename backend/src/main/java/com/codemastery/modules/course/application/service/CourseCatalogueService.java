@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -97,6 +98,12 @@ public class CourseCatalogueService {
                             courseId, course.courseTitle(), course.coursePublicationStatus(), lessonId,
                             lesson.title(), lesson.publicationStatus()));
                 }));
+    }
+
+    /** Actorless owner read for Interaction's submission task notices only. */
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+    public Optional<UUID> readNotificationInstructor(UUID courseId) {
+        return courseRepository.findById(courseId).map(Course::instructorId);
     }
 
     public record CourseContext(UUID courseId, String courseTitle, String coursePublicationStatus,

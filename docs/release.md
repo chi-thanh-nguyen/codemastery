@@ -11,7 +11,27 @@ application are different states. Source was checked at
 `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; no workflow dispatch is performed by
 following this document's maintenance history.
 
+## Publication observation — 12 December 2026
+
+During the README documentation work, GitHub metadata recorded
+[`v1.0.1`](https://github.com/chi-thanh-nguyen/codemastery/releases/tag/v1.0.1)
+as published at **2026-12-11 22:40 UTC** (**12 December 2026, UTC+7**), with
+`draft=false`, `prerelease=false` and source
+`687c5d93751d6f25bb7569ec4e119a13c3569809`. This dated observation preserves
+the README's earlier publication fact; it is not a permanently current “latest
+release” label, a fresh artifact/admission audit or evidence of deployment,
+current service health or independent application acceptance. Historical VM
+observations retain their dates and limits in
+[Deployment](deployment.md#recorded-rc2-deployment--24-november-2026).
+
 ## Prerequisites and authorization boundaries
+
+V014 adds transactional Auth email state and mandatory registration proof.
+Pre-V014 binaries are not approved rollback targets; additive migration
+compatibility does not preserve that security requirement. The package must use
+matching migration, runtime-matrix and Auth-consumer fixtures. Follow
+[Recovery](recovery.md#prerequisites-and-authorization-boundaries) before reopening
+admission after restore; release qualification does not activate Resend.
 
 - Use the reviewed `main` workflow/tooling and a full source SHA on `main`.
   The latest authenticated evaluation of every live required check must be
@@ -26,6 +46,20 @@ following this document's maintenance history.
 - Before any public conveyance, obtain F1/F5 licensing disposition. Keep exact
   modified AGPL `mc` Corresponding Source with its archive; do not imply MinIO
   server legal clearance from functional qualification or Console disablement.
+
+## Explicit upload configuration and handoff
+
+Future candidates require repository `MAX_UPLOAD_SIZE` in explicit bytes; see
+[CT09.config](decisions/runtime-and-storage.md#delegated-production-upload-selection--5-december-2026)
+for the selected cap and framing rule. The current tooling tests the archived
+ingress and refuses missing/mismatched upload binding even for an older source;
+promotion smoke uses the admitted manifest value. Legacy packages keep their own
+verifiers and gain no retroactive upload qualification.
+
+The candidate summary supplies the exact tag, manifest digest and all-severity
+finding count for `stage=promote`. The Leader must choose the version and make the
+separate admission decision; `accept_critical_or_high` stays false without explicit
+authority. A summary grants no admission, publication or deployment authority.
 
 ## Operational workflow
 

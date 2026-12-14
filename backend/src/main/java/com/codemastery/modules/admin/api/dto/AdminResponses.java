@@ -2,6 +2,8 @@ package com.codemastery.modules.admin.api.dto;
 
 import com.codemastery.modules.admin.application.service.AdminCourseService.AdminCourseItem;
 import com.codemastery.modules.admin.application.service.AdminCourseService.AdminCourseOutcome;
+import com.codemastery.modules.admin.application.service.UserManagementService.AdminUserItem;
+import com.codemastery.modules.admin.application.service.UserManagementService.AdminUserOutcome;
 import com.codemastery.modules.admin.application.service.ContentModerationService.ModerationOutcome;
 import com.codemastery.modules.admin.application.service.ContentModerationService.ModerationReportItem;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -27,6 +29,21 @@ public final class AdminResponses {
         }
     }
 
+    /** B7AdminUser. {@code role} uses the REST vocabulary; no password hash or reset data is ever present. */
+    public record AdminUser(UUID userId, String email, String displayName, String role, String accountStatus) {
+
+        public static AdminUser from(AdminUserItem item) {
+            return new AdminUser(item.userId(), item.email(), item.displayName(), item.role(), item.accountStatus());
+        }
+    }
+
+    /** B7AdminUserChange. */
+    public record AdminUserChange(AdminUser user, boolean changed) {
+
+        public static AdminUserChange from(AdminUserOutcome outcome) {
+            return new AdminUserChange(AdminUser.from(outcome.user()), outcome.changed());
+        }
+    }
     /** B7AdminCourseChange. */
     public record AdminCourseChange(AdminCourse course, boolean changed) {
 

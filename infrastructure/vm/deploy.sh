@@ -41,6 +41,7 @@ DEPLOY_AUTHORIZATION=""
 EXPOSURE_AUTHORIZATION=""
 PACKET_FILTER_VERIFICATION=""
 WAIT_TIMEOUT=""
+EXPECTED_UPLOAD_SIZE=""
 RECOVERY_VERIFIED="no"
 COMPATIBILITY_VERIFIED="no"
 PERSISTENT_STATE_PRESERVED="no"
@@ -73,6 +74,9 @@ Usage: deploy.sh <preflight|load|provision|deploy|all> [options]
 Always required:
   --env-file PATH               Real runtime env file (mode 0600, directory 0700)
   --origin https://HOST         The single approved external HTTPS origin
+  --expected-upload-size-bytes N
+                                Optional attested release configuration; must
+                                equal the explicit MAX_UPLOAD_SIZE runtime input.
 
 Compose:
   --compose-override PATH       Extra Compose file (repeatable). The local base
@@ -158,6 +162,7 @@ parse_args() {
     case "$1" in
       (--env-file)         ENV_FILE="${2:?--env-file needs a value}"; shift 2 ;;
       (--origin)           ORIGIN="${2:?--origin needs a value}"; shift 2 ;;
+      (--expected-upload-size-bytes) EXPECTED_UPLOAD_SIZE="${2:?--expected-upload-size-bytes needs a value}"; shift 2 ;;
       (--compose-override) OVERRIDES+=("${2:?--compose-override needs a value}"); shift 2 ;;
       (--archive)          ARCHIVE="${2:?--archive needs a value}"; shift 2 ;;
       (--archive-sha256)   ARCHIVE_SHA256="${2:?--archive-sha256 needs a value}"; shift 2 ;;
@@ -319,17 +324,38 @@ validate_env_file() {
   local k
   for k in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD DB_NAME DB_USER DB_PASSWORD \
            MINIO_ROOT_USER MINIO_ROOT_PASSWORD STORAGE_ACCESS_KEY STORAGE_SECRET_KEY \
-           JWT_SECRET CORS_ALLOWED_ORIGINS \
+           JWT_SECRET CORS_ALLOWED_ORIGINS MAX_UPLOAD_SIZE \
            APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE \
            APP_DEADLINE_REMINDER_ENABLED APP_DEADLINE_REMINDER_DELAY_MS APP_DEADLINE_REMINDER_LEAD_MINUTES APP_DEADLINE_REMINDER_BATCH_SIZE \
            SPRING_FLYWAY_URL SPRING_FLYWAY_USER SPRING_FLYWAY_PASSWORD; do
     need "${k}"
   done
+  python3 - "$(env_get MAX_UPLOAD_SIZE)" "${EXPECTED_UPLOAD_SIZE}" <<'PYUPLOAD' \
+    || fail "MAX_UPLOAD_SIZE must be explicit bytes in 1..2147483647 and match the attested release."
+import re, sys
+value, expected = sys.argv[1:]
+sys.exit(0 if re.fullmatch(r"[1-9][0-9]{0,9}", value) and int(value) <= 2147483647
+         and (not expected or value == expected) else 1)
+PYUPLOAD
   for k in POSTGRES_PASSWORD DB_PASSWORD MINIO_ROOT_PASSWORD STORAGE_SECRET_KEY \
            JWT_SECRET SPRING_FLYWAY_PASSWORD; do
     need_secret_charset "${k}"
   done
 
+  # Selected Resend binding: validate only names; never echo credentials.
+  local reg_enabled; reg_enabled="$(env_get REGISTRATION_EMAIL_ENABLED)"
+  [[ -z "${reg_enabled}" || "${reg_enabled}" =~ ^(true|false)$ ]] || fail "Invalid REGISTRATION_EMAIL_ENABLED."
+  if [[ "${reg_enabled}" == true || -n "$(env_get SMTP_HOST)" ]]; then
+    for k in SMTP_HOST SMTP_USERNAME SMTP_PASSWORD PASSWORD_RESET_EMAIL_FROM PASSWORD_RESET_FRONTEND_ORIGIN; do need "${k}"; done
+    need_secret_charset SMTP_PASSWORD
+    [[ "$(env_get SMTP_HOST)" == smtp.resend.com && "$(env_get SMTP_USERNAME)" == resend ]] || fail "SMTP binding must match the selected Resend provider."
+    [[ "$(env_get PASSWORD_RESET_EMAIL_FROM)" == noreply@auth.codemastery.app ]] || fail "Unexpected Auth sender."
+    [[ "$(env_get PASSWORD_RESET_FRONTEND_ORIGIN)" == "${ORIGIN}" ]] || fail "Recovery origin must equal the approved release origin."
+  fi
+  if [[ "${reg_enabled}" == true ]]; then
+    [[ "$(env_get REGISTRATION_OTP_SECRET)" =~ ^[0-9A-Fa-f]{64}$ ]] || fail "REGISTRATION_OTP_SECRET must be 64 hexadecimal characters."
+    [[ "$(env_get REGISTRATION_OTP_SECRET)" != "$(env_get JWT_SECRET)" ]] || fail "OTP and JWT secrets must be independent."
+  fi
   [[ "$(env_get JWT_SECRET)" =~ ^[0-9A-Fa-f]{64}$ ]] \
     || fail "JWT_SECRET must be exactly 64 hexadecimal characters."
 
@@ -344,6 +370,28 @@ value = sys.argv[1]
 sys.exit(0 if re.fullmatch(r"[0-9]+", value) and 1 <= int(value) <= 2147483647 else 1)
 PYQUIZ
   done
+
+  python3 - "${ENV_FILE}" <<'PYEMAIL' || fail "Invalid Auth email budget, TTL or independent secret configuration."
+import sys
+values = {}
+for line in open(sys.argv[1]):
+    if line.strip() and not line.lstrip().startswith("#") and "=" in line:
+        k, v = line.rstrip("\n").split("=", 1); values[k] = v
+try:
+    d, m, rd, rm = (int(values.get(k) or default) for k, default in
+        (("AUTH_EMAIL_DAILY_LIMIT", "90"), ("AUTH_EMAIL_MONTHLY_LIMIT", "2700"),
+         ("AUTH_EMAIL_RECOVERY_DAILY_RESERVE", "20"), ("AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE", "600")))
+    if not (1 <= rd < d <= 100 and rd <= rm < m <= 3000 and d <= m):
+        raise ValueError()
+    if values.get("PASSWORD_RESET_TOKEN_TTL", "PT30M") != "PT30M":
+        raise ValueError()
+    if values.get("REGISTRATION_EMAIL_ENABLED") == "true":
+        if (values["REGISTRATION_OTP_SECRET"].lower() == values["JWT_SECRET"].lower()
+                or values["REGISTRATION_OTP_SECRET"] == values.get("SMTP_PASSWORD")):
+            raise ValueError()
+except (ValueError, KeyError):
+    sys.exit(1)
+PYEMAIL
 
   # distinct bootstrap, migrator and runtime identities and credentials.
   local pg_user db_user fw_user
@@ -484,7 +532,10 @@ allowed_environment = {
                 "SPRING_FLYWAY_URL", "SPRING_FLYWAY_USER", "SPRING_FLYWAY_PASSWORD",
                 "STORAGE_ENDPOINT", "STORAGE_PATH_STYLE_ACCESS", "STORAGE_BUCKET",
                 "STORAGE_REGION", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
-                "JWT_SECRET", "JWT_EXPIRATION", "CORS_ALLOWED_ORIGINS",
+                "JWT_SECRET", "JWT_EXPIRATION", "CORS_ALLOWED_ORIGINS", "MAX_UPLOAD_SIZE",
+                "REGISTRATION_EMAIL_ENABLED", "REGISTRATION_OTP_SECRET", "AUTH_EMAIL_DAILY_LIMIT", "AUTH_EMAIL_MONTHLY_LIMIT",
+                "AUTH_EMAIL_RECOVERY_DAILY_RESERVE", "AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE", "SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD",
+                "PASSWORD_RESET_EMAIL_FROM", "PASSWORD_RESET_FRONTEND_ORIGIN", "PASSWORD_RESET_TOKEN_TTL",
                 "APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS", "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE",
                 "APP_DEADLINE_REMINDER_ENABLED", "APP_DEADLINE_REMINDER_DELAY_MS", "APP_DEADLINE_REMINDER_LEAD_MINUTES", "APP_DEADLINE_REMINDER_BATCH_SIZE",
                 "ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS", "ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS",
@@ -735,10 +786,18 @@ bindings("postgres", ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"))
 bindings("backend", ("DB_NAME", "DB_USER", "DB_PASSWORD", "SPRING_FLYWAY_URL",
                      "SPRING_FLYWAY_USER", "SPRING_FLYWAY_PASSWORD", "JWT_SECRET",
                      "CORS_ALLOWED_ORIGINS", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
-                     "APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS", "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE",
+                     "MAX_UPLOAD_SIZE", "APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS", "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE",
                      "APP_DEADLINE_REMINDER_ENABLED", "APP_DEADLINE_REMINDER_DELAY_MS",
                      "APP_DEADLINE_REMINDER_LEAD_MINUTES", "APP_DEADLINE_REMINDER_BATCH_SIZE"))
 bindings("minio", ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"))
+email_defaults = {"REGISTRATION_EMAIL_ENABLED": "false", "REGISTRATION_OTP_SECRET": "",
+                  "AUTH_EMAIL_DAILY_LIMIT": "90", "AUTH_EMAIL_MONTHLY_LIMIT": "2700",
+                  "AUTH_EMAIL_RECOVERY_DAILY_RESERVE": "20", "AUTH_EMAIL_RECOVERY_MONTHLY_RESERVE": "600",
+                  "SMTP_HOST": "", "SMTP_USERNAME": "", "SMTP_PASSWORD": "", "PASSWORD_RESET_EMAIL_FROM": "",
+                  "PASSWORD_RESET_FRONTEND_ORIGIN": "", "PASSWORD_RESET_TOKEN_TTL": "PT30M"}
+for key, default in email_defaults.items():
+    if str(be.get(key, "")) != str(expected.get(key, default) or default):
+        problems.append("backend %s differs from authoritative email configuration" % key)
 bindings("minio-init", ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY"))
 for k, v in {"DB_HOST": "postgres", "DB_PORT": "5432", "STORAGE_ENDPOINT": "http://minio:9000",
              "STORAGE_PATH_STYLE_ACCESS": "true", "SERVER_PORT": "8080",
@@ -884,6 +943,9 @@ try:
     if not image.get('Entrypoint') and not image.get('Cmd'):
         raise ValueError()
     if service == 'frontend':
+        upload = str(data['model']['services']['backend']['environment']['MAX_UPLOAD_SIZE'])
+        if (image.get('Labels') or {}).get('com.codemastery.max-upload-size-bytes') != upload:
+            raise ValueError()
         health = image.get('Healthcheck') or {}
         if not health.get('Test') or health['Test'][0] == 'NONE':
             raise ValueError()
@@ -1372,16 +1434,17 @@ SQL
 # CT17-P6-PRIVILEGES-2026-11-27-r16 AS09 submission row and
 # CT17-P6-PRIVILEGES-2026-11-27-r17 IN06 discussion/report rows and
 # CT17-P6-PRIVILEGES-2026-11-28-r18 AD16 current-guidance history reads and
-# CT17-P6-PRIVILEGES-2026-11-29-r19 AD08 settings writes
+# CT17-P6-PRIVILEGES-2026-11-29-r19 AD08 settings writes and
+# CT17-P6-PRIVILEGES-2026-12-02-r20 IN11 user administration
 # (all within the ADR012 §19.2 ceiling):
-# the complete runtime privilege matrix for the reviewed V001-V009 schema. Every relation in schema
+# the complete runtime privilege matrix for the reviewed V001-V013 schema. Every relation in schema
 # public must be listed, and its reviewed columns are pinned, so a later migration
 # cannot silently widen a table-level grant. Nothing is granted to future objects.
 # Change a row only together with that record and an implemented, approved consumer.
 # Fields: relation, table privileges, column privileges (PRIV(col,...) joined by
 # '+'), reviewed columns ('*' = Flyway-managed, not pinned); '-' means none.
 RUNTIME_PRIVILEGE_MATRIX='
-users                    SELECT,INSERT  UPDATE(password_hash)                    id,email,password_hash,display_name,role,account_status
+users                    SELECT,INSERT  UPDATE(password_hash,role,account_status)                    id,email,password_hash,display_name,role,account_status
 courses                  SELECT,INSERT  UPDATE(id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings) id,instructor_id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings
 chapters                 SELECT,INSERT  UPDATE(title,position)                   id,course_id,title,position
 lessons                  SELECT,INSERT  UPDATE(title,content_markdown,position,publication_status) id,chapter_id,title,content_markdown,position,publication_status
@@ -1401,17 +1464,21 @@ submissions              SELECT,INSERT  UPDATE(object_key,original_filename,subm
 learner_skill_masteries  INSERT         SELECT(user_id,skill_id,state)+UPDATE(state) id,user_id,skill_id,state
 path_recommendations     SELECT,INSERT  -                                        id,enrollment_id,lesson_id,recommendation_type,reason,recommended_at
 discussion_posts         SELECT,INSERT  UPDATE(is_hidden)                                        id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden
-notifications            SELECT,INSERT  UPDATE(is_read)                          id,user_id,message,is_read,created_at
+notifications            SELECT,INSERT  UPDATE(is_read)                          id,user_id,message,is_read,created_at,destination_kind,destination_course_id,destination_resource_id,destination_quiz_id,notification_type
 content_reports          SELECT,INSERT  UPDATE(status,resolved_at)                                        id,reporter_id,discussion_post_id,lesson_id,reason,status,created_at,resolved_at
 audit_logs               SELECT,INSERT  -                                        id,actor_id,action,target_type,target_reference,occurred_at
 password_reset_tokens    SELECT,INSERT,DELETE -                                  id,user_id,token_digest,issued_at,expires_at
 refresh_sessions         SELECT,INSERT,DELETE UPDATE(revoked_at)                 id,user_id,created_at,expires_at,revoked_at
 refresh_tokens           SELECT,INSERT,DELETE UPDATE(consumed_at)                id,session_id,token_digest,issued_at,expires_at,consumed_at
+registration_challenges SELECT,INSERT,DELETE UPDATE(code_digest,issued_at,expires_at,sends,failures) handle_digest,email,code_digest,created_at,issued_at,expires_at,deadline_at,sends,failures
+auth_email_limits        SELECT,INSERT,DELETE UPDATE(uses)                      key_digest,window_at,uses
+auth_email_budgets       SELECT,INSERT,DELETE UPDATE(recovery,registration)     day,recovery,registration
 flyway_schema_history    -              -                                        *
 '
 
 # Reviewed columns that a NEW migration adds to an already reviewed table (CT17-P6 r4:
-# V009 adds enrollments.last_visited_at). The matrix above stays the single exact policy.
+# V009 adds enrollments.last_visited_at; V010/V011 add notification destinations; V013 adds
+# notification_type). The matrix above stays the single exact policy.
 # Only pre-migration provisioning may defer such a column, and only while the database
 # is a predecessor of that migration: the column is absent and the Flyway history holds
 # exactly the successful versioned migrations 1..k, each once, for some k < version
@@ -1422,6 +1489,11 @@ flyway_schema_history    -              -                                       
 # provisioning fails closed. Fields: relation, column, version of the adding migration.
 RUNTIME_MIGRATION_ADDED_COLUMNS='
 enrollments              last_visited_at  9
+notifications            destination_kind  10
+notifications            destination_course_id  10
+notifications            destination_resource_id  10
+notifications            destination_quiz_id  11
+notifications            notification_type  13
 '
 
 runtime_matrix_values() {  # the matrix as SQL VALUES rows; non-zero on any malformed row
@@ -1622,10 +1694,10 @@ verify_runtime_privileges() {  # present (before migration) | complete (after mi
     || fail "Could not verify runtime privileges against the approved matrix; ingress remains closed."
   if [[ -n "${violations}" ]]; then
     printf '%s\n' "${violations}" | head -n 25 | sed 's/^/  violation: /' >&2
-    fail "Runtime database privileges or objects differ from the CT17-P6 runtime matrix (r1 plus the r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance and r19 settings rows); reconcile explicitly. Ingress remains closed."
+    fail "Runtime database privileges or objects differ from the CT17-P6 runtime matrix (r1 plus the r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance, r19 settings and r20 user-administration rows); reconcile explicitly. Ingress remains closed."
   fi
   if [[ "${mode}" == "complete" ]]; then
-    DB_GRANTS_RESULT="exact CT17-P6 runtime matrix (r1 plus r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance and r19 settings rows) verified (every public relation reviewed)"
+    DB_GRANTS_RESULT="exact CT17-P6 runtime matrix (r1 plus r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance, r19 settings and r20 user-administration rows) verified (every public relation reviewed)"
   fi
   log "  ok: runtime privileges equal the approved matrix (${mode} schema)"
 }
@@ -1656,8 +1728,11 @@ ROLLBACK;
 SQL
   expect_denied  "runtime role reading Flyway history" 42501 "${app}" "${app_pw}" <<<'SELECT 1 FROM public.flyway_schema_history LIMIT 1;'
   # Behavioral probes complement the exact ACL comparison below; none touches a row.
-  expect_denied  "runtime role changing account roles" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET role = role WHERE false;'
-  expect_denied  "runtime role changing account email or status" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET email = email, account_status = account_status WHERE false;'
+  expect_allowed "runtime role changing account roles" "${app}" "${app_pw}" <<<'UPDATE public.users SET role = role WHERE false;'
+  expect_allowed "runtime role changing account status" "${app}" "${app_pw}" <<<'UPDATE public.users SET account_status = account_status WHERE false;'
+  expect_denied "runtime role changing account email" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET email = email WHERE false;'
+  expect_denied "runtime role changing account display name" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET display_name = display_name WHERE false;'
+  expect_denied "runtime role changing account id" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET id = id WHERE false;'
   expect_denied  "runtime role rewriting reset-capability expiry" 42501 "${app}" "${app_pw}" <<<'UPDATE public.password_reset_tokens SET expires_at = expires_at WHERE false;'
   expect_denied  "runtime role extending refresh-session lifetime" 42501 "${app}" "${app_pw}" <<<'UPDATE public.refresh_sessions SET expires_at = expires_at, user_id = user_id WHERE false;'
   expect_denied  "runtime role rewriting refresh-token digests or expiry" 42501 "${app}" "${app_pw}" <<<'UPDATE public.refresh_tokens SET token_digest = token_digest, expires_at = expires_at WHERE false;'

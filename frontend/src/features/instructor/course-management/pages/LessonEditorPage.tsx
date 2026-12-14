@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { useAuth } from '../../../auth/hooks/useAuth';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import { ErrorView, SystemStateView } from '../../../../shared/components/StatusViews';
@@ -7,18 +7,19 @@ import { FileDownloadButton } from '../../../../shared/components/FileUploadFiel
 import { MaterialEditorForm, youtubeEmbedAddress } from '../components/MaterialForm';
 import type { MaterialEditRequest } from '../components/MaterialForm';
 import { PublicationPill } from '../components/PublishToggle';
-import { CourseRefreshAlert } from './CourseEditorPage';
+import { CourseRefreshAlert, useCourseDialogFocus } from './CourseEditorPage';
 import { CourseUnavailable, courseRefused, errorMessage } from './QuestionBankPage';
 import { useCourseEditorContext } from '../hooks/useCourseEditor';
-import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringOperation } from '../hooks/useAssessmentEditor';
+import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringOperation, useAuthoringValidation } from '../hooks/useAssessmentEditor';
 import * as api from '../api/instructorCourseApi';
 import type { OwnedLesson, OwnedMaterial, OwnedMaterialType } from '../api/instructorCourseApi';
 import { mapCourseLessonSkill, unmapCourseLessonSkill } from '../../skill-graph-editor/api/skillGraphApi';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Autocomplete, Box, Button, Chip, Skeleton, TextField, Typography } from '@mui/material';
-import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
+import { Page, useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
+import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../../shared/components/PageHeader';
 import { Tile } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
@@ -37,9 +38,10 @@ export interface LessonEditorPageProps { courseTitle: string; initial: LessonDra
 /** S18 Lesson editor (Form archetype): title, text, materials, skills and publication; unsaved-change guard. */
 export function LessonEditorPage({ courseTitle, initial, skills, onSave, onLeave, back, notice }: LessonEditorPageProps) {
     const [draft, setDraft] = useState(initial), [saved, setSaved] = useState(initial), [materialOpen, setMaterialOpen] = useState(false);
-    const [errors, setErrors] = useState<Record<string, string>>({}), [leaving, setLeaving] = useState(false), [status, setStatus] = useState<string | null>(null);
+    const [leaving, setLeaving] = useState(false), [status, setStatus] = useState<string | null>(null);
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
     const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
-    const set = (patch: Partial<LessonDraft>) => { setDraft((current) => ({ ...current, ...patch })); setStatus(null); };
+    const set = (patch: Partial<LessonDraft>) => { setDraft((current) => ({ ...current, ...patch })); setStatus(null); setErrors({}); };
     const save = () => {
         const next: Record<string, string> = {};
         if (!draft.title.trim()) next.title = 'Enter a lesson title.';
@@ -52,10 +54,11 @@ export function LessonEditorPage({ courseTitle, initial, skills, onSave, onLeave
         <PageHeader title={saved.title || 'New lesson'} subtitle={courseTitle} back={back ? { ...back, onClick: () => (dirty ? setLeaving(true) : back.onClick?.()) } : undefined} />
         {notice}
         <Box component="form" noValidate onSubmit={(event) => { event.preventDefault(); save(); }} sx={{ display: 'grid', gap: 3, maxWidth: 760, pb: 12 }}>
+            {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save again.</Alert>}
             <Tile component="section" aria-labelledby="lesson-basics" padding={{ xs: 3, sm: 4 }} sx={{ display: 'grid', gap: 2.5 }}>
                 <Typography id="lesson-basics" variant="h3" component="h2">Lesson</Typography>
                 <TextField label="Lesson title" value={draft.title} onChange={(event) => set({ title: event.target.value })} error={!!errors.title} helperText={errors.title} required />
-                <TextField label="Lesson text" multiline minRows={8} value={draft.content} onChange={(event) => set({ content: event.target.value })} helperText="Optional when materials carry the content. Formatting preview arrives with approved Markdown rendering." />
+                <TextField label="Lesson text" multiline minRows={8} value={draft.content} onChange={(event) => set({ content: event.target.value })} helperText="Optional when materials carry the content. This preview edits sample lesson text." />
             </Tile>
             <Tile component="section" aria-labelledby="lesson-materials-edit" padding={{ xs: 3, sm: 4 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap', mb: 2 }}>
@@ -63,11 +66,11 @@ export function LessonEditorPage({ courseTitle, initial, skills, onSave, onLeave
                     <Button variant="outlined" onClick={() => setMaterialOpen(true)} startIcon={<PresentationIcon name="plus" />}>Add material</Button>
                 </Box>
                 {draft.materials.length === 0 ? <Typography sx={{ color: 'text.secondary' }}>No materials yet. Courses need at least two material types across their lessons.</Typography>
-                    : <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
+                    : <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 1 }}>
                         {draft.materials.map((material) => <Box component="li" key={material.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1.5, borderRadius: `${radius.md}px`, bgcolor: roles.bg.canvas }}>
                             <PresentationIcon name={materialIcon[material.kind]} sx={{ fontSize: 20, color: 'text.secondary' }} />
                             <Box sx={{ flex: 1, minWidth: 0 }}><Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{material.title}</Typography>
-                                <Typography variant="caption" sx={{ color: 'text.secondary' }}>{materialLabel[material.kind]}{material.kind === 'file' ? ` · ${material.fileName}` : material.kind === 'external_video' ? ` · ${material.url}` : ''}</Typography></Box>
+                                <Typography variant="caption" sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>{materialLabel[material.kind]}{material.kind === 'file' ? ` · ${material.fileName}` : material.kind === 'external_video' ? ` · ${material.url}` : ''}</Typography></Box>
                             <CircleAction label={`Remove ${material.title}`} icon="trash" variant="plain" onClick={() => set({ materials: draft.materials.filter((item) => item.id !== material.id) })} />
                         </Box>)}
                     </Box>}
@@ -81,7 +84,6 @@ export function LessonEditorPage({ courseTitle, initial, skills, onSave, onLeave
                 <Box><Typography component="p" sx={{ fontWeight: 600, mb: 1 }}>Visibility</Typography>
                     <SegmentedControl label="Lesson visibility" value={draft.publication} onChange={(publication) => set({ publication })} options={[{ value: 'hidden', label: 'Hidden', icon: 'eye-off' }, { value: 'published', label: 'Published', icon: 'eye' }]} /></Box>
             </Tile>
-            {Object.keys(errors).length > 0 && <Alert severity="error">Fix the highlighted fields, then save again.</Alert>}
             <Box role="region" aria-label="Save lesson" sx={{ position: 'sticky', bottom: 16, zIndex: 5, bgcolor: roles.bg.raised, borderRadius: `${radius.pill}px`, boxShadow: `${shadow.raised}, inset 0 0 0 1px ${roles.line.floating}`, p: 1, pl: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
                 <Typography role="status" sx={{ flex: 1, color: dirty ? roles.tone.butter.strong : 'text.secondary', fontWeight: 600 }}>{dirty ? 'Unsaved changes' : status ?? 'All changes saved'}</Typography>
                 <Button type="submit" variant="contained" disabled={!dirty}>Save changes</Button>
@@ -99,15 +101,18 @@ export function ProductionLessonEditorPage() {
     const { lessonId } = useParams();
     if (ctx.course.error && courseRefused(ctx.course.error)) return <Page><CourseUnavailable status={failureStatus(ctx.course.error)} /></Page>;
     if (!ctx.course.data) return <Page>{ctx.course.status === 'error'
-        ? <ErrorView title="We couldn't load this course." message={errorMessage(ctx.course.error)} onRetry={ctx.course.reload} />
-        : <Box role="status" aria-label="Loading lesson"><Skeleton height={48} /><Skeleton height={240} /></Box>}</Page>;
+        ? <ErrorView headingLevel="h1" title="We couldn't load this course." message={errorMessage(ctx.course.error)} onRetry={ctx.course.reload} />
+        : <Box role="status" aria-label="Loading lesson">
+            <Typography variant="body2" color="text.secondary">Loading lesson…</Typography>
+            <Skeleton height={48} /><Skeleton height={240} />
+        </Box>}</Page>;
     const lesson = ctx.course.data.chapters.flatMap((chapter) => chapter.lessons).find((item) => item.id.toLowerCase() === lessonId?.toLowerCase());
     if (!lesson) return <Page><SystemStateView icon="search" title="Lesson not available" message="This lesson doesn't exist or isn't published." /></Page>;
     return <ProductionLessonForm key={lesson.id} lesson={lesson} />;
 }
 
 function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
-    const ctx = useCourseEditorContext()!, navigate = useNavigate(), auth = useAuth();
+    const ctx = useCourseEditorContext()!, auth = useAuth(), returnTo = useReturnTo();
     const { courseId, course, skillGraph } = ctx;
     const ops = useAuthoringOperation(ctx.courseMutations);
     const mappingOps = useAuthoringOperation(ctx.graphMutations);
@@ -115,16 +120,26 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
     const [draft, setDraft] = useState(initial), [saved, setSaved] = useState(initial);
     const [preview, setPreview] = useState(false), [notice, setNotice] = useState(''), [alert, setAlert] = useState<string | null>(null);
     const [fields, setFields] = useState<Record<string, string>>({});
+    const titleInput = useRef<HTMLInputElement>(null);
     const [refusal, setRefusal] = useState<number | null>(null);
     const [material, setMaterial] = useState<{ kind: OwnedMaterialType; initial?: OwnedMaterial; replaceFile?: boolean } | null>(null);
     const [materialDirty, setMaterialDirty] = useState(false), [uploading, setUploading] = useState(false);
     const [confirmation, setConfirmation] = useState<{ title: string; message: string; action: () => void } | null>(null);
     const [leave, setLeave] = useState<{ go: () => void } | null>(null);
     const alive = useRef(false), cancelledUpload = useRef(false);
+    const saveBar = useStickyBarFocusClearance();
     useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
     const dirty = draft.title !== saved.title || draft.contentMarkdown !== saved.contentMarkdown;
     const reconciling = course.revalidating;
     const locked = ops.busy || reconciling || ctx.skillsRevalidating || !!course.error;
+    const materialFocus = useCourseDialogFocus(locked);
+    const restoreAfterMaterial = useRef(false);
+    useEffect(() => {
+        if (!material && restoreAfterMaterial.current) {
+            restoreAfterMaterial.current = false;
+            materialFocus.restore();
+        }
+    }, [material, materialFocus.restore]);
     const current = () => alive.current && auth.isCurrent(auth.generation);
     useEffect(() => {
         // Neither an old in-flight GET nor a failed refresh may overwrite a confirmed save or a draft.
@@ -156,7 +171,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
     };
     async function save() {
         if (locked || !dirty) return;
-        if (!draft.title.trim()) { setFields({ title: 'Enter a lesson title.' }); setAlert('Fix the highlighted fields, then save again.'); return; }
+        if (!draft.title.trim()) { setFields({ title: 'Enter a lesson title.' }); setAlert('Fix the highlighted fields, then save again.'); titleInput.current?.focus(); return; }
         setAlert(null); setNotice(''); setFields({});
         try {
             const response = await ops.run((options) => api.updateCourseLesson(courseId, lesson.id, { title: draft.title.trim(), contentMarkdown: /\S/.test(draft.contentMarkdown) ? draft.contentMarkdown : null }, options));
@@ -218,18 +233,18 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
         }
     }
     if (refusal !== null) return <Page><CourseUnavailable status={refusal} /></Page>;
-    const openMaterial = (value: NonNullable<typeof material>) => { setAlert(null); setFields({}); setMaterialDirty(false); setMaterial(value); };
+    const openMaterial = (value: NonNullable<typeof material>, invoker: HTMLElement) => { materialFocus.capture(invoker); setAlert(null); setFields({}); setMaterialDirty(false); setMaterial(value); };
     return <Page width="form">
         <PageHeader title={saved.title} subtitle={course.data!.title}
-            back={{ label: 'Content', href: `/teach/courses/${courseId}`, onClick: () => attemptLeave(() => navigate(`/teach/courses/${courseId}`)) }}
+            back={{ label: 'Content', href: `/teach/courses/${courseId}`, onClick: () => attemptLeave(() => returnTo(`/teach/courses/${courseId}`)) }}
             meta={<PublicationPill publication={lesson.publicationStatus} />} actions={<Button variant="outlined" disabled={locked} onClick={() => confirmPublication()}>{lesson.publicationStatus === 'published' ? 'Hide lesson' : 'Publish lesson'}</Button>} />
         <CourseRefreshAlert course={course} />
         {alert && <Alert severity="warning" sx={{ mb: 2 }}>{alert}</Alert>}
         {reconciling && <Box sx={{ mb: 2 }}><Typography role="status">Checking the current lesson…</Typography></Box>}
-        <Box sx={{ display: 'grid', gap: 3, minWidth: 0, pb: 12 }}>
+        <Box sx={{ display: 'grid', gap: 3, minWidth: 0 }}>
             <Tile component="section" aria-labelledby="lesson-edit-heading" sx={{ display: 'grid', gap: 2.5 }}>
                 <Typography id="lesson-edit-heading" component="h2" variant="h3">Lesson</Typography>
-                <TextField label="Lesson title" required value={draft.title} disabled={locked} error={!!fields.title} helperText={fields.title} onChange={(e) => { setDraft({ ...draft, title: e.target.value }); setNotice(''); }} />
+                <TextField inputRef={titleInput} label="Lesson title" required value={draft.title} disabled={locked} error={!!fields.title} helperText={fields.title} onChange={(e) => { setDraft({ ...draft, title: e.target.value }); setNotice(''); setFields({}); setAlert(null); }} />
                 <SegmentedControl label="Lesson content view" value={preview ? 'preview' : 'edit'} onChange={(value) => setPreview(value === 'preview')} options={[{ value: 'edit', label: 'Content' }, { value: 'preview', label: 'Preview' }]} />
                 {preview ? draft.contentMarkdown ? <MarkdownRenderer markdown={draft.contentMarkdown} /> : <Typography>No content yet. Add Markdown in Content.</Typography>
                     : <TextField label="Content (Markdown)" multiline minRows={8} value={draft.contentMarkdown} disabled={locked} error={!!fields.contentMarkdown} helperText={fields.contentMarkdown ?? 'Optional when materials carry the content. Saving replaces the whole lesson; last save wins.'} onChange={(e) => { setDraft({ ...draft, contentMarkdown: e.target.value }); setNotice(''); }} />}
@@ -237,9 +252,9 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
             <Tile component="section" aria-labelledby="production-materials-heading" sx={{ display: 'grid', gap: 2 }}>
                 <Typography id="production-materials-heading" component="h2" variant="h3">Materials</Typography>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                    <Button variant="outlined" disabled={locked} onClick={() => openMaterial({ kind: 'text' })}>Add text</Button>
-                    <Button variant="outlined" disabled={locked} onClick={() => openMaterial({ kind: 'external_video' })}>Add video link</Button>
-                    <Button variant="outlined" disabled={locked} onClick={() => openMaterial({ kind: 'file' })}>Add PDF file</Button>
+                    <Button variant="outlined" disabled={locked} onClick={(event) => openMaterial({ kind: 'text' }, event.currentTarget)}>Add text</Button>
+                    <Button variant="outlined" disabled={locked} onClick={(event) => openMaterial({ kind: 'external_video' }, event.currentTarget)}>Add video link</Button>
+                    <Button variant="outlined" disabled={locked} onClick={(event) => openMaterial({ kind: 'file' }, event.currentTarget)}>Add PDF file</Button>
                 </Box>
                 {lesson.materials.length === 0 && <Typography sx={{ color: 'text.secondary' }}>No materials yet. Add text, a video link or a PDF file.</Typography>}
                 <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
@@ -248,8 +263,8 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
                         {item.materialType === 'text' && <MarkdownRenderer markdown={item.textContent!} />}
                         {item.materialType === 'external_video' && <Typography sx={{ overflowWrap: 'anywhere' }}>{youtubeEmbedAddress(item.externalVideoUrl!) ?? 'Video unavailable. Edit the video link to use an approved embed address.'}</Typography>}
                         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'start' }}>
-                            <Button variant="outlined" disabled={locked} onClick={() => openMaterial({ kind: item.materialType, initial: item })}>Edit {item.materialType === 'file' ? 'title' : 'material'}</Button>
-                            {item.materialType === 'file' && <><Button variant="outlined" disabled={locked} onClick={() => openMaterial({ kind: 'file', initial: item, replaceFile: true })}>Replace file</Button>
+                            <Button variant="outlined" disabled={locked} onClick={(event) => openMaterial({ kind: item.materialType, initial: item }, event.currentTarget)}>Edit {item.materialType === 'file' ? 'title' : 'material'}</Button>
+                            {item.materialType === 'file' && <><Button variant="outlined" disabled={locked} onClick={(event) => openMaterial({ kind: 'file', initial: item, replaceFile: true }, event.currentTarget)}>Replace file</Button>
                                 <FileDownloadButton disabled={locked} load={(signal) => api.b5DownloadMaterialFile(courseId, lesson.id, item.id, { signal, isCurrent: () => auth.isCurrent(auth.generation) })} /></>}
                             <Button disabled={locked} onClick={() => confirmPublication(item)}>{item.publicationStatus === 'published' ? 'Hide material' : 'Publish material'}</Button>
                         </Box>
@@ -267,13 +282,15 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
                     return <Chip key={skill.id} label={skill.name} component="button" type="button" clickable aria-pressed={mapped} variant={mapped ? 'filled' : 'outlined'} disabled={locked || skillGraph.loading || !!skillGraph.error} onClick={() => void toggleMapping(skill.id, mapped)} sx={{ minHeight: 44 }} />;
                 })}</Box>
             </Tile>
-            <Box role="region" aria-label="Save lesson" sx={{ position: 'sticky', bottom: 16, zIndex: 5, bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2 }}>
-                <Typography role="status" sx={{ flex: '1 1 120px', color: 'text.secondary' }}>{ops.pending ? uploading ? 'Uploading…' : 'Saving…' : dirty ? 'Unsaved changes' : notice || 'All changes saved'}</Typography>
-                <Button variant="contained" disabled={locked || !dirty} onClick={() => void save()}>Save changes</Button>
-            </Box>
         </Box>
-        {material && <MaterialEditorForm {...material} locked={locked} uploading={uploading} message={alert} fields={fields} onDirty={setMaterialDirty} onSubmit={saveMaterial}
-            onCancelUpload={() => { cancelledUpload.current = true; ops.cancel(); }} onCancel={() => { setMaterial(null); setMaterialDirty(false); }} />}
+        {/* A child of the page column (not the sections grid), so its sticky range starts at the header. */}
+        <Box ref={saveBar} role="region" aria-label="Save lesson" sx={{ position: 'sticky', bottom: 16, zIndex: 5, mt: 3, bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2 }}>
+            <Typography role="status" sx={{ flex: '1 1 120px', color: 'text.secondary' }}>{ops.pending ? uploading ? 'Uploading…' : 'Saving…' : dirty ? 'Unsaved changes' : notice || 'All changes saved'}</Typography>
+            <Button variant="contained" disabled={locked || !dirty} onClick={() => void save()}>Save changes</Button>
+        </Box>
+        {material && <MaterialEditorForm {...material} locked={locked} pending={ops.pending} uploading={uploading} message={alert} fields={fields} onDirty={setMaterialDirty} onSubmit={saveMaterial}
+            onFileChange={() => { setFields(current => { const next = { ...current }; delete next.file; return next; }); setAlert(null); }}
+            onCancelUpload={() => { cancelledUpload.current = true; ops.cancel(); }} onCancel={() => { restoreAfterMaterial.current = true; setMaterial(null); setMaterialDirty(false); }} />}
         <ConfirmDialog open={confirmation !== null} title={confirmation?.title ?? ''} message={confirmation?.message ?? ''} confirmLabel={confirmation?.title.replace('?', '') ?? 'Confirm'} onCancel={() => setConfirmation(null)} onConfirm={() => { const action = confirmation!.action; setConfirmation(null); action(); }} />
         <ConfirmDialog open={leave !== null} title="Leave without saving?" message="Your unsaved changes will be lost. An upload already sent may still complete." confirmLabel="Leave" cancelLabel="Keep editing" isDestructive onCancel={() => setLeave(null)} onConfirm={() => { const go = leave!.go; setLeave(null); go(); }} />
     </Page>;

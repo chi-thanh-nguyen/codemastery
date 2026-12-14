@@ -32,8 +32,8 @@ public class BusinessRuleException extends RuntimeException {
 
     private BusinessRuleException(HttpStatus status, String diagnosticMessage, String publicDetail, String validationField) {
         super(diagnosticMessage);
-        if (status != HttpStatus.BAD_REQUEST && status != HttpStatus.CONFLICT) {
-            throw new IllegalArgumentException("Business rule status must be 400 or 409");
+        if (status != HttpStatus.BAD_REQUEST && status != HttpStatus.CONFLICT && status != HttpStatus.SERVICE_UNAVAILABLE) {
+            throw new IllegalArgumentException("Business rule status must be 400, 409 or 503");
         }
         if (publicDetail != null && publicDetail.isBlank()) {
             throw new IllegalArgumentException("A contract public detail must not be blank");

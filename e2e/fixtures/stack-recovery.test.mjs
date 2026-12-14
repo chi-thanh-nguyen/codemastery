@@ -5,12 +5,13 @@
 //
 // These are stub scenarios: they prove the protocol's decisions, not Docker integration itself.
 // The real-Docker lifecycle is a separate, recorded verification.
+import { reserveRegistryRecord } from './registry-test-helper.mjs';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer as netCreateServer } from 'node:net';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -29,6 +30,7 @@ const DAEMON_GONE = 'failed to connect to the docker API at unix:///var/run/dock
 
 let scratch = '';
 let inventory = '';
+let registryRecord = null;
 const sleepers = [];
 /** A separate live process standing in for a writer this reconciliation does not own the handle of. */
 async function liveWriter() {
@@ -37,8 +39,13 @@ async function liveWriter() {
     for (let at = 0; at < 50 && !processIdentity(child.pid).exists; at++) await new Promise((next) => setTimeout(next, 20));
     return { pid: child.pid, identity: processIdentity(child.pid), child };
 }
-afterEach(() => { for (const child of sleepers.splice(0)) child.kill('SIGKILL'); });
+afterEach(() => {
+    for (const child of sleepers.splice(0)) child.kill('SIGKILL');
+    registryRecord?.dispose();
+    rmSync(scratch, { recursive: true, force: true });
+});
 beforeEach(() => {
+    registryRecord = null;
     scratch = mkdtempSync(join(tmpdir(), 'codemastery-recovery-test-'));
     inventory = join(scratch, 'run.json');
 });
@@ -120,9 +127,9 @@ function seed(patch = {}) {
     const { processes, ...rest } = patch;
     const record = {
         schema: 'codemastery-e2e-inventory/1', contract: 'CT34-FIXTURES-2026-11-10-r2', runId: RUN,
-        state: 'active', ownerUid: process.getuid(), lockKey: 'test', fence: 1, revision: 1,
+        state: 'active', ownerUid: process.getuid(), lockKey: registryRecord?.key ?? 'test', fence: 1, revision: 1,
         host: { hostname: HOST.hostname, boot: HOST.boot, pidNamespace: HOST.pidNamespace, system: HOST.system },
-        checkout: { path: scratch, dev: 1, ino: 1 }, outputs: [], docker: { ...DAEMON },
+        checkout: { path: registryRecord?.checkout ?? scratch, dev: registryRecord?.dev ?? 1, ino: registryRecord?.ino ?? 1 }, outputs: [], docker: { ...DAEMON },
         processes: { runner: exitedRunner(), ...(processes ?? {}) },
         temp: null, intents: [], observations: [], ...rest,
     };
@@ -939,10 +946,14 @@ describe('round 3: the runner group decides preview shutdown, and uncertainty fa
 });
 
 describe('round 3: a stale reconciliation can never persist its view, even while its parent check passes', () => {
+    beforeEach(() => {
+        registryRecord = reserveRegistryRecord();
+        inventory = registryRecord.file;
+    });
     // The hand-down of a coordinated finalizer whose coordinator (4242) is, as far as the advisory
     // parent check can tell, still alive: only the fenced compare-and-swap stands in the way.
-    const handDown = { CODEMASTERY_E2E_RUN_ID: RUN, CODEMASTERY_E2E_LOCK_KEY: 'test', CODEMASTERY_E2E_SUPERVISOR: '4242', CODEMASTERY_E2E_FENCE: '1' };
-    const coordinated = { env: handDown, ppid: 4242 };
+    const coordinated = () => ({ env: { CODEMASTERY_E2E_RUN_ID: RUN, CODEMASTERY_E2E_LOCK_KEY: registryRecord.key,
+        CODEMASTERY_E2E_SUPERVISOR: '4242', CODEMASTERY_E2E_FENCE: '1' }, ppid: 4242 });
 
     test('a takeover in the middle of a reconciliation (a new fence) stops it before its next write', async () => {
         seed({ intents: [{ id: 'i1', kind: 'container', name: 'c', dockerId: 'C1', state: 'created', volumes: 'recorded' }] });
@@ -958,7 +969,7 @@ describe('round 3: a stale reconciliation can never persist its view, even while
             }
             return inner(args);
         };
-        const outcome = await run(docker, coordinated);
+        const outcome = await run(docker, coordinated());
         assert.equal(outcome.ownershipLost, true, outcome.report.join('\n'));
         assert.match(outcome.report.join('\n'), /fenced: the record is at fence 2, not the writer's fence 1/);
         assert.equal(readFileSync(inventory, 'utf8'), takenOver, 'the new owner\'s record is byte-identical');
@@ -976,7 +987,7 @@ describe('round 3: a stale reconciliation can never persist its view, even while
             }
             return inner(args);
         };
-        const outcome = await run(docker, coordinated);
+        const outcome = await run(docker, coordinated());
         assert.equal(outcome.ownershipLost, true, outcome.report.join('\n'));
         assert.match(outcome.report.join('\n'), /changed since it was read: .*stale: the record is at revision/);
         assert.equal(readFileSync(inventory, 'utf8'), theirs, 'the stale in-memory view was never written');
@@ -992,7 +1003,7 @@ describe('round 3: a stale reconciliation can never persist its view, even while
         };
         seed({ intents: [{ id: 'i1', kind: 'network', name: RUN, dockerId: 'N1', state: 'created' }] });
         const before = readFileSync(inventory, 'utf8');
-        const outcome = await run(docker, coordinated);
+        const outcome = await run(docker, coordinated());
         assert.equal(outcome.ownershipLost, true, outcome.report.join('\n'));
         assert.match(readFileSync(inventory, 'utf8'), /cm-e2e-run-b/);
         assert.notEqual(readFileSync(inventory, 'utf8'), before);
@@ -1004,3 +1015,83 @@ describe('round 3: a stale reconciliation can never persist its view, even while
 function createSocketServerForTest(path, onConnect) {
     return netCreateServer((socket) => { onConnect(); socket.destroy(); }).listen(path);
 }
+
+describe('FE26 disposable browser/API target binding', () => {
+    test('accepts the owned endpoints and refuses substituted targets and resource identities', async () => {
+        const { admitDisposableTarget } = await import('./stack-recovery.mjs');
+        const root = mkdtempSync(join(tmpdir(), 'cm-target-'));
+        const sockets = join(root, 'sockets'); mkdirSync(sockets, { mode: 0o700 });
+        const control = join(sockets, `${RUN}.sock`), previous = process.env.CODEMASTERY_E2E_INVENTORY;
+        process.env.CODEMASTERY_E2E_INVENTORY = join(root, 'runs', 'test.json');
+        const target = { base: 'http://127.0.0.1:32101', api: 'http://127.0.0.1:32102' };
+        const netId = '1'.repeat(64), pgId = '2'.repeat(64), appId = '3'.repeat(64);
+        const preview = { pid: process.pid, birth: processIdentity(process.pid).birth, control };
+        const original = { mode: 'disposable', runId: RUN, ownerUid: process.getuid(), host: HOST, docker: DAEMON, processes: { preview }, intents: [
+            { kind: 'network', name: RUN, state: 'created', dockerId: netId },
+            { kind: 'container', role: 'postgres', name: `${RUN}-postgres`, state: 'created', dockerId: pgId, volumes: 'recorded' },
+            { kind: 'container', role: 'backend', name: `${RUN}-backend`, state: 'created', dockerId: appId, volumes: 'recorded' },
+            { kind: 'volume', container: pgId, destination: '/var/lib/postgresql/data', state: 'created', exclusive: true, dockerId: ANON },
+        ] };
+        const container = (id, role) => ({ Id: id, Name: `/${RUN}-${role}`, Running: true,
+            Labels: { 'codemastery.e2e': 'disposable', 'codemastery.e2e.run': RUN, 'codemastery.e2e.owner': String(process.getuid()) },
+            Networks: { [RUN]: { NetworkID: netId, Aliases: role === 'postgres' ? ['postgres'] : [] } },
+            Ports: role === 'backend' ? { '8080/tcp': [{ HostIp: '127.0.0.1', HostPort: '32102' }] } : {},
+            Mounts: role === 'postgres' ? [{ Type: 'volume', Name: ANON, Destination: '/var/lib/postgresql/data' }] : [] });
+        const originals = { [pgId]: container(pgId, 'postgres'), [appId]: container(appId, 'backend') };
+        let reply = { ok: true, runId: RUN, ...preview, baseUrl: target.base };
+        const server = netCreateServer(socket => {
+            socket.once('data', raw => { assert.equal(JSON.parse(raw).command, 'ping'); socket.end(JSON.stringify(reply)); });
+        });
+
+        const docker = (resources, drift = false) => {
+            let infos = 0;
+            return args => {
+                assert.ok(!args.join(' ').includes('.Config.Env'), 'diagnostics must not project container credentials');
+                return { ok: true, stdout: args[0] === 'info' ? (drift && infos++ ? 'another-daemon' : DAEMON.daemonId)
+                    : JSON.stringify(resources[args[3]]) };
+            };
+        };
+        try {
+            server.listen(control); await once(server, 'listening'); chmodSync(control, 0o600);
+            assert.equal((await admitDisposableTarget(original, target, docker(originals))).containerId, pgId);
+            const httpsTarget = { ...target, base: target.base.replace('http:', 'https:') };
+            reply = { ...reply, baseUrl: httpsTarget.base };
+            assert.equal((await admitDisposableTarget(original, httpsTarget, docker(originals))).containerId, pgId);
+            // A scheme substitution still fails against the private listener's identity.
+            await assert.rejects(() => admitDisposableTarget(original, target, docker(originals)), /refused/);
+            reply = { ...reply, baseUrl: target.base };
+            const denied = async (change) => {
+                const record = structuredClone(original), resources = structuredClone(originals), urls = { ...target };
+                change(record, resources, urls);
+                await assert.rejects(() => admitDisposableTarget(record, urls, docker(resources)), /refused/);
+            };
+            await denied((r, s, urls) => { urls.base = 'https://external.invalid'; });
+            await denied((r, s, urls) => { urls.api = 'https://external.invalid'; });
+            await denied((r, s, urls) => { urls.base = 'http://127.0.0.1:32103'; });
+            await denied((r, s, urls) => { urls.api = 'http://127.0.0.1:32103'; });
+            await denied(r => { r.mode = 'external'; });
+            await denied(r => { r.docker.endpoint = 'tcp://external.invalid:2375'; });
+            await denied(r => { r.intents[1].state = 'pending'; });
+            await denied((r, s) => { s[pgId].Id = '4'.repeat(64); });
+            await denied((r, s) => { s[appId].Running = false; });
+            await denied((r, s) => { s[appId].Labels['codemastery.e2e.run'] = 'cm-e2e-other'; });
+            await denied((r, s) => { s[appId].Networks[RUN].NetworkID = '4'.repeat(64); });
+            await denied((r, s) => { s[pgId].Mounts[0].Type = 'bind'; });
+            await denied(r => { r.intents[3].exclusive = false; });
+            await denied((r, s) => { s[appId].Ports['8080/tcp'][0].HostIp = '0.0.0.0'; });
+            reply = { ...reply, birth: 'stale-preview' };
+            await denied(() => {});
+            reply = { ...reply, birth: preview.birth, baseUrl: 'http://127.0.0.1:32103' };
+            await denied(() => {});
+            reply = { ...reply, baseUrl: target.base };
+            await assert.rejects(() => admitDisposableTarget(original, target, docker(originals, true)), /refused/);
+            chmodSync(control, 0o666);
+            await denied(() => {});
+        } finally {
+            if (previous === undefined) delete process.env.CODEMASTERY_E2E_INVENTORY;
+            else process.env.CODEMASTERY_E2E_INVENTORY = previous;
+            if (server.listening) await new Promise(resolve => server.close(resolve));
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});

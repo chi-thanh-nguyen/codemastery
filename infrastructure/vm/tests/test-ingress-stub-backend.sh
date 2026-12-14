@@ -5,9 +5,21 @@
 # CI runs it from the repository root, where its relative paths resolve:
 #   bash infrastructure/vm/tests/test-ingress-stub-backend.sh
 set -euo pipefail
+# Source-owned feature expectation, read by current release tooling for historical sources.
+readonly HOMEPAGE_WEBSITE_METADATA=1
+homepage_website_count="${EXPECTED_HOMEPAGE_WEBSITE_METADATA:-$HOMEPAGE_WEBSITE_METADATA}"
+[[ "$homepage_website_count" == 0 || "$homepage_website_count" == 1 ]] || {
+  echo 'INGRESS REFUSED: invalid homepage WebSite contract.' >&2; exit 2;
+}
 # The frontend release image's HTTPS ingress against a stub backend.
 fe_image="$FRONTEND_RELEASE_IMAGE"; local_image="$FRONTEND_LOCAL_IMAGE"
-host=ingress.codemastery.test
+host="${INGRESS_TEST_HOST:-ingress.codemastery.test}"
+# Refuse legacy/mismatched artifacts before creating any fixture resources.
+limit="$(docker image inspect --format '{{index .Config.Labels "com.codemastery.max-upload-size-bytes"}}' "$fe_image")"
+if [[ ! "$limit" =~ ^[1-9][0-9]*$ || "$limit" != "${EXPECTED_UPLOAD_SIZE_BYTES:-$limit}" ]]; then
+  echo 'INGRESS REFUSED: image upload label is missing or differs from the declared bytes.' >&2
+  exit 2
+fi
 work="$(mktemp -d)"
 prefix="codemastery-ingress-${GITHUB_RUN_ID:-local}-$$"
 net="$prefix-net"
@@ -55,10 +67,15 @@ mkdir -p "$work/stub"
 cat > "$work/stub/default.conf" <<'NGINX'
 server {
     listen 8080;
+    client_max_body_size 0; # fixture upstream: only the release ingress is under test
     default_type text/plain;
     location = /api { return 200 "reached uri=$request_uri\n"; }
+    # 201 avoids Nginx's own 200-response precondition filter in this echo fixture.
+    location = /api/conditional {
+        return 201 "ifmatch=$http_if_match ifnonematch=$http_if_none_match end\n";
+    }
     location /api/echo {
-        return 200 "reached uri=$request_uri method=$request_method host=$http_host auth=$http_authorization origin=$http_origin accept=$http_accept ctype=$http_content_type clen=$http_content_length acrm=$http_access_control_request_method acrh=$http_access_control_request_headers forwarded=$http_forwarded xff=$http_x_forwarded_for xfh=$http_x_forwarded_host xfproto=$http_x_forwarded_proto xfport=$http_x_forwarded_port xfprefix=$http_x_forwarded_prefix xfserver=$http_x_forwarded_server xfssl=$http_x_forwarded_ssl xrealip=$http_x_real_ip xfscheme=$http_x_forwarded_scheme xfprotocol=$http_x_forwarded_protocol xfuri=$http_x_forwarded_uri xfpath=$http_x_forwarded_path xfother=$http_x_forwarded_codemastery_probe xorigurl=$http_x_original_url xrewriteurl=$http_x_rewrite_url xclientip=$http_x_client_ip trueclientip=$http_true_client_ip xorigxff=$http_x_original_forwarded_for override=$http_x_http_method_override cookie=$http_cookie proxyauth=$http_proxy_authorization ua=$http_user_agent end\n";
+        return 200 "reached uri=$request_uri method=$request_method host=$http_host auth=$http_authorization origin=$http_origin accept=$http_accept ctype=$http_content_type clen=$http_content_length ifmatch=$http_if_match ifnonematch=$http_if_none_match acrm=$http_access_control_request_method acrh=$http_access_control_request_headers forwarded=$http_forwarded xff=$http_x_forwarded_for xfh=$http_x_forwarded_host xfproto=$http_x_forwarded_proto xfport=$http_x_forwarded_port xfprefix=$http_x_forwarded_prefix xfserver=$http_x_forwarded_server xfssl=$http_x_forwarded_ssl xrealip=$http_x_real_ip xfscheme=$http_x_forwarded_scheme xfprotocol=$http_x_forwarded_protocol xfuri=$http_x_forwarded_uri xfpath=$http_x_forwarded_path xfother=$http_x_forwarded_codemastery_probe xorigurl=$http_x_original_url xrewriteurl=$http_x_rewrite_url xclientip=$http_x_client_ip trueclientip=$http_true_client_ip xorigxff=$http_x_original_forwarded_for override=$http_x_http_method_override cookie=$http_cookie proxyauth=$http_proxy_authorization ua=$http_user_agent end\n";
     }
     location = /api/problem-401 {
         default_type application/problem+json;
@@ -172,7 +189,98 @@ asset="$(docker exec "$prefix-frontend" sh -c 'ls /usr/share/nginx/html/assets |
 request "/assets/$asset"
 expect "existing build asset" "$STATUS" 200
 
+# Parse script raw text, not a substring match: require valid JSON and one exact homepage entity.
+website_metadata() {  # HTML expected-count
+  printf '%s' "$1" | python3 -c 'import json, sys
+from html.parser import HTMLParser
+class Scripts(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.active = False; self.scripts = []; self.text = []
+    def handle_starttag(self, tag, attrs):
+        if tag == "script" and dict(attrs).get("type") == "application/ld+json":
+            assert not self.active
+            self.active = True; self.text = []
+            assert "data-search-metadata" in dict(attrs)
+    def handle_data(self, text):
+        if self.active: self.text.append(text)
+    def handle_endtag(self, tag):
+        if tag == "script" and self.active:
+            self.scripts.append("".join(self.text)); self.active = False
+parser = Scripts(); parser.feed(sys.stdin.read()); parser.close()
+assert not parser.active, "Unclosed JSON-LD script"
+assert len(parser.scripts) == int(sys.argv[2]), parser.scripts
+for text in parser.scripts:
+    assert "<" not in text, "Unescaped script raw text"
+    assert json.loads(text) == {"@context": "https://schema.org", "@type": "WebSite", "name": "CodeMastery", "url": sys.argv[1] + "/"}
+' "https://$host" "$2" || fail "homepage WebSite metadata count=$2"
+  pass "homepage WebSite metadata count=$2"
+}
+
+echo "== search artifacts and initial HTML"
+request /robots.txt
+expect "robots status" "$STATUS" 200; expect "robots type" "$TYPE" text/plain
+contains "sitemap discovery" "$BODY" "Sitemap: https://$host/sitemap.xml"
+lacks "public rendering is crawlable" "$BODY" 'Disallow: /'
+request /sitemap.xml
+expect "sitemap status" "$STATUS" 200; expect "sitemap type" "$TYPE" text/xml
+printf '%s' "$BODY" | python3 -c 'import sys, xml.etree.ElementTree as ET
+root = ET.fromstring(sys.stdin.read())
+ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+assert root.tag == ns + "urlset"
+assert [entry.findtext(ns + "loc") for entry in root] == [sys.argv[1] + "/", sys.argv[1] + "/courses"]
+assert all(len(entry) == 1 for entry in root)' "https://$host" || fail "valid canonical sitemap XML"
+pass "valid canonical sitemap XML"
+expect "only stable canonical sitemap entries" "$(printf '%s' "$BODY" | grep -c '<loc>')" 2
+contains "homepage canonical in sitemap" "$BODY" "<loc>https://$host/</loc>"
+contains "catalogue canonical in sitemap" "$BODY" "<loc>https://$host/courses</loc>"
+for path in / '/?tracking=synthetic' /courses '/COURSES///?tracking=synthetic'; do
+  request "$path"
+  expect "public initial document status $path" "$STATUS" 200
+  contains "public initial indexing $path" "$BODY" 'content="index, follow"'
+  contains "public initial canonical $path" "$BODY" 'rel="canonical"'
+  lacks "no contradictory public noindex $path" "$BODY" 'noindex'
+  if [[ "$path" == / || "$path" == /\?* ]]; then website_metadata "$BODY" "$homepage_website_count"; else website_metadata "$BODY" 0; fi
+done
+request /courses/3f1d2c4b-0000-4000-8000-000000000001
+contains "course shell allows rendering" "$BODY" 'content="index, follow"'
+lacks "course canonical waits for published read" "$BODY" 'rel="canonical"'
+website_metadata "$BODY" 0
+for path in /profile /login /register /reset-password /preview /preview/components /unknown-url /courses/x/learn /teach /admin /index.html; do
+  request "$path"
+  expect "SPA deep link preserved $path" "$STATUS" 200
+  contains "private/error initial noindex $path" "$BODY" 'content="noindex, follow"'
+  lacks "no public canonical on private/error $path" "$BODY" 'rel="canonical"'
+  website_metadata "$BODY" 0
+done
+for path in /seo-home.html /seo-catalogue.html /seo-course.html /seo-locations.conf; do
+  request "$path"
+  expect "generated internals are not public $path" "$STATUS" 404
+done
+
 echo "== /api proxy: prefix, query, statuses, content types and headers"
+request /api
+contains "public API documents are noindex" "$HEADERS" "X-Robots-Tag: noindex"
+request /api/conditional -X PUT -H 'If-Match: "current"' -H 'If-None-Match: W/"other"' --data '{}'
+contains 'If-Match survives the release ingress' "$BODY" 'ifmatch="current" '
+contains 'If-None-Match survives the release ingress' "$BODY" 'ifnonematch=W/"other" '
+# Verify the image's exact total-body ceiling, including a body larger than the old 1-MiB default.
+python3 - "$work/body" "$limit" <<'PY'
+import sys
+with open(sys.argv[1], 'wb') as f:
+    f.truncate(int(sys.argv[2]))
+PY
+body_client() {
+  docker run --rm --network "$net" -v "$work/trust:/trust:ro" -v "$work/body:/body:ro" --entrypoint curl "$fe_image" \
+    --silent --show-error --cacert /trust/root.pem -X POST --data-binary @/body -o /dev/null -w '%{http_code}' \
+    "https://$host:8080/api/echo"
+}
+expect 'body at the configured request ceiling reaches upstream' "$(body_client)" 200
+python3 - "$work/body" <<'PY'
+import os, sys
+with open(sys.argv[1], 'r+b') as f:
+    f.truncate(os.path.getsize(sys.argv[1]) + 1)
+PY
+expect 'body above the configured request ceiling is refused' "$(body_client)" 413
 request '/api'
 expect "exact /api" "$STATUS" 200; expect "exact /api forwarded unchanged" "$BODY" "reached uri=/api"
 request '/api?probe=1'
@@ -238,6 +346,7 @@ expect "API 401 status" "$STATUS" 401; expect "API 401 content type" "$TYPE" app
 contains "WWW-Authenticate preserved" "$HEADERS" "WWW-Authenticate: Bearer"
 contains "Cache-Control preserved" "$HEADERS" "Cache-Control: no-store"
 request /api/problem-404
+contains "API errors are noindex without blocking rendering fetches" "$HEADERS" "X-Robots-Tag: noindex"
 expect "API 404 status" "$STATUS" 404; expect "API 404 content type" "$TYPE" application/problem+json
 lacks "API 404 is not the SPA" "$BODY" "$spa_marker"
 request /api/server-error
@@ -286,6 +395,17 @@ out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -s -o /dev
 expect "local image serves the SPA over plain HTTP on 8080" "$out" 200
 out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -s -o /dev/null -w '%{http_code}' "http://$prefix-local:8080/assets/missing.js")"
 expect "local image missing asset" "$out" 404
+out="$(docker run --rm --network "$net" --entrypoint curl "$fe_image" -fsS "http://$prefix-local:8080/robots.txt")"
+contains "local image disallows crawling" "$out" 'Disallow: /'
+# The separate client above verifies network reachability. Inspect both local documents
+# through its network namespace's loopback, using the release image's curl client.
+# No TLS is configured for the local target, and no host service is reachable here.
+for path in /courses /; do
+  out="$(docker run --rm --network "container:$prefix-local" --entrypoint curl "$fe_image" -fsS "http://127.0.0.1:8080$path")"
+  contains "local initial document noindex $path" "$out" 'content="noindex, follow"'
+  lacks "local has no public canonical $path" "$out" 'rel="canonical"'
+  website_metadata "$out" 0
+done
 expect "local image has no baked healthcheck (Compose supplies the HTTP probe)" \
   "$(docker image inspect --format '{{json .Config.Healthcheck}}' "$local_image")" null
 echo "INGRESS_STUB_TESTS_PASS"

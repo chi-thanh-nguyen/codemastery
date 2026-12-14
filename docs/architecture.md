@@ -390,3 +390,10 @@ implementation, deployment or residual risk. Auth owns reset orchestration;
 Interaction ownership and unaffected JWT contracts remain unchanged. See
 [authentication decisions](decisions/authentication.md) for the exception,
 CT02 delegated design and later scoped session supersession.
+
+**Bounded extension — 7 December 2026.** The Leader's explicit PR #360
+implementation/contract delegation extends the exception to Auth-owned pre-account
+registration OTP email. Only recovery and email ownership verification are included;
+login MFA, other email and learning notifications remain excluded. The monolith and
+immutable original are unchanged. [AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026)
+owns the decision and retained operational gates.

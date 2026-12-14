@@ -1,34 +1,52 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { useNavigationGuard } from '../../../../layouts/DashboardLayout';
+import { useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
+import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import { Tile, CircleAction } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
-import { PageHeader } from '../../../../shared/components/PageHeader';
+import { PageHeader, useCrumbLink } from '../../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
 import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
 import { PaginationBar } from '../../../../shared/components/DataTable';
+import { splitFencedText } from '../../../../shared/components/CodeBlock';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import type { QuestionDraft, QuizDraft, SkillOption } from '../types/courseManagementTypes';
 import { difficultyLabel } from '../types/courseManagementTypes';
-import { radius, roles } from '../../../../app/theme/theme';
+import { codeFontStack, radius, roles, shadow } from '../../../../app/theme/theme';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import { MAX_TIME_LIMIT_SECONDS } from '../api/assessmentAuthoringApi';
 import type { B3Question, B3QuizOwned, B3QuizWrite, QuizKind } from '../api/assessmentAuthoringApi';
-import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useQuizEditor } from '../hooks/useAssessmentEditor';
+import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringValidation, useQuizEditor } from '../hooks/useAssessmentEditor';
 import { useQuestionBank } from '../hooks/useQuestionBank';
 import { difficultyLabel as levelLabel, questionKindLabel, useSkillLookup } from '../components/QuestionForm';
 import type { SkillSource } from '../components/QuestionForm';
 import { CourseUnavailable, PublicationPill, assessmentsPath, errorMessage, quizKindLabel, quizPath } from './QuestionBankPage';
 
+/** In a choice list the program can be the only difference between two rows.
+ * Keep these labels compact, non-interactive and readable without hover. */
+function QuestionExcerpt({ source }: { source: string }) {
+    const parts = useMemo(() => splitFencedText(source), [source]);
+    if (parts.length === 1) return <Typography component="span" noWrap sx={{ display: 'block' }}>{parts[0]}</Typography>;
+    return <Typography component="span" variant="body2" sx={{ display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        {parts.map((part, index) => typeof part === 'string' ? part :
+            <Box component="span" key={index} sx={{ display: 'block' }}>
+                {part.language && <Typography component="span" variant="caption" sx={{ color: 'text.secondary' }}>{part.language}</Typography>}
+                <Box component="code" sx={{ display: 'block', fontFamily: codeFontStack }}>{part.code}</Box>
+            </Box>)}
+    </Typography>;
+}
+
 export interface QuizEditorPageProps { initial: QuizDraft; questions: QuestionDraft[]; skills: SkillOption[]; onSave: (quiz: QuizDraft) => void; onCancel: () => void }
 
 /** S19 Quiz editor preview component: kind, time limit (stored as seconds), ordered questions, visibility (US-12). */
 export function QuizEditorPage({ initial, questions, skills, onSave, onCancel }: QuizEditorPageProps) {
-    const [draft, setDraft] = useState(initial), [errors, setErrors] = useState<Record<string, string>>({}), [saved, setSaved] = useState(false);
-    const set = (patch: Partial<QuizDraft>) => { setDraft((current) => ({ ...current, ...patch })); setSaved(false); };
+    const [draft, setDraft] = useState(initial), [saved, setSaved] = useState(false);
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
+    const questionErrorId = useId();
+    const set = (patch: Partial<QuizDraft>) => { setDraft((current) => ({ ...current, ...patch })); setSaved(false); setErrors({}); };
     const byId = new Map(questions.map((question) => [question.id, question]));
     const move = (index: number, direction: -1 | 1) => { const ids = [...draft.questionIds]; [ids[index], ids[index + direction]] = [ids[index + direction], ids[index]]; set({ questionIds: ids }); };
     const save = () => {
@@ -38,7 +56,8 @@ export function QuizEditorPage({ initial, questions, skills, onSave, onCancel }:
         if (draft.questionIds.length === 0) next.questions = 'Add at least one question.';
         setErrors(next); if (!Object.keys(next).length) { onSave(draft); setSaved(true); }
     };
-    return <Box component="form" noValidate onSubmit={(event) => { event.preventDefault(); save(); }} sx={{ display: 'grid', gap: 3, maxWidth: 900 }}>
+    return <Box component="form" noValidate onSubmit={(event) => { event.preventDefault(); save(); }} sx={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', minWidth: 0, gap: 3, maxWidth: 900 }}>
+        {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save the quiz again.</Alert>}
         <Tile padding={{ xs: 3, sm: 4 }} sx={{ display: 'grid', gap: 2.5 }}>
             <Typography variant="h3" component="h2">{initial.title ? 'Edit quiz' : 'New quiz'}</Typography>
             <TextField label="Quiz title" value={draft.title} onChange={(event) => set({ title: event.target.value })} error={!!errors.title} helperText={errors.title} required />
@@ -52,26 +71,28 @@ export function QuizEditorPage({ initial, questions, skills, onSave, onCancel }:
             <Box><Typography component="p" sx={{ fontWeight: 600, mb: 1 }}>Visibility</Typography>
                 <SegmentedControl label="Quiz visibility" value={draft.publication} onChange={(publication) => set({ publication })} options={[{ value: 'hidden', label: 'Hidden', icon: 'eye-off' }, { value: 'published', label: 'Published', icon: 'eye' }]} /></Box>
         </Tile>
-        <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: '1fr 1fr' } }}>
-            <Tile component="section" aria-labelledby="quiz-order">
+        <Box sx={{ display: 'grid', minWidth: 0, gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'repeat(2,minmax(0,1fr))' } }}>
+            <Tile component="section" aria-labelledby="quiz-order" aria-describedby={errors.questions ? questionErrorId : undefined}>
                 <Typography id="quiz-order" variant="h4" component="h3" sx={{ mb: 1.5 }}>In this quiz ({draft.questionIds.length})</Typography>
-                {errors.questions && <Alert severity="error" sx={{ mb: 1.5 }}>{errors.questions}</Alert>}
-                <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
-                    {draft.questionIds.map((id, index) => { const question = byId.get(id); return question && <Box component="li" key={id} sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1.25, borderRadius: `${radius.md}px`, bgcolor: roles.bg.canvas }}>
+                {errors.questions && <Typography id={questionErrorId} sx={{ color: 'error.main', mb: 1.5 }}>{errors.questions}</Typography>}
+                <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 1 }}>
+                    {draft.questionIds.map((id, index) => { const question = byId.get(id); return question && <Box component="li" key={id} sx={{ display: 'grid', gridTemplateColumns: { xs: '24px minmax(0,1fr)', sm: '24px minmax(0,1fr) auto' }, alignItems: 'center', gap: 1, p: 1.25, borderRadius: `${radius.md}px`, bgcolor: roles.bg.canvas }}>
                         <Typography className="cm-tabular" sx={{ fontWeight: 600, width: 24, color: 'text.secondary' }}>{index + 1}</Typography>
-                        <Typography sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{question.prompt}</Typography>
-                        <CircleAction size="sm" variant="plain" icon="move-up" label={`Move question ${index + 1} up`} disabled={index === 0} onClick={() => move(index, -1)} />
-                        <CircleAction size="sm" variant="plain" icon="move-down" label={`Move question ${index + 1} down`} disabled={index === draft.questionIds.length - 1} onClick={() => move(index, 1)} />
+                        <QuestionExcerpt source={question.prompt} />
+                        <Box sx={{ display: 'flex', gap: 1, gridColumn: { xs: 2, sm: 3 } }}>
+                            <CircleAction size="sm" variant="plain" icon="move-up" label={`Move question ${index + 1} up`} disabled={index === 0} onClick={() => move(index, -1)} />
+                            <CircleAction size="sm" variant="plain" icon="move-down" label={`Move question ${index + 1} down`} disabled={index === draft.questionIds.length - 1} onClick={() => move(index, 1)} />
+                        </Box>
                     </Box>; })}
                 </Box>
             </Tile>
             <Tile component="section" aria-labelledby="quiz-bank">
                 <Typography id="quiz-bank" variant="h4" component="h3" sx={{ mb: 1.5 }}>Question bank</Typography>
-                <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: .5, maxHeight: 360, overflowY: 'auto' }}>
+                <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: .5, maxHeight: 360, overflowY: 'auto' }}>
                     {questions.map((question) => <Box component="li" key={question.id}>
                         <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: .5, borderRadius: `${radius.sm}px`, cursor: 'pointer', '&:hover': { bgcolor: roles.bg.canvas } }}>
                             <Checkbox checked={draft.questionIds.includes(question.id)} onChange={(event) => set({ questionIds: event.target.checked ? [...draft.questionIds, question.id] : draft.questionIds.filter((item) => item !== question.id) })} />
-                            <Box sx={{ minWidth: 0, flex: 1 }}><Typography sx={{ fontSize: '0.9375rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{question.prompt}</Typography>
+                            <Box sx={{ minWidth: 0, flex: 1 }}><QuestionExcerpt source={question.prompt} />
                                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>{skills.find((skill) => skill.id === question.skillId)?.name ?? 'Unmapped'} · {difficultyLabel[question.difficulty]}</Typography></Box>
                         </Box>
                     </Box>)}
@@ -144,11 +165,13 @@ export interface QuizEditorProps {
 }
 
 export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
+    // The bar mounts only after the initial read and is absent in read-only states; the callback ref follows it.
+    const saveBar = useStickyBarFocusClearance();
     const navigate = useNavigate(), location = useLocation();
     const editor = useQuizEditor(courseId);
     const lookup = useSkillLookup(skills);
     const creating = quizId === 'new';
-    const listPath = assessmentsPath(courseId, 'quizzes');
+    const listPath = assessmentsPath(courseId, 'quizzes'), returnTo = useReturnTo();
     const [quiz, setQuiz] = useState<B3QuizOwned | null>(null);
     const [entry, setEntry] = useState<'loading' | 'ready' | 'failed'>(creating ? 'ready' : 'loading');
     const [refusal, setRefusal] = useState<number | undefined>(undefined);
@@ -157,7 +180,8 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
     const [dirty, setDirty] = useState(false);
     const [gone, setGone] = useState(false);
     const [noAccess, setNoAccess] = useState(false);
-    const [errors, setErrors] = useState<Record<string, string>>({});
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
+    const timeErrorId = useId();
     const [alert, setAlert] = useState<EditorAlert | null>(null);
     const [notice, setNotice] = useState<string | null>(() => (location.state as { notice?: unknown } | null)?.notice === CREATED ? CREATED : null);
     const [confirm, setConfirm] = useState<'publish' | 'hide' | 'delete' | 'leave' | null>(null);
@@ -197,7 +221,10 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
     }, [dirty, noAccess]);
 
     /** In-app leaving with unsaved edits asks first; browser Back cannot be intercepted (A15). */
-    const go = (to: string) => { if (dirtyRef.current && !noAccess) { setLeaveTo({ go: () => navigate(to) }); setConfirm('leave'); } else navigate(to); };
+    // The list is a return: a history step when the editor was opened from it (S19 "Back to quizzes").
+    const openTarget = (to: string) => (to === listPath ? returnTo(to) : navigate(to));
+    const go = (to: string) => { if (dirtyRef.current && !noAccess) { setLeaveTo({ go: () => openTarget(to) }); setConfirm('leave'); } else openTarget(to); };
+    const listLink = useCrumbLink({ label: 'Back to quizzes', href: listPath, onClick: () => go(listPath) })!;
     // Shell navigation (Teaching, Catalogue, the home link, Profile) asks through the same confirmation (S19).
     useNavigationGuard((proceed) => {
         if (!dirtyRef.current || noAccess) return false;
@@ -362,12 +389,12 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
             case 'conflict-delete': return <Alert severity="warning">This quiz can&apos;t be deleted because learners have started it. {alert.message}</Alert>;
             case 'conflict-publication': return <Alert severity="warning">{alert.message}{quiz?.questionCount === 0 ? ' Add at least one question and save before publishing.' : ''}</Alert>;
             case 'not-found': return <Alert severity="warning" action={row(
-                <Button key="back" size="small" variant="text" onClick={() => go(listPath)}>Back to quizzes</Button>,
+                <Button key="back" component="a" href={listLink.href} size="small" variant="text" onClick={listLink.onClick}>Back to quizzes</Button>,
                 <Button key="new" size="small" variant="text" onClick={() => void create()} disabled={editor.busy || noAccess}>Create a new quiz from these settings</Button>)}>
                 This quiz isn&apos;t available. It may have been deleted.</Alert>;
             case 'no-access': return <Alert severity="error" action={<Button component={Link} to="/courses" size="small" variant="text">Back to catalogue</Button>}>
                 You don&apos;t have access to this course. Only the course&apos;s instructor can manage its assessments.</Alert>;
-            case 'unknown-create': return <Alert severity="warning" action={<Button size="small" variant="text" onClick={() => go(listPath)}>Go to quizzes</Button>}>
+            case 'unknown-create': return <Alert severity="warning" action={<Button component="a" href={listLink.href} size="small" variant="text" onClick={listLink.onClick}>Go to quizzes</Button>}>
                 We couldn&apos;t confirm whether the quiz was created. Check the quiz list before creating it again.</Alert>;
             case 'unknown': return <Alert severity="warning" action={alert.current === null && !editor.busy ? <Button size="small" variant="text" onClick={alert.retry}>Try again</Button> : undefined}>
                 We couldn&apos;t confirm whether your changes were saved.
@@ -376,16 +403,22 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
         }
     })();
     const status = editor.busy ? 'Saving…' : notice ?? (dirty && !noAccess ? 'Unsaved changes' : null);
-    // minmax(0, 1fr) columns let long prompts ellipsize instead of widening the page at 360 px.
-    return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3, maxWidth: 960 }}>
+    // minmax(0, 1fr) columns let long prompts ellipsize instead of widening the page at 360 px. The route's Form
+    // page sets the width (DESIGN.md › Layout › Width policy).
+    return <Box>
         <PageHeader title={creating ? 'New quiz' : quiz?.title ?? 'Quiz'} back={{ label: 'Back to quizzes', href: listPath, onClick: () => go(listPath) }}
             meta={quiz && <PublicationPill published={published} />}
             actions={quiz && !gone && !noAccess && (published
                 ? <Button variant="outlined" onClick={() => setConfirm('hide')} disabled={editor.busy} startIcon={<PresentationIcon name="eye-off" />}>Hide quiz</Button>
                 : <Button variant="contained" onClick={() => setConfirm('publish')} disabled={editor.busy || dirty} startIcon={<PresentationIcon name="eye" />}>Publish quiz</Button>)} />
+        {/* The header owns its 32 px separation; the form sections keep their 24 px rhythm. The save bar follows the
+            sections but stays a child of this column, so its sticky range starts at the header and it is reachable at
+            the first viewport whatever the title's height. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         {quiz && !published && !gone && !noAccess && dirty && <Typography variant="body2" sx={{ color: 'text.secondary', mt: -2 }}>Save your changes before publishing.</Typography>}
         {published && !gone && !noAccess && <Alert severity="info">Hide this quiz to edit it. Quizzes that learners have already started can&apos;t be edited, even when hidden.</Alert>}
         {alertView}
+        {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save again.</Alert>}
         <Tile padding={{ xs: 3, sm: 4 }} sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
             <Typography variant="h3" component="h2">Quiz settings</Typography>
             <TextField label="Quiz title" value={draft.title} onChange={(event) => change({ title: event.target.value })} error={!!errors.title} helperText={errors.title} required disabled={readOnly} />
@@ -396,11 +429,11 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
                 <Typography component="legend" sx={{ fontWeight: 600, mb: 1 }}>Time limit</Typography>
                 <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', sm: '160px 160px' } }}>
                     <TextField label="Minutes" value={draft.minutes} onChange={(event) => change({ minutes: event.target.value })} disabled={readOnly} error={!!errors.time}
-                        slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*' } }} />
+                        slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*', 'aria-describedby': timeErrorId } }} />
                     <TextField label="Seconds" value={draft.seconds} onChange={(event) => change({ seconds: event.target.value })} disabled={readOnly} error={!!errors.time}
-                        slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*' } }} />
+                        slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*', 'aria-describedby': timeErrorId } }} />
                 </Box>
-                <Typography variant="caption" role={errors.time ? 'alert' : undefined} sx={{ display: 'block', mt: 1, color: errors.time ? 'error.main' : 'text.secondary' }}>
+                <Typography id={timeErrorId} variant="caption" sx={{ display: 'block', mt: 1, color: errors.time ? 'error.main' : 'text.secondary' }}>
                     {errors.time ?? 'Answers are submitted automatically when time runs out.'}</Typography>
             </Box>
         </Tile>
@@ -413,30 +446,33 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
             {draft.questions.length === 0
                 ? <EmptyView compact icon="quiz" headingLevel="h3" title="No questions yet" message="Add questions from the question bank." />
                 : <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1 }}>
-                    {draft.questions.map((question, index) => <Box component="li" key={question.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1.25, borderRadius: `${radius.md}px`, bgcolor: roles.bg.canvas }}>
+                    {draft.questions.map((question, index) => <Box component="li" key={question.id} sx={{ display: 'grid', gridTemplateColumns: { xs: '28px minmax(0,1fr)', sm: '28px minmax(0,1fr) auto' }, alignItems: 'center', gap: 1, p: 1.25, borderRadius: `${radius.md}px`, bgcolor: roles.bg.canvas }}>
                         <Typography className="cm-tabular" sx={{ fontWeight: 600, width: 28, flexShrink: 0, color: 'text.secondary' }}>{index + 1}</Typography>
                         <Box sx={{ flex: 1, minWidth: 0 }}>
-                            <Typography sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{question.prompt}</Typography>
+                            <QuestionExcerpt source={question.prompt} />
                             <Typography variant="caption" sx={{ color: 'text.secondary' }}>{questionKindLabel[question.kind]} · {levelLabel[question.difficulty]} · {lookup.name(question.skillId) ?? 'Loading skill…'}</Typography>
                         </Box>
-                        {!readOnly && <>
+                        {!readOnly && <Box sx={{ display: 'flex', gap: 1, gridColumn: { xs: 2, sm: 3 } }}>
                             <CircleAction size="sm" variant="plain" icon="move-up" label={`Move question ${index + 1} up`} disabled={index === 0} onClick={() => move(index, -1)} />
                             <CircleAction size="sm" variant="plain" icon="move-down" label={`Move question ${index + 1} down`} disabled={index === draft.questions.length - 1} onClick={() => move(index, 1)} />
                             <CircleAction size="sm" variant="plain" icon="trash" label={`Remove question ${index + 1} from the quiz`} onClick={() => change({ questions: draft.questions.filter((_, position) => position !== index) })} />
-                        </>}
+                        </Box>}
                     </Box>)}
                 </Box>}
             <Typography role="status" className="cm-visually-hidden">{moved}</Typography>
             {summary && <Typography variant="body2" sx={{ color: 'text.secondary' }}>{summary}</Typography>}
         </Tile>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
+        </Box>
+        {(!noAccess && (creating || gone || !published) || status) && <Box ref={saveBar} role="region" aria-label="Save quiz" sx={{ position: 'sticky', bottom: 16, zIndex: 5, mt: 3,
+            bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2,
+            display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
             {!noAccess && (creating
                 ? <Button variant="contained" onClick={() => void create()} disabled={editor.busy} aria-busy={editor.busy || undefined}>Create quiz</Button>
                 : gone ? <Button variant="contained" onClick={() => void create()} disabled={editor.busy}>Create a new quiz from these settings</Button>
                     : !published && <Button variant="contained" onClick={() => void save()} disabled={editor.busy || !dirty} aria-busy={editor.busy || undefined}>Save changes</Button>)}
             {quiz && !published && !gone && !noAccess && <Button variant="outlined" color="error" onClick={() => setConfirm('delete')} disabled={editor.busy} startIcon={<PresentationIcon name="trash" />}>Delete quiz</Button>}
             {status && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{status}</Typography>}
-        </Box>
+        </Box>}
         {picking && <QuestionPicker courseId={courseId} inQuiz={inQuiz} skillName={lookup.name} ensureSkills={ensure} onCancel={() => setPicking(false)}
             onAdd={(added) => { setPicking(false); change({ questions: [...draft.questions, ...added] }); }} />}
         <ConfirmDialog open={confirm === 'publish'} title="Publish quiz?" message="Learners in this course will see this quiz and can start it." confirmLabel="Publish quiz"
@@ -473,7 +509,7 @@ function QuestionPicker({ courseId, inQuiz, skillName, ensureSkills, onCancel, o
                                     <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: .5, py: .5, borderRadius: `${radius.sm}px`, cursor: already ? 'default' : 'pointer', '&:hover': already ? undefined : { bgcolor: roles.bg.hover } }}>
                                         <Checkbox checked={checked} disabled={already} onChange={(event) => toggle(question, event.target.checked)} />
                                         <Box sx={{ minWidth: 0, flex: 1 }}>
-                                            <Typography sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{question.prompt}</Typography>
+                                            <QuestionExcerpt source={question.prompt} />
                                             <Typography variant="caption" sx={{ color: 'text.secondary' }}>{questionKindLabel[question.kind]} · {skillName(question.skillId) ?? 'Loading skill…'} · {levelLabel[question.difficulty]}</Typography>
                                         </Box>
                                         {already && <StatusPill size="tag" tone="neutral">In this quiz</StatusPill>}

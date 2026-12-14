@@ -84,6 +84,7 @@ done
 [[ "$(docker inspect --format '{{.State.Health.Status}}' "${project}-postgres")" == healthy ]]
 
 echo "== fixture: the project's migrations, Flyway-shaped history, rows; MinIO versions and IAM"
+migrations=(backend/src/main/resources/db/migration/V*.sql)
 {
   echo "CREATE TABLE public.flyway_schema_history (installed_rank integer PRIMARY KEY, version varchar(50), description varchar(200) NOT NULL, type varchar(20) NOT NULL, script varchar(1000) NOT NULL, checksum integer, installed_by varchar(100) NOT NULL, installed_on timestamp NOT NULL DEFAULT now(), execution_time integer NOT NULL, success boolean NOT NULL);"
   rank=0
@@ -140,10 +141,10 @@ pass "captured ${set_scheduled}; backend, frontend and MinIO running again"
 d = W + '/vm/backup/sets/${set_scheduled}'
 m = recovery.verify_set(d, K + '/producer.pub', recovery.public_key_fingerprint(K + '/producer.pub'),
                         decrypt=(K + '/recipient.encrypted.pem', open(K + '/passphrase','rb').read(), K + '/recipient.crt'))
-assert len(m['postgres']['flyway_history']) == 9 and m['postgres']['row_counts']['users'] == 25, m['postgres']
+assert len(m['postgres']['flyway_history']) == ${#migrations[@]} and m['postgres']['row_counts']['users'] == 25, m['postgres']
 assert m['writer_exclusion']['stopped'] == ['backend', 'frontend']
 "
-pass "signature, hashes and authenticated decryption verified; 9 Flyway rows and 25 users recorded"
+pass "signature, hashes and authenticated decryption verified; ${#migrations[@]} Flyway rows and 25 users recorded"
 
 echo "== writer-exclusion and custody faults (each restores the application)"
 docker exec -d "${project}-postgres" psql -U cm_bootstrap -d codemastery -c 'SELECT pg_sleep(600)'
@@ -199,10 +200,13 @@ os.unlink(W + '/vm/backup/capture-intent.json')"
 pass "abrupt interruption leaves durable intent and restart disabled; explicit reconciliation succeeds"
 
 echo "== operations lock contention (ops.py)"
+# This disposable host has no Azure schedule. Keep the guard explicit and well
+# outside its cutoff so this fixture still tests lock contention and capture.
+fixture_shutdown="$("${PY}" -I -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=12)).strftime("%H:%M"))')"
 cat > "${work}/ops.conf" <<JSON
 {"origin": "https://codemastery.app", "env_file": "/nonexistent", "wait_timeout": 60, "stop_timeout": 20,
  "tls_dir": "/nonexistent", "tls_backup_root": "/nonexistent", "acme_home": "/nonexistent", "acme_domain": "codemastery.app",
- "tar_mode": "${TAR_MODE}", "capacity": {}}
+ "tar_mode": "${TAR_MODE}", "capacity": {}, "shutdown_utc": "${fixture_shutdown}"}
 JSON
 export CODEMASTERY_OPS_CONF="${work}/ops.conf" CODEMASTERY_STATE_DIR="${work}/vm" CODEMASTERY_RUN_DIR="${work}/run" \
        CODEMASTERY_PROJECT="${project}" CODEMASTERY_RECIPIENT_CERT="${work}/keys/recipient.crt" CODEMASTERY_PRODUCER_KEY="${work}/keys/producer.key"

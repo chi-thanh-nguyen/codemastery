@@ -1,3 +1,4 @@
+import { registrationProof } from './mailbox';
 /**
  * Shared E2E fixtures: target URLs from the global setup, synthetic accounts and
  * real UI sign-in/sign-out. Accounts are unique per test, so tests stay independent
@@ -13,6 +14,8 @@ export interface Account { email: string; password: string; displayName: string 
 export const target = {
     get base() { return process.env.E2E_BASE_URL ?? ''; },
     get api() { return process.env.E2E_API_URL ?? process.env.E2E_BASE_URL ?? ''; },
+    /** Browser traffic uses the owned HTTPS proxy; direct bearer-only test clients retain the backend URL. */
+    get browserApi(): string { return this.fixture && new URL(this.base).protocol === 'https:' ? this.base : this.api; },
     /** True only for the disposable stack, whose catalogue fixture is known. */
     get fixture() { return process.env.E2E_STACK === 'disposable'; },
     get instructor(): Account | null {
@@ -27,6 +30,7 @@ export const target = {
 export const fixture = {
     primary: '00000000-0000-4000-8000-000000000002',
     primaryTitle: 'E2E Programming Foundations',
+    primaryFirstLesson: '00000000-0000-4000-8000-000000000004',
     hidden: '00000000-0000-4000-8000-000000000099',
     longTitle: 'W'.repeat(100),
     longDescription: 'D'.repeat(500),
@@ -51,7 +55,8 @@ export function newAccount(label = 'Learner'): Account {
 }
 
 export async function registerThroughApi(request: APIRequestContext, account: Account) {
-    const response = await request.post(new URL('/api/auth/register', target.api).href, { data: account });
+    test.skip(!target.fixture, 'Registration proof requires this run-owned SMTP mailbox; external targets receive no mail.');
+    const response = await request.post(new URL('/api/auth/register', target.api).href, { data: { ...account, ...await registrationProof(target.api, account.email) } });
     expect(response.status(), 'registration through the API').toBe(201);
 }
 
@@ -107,11 +112,10 @@ export async function gotoAfterRestore(page: Page, path: string) {
 }
 
 /**
- * Signs in through the form. A Learner lands on Learner home; Instructors and Administrators keep the
- * catalogue (Leader instruction of 7 November 2026; the one-use /profile return is unchanged).
+ * Signs in through the form to the activated role start page; the one-use /profile return is unchanged.
  * On failure the error also carries the auth traffic and the page state (see watchAuthTraffic).
  */
-export async function signIn(page: Page, account: Account, start: 'home' | 'teach' | 'courses' = 'home') {
+export async function signIn(page: Page, account: Account, start: 'home' | 'teach' | 'admin' | 'courses' = 'home') {
     const traffic = watchAuthTraffic(page);
     try {
         await gotoAfterRestore(page, '/login');
@@ -120,7 +124,7 @@ export async function signIn(page: Page, account: Account, start: 'home' | 'teac
         await page.locator('#login-password').fill(account.password);
         traffic.mark('form submitted');
         await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-        await expect(page).toHaveURL(start === 'home' ? /\/home$/ : start === 'teach' ? /\/teach$/ : /\/courses$/);
+        await expect(page).toHaveURL(new RegExp(`/${start}$`));
         await expect(page.getByRole('button', { name: accountMenuName(account) })).toBeVisible();
     } catch (error) {
         if (error instanceof Error) {

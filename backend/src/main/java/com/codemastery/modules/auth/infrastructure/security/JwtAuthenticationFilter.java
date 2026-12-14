@@ -17,6 +17,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.Optional;
+import java.util.UUID;
 
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
@@ -51,7 +52,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 userRepository.findSessionUser(claims.userId(), claims.sessionId(), clock.instant())
                         .filter(user -> user.accountStatus() == AccountStatus.ACTIVE)
                         .ifPresent(user -> SecurityContextHolder.getContext()
-                                .setAuthentication(authentication(user, request)));
+                                .setAuthentication(authentication(user, claims.sessionId(), request)));
             } catch (AuthenticationException ignored) {
                 SecurityContextHolder.clearContext();
             } catch (RuntimeException failure) {
@@ -76,8 +77,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         return token.isEmpty() ? Optional.empty() : Optional.of(token);
     }
 
-    private static UsernamePasswordAuthenticationToken authentication(User user, HttpServletRequest request) {
-        AuthenticatedUser principal = new AuthenticatedUser(user.id(), user.role());
+    private static UsernamePasswordAuthenticationToken authentication(User user, UUID sessionId, HttpServletRequest request) {
+        AuthenticatedUser principal = new AuthenticatedUser(user.id(), user.role(), sessionId);
         UsernamePasswordAuthenticationToken authentication =
                 new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
         authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));

@@ -1,6 +1,6 @@
 import { request } from '../../../shared/api/httpClient';
-import { ApiError, isRecord, protocolError } from '../../../shared/types/apiTypes';
-import type { PageResponse } from '../../../shared/types/apiTypes';
+import { ApiError, decodeResourceActivity, fixedPageQuery, isRecord, protocolError, UP_NEXT_PAGE_SIZE } from '../../../shared/types/apiTypes';
+import type { PagedReadOptions, PageResponse } from '../../../shared/types/apiTypes';
 import type { LearnerSubmission, LearnerAssignmentSummary, LearnerAssignment } from '../types/assessmentTypes';
 
 export interface AssignmentRequestOptions { signal?: AbortSignal; isCurrent?: () => boolean }
@@ -88,4 +88,10 @@ export async function submitAssignmentFile(courseId: string, assignmentId: strin
 }
 export function downloadOwnSubmission(courseId: string, assignmentId: string, options: AssignmentRequestOptions = {}) {
     return request(`${base(courseId, assignmentId)}/submission/file`, { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, responseMode: 'binary' });
+}
+
+/** CT16-UP-NEXT-RESOURCES: the Learner's open assignment deadlines. */
+export async function readMyDeadlines(courseId: string | undefined, page: number, options: PagedReadOptions = {}) {
+    return request('/me/up-next/deadlines', { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200,
+        query: fixedPageQuery(page, UP_NEXT_PAGE_SIZE, courseId), decode: value => decodeResourceActivity(value, page, courseId, 'deadlines') });
 }

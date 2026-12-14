@@ -23,7 +23,7 @@
 # Qualification: infrastructure/minio/test-minio-init.sh (see docs/deployment.md).
 
 # --------------------------------------------------------------------- source
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS mc-source
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS mc-source
 ARG TARGETOS TARGETARCH
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOFLAGS=-mod=mod
 WORKDIR /src/mc
@@ -33,21 +33,22 @@ RUN set -eu; \
     git checkout -q FETCH_HEAD; \
     test "$(git rev-parse HEAD)" = 7394ce0dd2a80935aded936b09fa12cbb3cb8096
 # New go.sum lines are checked against sum.golang.org; the result must be exactly
-# the reviewed module graph. x/crypto is the Go vulnerability database's fixed
-# version for GO-2026-5932: v0.58.0 plus one upstream commit (2f1f834) that moves
-# the unmaintained openpgp packages, which mc does not use, into their own module.
+# the reviewed module graph. x/net v0.64.0 fixes CVE-2026-97044/97047;
+# its required x/crypto v0.60.0 retains the GO-2026-5932 OpenPGP module split.
+# Go 1.27.5 fixes the six December standard-library advisories; compress v1.20.2
+# fixes GO-2026-6865 (CVE-2026-116591), also checked against the Go database.
 RUN set -eu; \
     GOMODCACHE=/tmp/resolve go get \
-        github.com/klauspost/compress@v1.18.7 golang.org/x/net@v0.62.0 \
-        golang.org/x/crypto@v0.58.1-0.20261009181718-2f1f834330b2 golang.org/x/sys@v0.49.0 golang.org/x/term@v0.47.0 \
-        golang.org/x/text@v0.43.0 google.golang.org/grpc@v1.83.2 \
+        github.com/klauspost/compress@v1.20.2 golang.org/x/net@v0.64.0 \
+        golang.org/x/crypto@v0.60.0 golang.org/x/sys@v0.50.0 golang.org/x/term@v0.48.0 \
+        golang.org/x/text@v0.44.0 google.golang.org/grpc@v1.83.2 \
         github.com/prometheus/prometheus@v0.311.3 github.com/prometheus/client_golang@v1.23.2 \
         go.etcd.io/etcd/client/pkg/v3@v3.5.33; \
     GOMODCACHE=/tmp/resolve go mod tidy; \
     rm -rf /tmp/resolve; \
     printf '%s\n' \
-        '091e2cfcfcf221bfc0a17ac65dd0bc7204860788312e7c7711ca2b2b26a9ee27  go.mod' \
-        '363a7760e2d827c5a39e00399e8141888fdb8be509e2598f77ab22ca6db02e9e  go.sum' | sha256sum -c -
+        'e1ee3b1f74587c83c0be95c2396ca1285043a70b18a7673fb1b3ac415d924532  go.mod' \
+        '6e1e1e6ef4283d56d3173c74a611dd56c4fc1962929b64ca2ac1f2bc6a342f13  go.sum' | sha256sum -c -
 # A fresh module cache holds only what the linux build loads; it becomes the
 # archive's file-based module proxy. This Dockerfile goes into the archive as the
 # script that fetches, builds and packages the binary.
@@ -67,7 +68,7 @@ RUN set -eu; \
         '' \
         'mc is Copyright (c) 2015-2025 MinIO, Inc., licensed under the GNU Affero' \
         'General Public License version 3 or later (mc/LICENSE). This version was' \
-        'modified by the CodeMastery project on 3 November 2026: only the dependency' \
+        'modified by the CodeMastery project on 3 November and 11 December 2026: only the dependency' \
         'versions in mc/go.mod and mc/go.sum changed (dependency-changes.diff) from' \
         'minio/mc commit 7394ce0dd2a80935aded936b09fa12cbb3cb8096. The source code is' \
         'otherwise unchanged. goproxy/ holds every module the build uses, as served' \
@@ -75,7 +76,7 @@ RUN set -eu; \
         'build that fetched this source, wrote this archive, builds mc from it and' \
         'installs it in the initializer image.' \
         '' \
-        'Build (Go 1.27.3: golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9,' \
+        'Build (Go 1.27.5: golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f,' \
         'linux/amd64), offline:' \
         '  cd mc' \
         '  CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOSUMDB=off \' \
@@ -96,7 +97,7 @@ COPY --from=mc-source /out/mc-source.tar.gz /
 # ships one (colorjson and filepath carry Go's BSD licence in their file
 # headers), the archive README, the binary's embedded module list (BUILDINFO) and
 # SOURCE, which names the exact archive (SHA-256) the binary was built from.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS mc-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS mc-build
 ARG TARGETOS TARGETARCH
 COPY --from=mc-source /out/mc-source.tar.gz /tmp/
 RUN --network=none set -eu; \
@@ -139,10 +140,17 @@ RUN --network=none set -eu; \
 FROM cgr.dev/chainguard/minio-client@sha256:3b67177c0e12f44f646a5cf21b20fc5a79dd2d7a6b4db632b436f0b9e2e46717 AS base
 
 # The pinned base filesystem without Chainguard's mc binary and its package
-# records; every other apk database entry is kept unchanged.
+# records. Install only the pinned same-ABI crypto/libc security repairs using
+# the base's Chainguard repository/signing keys; keep the other base packages.
 FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS rootfs
 COPY --from=base / /rootfs/
 RUN set -eu; \
+    apk --root /rootfs --no-cache --no-scripts --repositories-file /dev/null \
+        --repository https://apk.cgr.dev/chainguard \
+        add openssl-4.0-libcrypto=4.0.4-r0 glibc-2.44=2.44-r30 \
+        glibc-2.44-locale-posix=2.44-r30 ld-linux-2.44=2.44-r30; \
+    # The transaction log contains wall-clock timestamps, not runtime state. \
+    rm /rootfs/var/log/apk.log; \
     rm /rootfs/usr/bin/mc /rootfs/var/lib/db/sbom/mc-0.20250813.083541-r27.spdx.json; \
     awk 'BEGIN { RS = ""; ORS = "\n\n" } $0 !~ /(^|\n)P:mc\n/' /rootfs/usr/lib/apk/db/installed > /tmp/installed; \
     cat /tmp/installed > /rootfs/usr/lib/apk/db/installed

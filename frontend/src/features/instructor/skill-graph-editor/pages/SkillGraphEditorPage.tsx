@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Autocomplete, Box, Button, Chip, IconButton, Menu, MenuItem, TextField, Typography } from '@mui/material';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
@@ -19,7 +20,7 @@ import { useSkillGraphMutations } from '../hooks/useSkillGraph';
 import type { OwnedSkillGraphRead } from '../hooks/useSkillGraph';
 import type { OwnedSkillGraph } from '../api/skillGraphApi';
 import { useCourseEditorContext } from '../../course-management/hooks/useCourseEditor';
-import { failureStatus, isCancelled, outcomeUnknown } from '../../course-management/hooks/useAssessmentEditor';
+import { failureStatus, isCancelled, outcomeUnknown, useAuthoringValidation } from '../../course-management/hooks/useAssessmentEditor';
 import { PublicationPill, errorMessage } from '../../course-management/pages/QuestionBankPage';
 
 /*
@@ -39,7 +40,7 @@ function CourseSkillsEditor() {
     const { courseId, course, skillGraph, notifySkillsChanged, graphMutations, writesBlocked,
         skillSaveResult, recordSkillSaveResult } = useCourseEditorContext()!;
     const mutations = useSkillGraphMutations(courseId, graphMutations, writesBlocked);
-    const [tab, setTab] = useState<ProductionSkillTab>('graph');
+    const [tab, setTab] = useEntryState<ProductionSkillTab>('course-skills.tab', 'graph');
     const [settingsDirty, setSettingsDirty] = useState(false);
     const settingsDirtyChanged = useCallback((dirty: boolean) => setSettingsDirty(dirty), []);
     const [leaveTab, setLeaveTab] = useState<ProductionSkillTab | null>(null);
@@ -269,7 +270,7 @@ function CourseSkillsEditor() {
                         onSelect={selectForm}
                         label={`Skill graph for ${course.data?.title ?? 'course'}`} />
                     <Box component="ul" aria-label="Course skills" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                        {editableSkills.map((skill) => <Box component="li" key={skill.id}>
+                        {editableSkills.map((skill) => <Box component="li" key={skill.id} sx={{ minWidth: 0, maxWidth: '100%' }}>
                             <Chip
                                 label={skill.name}
                                 disabled={mutations.busy}
@@ -323,20 +324,22 @@ function ProductionSkillForm({ skill, skills, busy, serverError, onSave, onCance
     const [name, setName] = useState(skill?.name ?? '');
     const [description, setDescription] = useState(skill?.description ?? '');
     const [prerequisites, setPrerequisites] = useState<string[]>(skill?.prerequisiteIds ?? []);
-    const [error, setError] = useState<string | null>(null);
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
+    const error = errors.name;
     const options = skills.filter((item) => item.id !== skill?.id);
 
     return <Box component="form" noValidate sx={{ display: 'grid', gap: 2.5 }}
         onSubmit={(event) => {
             event.preventDefault();
-            if (!/\S/.test(name)) { setError('Enter a skill name.'); return; }
-            setError(null);
+            if (!/\S/.test(name)) { setErrors({ name: 'Enter a skill name.' }); return; }
+            setErrors({});
             onSave({ id: skill?.id, name: name.trim(), description, prerequisiteIds: prerequisites });
         }}>
         <Typography variant="h4" component="h3">{skill ? `Edit ${skill.name}` : 'Add skill'}</Typography>
         {serverError && <Alert severity="error" role="alert">{serverError}</Alert>}
+        {error && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted field, then save again.</Alert>}
         <TextField label="Skill name" value={name} required disabled={busy}
-            onChange={(event) => { setName(event.target.value); setError(null); }}
+            onChange={(event) => { setName(event.target.value); setErrors({}); }}
             error={!!error} helperText={error} />
         <TextField label="Description (optional)" multiline minRows={2} value={description} disabled={busy}
             onChange={(event) => setDescription(event.target.value)} />
@@ -363,6 +366,7 @@ function ProductionLessonMapping({ courseChapters, graph, graphRead, skills, mut
     mutations: ReturnType<typeof useSkillGraphMutations>;
     onCourseReload: () => void;
 }) {
+    const menuId = useId();
     const rereadLessons = useRef(new Set<string>());
     const rowFlight = useRef(false);
     const [savingLessonId, setSavingLessonId] = useState<string | null>(null);
@@ -468,12 +472,12 @@ function ProductionLessonMapping({ courseChapters, graph, graphRead, skills, mut
                         const unmappedSkills = skills.filter((skill) => !mapped.some((entry) => entry.id === skill.id));
                         return <Box component="li" key={lesson.id}
                             ref={(element: HTMLElement | null) => { if (element) rows.current.set(lesson.id, element); else rows.current.delete(lesson.id); }} sx={{
-                            display: 'grid', gap: 1.5, px: { xs: 2, sm: 3 }, py: 2,
+                            display: 'grid', minWidth: 0, gap: 1.5, px: { xs: 2, sm: 3 }, py: 2,
                             borderBottom: `1px solid ${roles.line.hairline}`, '&:last-child': { borderBottom: 0 },
                         }}>
                             <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }}>
-                                <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-                                    <Typography data-mapping-title tabIndex={-1} sx={{ fontWeight: 600 }}>{lesson.title}</Typography>
+                                <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0, maxWidth: '100%' }}>
+                                    <Typography id={`${menuId}-${lesson.id}-title`} data-mapping-title tabIndex={-1} sx={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>{lesson.title}</Typography>
                                     <PublicationPill published={lesson.publicationStatus === 'published'} />
                                     {mapped.length === 0 && (
                                         <StatusPill size="tag" tone={lesson.publicationStatus === 'published' ? 'butter' : 'neutral'}>
@@ -483,7 +487,9 @@ function ProductionLessonMapping({ courseChapters, graph, graphRead, skills, mut
                                 </Box>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                     {savingLessonId === lesson.id && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{pendingFocus?.afterRead != null ? 'Refreshing mappings…' : 'Saving…'}</Typography>}
-                                    <Button data-mapping-add size="small" variant="outlined" disabled={rowBusy || unmappedSkills.length === 0}
+                                    <Button id={`${menuId}-${lesson.id}-add`} data-mapping-add size="small" variant="outlined" disabled={rowBusy || unmappedSkills.length === 0}
+                                        aria-describedby={`${menuId}-${lesson.id}-title`} aria-haspopup="menu" aria-expanded={menuTarget?.lessonId === lesson.id}
+                                        aria-controls={menuTarget?.lessonId === lesson.id ? menuId : undefined}
                                         onClick={(event) => setMenuTarget({ lessonId: lesson.id, anchor: event.currentTarget })}
                                         startIcon={<PresentationIcon name="plus" />}>
                                         Add skill
@@ -494,13 +500,13 @@ function ProductionLessonMapping({ courseChapters, graph, graphRead, skills, mut
                                 {mapped.map((skill) => <Box
                                     key={skill.id}
                                     sx={{
-                                        display: 'inline-flex', alignItems: 'center', gap: 0.5,
+                                        display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '100%',
                                         pl: 1.5, pr: 0.5, py: 0.25,
                                         borderRadius: `${radius.pill}px`,
                                         bgcolor: roles.bg.fill,
                                         border: `1px solid ${roles.line.hairline}`,
                                     }}>
-                                    <Typography variant="body2">{skill.name}</Typography>
+                                    <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{skill.name}</Typography>
                                     <IconButton data-mapping-remove size="small" disabled={rowBusy}
                                         aria-label={`Remove ${skill.name} from ${lesson.title}`}
                                         onClick={() => void mutateMapping(lesson.id, skill.id, 'unmap')}>
@@ -514,8 +520,10 @@ function ProductionLessonMapping({ courseChapters, graph, graphRead, skills, mut
                 </Box>
             </Box>
         ))}
-        <Menu anchorEl={menuTarget?.anchor ?? null} open={menuTarget !== null} onClose={() => setMenuTarget(null)}>
-            {availableSkills.map((skill) => <MenuItem key={skill.id}
+        <Menu anchorEl={menuTarget?.anchor ?? null} open={menuTarget !== null} onClose={() => setMenuTarget(null)}
+            slotProps={{ list: { id: menuId, 'aria-labelledby': menuTarget ? `${menuId}-${menuTarget.lessonId}-add` : undefined,
+                'aria-describedby': menuTarget ? `${menuId}-${menuTarget.lessonId}-title` : undefined } }}>
+            {availableSkills.map((skill) => <MenuItem key={skill.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}
                 onClick={() => { if (menuTarget) void mutateMapping(menuTarget.lessonId, skill.id, 'map'); }}>
                 {skill.name}
             </MenuItem>)}

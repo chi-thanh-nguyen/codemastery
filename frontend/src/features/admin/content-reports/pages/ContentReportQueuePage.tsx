@@ -41,7 +41,7 @@ export function ProductionContentReportQueuePage() {
             </TextField>
             <Button variant="outlined" onClick={queue.refresh} disabled={!!queue.pending || queue.loading}>Refresh</Button>
         </Box>
-        {queue.error ? <Box role="alert"><ErrorView title="Reports couldn't be loaded." message={queue.error} onRetry={queue.refresh} /></Box> :
+        {queue.error ? <ErrorView title="Reports couldn't be loaded." message={queue.error} onRetry={queue.refresh} /> :
             <ReportTable rows={queue.data?.content.map(reportRow) ?? []} onOpen={queue.open} selectedId={queue.selected?.reportId} loading={queue.loading}
                 footer={queue.data && <PaginationBar page={queue.data.page} totalPages={queue.data.totalPages} totalItems={queue.data.totalElements}
                     pageSize={queue.data.size} itemsOnPage={queue.data.content.length} onChange={queue.setPage} noun="reports" nounOne="report" />} />}

@@ -22,7 +22,8 @@ export function QuizTimer({ remainingSeconds, totalSeconds }: { remainingSeconds
     const previous = useRef(level);
     useEffect(() => {
         if (level !== previous.current) {
-            setAnnouncement(level === 'urgent' ? 'Less than a minute left.' : level === 'low' ? `${Math.ceil(remainingSeconds / 60)} minutes left.` : '');
+            const minutes = Math.ceil(remainingSeconds / 60);
+            setAnnouncement(level === 'urgent' ? 'Less than a minute left.' : level === 'low' ? `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left.` : '');
             previous.current = level;
         }
     }, [level, remainingSeconds]);

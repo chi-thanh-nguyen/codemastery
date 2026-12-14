@@ -20,6 +20,34 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AdminRequestsTest {
 
+    @Test
+    void userPropertyRejectsMalformedUtf8InsideOtherwiseValidJson() {
+        var request = malformedString("role");
+        // Replacement decoding produces valid JSON: neither JSON syntax nor an enum rejects it here.
+        assertEquals("\uFFFD", new tools.jackson.databind.json.JsonMapper()
+                .readTree(new String(request.getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8))
+                .get("role").asString());
+        assertThrows(BusinessRuleException.class, () ->
+                com.codemastery.modules.admin.api.dto.AdminRequests.readUserProperty(request, "role"));
+    }
+
+    @Test
+    void moderationDecisionRejectsMalformedUtf8BeforeSemanticValidation() {
+        var request = malformedString("decision");
+        assertEquals("\uFFFD", com.codemastery.modules.admin.api.dto.AdminRequests.ModerationDecisionWrite
+                .parse(new String(request.getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8)).decision());
+        assertThrows(BusinessRuleException.class, () ->
+                com.codemastery.modules.admin.api.dto.AdminRequests.readModerationDecision(request));
+    }
+
+    private static org.springframework.mock.web.MockHttpServletRequest malformedString(String property) {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        byte[] body = ("{\"" + property + "\":\"x\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        body[body.length - 3] = (byte) 0xff;
+        request.setContent(body);
+        return request;
+    }
+
     private static MultiValueMap<String, String> params(String... keysAndValues) {
         MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
         for (int i = 0; i < keysAndValues.length; i += 2) {

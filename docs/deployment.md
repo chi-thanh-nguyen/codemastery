@@ -8,8 +8,14 @@ data-loss authority. [Release](release.md) owns artifact qualification/admission
 [Recovery](recovery.md) owns consistent points, custody, restore and rollback.
 [Release and deployment decisions](decisions/release-and-deployment.md) and
 [runtime and storage decisions](decisions/runtime-and-storage.md) retain binding
-authority, policy, rationale and unresolved gates. Procedures describe source at
-`490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`, not current VM health.
+authority, policy, rationale and unresolved gates. Procedures describe repository tooling; current VM health requires fresh
+verification.
+
+The team operates the public application free of charge for
+[non-commercial academic use](credits.md#project-context). Production controls
+still apply. The [CT15 demonstration exception](decisions/verification-and-evaluation.md#ct15-demo-transfer)
+has expired. This runbook grants no authority to repeat the VM replacement
+or run seed SQL on the VM.
 
 ## Prerequisites and authorization boundaries
 
@@ -24,7 +30,7 @@ green CI, qualified candidate or typed reference is not operational approval.
 | Database | Distinct bootstrap, migrator and runtime identities; `DB_*` is never an implicit alias of `POSTGRES_*`. Flyway history must be compatible; no repair or applied-migration edit. |
 | Storage | Distinct MinIO root and bucket-scoped application identities; no anonymous or independently published storage. |
 | TLS | Directory `/etc/codemastery/tls` bound read-only to `/etc/nginx/tls`; key UID 101, mode 0400; chain root 0644; approved origin equals CORS/trusted origin and release build origin. |
-| Exposure | Issue #70's scoped exposure decision plus genuine packet-filter evidence; PF-1 remains open in the record below. Never populate `PACKET_FILTER_VERIFICATION` from authorization alone. |
+| Exposure | Issue #70's scoped exposure decision plus genuine packet-filter evidence; PF-1's remediation and integration gate are recorded in PR #349; do not infer evidence from authorization. Never populate `PACKET_FILTER_VERIFICATION` from authorization alone. |
 | Existing state | P9 verified pre-update recovery point, schema/image compatibility, persistent-state preservation and explicit update authority. |
 | Feature inputs | Explicit three Quiz-expiry and four deadline-reminder settings, valid even disabled; qualified pool, upload, ingress/tmpfs and scheduler budgets before relying on deployed capabilities. |
 
@@ -35,6 +41,62 @@ filter variables are non-secret references to actual decisions/evidence. An
 optional NSG gate requires separately authorized narrowly scoped cloud identity;
 it adds only the runner's /32 for TCP 22 and verifies removal. This guide does not
 configure an environment, credential or firewall.
+
+## Manual deployment configuration
+
+Use `production` variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`, `NSG_RESOURCE_GROUP`, `NSG_NAME`, `NSG_RULE_PRIORITY`
+and `NSG_DESTINATION_PREFIX` for the optional NSG gate. Keep the destination at
+this VM's private `/32`; revalidate NIC attachment and the operator's public IP
+before changing rules. Closing an existing run rule does not require the destination
+variable; it requires the run's temporary-rule marker and approved NSG/rule scope.
+An unverified name collision requires operator inspection. Retain the VNet SSH deny
+after the explicit operator/runner
+allows. The role boundary and immutable OIDC subject are owned by
+[ADR017](decisions/release-and-deployment.md#delegated-readiness-hardening--5-december-2026).
+
+`VM_SHUTDOWN_UTC=00:00` records the existing Azure cost policy;
+`ops.conf.shutdown_utc` must match it. Runner and VM guards refuse state-changing
+capture/prepare/deploy within two hours of shutdown, including persistent capture
+after boot. `RECOVERY_ACK_WAIT_SECONDS=1800` bounds prepare's optional full-receipt
+wait. The entire runner SSH operation, including Prepare and polling, stops before
+the job's final ten minutes reserved for cleanup; status requests also fit that
+deadline. The workflow closes the NSG gate before its outside scan/report. An
+operation timeout or cancellation leaves the remote outcome unknown: inspect
+capture/hold/deployment state through the operator path without automatic retry or
+resume. Receipt timeout retains the hold. Cancellation stops runner SSH process
+groups before gate cleanup; it does not prove the remote operation stopped. Runner
+loss still needs operator cleanup.
+[Recovery](recovery.md) owns timer/publisher setup and failure handling.
+
+Before `prepare`, the Leader must reserve time for capture, qualification and the
+second approval, and assign an operator to cancel an unused hold before 22:00 UTC
+if deployment cannot finish in the permitted window. Do not prepare without that
+coverage. While receipt polling occupies workflow concurrency, use the separately
+authorized operator SSH `ops resume` path for emergency cancellation; Resume is
+valid only before any deployment attempt and while the held containers remain.
+
+The root-owned runtime file and repository `MAX_UPLOAD_SIZE` use `20971520` bytes;
+[CT09.config](decisions/runtime-and-storage.md#delegated-production-upload-selection--5-december-2026)
+owns the selection and framing rule. The Leader selected both schedulers disabled and delegated their dormant inputs:
+each uses
+`DELAY_MS=30000`, `BATCH_SIZE=10`; reminders use `LEAD_MINUTES=60`, with the exact
+`APP_*` names in `.env.example`. These dormant values require feature/workload
+qualification before enablement; preparing the file does not restart containers.
+Deploy revalidates a private runtime-file snapshot before marking an attempt or
+releasing the hold, and uses those same bytes and the admitted upload ceiling for
+execution. Changes to the original runtime file apply to a later operation.
+
+After PF-1 has a verified disposition and human integration of the packet-filter
+evidence is complete, set
+`PACKET_FILTER_VERIFICATION` to its immutable merged-record URL, retain Issue #70's
+`PUBLIC_EXPOSURE_AUTHORIZATION`, and run/approve **Deploy / main / verify**.
+[PR #349](https://github.com/chi-thanh-nguyen/codemastery/pull/349) records setup,
+verification and remaining gates; it is not new-release authority.
+
+If a runner is lost, inspect `cm-deploy-run-<id>` rules in `vm-codemastery-nsg`,
+correlate them with finished GitHub runs and remove only the abandoned run's rule.
+Never widen the source or delete operator rules to bypass a collision.
 
 ## Operational workflow
 
@@ -57,6 +119,21 @@ management/docs endpoints remain denied. API proxying preserves `/api`, query,
 status and ProblemDetail rather than sending API errors through SPA fallback.
 Public HTTP 80 and direct 5432/8080/9000/9001 are not authorized.
 
+Backend JDK and JRE images use Temurin 25.0.5.1+2, the Java 25 security-only
+CSPU for the [17 November OpenJDK advisories](https://openjdk.org/groups/vulnerability/advisories/2026-11-17).
+The independent trust-store verification and four prohibited-root identities
+remain mandatory; a JRE version absent from Trivy findings is not patch evidence.
+Backend APT maintenance keeps exact same-ABI Noble security pins in
+`backend/Dockerfile`. Upgrade the installed glibc family (`libc6`, `libc-bin`,
+`locales`) together; its `.13` revision follows
+[USN-9730-1](https://ubuntu.com/security/notices/USN-9730-1). The Zstandard and tar
+pins follow [USN-9627-1](https://ubuntu.com/security/notices/USN-9627-1) and
+[USN-9755-1](https://ubuntu.com/security/notices/USN-9755-1); the Expat `.9` repair
+and original validation remain attributable to
+[PR #361](https://github.com/chi-thanh-nguyen/codemastery/pull/361). Recheck all
+retained pins against signed indexes on affected architectures before rebuilding;
+exact-image scans and release admission remain separate.
+
 One-time bootstrap, key/escrow creation, trust-producer pinning and timer enablement
 are separately authorized setup operations. Follow the exact checked-in
 `infrastructure/vm/cd/bootstrap.sh` check/apply usage and [recovery setup](recovery.md#recovery-custody-and-qualification).
@@ -70,8 +147,9 @@ only by operator bootstrap, not by selectable uploaded tooling.
    Nothing changes on the VM except the uploaded tooling/source/manifests.
 2. `operation=prepare`, same version; approve. The package is verified and staged, the
    gates re-run, then a **pre-update recovery point** is captured and the application is
-   **held stopped** (maintenance window starts). The summary prints the set ID and its
-   manifest SHA-256.
+   **held stopped** (maintenance window starts). The summary prints the set ID, manifest SHA-256 and exact next-dispatch inputs.
+   Optional `RECOVERY_ACK_WAIT_SECONDS` polls for a full qualified independent receipt;
+   a timeout leaves the application held and is not deployment authority.
 3. Keep the authorized workstation on, unlocked and network-admitted so the
    publisher can use its pinned transport and recipient key. Its 15-minute
    schedule is an invocation interval, not a maximum acknowledgement time:
@@ -132,6 +210,12 @@ private backend readiness → Flyway/matrix verification → private HTTPS hands
 → public frontend. `all` coordinates load/provision/deploy; it is not a bypass.
 No on-VM build/download, data reset, automatic replay or automatic restore is
 supported. Image rollback never reverses a migration.
+
+Runtime ACL reconciliation commits before private readiness. Failure containment
+stops application services but retains those grants. Before restoring service,
+including an image rollback, reconcile and verify the complete runtime matrix of
+the selected release through its authorized deployment procedure. Replacing images
+alone does not restore previous privileges; automatic ACL rollback is not provided.
 
 ### Using a release package with `deploy.sh`
 
@@ -472,6 +556,15 @@ on the VM, curl and Python on the workstation.
 
 This minimal compatibility record is retained because the required runtime-matrix contract test reads this exact path and revision headings. [Runtime and storage decisions](decisions/runtime-and-storage.md#ct17-runtime-privilege-policy) own authority, rationale, security limits and extension rules; the tables here are the single owner of the dated grant rows. Apply r1 and only the named replacements/additions below; r9 changes no row. This record authorizes no live grant or deployment.
 
+The notification columns use the existing exact-predecessor mechanism: V010 adds
+the three destination columns, V011 the Quiz context and V013 `notification_type`;
+V012 changes only a CHECK. Pre-migration provisioning defers only absent reviewed
+columns on a successful contiguous predecessor history, so V009–V012 restart points
+can reach Flyway; post-migration verification requires the complete matrix.
+Notification runtime grants remain SELECT/INSERT and UPDATE(is_read). A binary
+built before these migrations is not compatible with the extended schema; recovery
+keeps the schema/image compatibility checks in [Recovery](recovery.md).
+
 | Relation (owner) | Approved runtime privilege | Consumer and operation | Status / basis |
 | --- | --- | --- | --- |
 | `users` (auth) | SELECT, INSERT | Registration email check and insert; login; JWT current-account check; CT01.identity instructor names | GRANTED — CT01.core, CT01.identity |
@@ -619,6 +712,57 @@ This minimal compatibility record is retained because the required runtime-matri
 |---|---|---|
 | `courses` (course) | SELECT, INSERT; UPDATE (id, title, description, prerequisite_description, publication_status, adaptive_enabled, adaptive_settings) | CO14 guarded atomic settings replacement for AD08; existing CO06/root operations retained |
 
+
+### CT17-P6-PRIVILEGES-2026-12-02-r20 — IN11 user administration (2 December 2026)
+
+Delegated by the Project Leader's PR #334 full-scope implementation instruction,
+within the CT17-P6 ceiling and extension procedure. No live provisioning is authorized.
+
+| Relation | Privileges | Consumer and rationale |
+|---|---|---|
+| `users` (auth) | SELECT, INSERT; UPDATE (password_hash, role, account_status) | Existing Auth consumers retained; CT12.user ordered FOR NO KEY UPDATE locks and targeted role/status writes. Email, display_name and id updates and DELETE remain prohibited. |
+
+### CT17-P6-PRIVILEGES-2026-12-07-r21 — transactional Auth email
+
+The Leader's explicit PR #360 delegation includes necessary database privileges.
+[AUTH-EMAIL-2026-12-07-r1](decisions/authentication.md#transactional-authentication-email--7-december-2026)
+adds only these V014 Auth relations; unrelated rows stay unchanged. This records
+the bounded extension, not live provisioning or deployment authority.
+
+| Relation | Privileges | Consumer and rationale |
+|---|---|---|
+| `registration_challenges` (auth) | SELECT, INSERT, DELETE; UPDATE (code_digest, issued_at, expires_at, sends, failures) | Private proof issuance/resend, failed attempts, atomic consumption and cleanup; no handle/email/deadline rewriting. |
+| `auth_email_limits` (auth) | SELECT, INSERT, DELETE; UPDATE (uses) | Fixed-window admission and expired-counter cleanup; no key/window rewriting. |
+| `auth_email_budgets` (auth) | SELECT, INSERT, DELETE; UPDATE (recovery, registration) | Durable submission reservations and old-date cleanup; no day rewriting. |
+
+## Transactional authentication email activation
+
+After protected integration and separate deployment authorization, populate the
+custody-checked VM environment file through the existing operator channel:
+
+- `SMTP_HOST=smtp.resend.com`, `SMTP_USERNAME=resend`, `SMTP_PASSWORD` from the
+  Leader-managed sending-only, domain-restricted key. Mandatory authenticated,
+  verified STARTTLS on port 587 stays fixed in code.
+- `PASSWORD_RESET_EMAIL_FROM=noreply@auth.codemastery.app`,
+  `PASSWORD_RESET_FRONTEND_ORIGIN=https://codemastery.app`, TTL `PT30M`.
+- Generate independent 32-random-byte hex `REGISTRATION_OTP_SECRET`; never reuse
+  JWT/provider secrets. Set `REGISTRATION_EMAIL_ENABLED=true` when configured.
+  Missing configuration keeps registration closed and existing login available.
+- Keep the reviewed `AUTH_EMAIL_*` limits/reserves unless separately qualifying
+  a change. Reconcile actual provider usage and other senders before activation;
+  the local ledger is not a provider quota API. Use the isolated SMTP sink for
+  synthetic/demo traffic, never Resend or a production test bypass.
+
+Preflight checks exact effective values before startup. Auth ingress limits use
+the socket peer, with bounded campus-NAT bursts; forwarding, cookie, path and
+upload boundaries remain. Limits/queues assert no production throughput guarantee.
+Perform separately authorized real-mail registration and reset smoke tests before
+claiming activation; domain/DKIM/SPF verification alone proves neither SMTP
+authentication nor receipt. Keep tracking disabled. Resend processes recipients
+and message contents; its [published policy](https://resend.com/security/gdpr/)
+states US storage and 30-day email/log retention on Free. Tokyo selects sending
+routing, not data residency. Transport TLS is not end-to-end encryption or a
+delivery guarantee; provider-account and risk decisions remain with the Leader.
 
 ## Compatibility references
 

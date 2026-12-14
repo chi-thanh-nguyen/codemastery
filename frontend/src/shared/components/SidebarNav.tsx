@@ -45,18 +45,18 @@ export function SidebarNav({ items, selectedId, onSelect, mobileOpen, onMobileCl
                     const heading = item.group && item.group !== lastGroup ? item.group : undefined;
                     lastGroup = item.group;
                     return <ListItem key={item.id} disablePadding sx={{ display: 'block', mb: .5 }}>
-                        {heading && <Typography component="div" sx={{ px: 1.5, mt: 2, mb: 1, color: roles.chrome.muted, fontSize: '0.8125rem', fontWeight: 600 }}>{heading}</Typography>}
+                        {heading && <Typography component="div" sx={{ px: 1.5, mt: 2, mb: 1, color: roles.text.onChromeMuted, fontSize: '0.8125rem', fontWeight: 600 }}>{heading}</Typography>}
                         <ListItemButton {...(item.href ? { component: 'a', href: item.href } : {})} selected={current} aria-current={current ? 'page' : undefined}
                             onClick={(event) => { if (item.href && !isPlainClick(event)) return; if (item.href) event.preventDefault(); onSelect(item.id); onMobileClose(); }}
-                            sx={{ minHeight: 52, px: 1.5, gap: 1.5, borderRadius: `${radius.md}px`, color: current ? 'common.white' : roles.chrome.muted,
-                                '&:hover': { bgcolor: roles.chrome.raised, color: 'common.white' },
-                                '&.Mui-selected, &.Mui-selected:hover': { bgcolor: roles.chrome.raised, color: 'common.white' },
+                            sx={{ minHeight: 52, px: 1.5, gap: 1.5, borderRadius: `${radius.md}px`, color: current ? roles.text.onChrome : roles.text.onChromeMuted,
+                                '&:hover': { bgcolor: roles.chrome.raised, color: roles.text.onChrome },
+                                '&.Mui-selected, &.Mui-selected:hover': { bgcolor: roles.chrome.raised, color: roles.text.onChrome },
                                 '&.Mui-focusVisible': { bgcolor: roles.chrome.raised, ...focusRingOnChrome, outlineOffset: -2 } }}>
                             <Box component="span" aria-hidden sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: current ? roles.brand.badge : 'transparent', flexShrink: 0 }} />
                             {item.icon && <Box component="span" sx={{ display: 'grid', '& svg': { fontSize: 20 } }}>{item.icon}</Box>}
                             <Box component="span" sx={{ flex: 1, fontSize: '1rem', fontWeight: current ? 600 : 500 }}>{item.label}</Box>
                             {item.badge !== undefined && item.badge !== '' && <Box component="span" sx={{ minWidth: 22, px: .75, py: .25, textAlign: 'center',
-                                borderRadius: `${radius.pill}px`, bgcolor: roles.brand.badge, color: 'common.white', fontSize: '0.8125rem', fontWeight: 600, lineHeight: 1.2 }}>
+                                borderRadius: `${radius.pill}px`, bgcolor: roles.brand.badge, color: roles.text.onChrome, fontSize: '0.8125rem', fontWeight: 600, lineHeight: 1.2 }}>
                                 {item.badge}
                             </Box>}
                         </ListItemButton>

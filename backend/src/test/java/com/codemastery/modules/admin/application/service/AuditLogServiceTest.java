@@ -59,11 +59,14 @@ class AuditLogServiceTest {
     @Mock
     UserAccountService identities;
 
+    @Mock
+    org.springframework.transaction.PlatformTransactionManager transactions;
+
     private AuditLogService service;
 
     @BeforeEach
     void setUp() {
-        service = new AuditLogService(repository, identities, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new AuditLogService(repository, identities, Clock.fixed(NOW, ZoneOffset.UTC), transactions);
     }
 
     private void signedInAs(IdentityRole role) {

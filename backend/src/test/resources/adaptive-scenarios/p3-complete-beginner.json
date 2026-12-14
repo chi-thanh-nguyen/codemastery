@@ -1,0 +1,573 @@
+{
+  "profileId": "p3-complete-beginner",
+  "displayName": "Profile P3 Complete Beginner",
+  "dataset": "final-v1",
+  "courseId": "68ea4540-e9da-5605-9054-28b29afa0992",
+  "learnerId": "e2b24374-aa01-58ea-bd0f-be1e11bd6a79",
+  "enrollmentId": "11078f84-b0ff-5518-ac66-91274349080e",
+  "placementQuizId": "4737c62b-77c2-5951-9f97-0430d02e153f",
+  "policy": {
+    "weak": { "numerator": 1, "denominator": 2 },
+    "mastered": { "numerator": 4, "denominator": 5 },
+    "minimumQuestionsPerSkill": 6
+  },
+  "lessons": [
+    {
+      "id": "28a0dcbc-cc05-59f7-bcf2-7ab591581299",
+      "chapterId": "f23a7485-11cf-59e1-a6ae-49fceda9a1e3",
+      "chapterPosition": 1,
+      "lessonPosition": 1,
+      "title": "Program Output"
+    },
+    {
+      "id": "405046b8-4f5b-5ffc-bbd0-bf6b6f705844",
+      "chapterId": "f23a7485-11cf-59e1-a6ae-49fceda9a1e3",
+      "chapterPosition": 1,
+      "lessonPosition": 2,
+      "title": "Variables and Assignment"
+    },
+    {
+      "id": "97d15c80-c325-5074-bc9f-ac96d82a1aff",
+      "chapterId": "f23a7485-11cf-59e1-a6ae-49fceda9a1e3",
+      "chapterPosition": 1,
+      "lessonPosition": 3,
+      "title": "Numbers and Arithmetic"
+    },
+    {
+      "id": "fe1aaecf-d49a-5da1-81df-33924f779b1e",
+      "chapterId": "f23a7485-11cf-59e1-a6ae-49fceda9a1e3",
+      "chapterPosition": 1,
+      "lessonPosition": 4,
+      "title": "Strings"
+    },
+    {
+      "id": "c861e5e7-7cb2-5db9-b60b-650a9ef3d3af",
+      "chapterId": "f23a7485-11cf-59e1-a6ae-49fceda9a1e3",
+      "chapterPosition": 1,
+      "lessonPosition": 5,
+      "title": "Input and Type Conversion"
+    },
+    {
+      "id": "19c599c1-75b9-532b-88f9-edfbfeb1b2e1",
+      "chapterId": "ba09ec27-3514-5704-8cb8-ef14afe3f6b1",
+      "chapterPosition": 2,
+      "lessonPosition": 1,
+      "title": "Booleans and Comparisons"
+    },
+    {
+      "id": "7359f85d-917a-524a-9dfa-4bafce55fb3b",
+      "chapterId": "ba09ec27-3514-5704-8cb8-ef14afe3f6b1",
+      "chapterPosition": 2,
+      "lessonPosition": 2,
+      "title": "Conditionals"
+    },
+    {
+      "id": "16c0ed9e-7d97-5d21-b1d5-6d2d517b0605",
+      "chapterId": "d76443d3-0c5e-5e5c-aea9-f94df466764d",
+      "chapterPosition": 3,
+      "lessonPosition": 1,
+      "title": "While Loops"
+    },
+    {
+      "id": "75e8e26f-9800-5b2a-ae80-8578e4a2b4bc",
+      "chapterId": "d76443d3-0c5e-5e5c-aea9-f94df466764d",
+      "chapterPosition": 3,
+      "lessonPosition": 2,
+      "title": "For Loops"
+    },
+    {
+      "id": "3b413f38-5f6d-50c2-a28a-6ebbc9f70a12",
+      "chapterId": "d76443d3-0c5e-5e5c-aea9-f94df466764d",
+      "chapterPosition": 3,
+      "lessonPosition": 3,
+      "title": "Loop Control"
+    },
+    {
+      "id": "554f05ef-3e4d-5b06-9fc3-21bb48841877",
+      "chapterId": "4a95963f-e6af-52b9-8236-33ba960b1474",
+      "chapterPosition": 4,
+      "lessonPosition": 1,
+      "title": "Lists"
+    },
+    {
+      "id": "aa4beb45-b8f6-573d-b3c2-c274eeea7d53",
+      "chapterId": "4a95963f-e6af-52b9-8236-33ba960b1474",
+      "chapterPosition": 4,
+      "lessonPosition": 2,
+      "title": "List Iteration Patterns"
+    },
+    {
+      "id": "cd209ec7-e47a-5db1-8bfe-fcba36f657ac",
+      "chapterId": "4a95963f-e6af-52b9-8236-33ba960b1474",
+      "chapterPosition": 4,
+      "lessonPosition": 3,
+      "title": "Tuples and Sets"
+    },
+    {
+      "id": "dcf76c4d-40d3-50c1-904e-0a3ba39530dc",
+      "chapterId": "4a95963f-e6af-52b9-8236-33ba960b1474",
+      "chapterPosition": 4,
+      "lessonPosition": 4,
+      "title": "Dictionaries"
+    },
+    {
+      "id": "6e81f2f3-5f15-55b6-a67e-8bc741b0c3b3",
+      "chapterId": "8712c346-d667-58c5-9ea8-e3d5d5a9a93e",
+      "chapterPosition": 5,
+      "lessonPosition": 1,
+      "title": "Functions"
+    },
+    {
+      "id": "8298297a-4a97-5acc-bc68-a21e2d912461",
+      "chapterId": "8712c346-d667-58c5-9ea8-e3d5d5a9a93e",
+      "chapterPosition": 5,
+      "lessonPosition": 2,
+      "title": "Parameters and Return Values"
+    },
+    {
+      "id": "26e6a91e-cc44-58e6-ab31-3f26d707c534",
+      "chapterId": "8712c346-d667-58c5-9ea8-e3d5d5a9a93e",
+      "chapterPosition": 5,
+      "lessonPosition": 3,
+      "title": "Variable Scope"
+    },
+    {
+      "id": "66bf3619-0f99-505c-af0a-d622c71be14f",
+      "chapterId": "b18b2d05-06fe-5e92-b59a-aa384320819e",
+      "chapterPosition": 6,
+      "lessonPosition": 1,
+      "title": "String Methods and Formatting"
+    },
+    {
+      "id": "d12de280-e91d-5536-b384-34575ed8cb20",
+      "chapterId": "b18b2d05-06fe-5e92-b59a-aa384320819e",
+      "chapterPosition": 6,
+      "lessonPosition": 2,
+      "title": "Exceptions"
+    },
+    {
+      "id": "7cdc242d-2dc4-51fa-abaa-852d131818bd",
+      "chapterId": "b18b2d05-06fe-5e92-b59a-aa384320819e",
+      "chapterPosition": 6,
+      "lessonPosition": 3,
+      "title": "File Input and Output"
+    }
+  ],
+  "skills": [
+    {
+      "id": "823af82e-e876-5225-92f7-7d71587744b1",
+      "name": "Program Output",
+      "description": null
+    },
+    {
+      "id": "625bb9f0-01f3-55fc-861b-162fbfc450dd",
+      "name": "Variables and Assignment",
+      "description": null
+    },
+    {
+      "id": "2ce5c887-3d69-507c-b26d-6e255d807beb",
+      "name": "Numbers and Arithmetic",
+      "description": null
+    },
+    {
+      "id": "8de90879-28ff-5d76-af55-117ffac52d1d",
+      "name": "Strings",
+      "description": null
+    },
+    {
+      "id": "f0f3a655-bbd0-53b1-acb7-9cf82d81735a",
+      "name": "Input and Type Conversion",
+      "description": null
+    },
+    {
+      "id": "528661dc-7ffc-5b1a-bb5b-9adc8e3cb7ff",
+      "name": "Booleans and Comparisons",
+      "description": null
+    },
+    {
+      "id": "0ec304d6-e92a-532e-b5dd-ce660ab5a825",
+      "name": "Conditionals",
+      "description": null
+    },
+    {
+      "id": "ce75d29b-3c4f-5951-9180-b9fdc08f289f",
+      "name": "While Loops",
+      "description": null
+    },
+    {
+      "id": "1761144d-4d90-5570-b8b5-adcc3f9f413b",
+      "name": "For Loops",
+      "description": null
+    },
+    {
+      "id": "7cabeda5-0c6c-5c73-8a67-967fd84bce45",
+      "name": "Loop Control",
+      "description": null
+    },
+    {
+      "id": "a9d43b35-426f-5500-9122-1043ddfa7977",
+      "name": "Lists",
+      "description": null
+    },
+    {
+      "id": "f26a0234-bcec-5ba6-abc3-66ecbefd415f",
+      "name": "List Iteration Patterns",
+      "description": null
+    },
+    {
+      "id": "18869e1c-168a-585d-a1b1-9c97c12383d1",
+      "name": "Tuples and Sets",
+      "description": null
+    },
+    {
+      "id": "37c01bbf-2268-5b7a-adae-6d4bebcdc504",
+      "name": "Dictionaries",
+      "description": null
+    },
+    {
+      "id": "4604bdb9-d7ac-5877-9fa0-5610ab6c64eb",
+      "name": "Functions",
+      "description": null
+    },
+    {
+      "id": "da6797cf-4a5c-5e29-ad28-0a68292ed9c3",
+      "name": "Parameters and Return Values",
+      "description": null
+    },
+    {
+      "id": "807cc7ab-d993-5633-b93c-cc2896724d1f",
+      "name": "Variable Scope",
+      "description": null
+    },
+    {
+      "id": "23dec971-6865-59ab-b55b-24ccd3bda430",
+      "name": "String Methods and Formatting",
+      "description": null
+    },
+    {
+      "id": "41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7",
+      "name": "Exceptions",
+      "description": null
+    },
+    {
+      "id": "09b1a1bd-bef5-594c-afdf-ca43f0a01ab8",
+      "name": "File Input and Output",
+      "description": null
+    }
+  ],
+  "prerequisites": [
+    {
+      "id": "58e74c9c-3ffc-555c-b419-2337503e3f77",
+      "skillId": "625bb9f0-01f3-55fc-861b-162fbfc450dd",
+      "prerequisiteSkillId": "823af82e-e876-5225-92f7-7d71587744b1"
+    },
+    {
+      "id": "1200170b-40f3-5729-88eb-f3f0813ab0b5",
+      "skillId": "2ce5c887-3d69-507c-b26d-6e255d807beb",
+      "prerequisiteSkillId": "625bb9f0-01f3-55fc-861b-162fbfc450dd"
+    },
+    {
+      "id": "f180c56c-380c-553f-a192-fbdce4a04525",
+      "skillId": "8de90879-28ff-5d76-af55-117ffac52d1d",
+      "prerequisiteSkillId": "625bb9f0-01f3-55fc-861b-162fbfc450dd"
+    },
+    {
+      "id": "42a3b370-cc21-56ab-90de-1732d2e41ee9",
+      "skillId": "f0f3a655-bbd0-53b1-acb7-9cf82d81735a",
+      "prerequisiteSkillId": "2ce5c887-3d69-507c-b26d-6e255d807beb"
+    },
+    {
+      "id": "d0f330fc-b64e-53b7-b231-0bdf7949c918",
+      "skillId": "f0f3a655-bbd0-53b1-acb7-9cf82d81735a",
+      "prerequisiteSkillId": "8de90879-28ff-5d76-af55-117ffac52d1d"
+    },
+    {
+      "id": "4b92cc2a-cb4f-5853-86d7-0dcce054ca13",
+      "skillId": "528661dc-7ffc-5b1a-bb5b-9adc8e3cb7ff",
+      "prerequisiteSkillId": "2ce5c887-3d69-507c-b26d-6e255d807beb"
+    },
+    {
+      "id": "395f5128-2781-5f7d-867d-b7c19bef2b29",
+      "skillId": "0ec304d6-e92a-532e-b5dd-ce660ab5a825",
+      "prerequisiteSkillId": "528661dc-7ffc-5b1a-bb5b-9adc8e3cb7ff"
+    },
+    {
+      "id": "f063ddfa-0f7b-5b3a-b3ca-2b4a6c18caba",
+      "skillId": "ce75d29b-3c4f-5951-9180-b9fdc08f289f",
+      "prerequisiteSkillId": "0ec304d6-e92a-532e-b5dd-ce660ab5a825"
+    },
+    {
+      "id": "494b01a4-3e35-58d6-8798-c63438839294",
+      "skillId": "1761144d-4d90-5570-b8b5-adcc3f9f413b",
+      "prerequisiteSkillId": "0ec304d6-e92a-532e-b5dd-ce660ab5a825"
+    },
+    {
+      "id": "fa3fc32e-4141-5b17-aa01-d4337998368c",
+      "skillId": "7cabeda5-0c6c-5c73-8a67-967fd84bce45",
+      "prerequisiteSkillId": "ce75d29b-3c4f-5951-9180-b9fdc08f289f"
+    },
+    {
+      "id": "44b05024-5466-5e6d-b75c-96651c8e541c",
+      "skillId": "7cabeda5-0c6c-5c73-8a67-967fd84bce45",
+      "prerequisiteSkillId": "1761144d-4d90-5570-b8b5-adcc3f9f413b"
+    },
+    {
+      "id": "7fe5ee64-d344-5530-98e5-84fc97619d5d",
+      "skillId": "a9d43b35-426f-5500-9122-1043ddfa7977",
+      "prerequisiteSkillId": "1761144d-4d90-5570-b8b5-adcc3f9f413b"
+    },
+    {
+      "id": "bb9cb264-9568-503e-9332-570976c7ceea",
+      "skillId": "f26a0234-bcec-5ba6-abc3-66ecbefd415f",
+      "prerequisiteSkillId": "1761144d-4d90-5570-b8b5-adcc3f9f413b"
+    },
+    {
+      "id": "7781221a-7a4b-5e5e-831d-7c1b726b0698",
+      "skillId": "f26a0234-bcec-5ba6-abc3-66ecbefd415f",
+      "prerequisiteSkillId": "a9d43b35-426f-5500-9122-1043ddfa7977"
+    },
+    {
+      "id": "f31f02e8-7cb3-5f66-ba02-cc0daeca8095",
+      "skillId": "18869e1c-168a-585d-a1b1-9c97c12383d1",
+      "prerequisiteSkillId": "a9d43b35-426f-5500-9122-1043ddfa7977"
+    },
+    {
+      "id": "25c17c87-ad13-5f90-8e7b-d2f29b890d5a",
+      "skillId": "37c01bbf-2268-5b7a-adae-6d4bebcdc504",
+      "prerequisiteSkillId": "a9d43b35-426f-5500-9122-1043ddfa7977"
+    },
+    {
+      "id": "28b2a0f8-7ce0-59d5-a933-c4b16d363661",
+      "skillId": "4604bdb9-d7ac-5877-9fa0-5610ab6c64eb",
+      "prerequisiteSkillId": "0ec304d6-e92a-532e-b5dd-ce660ab5a825"
+    },
+    {
+      "id": "5eab75c7-88b6-55a1-a5ef-8fb6802bded9",
+      "skillId": "da6797cf-4a5c-5e29-ad28-0a68292ed9c3",
+      "prerequisiteSkillId": "4604bdb9-d7ac-5877-9fa0-5610ab6c64eb"
+    },
+    {
+      "id": "9f3875a8-a93b-51f3-9e3a-6a6ca064608b",
+      "skillId": "807cc7ab-d993-5633-b93c-cc2896724d1f",
+      "prerequisiteSkillId": "da6797cf-4a5c-5e29-ad28-0a68292ed9c3"
+    },
+    {
+      "id": "585197d5-39b1-5b6e-ab58-0d55e4ea61c3",
+      "skillId": "23dec971-6865-59ab-b55b-24ccd3bda430",
+      "prerequisiteSkillId": "8de90879-28ff-5d76-af55-117ffac52d1d"
+    },
+    {
+      "id": "0c64e916-e994-594f-8617-75dac28f06dd",
+      "skillId": "23dec971-6865-59ab-b55b-24ccd3bda430",
+      "prerequisiteSkillId": "1761144d-4d90-5570-b8b5-adcc3f9f413b"
+    },
+    {
+      "id": "868fe66f-6386-55eb-8218-891185444638",
+      "skillId": "41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7",
+      "prerequisiteSkillId": "4604bdb9-d7ac-5877-9fa0-5610ab6c64eb"
+    },
+    {
+      "id": "cddec3a8-c48d-5e51-a5f5-9ba48e60f829",
+      "skillId": "09b1a1bd-bef5-594c-afdf-ca43f0a01ab8",
+      "prerequisiteSkillId": "1761144d-4d90-5570-b8b5-adcc3f9f413b"
+    },
+    {
+      "id": "6ce6713d-9caa-5dc7-b9d5-2062ac46daaf",
+      "skillId": "09b1a1bd-bef5-594c-afdf-ca43f0a01ab8",
+      "prerequisiteSkillId": "41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7"
+    }
+  ],
+  "mappings": [
+    {
+      "id": "078571ea-1191-5009-b895-57dd64907b33",
+      "lessonId": "28a0dcbc-cc05-59f7-bcf2-7ab591581299",
+      "skillId": "823af82e-e876-5225-92f7-7d71587744b1"
+    },
+    {
+      "id": "20c70898-a53e-57d8-9030-dad9fb334dfe",
+      "lessonId": "405046b8-4f5b-5ffc-bbd0-bf6b6f705844",
+      "skillId": "625bb9f0-01f3-55fc-861b-162fbfc450dd"
+    },
+    {
+      "id": "38c46104-41ee-5080-bf0e-dec25f2cbc7d",
+      "lessonId": "97d15c80-c325-5074-bc9f-ac96d82a1aff",
+      "skillId": "2ce5c887-3d69-507c-b26d-6e255d807beb"
+    },
+    {
+      "id": "526ccbcc-17bb-52bd-960d-c4073dcdfa76",
+      "lessonId": "fe1aaecf-d49a-5da1-81df-33924f779b1e",
+      "skillId": "8de90879-28ff-5d76-af55-117ffac52d1d"
+    },
+    {
+      "id": "08bcbc9b-4a68-56e3-bc24-50081c4a1e5d",
+      "lessonId": "c861e5e7-7cb2-5db9-b60b-650a9ef3d3af",
+      "skillId": "f0f3a655-bbd0-53b1-acb7-9cf82d81735a"
+    },
+    {
+      "id": "2bf95769-4f7b-5cbd-a572-5e89d8929594",
+      "lessonId": "19c599c1-75b9-532b-88f9-edfbfeb1b2e1",
+      "skillId": "528661dc-7ffc-5b1a-bb5b-9adc8e3cb7ff"
+    },
+    {
+      "id": "19c9b211-8fe2-585f-9f56-e62b4a722a81",
+      "lessonId": "7359f85d-917a-524a-9dfa-4bafce55fb3b",
+      "skillId": "0ec304d6-e92a-532e-b5dd-ce660ab5a825"
+    },
+    {
+      "id": "cb3611ea-84ed-5f86-b8cb-ded88e70ec4d",
+      "lessonId": "16c0ed9e-7d97-5d21-b1d5-6d2d517b0605",
+      "skillId": "ce75d29b-3c4f-5951-9180-b9fdc08f289f"
+    },
+    {
+      "id": "4ec71b71-b2d5-55c3-96ce-0babc1348f12",
+      "lessonId": "75e8e26f-9800-5b2a-ae80-8578e4a2b4bc",
+      "skillId": "1761144d-4d90-5570-b8b5-adcc3f9f413b"
+    },
+    {
+      "id": "3a985fbb-6d15-55de-9696-5d7c4d72e54d",
+      "lessonId": "3b413f38-5f6d-50c2-a28a-6ebbc9f70a12",
+      "skillId": "7cabeda5-0c6c-5c73-8a67-967fd84bce45"
+    },
+    {
+      "id": "420baaa3-ef23-5cb9-a700-8d704038aa0b",
+      "lessonId": "554f05ef-3e4d-5b06-9fc3-21bb48841877",
+      "skillId": "a9d43b35-426f-5500-9122-1043ddfa7977"
+    },
+    {
+      "id": "563c831e-b352-5961-869d-f091704753a5",
+      "lessonId": "aa4beb45-b8f6-573d-b3c2-c274eeea7d53",
+      "skillId": "f26a0234-bcec-5ba6-abc3-66ecbefd415f"
+    },
+    {
+      "id": "145b175a-4bfd-5c46-9c50-9e1a7892c053",
+      "lessonId": "cd209ec7-e47a-5db1-8bfe-fcba36f657ac",
+      "skillId": "18869e1c-168a-585d-a1b1-9c97c12383d1"
+    },
+    {
+      "id": "41f6263f-ca79-58cc-b31b-e2552f6f152a",
+      "lessonId": "dcf76c4d-40d3-50c1-904e-0a3ba39530dc",
+      "skillId": "37c01bbf-2268-5b7a-adae-6d4bebcdc504"
+    },
+    {
+      "id": "708e6725-cc17-5a0d-bd92-7b19312e2fed",
+      "lessonId": "6e81f2f3-5f15-55b6-a67e-8bc741b0c3b3",
+      "skillId": "4604bdb9-d7ac-5877-9fa0-5610ab6c64eb"
+    },
+    {
+      "id": "aed258b2-18e6-531d-9d12-3f6c76da9601",
+      "lessonId": "8298297a-4a97-5acc-bc68-a21e2d912461",
+      "skillId": "da6797cf-4a5c-5e29-ad28-0a68292ed9c3"
+    },
+    {
+      "id": "8250037b-7a46-57db-a743-5e521c430703",
+      "lessonId": "26e6a91e-cc44-58e6-ab31-3f26d707c534",
+      "skillId": "807cc7ab-d993-5633-b93c-cc2896724d1f"
+    },
+    {
+      "id": "29638572-be01-5080-9794-2d3ba709e7df",
+      "lessonId": "66bf3619-0f99-505c-af0a-d622c71be14f",
+      "skillId": "23dec971-6865-59ab-b55b-24ccd3bda430"
+    },
+    {
+      "id": "e6bb84e3-8fac-5328-a962-70d59b64b78f",
+      "lessonId": "d12de280-e91d-5536-b384-34575ed8cb20",
+      "skillId": "41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7"
+    },
+    {
+      "id": "70906a9b-6520-5cbf-aca3-1d0d482da108",
+      "lessonId": "7cdc242d-2dc4-51fa-abaa-852d131818bd",
+      "skillId": "09b1a1bd-bef5-594c-afdf-ca43f0a01ab8"
+    }
+  ],
+  "placementEvidence": [
+    {
+      "skillId": "823af82e-e876-5225-92f7-7d71587744b1",
+      "correctCount": 0,
+      "answeredCount": 2
+    },
+    {
+      "skillId": "625bb9f0-01f3-55fc-861b-162fbfc450dd",
+      "correctCount": 0,
+      "answeredCount": 2
+    },
+    {
+      "skillId": "2ce5c887-3d69-507c-b26d-6e255d807beb",
+      "correctCount": 0,
+      "answeredCount": 2
+    },
+    {
+      "skillId": "8de90879-28ff-5d76-af55-117ffac52d1d",
+      "correctCount": 0,
+      "answeredCount": 2
+    },
+    {
+      "skillId": "f0f3a655-bbd0-53b1-acb7-9cf82d81735a",
+      "correctCount": 0,
+      "answeredCount": 2
+    },
+    {
+      "skillId": "528661dc-7ffc-5b1a-bb5b-9adc8e3cb7ff",
+      "correctCount": 0,
+      "answeredCount": 2
+    },
+    {
+      "skillId": "0ec304d6-e92a-532e-b5dd-ce660ab5a825",
+      "correctCount": 0,
+      "answeredCount": 2
+    },
+    {
+      "skillId": "ce75d29b-3c4f-5951-9180-b9fdc08f289f",
+      "correctCount": 0,
+      "answeredCount": 2
+    },
+    {
+      "skillId": "1761144d-4d90-5570-b8b5-adcc3f9f413b",
+      "correctCount": 0,
+      "answeredCount": 2
+    },
+    {
+      "skillId": "7cabeda5-0c6c-5c73-8a67-967fd84bce45",
+      "correctCount": 0,
+      "answeredCount": 2
+    }
+  ],
+  "expected": {
+    "masteryBySkill": {
+      "823af82e-e876-5225-92f7-7d71587744b1": "weak",
+      "625bb9f0-01f3-55fc-861b-162fbfc450dd": "weak",
+      "2ce5c887-3d69-507c-b26d-6e255d807beb": "weak",
+      "8de90879-28ff-5d76-af55-117ffac52d1d": "weak",
+      "f0f3a655-bbd0-53b1-acb7-9cf82d81735a": "weak",
+      "528661dc-7ffc-5b1a-bb5b-9adc8e3cb7ff": "weak",
+      "0ec304d6-e92a-532e-b5dd-ce660ab5a825": "weak",
+      "ce75d29b-3c4f-5951-9180-b9fdc08f289f": "weak",
+      "1761144d-4d90-5570-b8b5-adcc3f9f413b": "weak",
+      "7cabeda5-0c6c-5c73-8a67-967fd84bce45": "weak",
+      "a9d43b35-426f-5500-9122-1043ddfa7977": "unknown",
+      "f26a0234-bcec-5ba6-abc3-66ecbefd415f": "unknown",
+      "18869e1c-168a-585d-a1b1-9c97c12383d1": "unknown",
+      "37c01bbf-2268-5b7a-adae-6d4bebcdc504": "unknown",
+      "4604bdb9-d7ac-5877-9fa0-5610ab6c64eb": "unknown",
+      "da6797cf-4a5c-5e29-ad28-0a68292ed9c3": "unknown",
+      "807cc7ab-d993-5633-b93c-cc2896724d1f": "unknown",
+      "23dec971-6865-59ab-b55b-24ccd3bda430": "unknown",
+      "41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7": "unknown",
+      "09b1a1bd-bef5-594c-afdf-ca43f0a01ab8": "unknown"
+    },
+    "testOutLessonIds": [],
+    "recommendations": [
+      {
+        "type": "remedial",
+        "targetLessonId": "28a0dcbc-cc05-59f7-bcf2-7ab591581299",
+        "reason": "Review this lesson first: your skill \"Variables and Assignment\" is Weak and its prerequisite \"Program Output\" is not yet Mastered."
+      }
+    ],
+    "divergence": {
+      "skipped": 0,
+      "inserted": 0,
+      "total": 0
+    }
+  },
+  "discriminatingVariant": null,
+  "learningGainSimulation": null
+}
