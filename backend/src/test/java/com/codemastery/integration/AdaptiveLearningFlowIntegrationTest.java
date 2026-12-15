@@ -2918,11 +2918,40 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         mastery(f.strings(),"weak"); mastery(f.loops(),"learning");
         guidanceHistory(e,f.l1(),"remedial",com.codemastery.modules.adaptive.application.recommendation.RecommendationReasonBuilder.remedial("Strings","Loops"),1);
         assertEquals(ad16GuidanceRecommendation(),ad16HomeRecommendation());
-        assertTrue(ad16HomeRecommendation().get("targetCompleted").asBoolean());
+        var visible = ad16HomeRecommendation();
+        assertTrue(visible.get("targetCompleted").asBoolean());
+        String title = jdbc.queryForObject("SELECT title FROM lessons WHERE id=?", String.class, f.l1());
+        assertEquals(title, ad16HomeRow().get("targetLessonTitle").asString());
+        var history = committedHistory(e);
+        jdbc.update("UPDATE public.courses SET adaptive_enabled=false WHERE id=?", COURSE);
+        assertTrue(ad16GuidanceRecommendation().isNull());
+        var disabled = ad16HomeRow();
+        assertTrue(disabled.get("recommendation").isNull());
+        assertTrue(disabled.get("targetLessonTitle").isNull());
+        jdbc.update("UPDATE public.courses SET adaptive_enabled=true WHERE id=?", COURSE);
+        assertEquals(visible, ad16HomeRecommendation());
+
+        for (UUID lesson : List.of(f.l2(), f.unmapped())) {
+            jdbc.update("INSERT INTO lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES (?,?,?,true,false)",
+                    UUID.randomUUID(), e, lesson);
+        }
+        jdbc.update("UPDATE enrollments SET status='completed' WHERE id=?", e);
+        String token = bearer(LEARNER);
+        assertEquals(0, json(call(new Operation(HttpMethod.GET, "/api/me/recommendations", null), token), 200)
+                .get("totalElements").asInt());
+        assertEquals(visible, ad16GuidanceRecommendation());
+        String membership = "/api/courses/" + COURSE + "/membership";
+        assertEquals("left", json(call(new Operation(HttpMethod.DELETE, membership, null), token), 200).get("status").asString());
+        assertEquals("active", json(call(new Operation(HttpMethod.PUT, membership, null), token), 200).get("status").asString());
+        assertEquals(e, ad16Enrollment());
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM lesson_progress WHERE enrollment_id=? AND completed", Integer.class, e));
+        assertEquals(visible, ad16GuidanceRecommendation());
+        var rejoined = ad16HomeRow();
+        assertEquals(visible, rejoined.get("recommendation"));
+        assertEquals(title, rejoined.get("targetLessonTitle").asString());
         jdbc.update("UPDATE public.skills SET name='Renamed' WHERE id=?",f.loops());
         assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
-        jdbc.update("UPDATE public.courses SET adaptive_enabled=false WHERE id=?",COURSE);
-        assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
+        assertEquals(history, committedHistory(e));
     }
 
     @ParameterizedTest @ValueSource(strings={"completed","left","hidden"})
@@ -3076,7 +3105,13 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     private UUID ad16Enrollment() { return jdbc.queryForObject("SELECT id FROM public.enrollments WHERE course_id=? AND user_id=?",UUID.class,COURSE,LEARNER); }
-    private JsonNode ad16HomeRecommendation() throws Exception { return json(call(new Operation(HttpMethod.GET,"/api/me/recommendations",null),bearer(LEARNER)),200).get("content").get(0).get("recommendation"); }
+    private JsonNode ad16HomeRow() throws Exception {
+        var row = json(call(new Operation(HttpMethod.GET, "/api/me/recommendations", null), bearer(LEARNER)), 200)
+                .get("content").get(0);
+        assertEquals(COURSE.toString(), row.get("courseId").asString());
+        return row;
+    }
+    private JsonNode ad16HomeRecommendation() throws Exception { return ad16HomeRow().get("recommendation"); }
     private JsonNode ad16GuidanceRecommendation() throws Exception { return guidanceJson(COURSE,bearer(LEARNER)).get("currentRecommendation"); }
 
     private PracticeFixture guidanceFixture() {
@@ -4109,8 +4144,14 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         assertEquals(skip.recommendedAt(), continued.recommendedAt());
         assertQa03Progress(f, learner, 1, f.l2());
 
+        // B8-P08: choose the recommended Quiz explicitly, then use the ordinary CT04 start and submission.
+        var suggestion = practiceJson(practice(f.course(), f.l2(), learner)).get("recommendation");
+        UUID recommended = UUID.fromString(suggestion.get("quizId").asString());
+        assertEquals(f.arraysQuiz(), recommended);
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM attempts WHERE user_id=? AND quiz_id=?",
+                Integer.class, LEARNER, recommended));
         // US-06: submit skill-tagged practice quiz on Arrays (2/2) -> Arrays Mastered & L2 tested out
-        JsonNode practice = submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
+        JsonNode practice = submitQuizOverHttp(f.course(), recommended, learner,
                 Map.of(f.arraysQ1(), List.of(false, true), f.arraysQ2(), List.of(false, true)), 100);
 
         JsonNode mapAfterQuiz = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
@@ -4374,6 +4415,12 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         String attemptsPath = "/api/courses/" + courseId + "/quizzes/" + quizId + "/attempts";
         JsonNode started = json(call(new Operation(HttpMethod.POST, attemptsPath, null), learnerToken), 201);
         UUID attemptId = UUID.fromString(started.get("attemptId").asString());
+        var members = jdbc.queryForList("SELECT position, question_id FROM quiz_questions WHERE quiz_id=? ORDER BY position", quizId);
+        assertEquals(answers.size(), members.size());
+        assertEquals(members, jdbc.queryForList("""
+                SELECT aa.position, aa.question_id FROM attempt_answers aa JOIN attempts a ON a.id=aa.attempt_id
+                WHERE a.id=? AND a.quiz_id=? AND a.submitted_at IS NULL ORDER BY aa.position
+                """, attemptId, quizId), "start captures all ordered members before the learner saves any answers");
         String items = answers.entrySet().stream()
                 .map(e -> "{\"questionId\":\"" + e.getKey() + "\",\"selectedOptions\":["
                         + e.getValue().stream().map(String::valueOf).collect(Collectors.joining(",")) + "]}")

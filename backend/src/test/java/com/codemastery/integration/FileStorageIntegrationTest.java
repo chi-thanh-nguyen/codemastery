@@ -2054,10 +2054,11 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             assertEquals(f.base.lesson, events.getFirst().lessonId()); assertTrue(events.getFirst().assignmentPublished());
             assertEquals(f.base.learner, events.getFirst().learnerId());
             int committed = COMMITTED_GRADES.size();
-            assertThrows(IllegalStateException.class, () -> new org.springframework.transaction.support.TransactionTemplate(materialTransactions).executeWithoutResult(tx -> {
+            var injected = new IllegalStateException("Synthetic rollback");
+            org.junit.jupiter.api.Assertions.assertSame(injected, assertThrows(IllegalStateException.class, () -> new org.springframework.transaction.support.TransactionTemplate(materialTransactions).executeWithoutResult(tx -> {
                 service.gradeSubmission(f.base.course, f.assignment, id, grade(second.submission().submittedAt()));
-                throw new IllegalStateException("Synthetic rollback");
-            }));
+                throw injected;
+            })));
             assertEquals(committed, COMMITTED_GRADES.size());
             f.learner(); assertTrue(assignmentService.readForLearner(f.base.course, f.assignment).submission().graded());
             assertThrows(com.codemastery.common.exception.BusinessRuleException.class, () -> service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("new.pdf", PDF_A)));

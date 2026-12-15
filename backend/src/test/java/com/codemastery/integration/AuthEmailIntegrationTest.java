@@ -27,9 +27,23 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Import({RegistrationMailbox.class, AuthEmailIntegrationTest.PrivateDatabase.class})
-@TestPropertySource(properties={"REGISTRATION_EMAIL_ENABLED=true", "REGISTRATION_OTP_SECRET=1122334455667788990011223344556677889900112233445566778899001122",
-        "JWT_SECRET=ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100"})
+@TestPropertySource(properties="REGISTRATION_EMAIL_ENABLED=true")
 class AuthEmailIntegrationTest extends AbstractIntegrationTest {
+    private static final String OTP_KEY = randomKey();
+
+    private static String randomKey() {
+        byte[] bytes = new byte[32];
+        new java.security.SecureRandom().nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
+    }
+
+    @org.springframework.test.context.DynamicPropertySource
+    static void emailKeys(org.springframework.test.context.DynamicPropertyRegistry properties) {
+        String jwt = randomKey();
+        properties.add("JWT_SECRET", () -> jwt);
+        properties.add("REGISTRATION_OTP_SECRET", () -> OTP_KEY);
+    }
+
     private static final String DATABASE = "auth_email_" + UUID.randomUUID().toString().replace("-", "");
     @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods=false)
     static class PrivateDatabase {
@@ -80,7 +94,7 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
             public Clock withZone(ZoneId zone){return this;}
             public Instant instant(){return time.get();}
         };
-        email=new AuthEmailService(state,users,new AppConfig.AuthEmailSettings(true,"ab".repeat(32),90,2700,20,600),
+        email=new AuthEmailService(state,users,new AppConfig.AuthEmailSettings(true,OTP_KEY,90,2700,20,600),
                 activation,message->{ registrationSubmissions.incrementAndGet(); if(failDelivery) throw new IllegalStateException("synthetic failure"); delivered.put(message.recipient(),message.code()); },
                 validator,manager,new SimpleMeterRegistry(),clock,Runnable::run);
         auth=new AuthService(users,validator,email);
@@ -340,12 +354,18 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
         assertEquals(503,assertThrows(BusinessRuleException.class,()->disabled.request(address(),null)).getStatus().value());
         assertEquals(503,assertThrows(BusinessRuleException.class,()->disabled.createVerified(address(),"A".repeat(43),"123456",()->"bypass")).getStatus().value());
     }
-    @Test void databaseStoresNeitherPlaintextOtpNorPlaintextHandle() {
+    @Test void databaseStoresNeitherPlaintextOtpNorPlaintextHandle() throws Exception {
         String a=address(),handle=start(a),code=delivered.get(a);
         var row=jdbc.queryForMap("SELECT * FROM public.registration_challenges WHERE email=?",a);
         assertEquals(32,((byte[])row.get("handle_digest")).length);
         assertEquals(32,((byte[])row.get("code_digest")).length);
-        assertFalse(row.toString().contains(handle));assertFalse(row.toString().contains(code));
+        var utf8 = java.nio.charset.StandardCharsets.UTF_8;
+        var sha = java.security.MessageDigest.getInstance("SHA-256");
+        var mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(HexFormat.of().parseHex(OTP_KEY), "HmacSHA256"));
+        byte[] payload = ("registration\0" + handle + "\0" + a + "\0" + code).getBytes(utf8);
+        assertTrue(java.security.MessageDigest.isEqual(sha.digest(handle.getBytes(utf8)), (byte[])row.get("handle_digest")));
+        assertTrue(java.security.MessageDigest.isEqual(mac.doFinal(payload), (byte[])row.get("code_digest")));
     }
     @Test void productionApiRequiresProofAndCreatesOnlyThroughTheGeneratedMailboxCode() throws Exception {
         String a=address();
@@ -470,7 +490,7 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
             }
         }
         var queued=new ArrayList<Runnable>();
-        var registration=anotherInstance("ab".repeat(32),queued::add);
+        var registration=anotherInstance(OTP_KEY,queued::add);
         var recovery=new com.codemastery.modules.auth.application.service.PasswordResetService(users,manager,activation,
                 message->{fail("Queued recovery must not contact a provider");},validator,clock,queued::add,new SimpleMeterRegistry());
         var timings=new TreeMap<String,List<Long>>();
@@ -498,18 +518,18 @@ class AuthEmailIntegrationTest extends AbstractIntegrationTest {
     }
     @Test void rejectedAndStaleQueueWorkNeverReplacesAValidProof() {
         String a=address(),handle=start(a),code=delivered.get(a);
-        var rejected=anotherInstance("ab".repeat(32),task->{throw new RejectedExecutionException();});
+        var rejected=anotherInstance(OTP_KEY,task->{throw new RejectedExecutionException();});
         assertEquals(handle,rejected.request(a,handle).challenge());
-        var queue=new ArrayList<Runnable>();var stale=anotherInstance("ab".repeat(32),queue::add);
+        var queue=new ArrayList<Runnable>();var stale=anotherInstance(OTP_KEY,queue::add);
         String abandoned=address();stale.request(abandoned,null);advance(31);queue.getFirst().run();
         assertFalse(delivered.containsKey(abandoned));create(a,handle,code);
     }
     @Test void restartPreservesProofAndKeyRotationInvalidatesItWithoutResettingCounters() {
         String a=address(),handle=start(a),old=delivered.get(a);
-        var restarted=anotherInstance("ab".repeat(32),Runnable::run);
+        var restarted=anotherInstance(OTP_KEY,Runnable::run);
         String wrong=old.equals("000000")?"000001":"000000";
         assertThrows(BusinessRuleException.class,()->restarted.createVerified(a,handle,wrong,()->"denied"));
-        var rotated=anotherInstance("cd".repeat(32),Runnable::run);
+        var rotated=anotherInstance(randomKey(),Runnable::run);
         assertThrows(BusinessRuleException.class,()->rotated.createVerified(a,handle,old,()->"denied"));
         assertEquals(2,jdbc.queryForObject("SELECT failures FROM registration_challenges WHERE email=?",Integer.class,a));
         advance(61);rotated.request(a,handle);

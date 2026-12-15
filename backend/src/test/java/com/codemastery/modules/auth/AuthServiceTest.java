@@ -106,6 +106,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -473,15 +474,13 @@ class AuthServiceTest {
             when(users.findResetTokenByDigest(any())).thenReturn(Optional.empty());
             PasswordResetService recovery = service(mock(ResetEmailDelivery.class));
 
-            long started = System.nanoTime();
-            assertInvalidLink(() -> recovery.resetPassword(encode(randomCapability()), NEW_PASSWORD));
-            Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
-
+            try (var bcrypt = mockStatic(BCrypt.class, CALLS_REAL_METHODS)) {
+                assertInvalidLink(() -> recovery.resetPassword(encode(randomCapability()), NEW_PASSWORD));
+                bcrypt.verifyNoInteractions();
+            }
             verifyNoInteractions(transactionManager);
             verify(users, never()).findByIdForUpdate(any());
             verify(users, never()).updatePasswordHash(any(), any());
-            // A cost-14 BCrypt hash alone takes far longer; an unknown capability costs none.
-            assertTrue(elapsed.compareTo(Duration.ofMillis(250)) < 0, "unknown capability was hashed: " + elapsed);
         }
 
         @Test
@@ -489,28 +488,29 @@ class AuthServiceTest {
             allowTransaction();
             byte[] raw = randomCapability();
             byte[] digest = sha256(raw);
-            long[] marks = new long[2];
+            AtomicReference<String> completed = new AtomicReference<>();
             when(users.findResetTokenByDigest(any())).thenReturn(Optional.of(token(digest, now)));
             when(users.findByIdForUpdate(USER_ID)).thenAnswer(call -> {
-                marks[0] = System.nanoTime();
+                assertNotNull(completed.get(), "BCrypt must finish before acquiring the user lock");
                 return Optional.of(account(Role.LEARNER, AccountStatus.ACTIVE));
             });
-            doAnswer(call -> {
-                marks[1] = System.nanoTime();
-                return null;
-            }).when(users).updatePasswordHash(eq(USER_ID), any());
             when(users.deleteResetToken(eq(USER_ID), any())).thenReturn(true);
             PasswordResetService recovery = service(mock(ResetEmailDelivery.class));
 
-            long started = System.nanoTime();
-            recovery.resetPassword(encode(raw), NEW_PASSWORD);
-
-            Duration beforeLock = Duration.ofNanos(marks[0] - started);
-            Duration underLock = Duration.ofNanos(marks[1] - marks[0]);
-            // The hash (hundreds of milliseconds at cost 14) happens before the lock; under the
-            // lock only in-memory checks run here, so that interval is a small fraction of it.
-            assertTrue(underLock.multipliedBy(10).compareTo(beforeLock) < 0,
-                    "BCrypt ran under the User lock: before=" + beforeLock + ", under=" + underLock);
+            try (var bcrypt = mockStatic(BCrypt.class, invocation -> {
+                Object value = invocation.callRealMethod();
+                if (invocation.getMethod().getName().equals("hashpw")
+                        && invocation.getMethod().getParameterTypes()[0] == String.class) {
+                    assertTrue(completed.compareAndSet(null, (String) value));
+                }
+                return value;
+            })) {
+                recovery.resetPassword(encode(raw), NEW_PASSWORD);
+                bcrypt.verify(() -> BCrypt.hashpw(eq(NEW_PASSWORD), anyString()));
+            }
+            assertTrue(completed.get().startsWith("$2b$14$"));
+            verify(users).findByIdForUpdate(USER_ID);
+            verify(users).updatePasswordHash(USER_ID, completed.get());
         }
 
         @Test
@@ -2166,16 +2166,22 @@ class AuthServiceTest {
 
         static Stream<String> invalidRequests() {
             return Stream.of("null", "[]", "{}",
-                    JSON.writeValueAsString(Map.of("email", 7, "password", PASSWORD, "displayName", "Unit Learner")),
-                    JSON.writeValueAsString(Map.of("email", "learner@example.test", "password", 123456789012345L,
+                    JSON.writeValueAsString(Map.of("challenge", CHALLENGE, "code", CODE,
+                            "email", 7, "password", PASSWORD, "displayName", "Unit Learner")),
+                    JSON.writeValueAsString(Map.of("challenge", CHALLENGE, "code", CODE,
+                            "email", "learner@example.test", "password", 123456789012345L,
                             "displayName", "Unit Learner")),
-                    JSON.writeValueAsString(Map.of("email", "learner@example.test", "password", PASSWORD,
+                    JSON.writeValueAsString(Map.of("challenge", CHALLENGE, "code", CODE,
+                            "email", "learner@example.test", "password", PASSWORD,
                             "displayName", 12345)),
-                    JSON.writeValueAsString(Map.of("email", "learner@example.test", "password", PASSWORD,
+                    JSON.writeValueAsString(Map.of("challenge", CHALLENGE, "code", CODE,
+                            "email", "learner@example.test", "password", PASSWORD,
                             "displayName", "Unit Learner", "role", "Instructor")),
-                    JSON.writeValueAsString(Map.of("email", "learner@example.test", "password", PASSWORD,
+                    JSON.writeValueAsString(Map.of("challenge", CHALLENGE, "code", CODE,
+                            "email", "learner@example.test", "password", PASSWORD,
                             "displayName", "Unit Learner", "accountStatus", "active")),
-                    JSON.writeValueAsString(Map.of("email", "learner@example.test", "password", PASSWORD,
+                    JSON.writeValueAsString(Map.of("challenge", CHALLENGE, "code", CODE,
+                            "email", "learner@example.test", "password", PASSWORD,
                             "displayName", "Unit Learner", "extra", "value")));
         }
 

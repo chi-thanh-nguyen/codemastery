@@ -20,12 +20,10 @@ import com.codemastery.modules.course.infrastructure.persistence.mapper.CourseMa
 import com.codemastery.support.fixtures.CourseFixtures;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import jakarta.persistence.PersistenceException;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -393,7 +391,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         entityManager.flush();
 
         // 1. Foreign Key constraint: Course referencing a non-existent instructor_id
-        assertConstraintViolation(() -> {
+        assertConstraintViolation("23503", "fk_courses_instructor_id", () -> {
             CourseEntity orphanCourse = courseMapper.toEntity(CourseFixtures.publishedCourse(
                     UUID.randomUUID(),
                     UUID.randomUUID(),
@@ -404,7 +402,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         });
 
         // 2. Foreign Key constraint: Chapter referencing a non-existent course_id
-        assertConstraintViolation(() -> {
+        assertConstraintViolation("23503", "fk_chapters_course_id", () -> {
             ChapterEntity orphanChapter = courseContentMapper.toEntity(
                     CourseFixtures.chapter(UUID.randomUUID(), UUID.randomUUID(), "Orphan Chapter", 1));
             entityManager.persist(orphanChapter);
@@ -412,7 +410,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         });
 
         // 3. Foreign Key constraint: Lesson referencing a non-existent chapter_id
-        assertConstraintViolation(() -> {
+        assertConstraintViolation("23503", "fk_lessons_chapter_id", () -> {
             LessonEntity orphanLesson = courseContentMapper.toEntity(
                     CourseFixtures.publishedLesson(UUID.randomUUID(), UUID.randomUUID(), "Orphan Lesson", 1));
             entityManager.persist(orphanLesson);
@@ -420,7 +418,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         });
 
         // 4. Unique constraint: Duplicate Chapter position within the same Course (uq_chapters_course_position)
-        assertConstraintViolation(() -> {
+        assertConstraintViolation("23505", "uq_chapters_course_position", () -> {
             ChapterEntity duplicatePositionChapter = courseContentMapper.toEntity(
                     CourseFixtures.chapter(UUID.randomUUID(), courseId, "Duplicate Position Chapter", 1));
             entityManager.persist(duplicatePositionChapter);
@@ -428,7 +426,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         });
 
         // 5. Unique constraint: Duplicate Lesson position within the same Chapter (uq_lessons_chapter_position)
-        assertConstraintViolation(() -> {
+        assertConstraintViolation("23505", "uq_lessons_chapter_position", () -> {
             LessonEntity duplicatePositionLesson = courseContentMapper.toEntity(
                     CourseFixtures.publishedLesson(UUID.randomUUID(), chapterId, "Duplicate Position Lesson", 1));
             entityManager.persist(duplicatePositionLesson);
@@ -436,7 +434,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         });
 
         // 6. Check constraint: Invalid publication_status value on Course (ck_courses_publication_status: only 'hidden', 'published')
-        assertConstraintViolation(() -> {
+        assertConstraintViolation("23514", "ck_courses_publication_status", () -> {
             CourseEntity invalidStatusCourse = new CourseEntity(
                     UUID.randomUUID(),
                     authorId,
@@ -451,7 +449,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         });
 
         // 7. Check constraint: Adaptive course enabled without adaptive_settings JSONB (ck_courses_adaptive_configuration)
-        assertConstraintViolation(() -> {
+        assertConstraintViolation("23514", "ck_courses_adaptive_configuration", () -> {
             CourseEntity invalidAdaptiveCourse = courseMapper.toEntity(
                     CourseFixtures.adaptiveCourse(
                             UUID.randomUUID(),
@@ -465,7 +463,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         });
 
         // 8. Check constraint: Non-positive Chapter or Lesson position (ck_chapters_position / ck_lessons_position)
-        assertConstraintViolation(() -> {
+        assertConstraintViolation("23514", "ck_chapters_position", () -> {
             ChapterEntity zeroPositionChapter = courseContentMapper.toEntity(
                     CourseFixtures.chapter(UUID.randomUUID(), courseId, "Zero Position Chapter", 0));
             entityManager.persist(zeroPositionChapter);
@@ -473,7 +471,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         });
 
         // 9. Referential integrity ON DELETE NO ACTION: Deleting a Course that still has Chapters must fail
-        assertConstraintViolation(() ->
+        assertConstraintViolation("23503", "fk_chapters_course_id", () ->
                 jdbcTemplate.update("DELETE FROM public.courses WHERE id = ?", courseId));
     }
 
@@ -521,8 +519,8 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         assertThrows(InvalidDataAccessApiUsageException.class, () -> courseRepository.updateMetadata(UUID.randomUUID(), "T", "D", null));
         assertThrows(InvalidDataAccessApiUsageException.class,
                 () -> courseRepository.updatePublicationStatus(UUID.randomUUID(), PublishStatus.HIDDEN));
-        assertConstraintViolation(() -> courseRepository.updateMetadata(beta, "   ", "Edited", null));
-        assertConstraintViolation(() -> courseRepository.insert(
+        assertConstraintViolation("23514", "ck_courses_text", () -> courseRepository.updateMetadata(beta, "   ", "Edited", null));
+        assertConstraintViolation("23514", "ck_courses_adaptive_configuration", () -> courseRepository.insert(
                 new Course(UUID.randomUUID(), owner, "Enabled", "No policy", null, PublishStatus.HIDDEN, true, null)));
     }
 
@@ -572,7 +570,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         assertEquals(Optional.empty(), courseContentRepository.appendLesson(next, UUID.randomUUID(), "Overflow", null, PublishStatus.HIDDEN));
         assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM public.chapters WHERE course_id = ?", Integer.class, course));
         assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM public.lessons WHERE chapter_id = ?", Integer.class, next));
-        assertConstraintViolation(() -> courseContentRepository.appendChapter(UUID.randomUUID(), UUID.randomUUID(), "No course"));
+        assertConstraintViolation("23503", "fk_chapters_course_id", () -> courseContentRepository.appendChapter(UUID.randomUUID(), UUID.randomUUID(), "No course"));
     }
 
     @Test
@@ -591,7 +589,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         courseContentRepository.updateChapterTitle(course, a, "Renamed after a managed read");
         assertEquals("Renamed after a managed read", courseContentRepository.findChaptersByCourseId(course).getFirst().title());
         // Uniqueness is immediate again once the reorder returns.
-        assertConstraintViolation(() -> jdbcTemplate.update("UPDATE public.chapters SET position = 2 WHERE id = ?", a));
+        assertConstraintViolation("23505", "uq_chapters_course_position", () -> jdbcTemplate.update("UPDATE public.chapters SET position = 2 WHERE id = ?", a));
 
         UUID foreign = chapter(course(instructor()), 1);
         for (List<UUID> invalid : List.of(List.of(a, b), List.of(a, b, b), List.of(a, b, foreign), Arrays.asList(a, b, null))) {
@@ -656,9 +654,9 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
                 courseContentRepository.findPublishedMaterialsByLessonId(lesson).stream().map(LearningMaterial::id).toList());
         assertThrows(InvalidDataAccessApiUsageException.class,
                 () -> courseContentRepository.updateMaterialPublicationStatus(laterLesson, videoId, PublishStatus.HIDDEN));
-        assertConstraintViolation(() -> courseContentRepository.insertMaterial(new LearningMaterial(UUID.randomUUID(), lesson,
+        assertConstraintViolation("23514", "ck_learning_materials_payload", () -> courseContentRepository.insertMaterial(new LearningMaterial(UUID.randomUUID(), lesson,
                 "Mixed", MaterialType.TEXT, PublishStatus.HIDDEN, "Text", null, null, "https://mixed.example.test")));
-        assertConstraintViolation(() -> courseContentRepository.replaceMaterialContent(new LearningMaterial(
+        assertConstraintViolation("23514", "ck_learning_materials_payload", () -> courseContentRepository.replaceMaterialContent(new LearningMaterial(
                 fileId, lesson, "Lost key", MaterialType.FILE, PublishStatus.PUBLISHED, null, null, "slides.pdf", null)));
 
         courseContentRepository.updateLesson(chapter, lesson, "Renamed", null);
@@ -708,7 +706,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         assertTrue(courseRepository.replaceAdaptiveConfiguration(course, false, reordered, true, Map.of("n", 1)));
         assertEquals(new CourseRepository.StoredAdaptiveConfiguration(course, true, Map.of("n", 1)),
                 courseRepository.findAdaptiveConfiguration(course).orElseThrow());
-        assertConstraintViolation(() -> courseRepository.replaceAdaptiveConfiguration(course, true, Map.of("n", 1), true, null));
+        assertConstraintViolation("23514", "ck_courses_adaptive_configuration", () -> courseRepository.replaceAdaptiveConfiguration(course, true, Map.of("n", 1), true, null));
         assertTrue(courseRepository.replaceAdaptiveConfiguration(course, true, Map.of("n", 1), false, null));
         assertEquals(new CourseRepository.StoredAdaptiveConfiguration(course, false, null),
                 courseRepository.findAdaptiveConfiguration(course).orElseThrow());
@@ -840,17 +838,15 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         return count == null ? 0 : count;
     }
 
-    private void assertConstraintViolation(Runnable action) {
+    private void assertConstraintViolation(String state, String constraint, Runnable action) {
         String savepoint = "sp_" + UUID.randomUUID().toString().replace("-", "");
         jdbcTemplate.execute("SAVEPOINT " + savepoint);
         try {
-            assertThrows(Exception.class, () -> {
-                try {
-                    action.run();
-                } catch (PersistenceException | DataIntegrityViolationException ex) {
-                    throw ex;
-                }
-            });
+            var failure = assertThrows(RuntimeException.class, action::run);
+            var database = org.junit.jupiter.api.Assertions.assertInstanceOf(org.postgresql.util.PSQLException.class,
+                    org.springframework.core.NestedExceptionUtils.getMostSpecificCause(failure));
+            assertEquals(state, database.getSQLState());
+            assertEquals(constraint, database.getServerErrorMessage().getConstraint());
         } finally {
             jdbcTemplate.execute("ROLLBACK TO SAVEPOINT " + savepoint);
             jdbcTemplate.execute("RELEASE SAVEPOINT " + savepoint);

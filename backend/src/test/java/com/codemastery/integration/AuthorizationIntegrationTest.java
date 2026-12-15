@@ -303,8 +303,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         testEmails.add(email);
         // Send the ASCII JSON escape itself; constructing request bytes from an unpaired
         // Java surrogate would replace it before the production JSON decoder sees it.
-        String json = "{\"email\":\"" + email + "\",\"password\":\"" + syntheticPassword()
-                + "\",\"displayName\":\"Synthetic " + "\\" + "ud800\"}";
+        String json = proofJson(email, syntheticPassword(), "Synthetic Learner")
+                .replace("Synthetic Learner", "Synthetic \\ud800");
         MvcResult result = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                 .content(json)).andReturn();
         List<String> stored = jdbc.queryForList(
@@ -324,9 +324,10 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     void registrationRejectsNonShortestUtf8WithoutPersistence() throws Exception {
         String email = newEmail();
         testEmails.add(email);
-        byte[] prefix = ("{\"email\":\"" + email + "\",\"password\":\"" + syntheticPassword()
-                + "\",\"displayName\":\"Synthetic ").getBytes(StandardCharsets.UTF_8);
-        byte[] suffix = "\"}".getBytes(StandardCharsets.UTF_8);
+        String[] parts = proofJson(email, syntheticPassword(), "Synthetic #").split("#", -1);
+        assertEquals(2, parts.length);
+        byte[] prefix = parts[0].getBytes(StandardCharsets.UTF_8);
+        byte[] suffix = parts[1].getBytes(StandardCharsets.UTF_8);
         byte[] json = java.nio.ByteBuffer.allocate(prefix.length + 2 + suffix.length)
                 .put(prefix).put((byte) 0xC1).put((byte) 0xA1).put(suffix).array();
         // C1 A1 is an invalid non-shortest encoding of 'a'. Jackson's byte parser
@@ -416,8 +417,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         testEmails.add(email);
         var charset = Charset.forName(encoding);
         String prefix = "\uFEFF".repeat(markers);
-        byte[] registration = (prefix + JSON.writeValueAsString(Map.of("email", email,
-                "password", syntheticPassword(), "displayName", "Synthetic Learner"))).getBytes(charset);
+        byte[] registration = (prefix + proofJson(email, syntheticPassword(), "Synthetic Learner")).getBytes(charset);
         byte[] login = (prefix + JSON.writeValueAsString(Map.of("email", email, "password", syntheticPassword())))
                 .getBytes(charset);
         String media = "application/vnd.codemastery+json;charset=" + encoding;
@@ -433,11 +433,11 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     void accountBindingRequiresCompleteUtf32Scalars(String encoding) throws Exception {
         String email = newEmail();
         testEmails.add(email);
-        String json = JSON.writeValueAsString(Map.of("email", email, "password", syntheticPassword(),
-                "displayName", "XX"));
+        String json = proofJson(email, syntheticPassword(), "XX");
         byte[] valid = json.getBytes(Charset.forName(encoding));
         byte[] surrogateWords = valid.clone();
-        int offset = json.indexOf("XX") * Integer.BYTES;
+        int offset = (json.indexOf("\"XX\"") + 1) * Integer.BYTES;
+        assertTrue(offset > 0);
         ByteBuffer.wrap(surrogateWords).order(encoding.endsWith("BE") ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN)
                 .putInt(offset, Character.MIN_HIGH_SURROGATE).putInt(offset + Integer.BYTES, Character.MIN_LOW_SURROGATE);
         // Also consume and reject an incomplete word after an otherwise complete JSON object.
@@ -499,7 +499,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         String password = syntheticPassword();
         String fields = "{\"email\":\"" + email + "\",\"password\":\"" + password + "\\ud800\"";
         var registration = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(fields + ",\"displayName\":\"Learner\"}"))
+                        .content(proofJson(email, password, "Learner").replace(password, password + "\\ud800")))
                 .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
         var login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(fields + "}"))
                 .andExpect(status().isUnauthorized()).andExpect(header().string("Cache-Control", "no-store"))
@@ -514,8 +514,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     void accountHttpBindingRetainsDtoAndMediaValidation(String malformed) throws Exception {
         String email = newEmail();
         testEmails.add(email);
-        String json = JSON.writeValueAsString(Map.of(
-                "email", email, "password", "a".repeat(15), "displayName", "Synthetic Learner"));
+        String json = proofJson(email, "a".repeat(15), "Synthetic Learner");
         json = switch (malformed) {
             case "unknown" -> json.substring(0, json.length() - 1) + ",\"role\":\"Administrator\"}";
             case "typed" -> json.replace("\"displayName\":\"Synthetic Learner\"", "\"displayName\":7");
@@ -1704,15 +1703,25 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             refresh(next).andExpect(status().isOk());
         }
 
-        @Test
-        void replayAfterTheGraceWindowRevokesTheFamilyAndItsAccessTokens() throws Exception {
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void replayAfterTheGraceWindowRevokesTheFamilyAndItsAccessTokens(boolean expired) throws Exception {
             Signed first = newSession();
             MvcResult rotated = refresh(first.refreshToken()).andExpect(status().isOk()).andReturn();
             String next = cookieValue(rotated);
             String nextAccess = JSON.readTree(rotated.getResponse().getContentAsString()).get("accessToken").asString();
-            jdbc.update("UPDATE public.refresh_tokens SET consumed_at = consumed_at - interval '31 seconds', "
-                    + "issued_at = issued_at - interval '31 seconds' WHERE token_digest = ?",
-                    (Object) sha256(java.util.Base64.getUrlDecoder().decode(first.refreshToken())));
+            byte[] digest = sha256(java.util.Base64.getUrlDecoder().decode(first.refreshToken()));
+            assertEquals(1, jdbc.update("""
+                    UPDATE public.refresh_tokens SET consumed_at = consumed_at - interval '31 seconds',
+                        issued_at = issued_at - CASE WHEN ? THEN interval '24 hours 5 seconds' ELSE interval '31 seconds' END,
+                        expires_at = expires_at - CASE WHEN ? THEN interval '24 hours 5 seconds' ELSE interval '0' END
+                    WHERE token_digest = ? AND consumed_at IS NOT NULL
+                    """, expired, expired, digest));
+            assertEquals(expired, jdbc.queryForObject("""
+                    SELECT expires_at <= now() FROM public.refresh_tokens
+                    WHERE token_digest = ? AND consumed_at < expires_at AND consumed_at <= now() - interval '30 seconds'
+                    """, Boolean.class, digest));
+            assertFalse(revoked(sessionOf(next)));
             refresh(first.refreshToken()).andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("Set-Cookie"));
             assertTrue(revoked(sessionOf(next)));
             refresh(next).andExpect(status().isUnauthorized());
@@ -3490,6 +3499,11 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                             .content(body))
                     .andReturn().getResponse().getStatus();
         };
+    }
+
+    private String proofJson(String email, String password, String name) throws Exception {
+        return JSON.writeValueAsString(withRegistrationProof(Map.of(
+                "email", email, "password", password, "displayName", name)));
     }
 
     private Map<String,String> withRegistrationProof(Map<String,String> request) throws Exception {

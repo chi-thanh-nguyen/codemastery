@@ -2694,15 +2694,32 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     @Test void sd04ExpiryDuringTheLastInsertRollsBackEveryAssessmentRow() throws Exception {
         String db = attested(freshDatabase());
         loadFinal(db, USERS, COURSES, GRAPH);
-        execute(db, "CREATE FUNCTION expire_deadline() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
-                + "PERFORM pg_sleep(greatest(0, EXTRACT(EPOCH FROM NEW.deadline_at-clock_timestamp())) + 0.02); RETURN NEW; END $$; "
-                + "CREATE TRIGGER expire_deadline BEFORE INSERT ON assignments FOR EACH ROW EXECUTE FUNCTION expire_deadline()");
+        // Sequence calls survive a rollback. Mark only a completed assignment statement
+        // in this disposable database, after both inserted rows have actually expired.
+        execute(db, """
+                CREATE SEQUENCE public.late_insert_seen;
+                CREATE FUNCTION expire_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
+                DECLARE deadline timestamptz;
+                BEGIN
+                    SELECT max(deadline_at) INTO deadline FROM inserted;
+                    IF (SELECT count(*) FROM inserted) <> 2 OR deadline > clock_timestamp() + interval '10 seconds' THEN
+                        RAISE EXCEPTION 'unexpected deadline fixture';
+                    END IF;
+                    PERFORM pg_sleep(greatest(0, EXTRACT(EPOCH FROM deadline-clock_timestamp())) + 0.02);
+                    IF deadline <= clock_timestamp() THEN PERFORM nextval('public.late_insert_seen'); END IF;
+                    RETURN NULL;
+                END $$;
+                CREATE TRIGGER expire_deadline AFTER INSERT ON assignments REFERENCING NEW TABLE AS inserted
+                    FOR EACH STATEMENT EXECUTE FUNCTION expire_deadline()
+                """);
         Map<String, String> env = assessmentEnvironment();
-        String near = java.time.Instant.now().plusSeconds(2).truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString();
+        String near = java.time.Instant.now().plusSeconds(4).truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString();
         env.put("CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE", near);
         env.put("CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE", near);
         String before = assessmentSnapshot(db);
         assertRejected(psql(db, ASSESSMENTS, env), "SD04 requires both assignment deadlines to be in the future at load time");
+        assertEquals(List.of("1"), rows(db, "SELECT last_value FROM public.late_insert_seen WHERE is_called"),
+                "a pre-insert rejection must not satisfy the late-expiry test");
         assertSafeEquals(before, assessmentSnapshot(db), "late expiry rolls back Questions, Quizzes, memberships and Assignments");
     }
 
@@ -3524,13 +3541,19 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             try (var names = Files.list(directory)) { assertEquals(2, names.count(), "procedure created no secret/download/temp files"); }
             if (fault.startsWith("login") || fault.equals("p1-login-401") || fault.startsWith("owned") || fault.equals("existing") || fault.equals("ambiguous"))
                 assertEquals(0, server.uploads.get());
-            if (fault.startsWith("upload")) assertEquals(0, server.publications.get());
+            int initialPuts = server.publications.get();
+            if (fault.startsWith("publication-")) assertEquals(1, initialPuts, "one publication attempt before manual resume");
+            if (fault.startsWith("upload")) assertEquals(0, initialPuts);
             if (server.uploaded && !fault.equals("existing") && !fault.equals("ambiguous")) {
                 // A stopped/unknown operation is recovered through an explicit existing identity, never another POST.
                 server.fault = "none";
                 Run resumed = runReadme(server.api(), "resume", server.id, instructor, p1, directory);
                 assertSucceeded(resumed);
                 assertEquals(1, server.uploads.get());
+                if (fault.startsWith("publication-")) {
+                    assertEquals(fault.equals("publication-500") ? 1 : 0, server.publications.get() - initialPuts,
+                            "manual resume publishes only a still-hidden material");
+                }
                 assertTrue(resumed.stdout().contains(SLIDES_SHA256));
             }
         } finally { Files.deleteIfExists(link); Files.deleteIfExists(target); Files.deleteIfExists(directory); }

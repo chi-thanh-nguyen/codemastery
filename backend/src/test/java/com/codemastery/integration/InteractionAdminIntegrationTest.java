@@ -221,8 +221,9 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
     void realJunitLifecycleReleasesResourcesButFencesMutationsAndLaterTests(String scenario,
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path output) throws Exception {
         var state = new LifecycleState(scenario);
-        LifecycleFixture.state = state;
-        try {
+        try (state) {
+            state.start();
+            LifecycleFixture.state = state;
             var engine = java.util.ServiceLoader.load(org.junit.platform.engine.TestEngine.class).stream()
                     .map(java.util.ServiceLoader.Provider::get).filter(value -> value.getId().equals("junit-jupiter"))
                     .findFirst().orElseThrow();
@@ -275,9 +276,10 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             if (scenario.equals("interrupt")) assertTrue(state.interruptPreserved);
         } finally {
             // Clear only this simulated failure, after every real resource has been settled.
-            state.connection.close(); shutdownWorkers(state.workers); Thread.interrupted();
-            clearSimulatedIsolationLoss(scenario.equals("release-failure") ? state.releaseFailure : state.loss);
             LifecycleFixture.state = null;
+            Thread.interrupted();
+            var simulated = scenario.equals("release-failure") ? state.releaseFailure : state.loss;
+            if (isolationLoss() == simulated) clearSimulatedIsolationLoss(simulated);
         }
     }
 
@@ -296,25 +298,46 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
-    static final class LifecycleState {
+    @Test void partialLifecycleSetupStillReleasesBothResources() throws Exception {
+        var state = new LifecycleState("setup");
+        assertSame(state.primary, assertThrows(IllegalStateException.class, () -> {
+            try (state) {
+                state.start();
+                throw state.primary;
+            }
+        }));
+        assertTrue(state.connection.isClosed());
+        assertTrue(state.workers.isTerminated());
+    }
+
+    static final class LifecycleState implements AutoCloseable {
         final String scenario;
-        final java.sql.Connection connection;
+        java.sql.Connection connection;
         final java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newSingleThreadExecutor();
-        final int pid;
+        int pid;
         final IllegalStateException primary = new IllegalStateException("simulated test body failure");
         final IllegalStateException loss = new IllegalStateException("simulated prior isolation loss");
         final IllegalStateException releaseFailure = new IllegalStateException("simulated rollback failure");
         final IllegalStateException secondary = new IllegalStateException("simulated secondary release failure");
         int bodies, releases, mutations;
         boolean afterAll, interruptPreserved;
-        LifecycleState(String scenario) throws Exception {
-            this.scenario = scenario;
+        LifecycleState(String scenario) { this.scenario = scenario; }
+        void start() throws Exception {
             connection = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
             connection.setAutoCommit(false);
             try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT pg_backend_pid()")) {
                 assertTrue(row.next()); pid = row.getInt(1);
             }
             workers.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        @Override public void close() {
+            releaseResources(() -> {
+                try {
+                    if (connection != null) connection.close();
+                } catch (java.sql.SQLException failure) {
+                    throw new IllegalStateException(failure);
+                }
+            }, () -> shutdownWorkers(workers));
         }
     }
 
@@ -1478,17 +1501,46 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
     @Autowired com.codemastery.modules.course.application.service.CourseManagementService contentManagement;
     final class ContentFixture implements AutoCloseable {
         final UUID owner=user("instructor","CO12 owner"),learner=user("learner","CO12 learner"),course=UUID.randomUUID(),chapter=UUID.randomUUID(),lesson=UUID.randomUUID(),enrollment=UUID.randomUUID();
-        ContentFixture(){
-            jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled)VALUES(?,?,'CO12','Test','published',false)",course,owner);
-            jdbc.update("INSERT INTO chapters(id,course_id,title,position)VALUES(?,?,'C',1)",chapter,course);
-            jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status)VALUES(?,?,'L',1,'hidden')",lesson,chapter);
-            jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status)VALUES(?,?,?,'completed')",enrollment,learner,course);
-            contentProbe=org.springframework.test.util.AopTestUtils.getUltimateTargetObject(contentProbe);contentProbe.events.clear();contentProbe.fail=false;contentProbe.committedRead=false;
-            signIn(owner,Role.INSTRUCTOR);
+        ContentFixture() { this(ignored -> {}); }
+        ContentFixture(java.util.function.Consumer<UUID> afterInsert) {
+            writable().executeWithoutResult(status -> {
+                jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled)VALUES(?,?,'CO12','Test','published',false)",course,owner);
+                jdbc.update("INSERT INTO chapters(id,course_id,title,position)VALUES(?,?,'C',1)",chapter,course);
+                jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status)VALUES(?,?,'L',1,'hidden')",lesson,chapter);
+                jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status)VALUES(?,?,?,'completed')",enrollment,learner,course);
+                afterInsert.accept(course);
+                contentProbe = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(contentProbe);
+                contentProbe.events.clear();
+                contentProbe.fail = false;
+                contentProbe.committedRead = false;
+                signIn(owner, Role.INSTRUCTOR);
+            });
         }
         String lessonStatus(){return jdbc.queryForObject("SELECT publication_status FROM lessons WHERE id=?",String.class,lesson);}
-        public void close(){contentProbe.fail=false;contentProbe.events.clear();jdbc.update("DELETE FROM enrollments WHERE id=?",enrollment);jdbc.update("DELETE FROM lessons WHERE id=?",lesson);jdbc.update("DELETE FROM chapters WHERE id=?",chapter);jdbc.update("DELETE FROM courses WHERE id=?",course);SecurityContextHolder.clearContext();}
+        public void close() {
+            SecurityContextHolder.clearContext();
+            contentProbe.fail = false;
+            contentProbe.events.clear();
+            cleanupSharedPostgresql(
+                    () -> jdbc.update("DELETE FROM enrollments WHERE id=?",enrollment),
+                    () -> jdbc.update("DELETE FROM lessons WHERE id=?",lesson),
+                    () -> jdbc.update("DELETE FROM chapters WHERE id=?",chapter),
+                    () -> jdbc.update("DELETE FROM courses WHERE id=?",course));
+        }
     }
+
+    @Test void failedContentFixtureConstructionRollsBackEveryDependency() {
+        var inserted = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        var injected = new IllegalStateException("content setup interrupted");
+        assertSame(injected, assertThrows(IllegalStateException.class, () -> new ContentFixture(id -> {
+            inserted.set(id);
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM enrollments WHERE course_id=?", Integer.class, id));
+            throw injected;
+        })));
+        assertNotNull(inserted.get());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM courses WHERE id=?", Integer.class, inserted.get()));
+    }
+
     @Test void co12PublicationReconcilesThenDeliversOnlyAfterCommitAndConsumerFailureIsIsolated(){
         try(var f=new ContentFixture()){
             contentProbe.fail=true;
@@ -3597,27 +3649,40 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             var springLog = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
                     org.springframework.transaction.support.TransactionSynchronizationUtils.class);
             var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
-            logs.start(); springLog.addAppender(logs);
+            var listenerLog = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(NotificationEventListener.class);
+            logs.start();
+            springLog.addAppender(logs);
+            listenerLog.addAppender(logs);
             try {
                 pool.setMinimumIdle(0); pool.setMaximumPoolSize(1); pool.setConnectionTimeout(300);
                 pool.getHikariPoolMXBean().softEvictConnections();
                 // publish() normally performs an independent read inside the producer; with one connection
                 // that read itself would exhaust the pool. Use only the actual producer here.
                 signIn(owner, Role.INSTRUCTOR);
+                String event = "event=ContentPublishedEvent course=" + course + " lesson=" + hiddenLesson;
+                java.util.function.Supplier<List<String>> warnings = () -> logs.list.stream()
+                        .filter(entry -> entry.getLevel() == ch.qos.logback.classic.Level.WARN)
+                        .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                        .filter(message -> message.contains(event)).toList();
                 long begin = System.nanoTime();
                 contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
-                assertTrue(System.nanoTime()-begin < TimeUnit.SECONDS.toNanos(5));
+                assertTrue(System.nanoTime() - begin < TimeUnit.SECONDS.toNanos(5));
+                assertEquals(List.of("Notification subscription skipped: " + event + " cause=pool-admission"),
+                        warnings.get(), "a caught acquisition timeout follows the failure path, not admission");
                 assertEquals(List.of("published"), independentRead("SELECT publication_status FROM lessons WHERE id=?", hiddenLesson));
                 assertTrue(delivered.isEmpty(), "admission must skip before opening a delivery transaction");
                 assertEquals(0, notificationCount());
                 assertEquals(0, logs.list.stream().filter(this::productionContentAcquisitionFailure).count(),
                         "a one-connection pool must never attempt the second acquisition");
+                logs.list.clear();
                 pool.setMaximumPoolSize(2); pool.getHikariPoolMXBean().softEvictConnections();
                 contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.HIDDEN);
                 contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
                 assertEquals(1, notificationCount());
+                assertTrue(warnings.get().isEmpty());
             } finally {
                 pool.setMaximumPoolSize(max); pool.setMinimumIdle(min); pool.setConnectionTimeout(timeout);
+                listenerLog.detachAppender(logs);
                 springLog.detachAppender(logs); logs.stop();
             }
         }
