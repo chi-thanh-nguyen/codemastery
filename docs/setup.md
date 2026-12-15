@@ -759,7 +759,7 @@ execution, and a historical successful rerun does not erase an earlier failure.
 | --- | --- |
 | Compose interpolation fails | Replace required placeholders, including the three quiz-expiry and four reminder inputs; use `config --quiet` |
 | Backend exits on configuration | Read the named-input diagnostic; distinguish host-file loading from Compose's allowlist; keep secret values private |
-| PostgreSQL image build fails at `apk add` with `breaks: world[package=version]` | Check `apk policy` in the digest-pinned base against fresh signed indexes. The reported package may be the installed version. If the pin has retired, [review and requalify its exact replacement](decisions/release-and-deployment.md#security-qualification-and-admission-boundaries) on both architectures. Keep the volume intact. |
+| PostgreSQL build fails at `apk add` with `breaks: world[...]` | Run `apk --no-cache policy <package>` in the pinned base and [qualify any replacement](decisions/release-and-deployment.md#security-qualification-and-admission-boundaries) |
 | PostgreSQL login fails after editing the file | Existing volumes keep old initialized users/passwords; reconcile the local identities without deleting the volume |
 | PostgreSQL refuses with exit 78 | Preserve the old cluster and use logical migration; never suppress the libc guard |
 | Flyway checksum/history or Hibernate validation fails | Compare checked-in migration/mappings with the database state; use authorized new migrations, not edits/repair to conceal drift |
