@@ -1,10 +1,9 @@
 # CodeMastery - hardened PostgreSQL image (DP01).
 #
 # postgres:17.11-alpine3.24, selected only by this OCI digest, with su-exec
-# replacing gosu. The upstream entrypoint's embedded Go gosu binary carried the
-# image's only CRITICAL/HIGH findings (including CRITICAL CVE-2025-68121); the
-# Alpine 3.24 OS packages have none. su-exec is a minimal C program performing
-# the same setuid/setgid handoff the upstream entrypoint expects from
+# replacing gosu. In the 1 November 2026 scan, the upstream gosu binary
+# accounted for all CRITICAL/HIGH findings (including CVE-2025-68121).
+# su-exec performs the same setuid/setgid handoff the entrypoint expects from
 # `gosu postgres`. PostgreSQL major version, the data directory layout,
 # healthcheck and initialization semantics are unchanged.
 #
@@ -12,8 +11,7 @@
 # original gosu bytes stay in an inherited layer, hidden only by a whiteout. The
 # final stage copies that stage's complete merged filesystem into one layer, so
 # no layer of the image holds gosu (ADR003 amendment of 3 November 2026; see
-# docs/deployment.md, "DP01 PostgreSQL Alpine/su-exec image hardening" and
-# "DP01 final security remediation", F4).
+# docs/decisions/runtime-and-storage.md#adr003-postgresql-image).
 #
 # Build for the VM platform:
 #   docker build --platform linux/amd64 -t <non-release tag> infrastructure/postgres
@@ -37,21 +35,24 @@ RUN apk add --no-cache su-exec=0.3-r0
 # exactly the reviewed versions (23 November 2026: krb5-libs 1.22.3-r0,
 # libxml2 2.13.9-r3 and libxslt 1.1.43-r4 for 20 HIGH findings; libcrypto3 and
 # libssl3 3.5.9-r1 and zlib 1.4-r0 for MEDIUM/LOW findings; alpine-release
-# 3.24.4-r0 is the index's current release record; 26 November: libxml2
+# 3.24.4-r0 was the release record then; 26 November: libxml2
 # 2.13.9-r5 replaces the retired r3 and retains its security fixes; 1 December:
 # libcrypto3 and libssl3 3.5.9-r2 replace the retired r1, retaining its fixes and
 # adding those for CVE-2026-107493 and CVE-2026-124709; 2 December:
 # libcrypto3/libssl3 3.5.10-r0 retain those fixes and add the upstream 3.5.10
-# security fixes, from signed v3.24/main aports cfb6d6707229). apk verifies them against
-# the signing keys in the pinned base. These are same-ABI library updates: the
-# PostgreSQL 17.11 binaries, musl, ICU and the data directory are unchanged.
+# security fixes, from signed v3.24/main aports cfb6d6707229).
+# On 15 December 2026, v3.24/main offered krb5-libs 1.22.4-r0 in place of
+# 1.22.3-r0 on x86_64 and aarch64. This security update (aports 7b9e5436b766)
+# retains libgssapi_krb5.so.2. apk verifies signatures using the base's keys.
+# These same-ABI updates leave PostgreSQL 17.11 binaries, musl, ICU and
+# the data directory unchanged.
 # Unlike an unbounded `apk upgrade`, the build fails if the index no longer
 # offers one of these versions; re-scan and update the list instead
-# (docs/deployment.md, "DP01 release image security remediation").
+# (docs/decisions/release-and-deployment.md#security-qualification-and-admission-boundaries).
 # BusyBox/binsh/ssl_client 1.37.0-r32 adds the CVE-2026-140044 packaging fix.
 RUN apk add --no-cache \
         alpine-release=3.24.4-r0 busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 \
-        krb5-libs=1.22.3-r0 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
+        krb5-libs=1.22.4-r0 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
         libxml2=2.13.9-r5 libxslt=1.1.43-r4 ssl_client=1.37.0-r32 zlib=1.4-r0
 
 RUN rm /usr/local/bin/gosu
