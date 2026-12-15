@@ -110,6 +110,43 @@ public class CourseContentRepositoryImpl implements CourseContentRepository {
     }
 
     @Override
+    public List<Lesson> findLessonsByChapterId(UUID chapterId) {
+        return jdbc.query("SELECT " + LESSON_COLUMNS + " FROM public.lessons l "
+                        + "WHERE l.chapter_id = ? ORDER BY l.position",
+                (row, index) -> courseContentMapper.lessonFromRow(row), Objects.requireNonNull(chapterId));
+    }
+
+    @Override
+    public List<UUID> findLessonIdsByChapterId(UUID chapterId) {
+        return jdbc.queryForList("SELECT id FROM public.lessons WHERE chapter_id = ? ORDER BY position",
+                UUID.class, Objects.requireNonNull(chapterId));
+    }
+
+    @Override
+    public List<LearningMaterial> findMaterialsByChapterId(UUID chapterId) {
+        return jdbc.query("SELECT " + MATERIAL_COLUMNS + " FROM public.learning_materials m "
+                        + "JOIN public.lessons l ON l.id = m.lesson_id WHERE l.chapter_id = ? ORDER BY l.position, m.id",
+                (row, index) -> courseContentMapper.materialFromRow(row), Objects.requireNonNull(chapterId));
+    }
+
+    @Override
+    public List<LearningMaterial> findMaterialsByLessonId(UUID lessonId) {
+        return jdbc.query("SELECT " + MATERIAL_COLUMNS + " FROM public.learning_materials m "
+                        + "WHERE m.lesson_id = ? ORDER BY m.id",
+                (row, index) -> courseContentMapper.materialFromRow(row), Objects.requireNonNull(lessonId));
+    }
+
+    @Override
+    public Optional<LessonTitles> findLessonTitles(UUID lessonId) {
+        return jdbc.query("SELECT c.id, c.title, c.publication_status, l.title, l.publication_status "
+                        + "FROM public.lessons l JOIN public.chapters ch ON ch.id = l.chapter_id "
+                        + "JOIN public.courses c ON c.id = ch.course_id WHERE l.id = ?",
+                (row, index) -> new LessonTitles(row.getObject(1, UUID.class), row.getString(2),
+                        row.getString(3), row.getString(4), row.getString(5)), Objects.requireNonNull(lessonId))
+                .stream().findFirst();
+    }
+
+    @Override
     public Optional<Chapter> findChapter(UUID courseId, UUID chapterId) {
         Objects.requireNonNull(courseId, "courseId");
         Objects.requireNonNull(chapterId, "chapterId");

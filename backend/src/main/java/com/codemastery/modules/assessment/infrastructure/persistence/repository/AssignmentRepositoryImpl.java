@@ -76,6 +76,21 @@ public class AssignmentRepositoryImpl implements AssignmentRepository {
     }
 
     @Override
+    public Map<UUID, Set<UUID>> submittersByAssignment(List<UUID> assignmentIds) {
+        Map<UUID, Set<UUID>> result = new HashMap<>();
+        // The keyset limit is caller-supplied. Bound each IN list independently.
+        int start = 0;
+        while (start < assignmentIds.size()) {
+            int end = start + Math.min(assignmentIds.size() - start, com.codemastery.common.api.PageResponse.MAX_SIZE);
+            for (Object[] pair : submissions.submitters(assignmentIds.subList(start, end))) {
+                result.computeIfAbsent((UUID) pair[0], ignored -> new java.util.HashSet<>()).add((UUID) pair[1]);
+            }
+            start = end;
+        }
+        return result;
+    }
+
+    @Override
     public Set<UUID> submittedLearnerIds(UUID assignmentId) {
         return Set.copyOf(submissions.submittedLearnerIds(assignmentId));
     }
@@ -143,16 +158,19 @@ public class AssignmentRepositoryImpl implements AssignmentRepository {
     }
 
     @Override
-    public long countPublishedInCourse(UUID courseId) {
-        return assignments.countPublishedInCourse(courseId);
+    public List<UUID> publishedLessonIds(UUID courseId) {
+        return assignments.publishedLessonIds(courseId);
     }
 
     @Override
-    public List<Assignment> findPublishedPageInCourse(UUID courseId, int page, int size) {
-        long offset = (long) page * size;
-        return assignments.findPublishedPageInCourse(courseId, size, offset).stream()
-                .map(AssignmentMapper::toDomain)
-                .toList();
+    public long countVisible(UUID courseId, Set<UUID> admittedLessons) {
+        return assignments.countVisible(courseId, admittedLessons.toArray(UUID[]::new));
+    }
+
+    @Override
+    public List<Assignment> findVisiblePage(UUID courseId, Set<UUID> admittedLessons, long offset, int size) {
+        return assignments.findVisiblePage(courseId, admittedLessons.toArray(UUID[]::new), size, offset)
+                .stream().map(AssignmentMapper::toDomain).toList();
     }
 
     @Override

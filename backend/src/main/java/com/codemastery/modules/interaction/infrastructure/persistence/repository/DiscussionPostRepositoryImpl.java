@@ -89,6 +89,11 @@ public class DiscussionPostRepositoryImpl implements DiscussionPostRepository {
     }
 
     @Override
+    public java.util.List<DiscussionPost> findByIds(java.util.Set<UUID> ids) {
+        return ids.isEmpty() ? java.util.List.of() : jpaRepository.findByIdIn(ids).stream().map(mapper::toDomain).toList();
+    }
+
+    @Override
     public Optional<DiscussionPost> findById(UUID id) {
         if (id == null) {
             return Optional.empty();

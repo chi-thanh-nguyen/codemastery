@@ -14,6 +14,9 @@ import org.springframework.data.repository.query.Param;
 
 public interface SubmissionJpaRepository extends JpaRepository<SubmissionEntity, UUID> {
 
+    @Query("SELECT s.assignment_id, s.user_id FROM SubmissionEntity s WHERE s.assignment_id IN :ids")
+    List<Object[]> submitters(@Param("ids") Collection<UUID> ids);
+
     @Query("SELECT s.user_id FROM SubmissionEntity s WHERE s.assignment_id = :assignmentId")
     java.util.Set<UUID> submittedLearnerIds(@Param("assignmentId") UUID assignmentId);
 

@@ -1569,8 +1569,9 @@ class TimedAttempts {
             verifyNoInteractions(access, attemptRepo, quizRepo, identities);
         }
 
-        @Test
-        void readOwnedLatestSkillEvidenceEnforcesOwnershipAndComputesSkillEvidence() {
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+        void readOwnedLatestSkillEvidenceEnforcesOwnershipAndComputesSkillEvidence(boolean sharedCapture) {
             enterSnapshot();
             assertThrows(IllegalArgumentException.class,
                     () -> attemptService.readOwnedLatestSkillEvidence(null, targetLearner, java.util.Set.of(SKILL)));
@@ -1592,11 +1593,13 @@ class TimedAttempts {
                     new String[] {"A", "B"}, new Boolean[] {true, false});
             Question q2 = new Question(Q2, SKILL, "Q2", "single_choice", "medium",
                     new String[] {"A", "B"}, new Boolean[] {true, false});
-            Question q3 = new Question(Q3, SKILL, "Q3", "single_choice", "hard",
+            UUID other = UUID.randomUUID();
+            var skills = sharedCapture ? java.util.Set.of(SKILL, other) : java.util.Set.of(SKILL);
+            Question q3 = new Question(Q3, sharedCapture ? other : SKILL, "Q3", "single_choice", "hard",
                     new String[] {"A", "B"}, new Boolean[] {true, false});
 
-            when(attemptRepo.findLatestEvidenceCandidates(COURSE, targetLearner, java.util.Set.of(SKILL)))
-                    .thenReturn(List.of(new EvidenceCandidate(SKILL, attemptId, QUIZ)));
+            when(attemptRepo.findLatestEvidenceCandidates(COURSE, targetLearner, skills))
+                    .thenReturn(skills.stream().map(skill -> new EvidenceCandidate(skill, attemptId, QUIZ)).toList());
             when(quizRepo.findInCourse(QUIZ, COURSE)).thenReturn(Optional.of(quiz("hidden")));
             when(attemptRepo.findInQuizForLearner(attemptId, QUIZ, targetLearner)).thenReturn(Optional.of(
                     new Attempt(attemptId, targetLearner, QUIZ, 2, started, started.plusSeconds(600),
@@ -1609,11 +1612,19 @@ class TimedAttempts {
                     new AttemptAnswer(UUID.randomUUID(), attemptId, Q3, 3, new Boolean[] {true, false}, true)));
 
             LatestSkillEvidence evidence =
-                    attemptService.readOwnedLatestSkillEvidence(COURSE, targetLearner, java.util.Set.of(SKILL));
+                    attemptService.readOwnedLatestSkillEvidence(COURSE, targetLearner, skills);
             assertEquals(COURSE, evidence.courseId());
             assertEquals(targetLearner, evidence.learnerId());
             assertEquals(new SkillEvidence(SKILL, attemptId, QUIZ, 2, started, submitted,
-                    2, 3, new BigDecimal("66.67")), evidence.bySkill().get(SKILL));
+                    sharedCapture ? 1 : 2, sharedCapture ? 2 : 3, new BigDecimal(sharedCapture ? "50.00" : "66.67")),
+                    evidence.bySkill().get(SKILL));
+            if (sharedCapture) {
+                assertEquals(new SkillEvidence(other, attemptId, QUIZ, 2, started, submitted,
+                        1, 1, new BigDecimal("100.00")), evidence.bySkill().get(other));
+            }
+            verify(quizRepo).findInCourse(QUIZ, COURSE);
+            verify(attemptRepo).findInQuizForLearner(attemptId, QUIZ, targetLearner);
+            verify(attemptRepo).findAnswersInPositionOrder(attemptId);
             assertThrows(UnsupportedOperationException.class, () -> evidence.bySkill().clear());
             verify(access).requireCourseOwnership(COURSE);
         }

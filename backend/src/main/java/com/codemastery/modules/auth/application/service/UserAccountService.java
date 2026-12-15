@@ -71,9 +71,9 @@ public class UserAccountService {
     @Transactional(readOnly = true)
     public Map<UUID, String> instructorDisplayNames(Set<UUID> instructorIds) {
         Map<UUID, String> names = new HashMap<>();
-        for (UUID id : instructorIds) {
-            users.findById(id).filter(user -> user.role() == Role.INSTRUCTOR)
-                    .ifPresent(user -> names.put(id, user.displayName()));
+        if (instructorIds.isEmpty()) return Map.of();
+        for (var user : users.publicIdentities(Set.copyOf(instructorIds))) {
+            if (Role.INSTRUCTOR.getCode().equals(user.role())) names.put(user.id(), user.displayName());
         }
         return Map.copyOf(names);
     }
@@ -89,9 +89,8 @@ public class UserAccountService {
             throw new IllegalArgumentException("At most 100 learner IDs per call");
         }
         Map<UUID, String> names = new HashMap<>();
-        for (UUID id : ids) {
-            users.findById(id).ifPresent(user -> names.put(id, user.displayName()));
-        }
+        if (ids.isEmpty()) return Map.of();
+        for (var user : users.publicIdentities(ids)) names.put(user.id(), user.displayName());
         return Map.copyOf(names);
     }
 
@@ -108,10 +107,9 @@ public class UserAccountService {
             throw new IllegalArgumentException("At most " + MAX_USER_SUMMARY_IDS + " user IDs per call");
         }
         Map<UUID, UserSummary> summaries = new HashMap<>();
-        for (UUID id : userIds) {
-            Objects.requireNonNull(id, "userId");
-            users.findById(id).ifPresent(user -> summaries.put(id,
-                    new UserSummary(id, user.displayName(), user.role().getCode())));
+        if (userIds.isEmpty()) return Map.of();
+        for (var user : users.publicIdentities(Set.copyOf(userIds))) {
+            summaries.put(user.id(), new UserSummary(user.id(), user.displayName(), user.role()));
         }
         return Map.copyOf(summaries);
     }

@@ -2219,14 +2219,34 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                 try (var download = service.downloadSubmissionForOwner(f.base.course, f.assignment, id)) { assertArrayEquals(PDF_B, download.content().readAllBytes()); }
                 var tx = new org.springframework.transaction.support.TransactionTemplate(materialTransactions);
                 assertTrue(tx.execute(status -> assignmentService.lockNotificationState(f.assignment)).isPresent());
-                assertEquals(1, assignmentService.findReminderCandidates(f.now, f.now.plusSeconds(7200), null, 20).stream()
-                        .filter(row -> row.assignmentId().equals(f.assignment)).count());
+                assertEquals(List.of(java.util.Set.of(f.base.learner)),
+                        assignmentService.findReminderCandidates(f.now, f.now.plusSeconds(7200), null, 20).stream()
+                                .filter(row -> row.assignmentId().equals(f.assignment))
+                                .map(row -> row.submittedLearnerIds()).toList());
                 assertThrows(org.springframework.dao.DataAccessException.class, () -> materialJdbc.update("UPDATE submissions SET user_id=user_id WHERE false"));
                 assertThrows(org.springframework.dao.DataAccessException.class, () -> materialJdbc.update("DELETE FROM submissions WHERE false"));
             } finally {
                 RUNTIME_ROLE.remove();
                 materialJdbc.execute("DROP OWNED BY " + role); materialJdbc.execute("DROP ROLE " + role);
             }
+        }
+    }
+
+    @Test void learnerAssignmentPageCountsOnlyAdmittedBindingsBeforeApplyingOffset() {
+        try (var f = new AssignmentFixture()) {
+            UUID other = assignmentService.create(f.base.course,
+                    new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput(
+                            "Unbound", "Instructions", f.now.plusSeconds(7200), null)).id();
+            assignmentService.setPublication(f.base.course, other, "published");
+            f.learner();
+            var second = assignmentService.listForLearner(f.base.course, 1, 1);
+            assertEquals(2, second.totalElements());
+            assertEquals(other, second.content().getFirst().id());
+            materialJdbc.update("UPDATE public.lessons SET publication_status = 'hidden' WHERE id = ?", f.base.lesson);
+            var first = assignmentService.listForLearner(f.base.course, 0, 1);
+            assertEquals(1, first.totalElements());
+            assertEquals(other, first.content().getFirst().id());
+            assertTrue(assignmentService.listForLearner(f.base.course, 1, 1).content().isEmpty());
         }
     }
 

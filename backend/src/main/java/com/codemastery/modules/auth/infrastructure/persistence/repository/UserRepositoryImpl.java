@@ -103,6 +103,15 @@ public class UserRepositoryImpl implements UserRepository {
     }
 
     @Override
+    public List<PublicIdentity> publicIdentities(java.util.Set<UUID> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.query("SELECT id, display_name, role FROM public.users WHERE id IN ("
+                        + String.join(",", java.util.Collections.nCopies(ids.size(), "?")) + ")",
+                (rs, row) -> new PublicIdentity(rs.getObject("id", UUID.class),
+                        rs.getString("display_name"), rs.getString("role")), ids.toArray());
+    }
+
+    @Override
     public Optional<User> findById(UUID id) {
         return userJpaRepository.findById(id).map(userMapper::toDomain);
     }

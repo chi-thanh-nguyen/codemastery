@@ -285,37 +285,50 @@ public class AttemptService {
         requireId(learnerId);
         Set<UUID> requested = Set.copyOf(skillIds);
         Map<UUID, SkillEvidence> result = new LinkedHashMap<>();
-        Map<UUID, List<AttemptAnswer>> answerCache = new HashMap<>();
+        Map<UUID, Map<UUID, SkillEvidence>> captures = new HashMap<>();
         Map<UUID, Map<UUID, Member>> definitionCache = new HashMap<>();
         for (var candidate : attempts.findLatestEvidenceCandidates(courseId, learnerId, requested)) {
             if (!requested.contains(candidate.skillId()) || result.containsKey(candidate.skillId())) {
                 throw new IllegalStateException("Invalid latest-evidence projection");
             }
-            Quiz quiz = quizzes.findInCourse(candidate.quizId(), courseId).orElseThrow(AttemptService::unavailable);
-            requireStoredQuizStructure(courseId, quiz);
-            Attempt attempt = attempts.findInQuizForLearner(candidate.attemptId(), quiz.id(), learnerId)
-                    .orElseThrow(() -> new IllegalStateException("Missing authoritative evidence"));
-            requireStoredAttempt(quiz.id(), learnerId, attempt);
-            Map<UUID, Member> definitions = definitionCache.computeIfAbsent(quiz.id(),
-                    id -> loadQuestionsForAttempt(courseId, id));
-            List<AttemptAnswer> answers = answerCache.computeIfAbsent(attempt.id(), attempts::findAnswersInPositionOrder);
-            if (attempt.submitted_at() == null) throw new IllegalStateException("Evidence is not submitted");
-            requireCapturedAnswers(attempt, answers, definitions);
-            int total = 0;
-            int correct = 0;
-            for (AttemptAnswer answer : answers) {
-                if (candidate.skillId().equals(question(definitions, answer.question_id()).skill_id())) {
-                    total++;
-                    if (answer.is_correct()) correct++;
-                }
+            var capture = captures.computeIfAbsent(candidate.attemptId(), id ->
+                    captureEvidence(courseId, learnerId, candidate.quizId(), id, definitionCache));
+            SkillEvidence evidence = capture.get(candidate.skillId());
+            if (evidence == null || !evidence.quizId().equals(candidate.quizId())) {
+                throw new IllegalStateException("Evidence omitted requested skill or referenced a different Quiz");
             }
-            if (total == 0) throw new IllegalStateException("Evidence omitted requested skill");
-            result.put(candidate.skillId(), new SkillEvidence(candidate.skillId(), attempt.id(), quiz.id(),
-                    attempt.attempt_number(), attempt.started_at(), attempt.submitted_at(), correct, total,
-                    BigDecimal.valueOf(correct).multiply(HUNDRED_SCORE)
-                        .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP)));
+            result.put(candidate.skillId(), evidence);
         }
         return new LatestSkillEvidence(courseId, learnerId, result);
+    }
+
+    /** Validate the full frozen capture once, then index its counts by skill within this read only. */
+    private Map<UUID, SkillEvidence> captureEvidence(UUID courseId, UUID learnerId, UUID quizId, UUID attemptId,
+                                                    Map<UUID, Map<UUID, Member>> definitionCache) {
+        Quiz quiz = quizzes.findInCourse(quizId, courseId).orElseThrow(AttemptService::unavailable);
+        requireStoredQuizStructure(courseId, quiz);
+        Attempt attempt = attempts.findInQuizForLearner(attemptId, quiz.id(), learnerId)
+                .orElseThrow(() -> new IllegalStateException("Missing authoritative evidence"));
+        requireStoredAttempt(quiz.id(), learnerId, attempt);
+        if (!attemptId.equals(attempt.id()) || attempt.submitted_at() == null) {
+            throw new IllegalStateException("Evidence must match the submitted Attempt");
+        }
+        var definitions = definitionCache.computeIfAbsent(quiz.id(), id -> loadQuestionsForAttempt(courseId, id));
+        List<AttemptAnswer> answers = attempts.findAnswersInPositionOrder(attempt.id());
+        requireCapturedAnswers(attempt, answers, definitions);
+        record Counts(int correct, int total) {}
+        Map<UUID, Counts> counts = new HashMap<>();
+        for (AttemptAnswer answer : answers) {
+            UUID skill = question(definitions, answer.question_id()).skill_id();
+            counts.merge(skill, new Counts(answer.is_correct() ? 1 : 0, 1),
+                    (a, b) -> new Counts(a.correct() + b.correct(), a.total() + b.total()));
+        }
+        Map<UUID, SkillEvidence> evidence = new HashMap<>();
+        counts.forEach((skill, count) -> evidence.put(skill, new SkillEvidence(skill, attempt.id(), quiz.id(),
+                attempt.attempt_number(), attempt.started_at(), attempt.submitted_at(), count.correct(), count.total(),
+                BigDecimal.valueOf(count.correct()).multiply(HUNDRED_SCORE)
+                        .divide(BigDecimal.valueOf(count.total()), 2, RoundingMode.HALF_UP))));
+        return evidence;
     }
 
     /** ADR012 §13.2: only PlatformMetricsService, after trusted joined IDs, in its RR snapshot. */

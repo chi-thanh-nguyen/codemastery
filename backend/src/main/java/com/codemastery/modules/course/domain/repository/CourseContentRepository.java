@@ -33,6 +33,17 @@ public interface CourseContentRepository {
     /** Every lesson of one course, hidden and published, in canonical chapter/lesson position order. */
     List<Lesson> findLessonsByCourseId(UUID courseId);
 
+    /** Owner reads after Course and Chapter admission. Include hidden siblings. */
+    List<Lesson> findLessonsByChapterId(UUID chapterId);
+    List<UUID> findLessonIdsByChapterId(UUID chapterId);
+    List<LearningMaterial> findMaterialsByChapterId(UUID chapterId);
+    List<LearningMaterial> findMaterialsByLessonId(UUID lessonId);
+
+    record LessonTitles(UUID courseId, String courseTitle, String courseStatus,
+                        String lessonTitle, String lessonStatus) {}
+
+    Optional<LessonTitles> findLessonTitles(UUID lessonId);
+
     /** The chapter only when it belongs to the course. */
     Optional<Chapter> findChapter(UUID courseId, UUID chapterId);
 

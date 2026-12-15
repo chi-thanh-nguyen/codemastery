@@ -548,6 +548,12 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         assertEquals(new Lesson(secondHidden, chapterOne, "Lesson 2", "# Lesson 2\n\n    indented", 2, PublishStatus.HIDDEN),
                 courseContentRepository.findLesson(course, secondHidden).orElseThrow());
         assertEquals(Optional.empty(), courseContentRepository.findLesson(course, foreignLesson));
+        assertEquals(List.of(firstPublished, secondHidden), courseContentRepository.findLessonIdsByChapterId(chapterOne));
+        assertEquals(List.of(firstPublished, secondHidden),
+                courseContentRepository.findLessonsByChapterId(chapterOne).stream().map(Lesson::id).toList());
+        assertEquals(Optional.of(new CourseContentRepository.LessonTitles(course, "Course", "hidden", "Lesson 1", "published")),
+                courseContentRepository.findLessonTitles(firstPublished));
+        assertTrue(courseContentRepository.findLessonTitles(UUID.randomUUID()).isEmpty());
         assertEquals(List.of(), courseContentRepository.findLessonsByCourseId(UUID.randomUUID()));
     }
 
@@ -637,6 +643,9 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         }
 
         assertEquals(List.of(video, file, text, later), courseContentRepository.findMaterialsByCourseId(course));
+        assertEquals(List.of(video, file, text, later), courseContentRepository.findMaterialsByChapterId(chapter));
+        assertEquals(List.of(), courseContentRepository.findMaterialsByChapterId(chapter(course, 2)));
+        assertEquals(List.of(video, file, text), courseContentRepository.findMaterialsByLessonId(lesson));
         assertEquals(List.of(file, text), courseContentRepository.findPublishedMaterialsByLessonId(lesson));
         assertEquals(Optional.of(video), courseContentRepository.findMaterial(lesson, videoId));
         assertEquals(Optional.empty(), courseContentRepository.findMaterial(laterLesson, videoId));
@@ -722,6 +731,22 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
         courseRepository.detachManagedCourse(course);
         assertFalse(entityManager.contains(managed));
         courseRepository.discardCleanPersistenceState();
+    }
+
+    @Test
+    void memberLookupIncludesHistoricalRowsButOnlyInTheRequestedCourseAndSet() {
+        UUID course = course(instructor());
+        UUID foreign = course(instructor());
+        for (String state : List.of("active", "completed", "left")) enrollment(course, state);
+        enrollment(foreign, "active");
+        var members = jdbcTemplate.queryForList("SELECT user_id FROM public.enrollments WHERE course_id = ?",
+                UUID.class, course);
+        var requested = new java.util.HashSet<>(members);
+        requested.add(jdbcTemplate.queryForObject("SELECT user_id FROM public.enrollments WHERE course_id = ?",
+                UUID.class, foreign));
+        enrollment(course, "active");
+        assertEquals(3, members.size());
+        assertEquals(java.util.Set.copyOf(members), enrollmentRepository.memberIds(course, requested));
     }
 
     @Test

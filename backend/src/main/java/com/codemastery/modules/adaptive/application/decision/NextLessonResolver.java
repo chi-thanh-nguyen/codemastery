@@ -50,11 +50,7 @@ final class NextLessonResolver {
             }
         }
 
-        Map<UUID, List<UUID>> prerequisitesBySkill = new HashMap<>();
-        for (PrerequisiteInput edge : context.prerequisites()) {
-            prerequisitesBySkill.computeIfAbsent(edge.skillId(), id -> new ArrayList<>())
-                    .add(edge.prerequisiteSkillId());
-        }
+        Map<UUID, List<UUID>> prerequisitesBySkill = indexPrerequisites(context);
 
         Comparator<UUID> weakSkillOrder = Comparator
                 .comparingInt((UUID id) -> firstLessonBySkill.getOrDefault(id, Integer.MAX_VALUE))
@@ -102,9 +98,29 @@ final class NextLessonResolver {
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Lesson is not in the snapshot"));
 
-        return context.prerequisites().stream()
-                .filter(edge -> lesson.skillIds().contains(edge.skillId()))
-                .map(PrerequisiteInput::prerequisiteSkillId)
+        return warnings(context, lesson, indexPrerequisites(context));
+    }
+
+    Map<UUID, List<UUID>> warningsByLesson(DecisionContext context) {
+        var prerequisites = indexPrerequisites(context);
+        Map<UUID, List<UUID>> result = new HashMap<>();
+        for (var lesson : context.lessons()) {
+            result.put(lesson.lessonId(), warnings(context, lesson, prerequisites));
+        }
+        return Map.copyOf(result);
+    }
+
+    private static Map<UUID, List<UUID>> indexPrerequisites(DecisionContext context) {
+        Map<UUID, List<UUID>> bySkill = new HashMap<>();
+        for (PrerequisiteInput edge : context.prerequisites()) {
+            bySkill.computeIfAbsent(edge.skillId(), id -> new ArrayList<>()).add(edge.prerequisiteSkillId());
+        }
+        return bySkill;
+    }
+
+    private static List<UUID> warnings(DecisionContext context, LessonInput lesson, Map<UUID, List<UUID>> bySkill) {
+        return lesson.skillIds().stream()
+                .flatMap(skill -> bySkill.getOrDefault(skill, List.of()).stream())
                 .filter(prerequisite -> !lesson.skillIds().contains(prerequisite))
                 .filter(prerequisite -> context.masteryBySkill().get(prerequisite) != MasteryState.MASTERED)
                 .distinct()

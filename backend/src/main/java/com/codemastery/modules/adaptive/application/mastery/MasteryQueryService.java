@@ -147,9 +147,10 @@ public class MasteryQueryService {
             }
         });
         CurrentRecommendation visible = resolveVisibleRecommendation(true, state.lessons(), input, current.orElse(null));
+        var warnings = engine.warningsByLesson(input);
         return new AdaptiveGuidance(courseId, true, offer.placementOffered(), offer.placementQuizId(), visible,
                 input.lessons().stream().map(l -> new LessonGuidance(l.lessonId(),
-                        engine.prerequisiteWarnings(input, l.lessonId()))).toList());
+                        warnings.get(l.lessonId()))).toList());
     }
 
     public record AdaptiveGuidance(UUID courseId, boolean adaptiveEnabled, boolean placementOffered,

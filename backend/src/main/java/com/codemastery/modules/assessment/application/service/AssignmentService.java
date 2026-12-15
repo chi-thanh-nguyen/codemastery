@@ -160,10 +160,11 @@ public class AssignmentService {
         Objects.requireNonNull(now, "now");
         Objects.requireNonNull(windowEnd, "windowEnd");
         if (limit < 1) throw new IllegalArgumentException("Limit must be positive");
-        return assignments.findReminderCandidates(now, windowEnd,
+        List<Assignment> rows = assignments.findReminderCandidates(now, windowEnd,
                         after == null ? now : after.deadlineAt(),
-                        after == null ? new UUID(0, 0) : after.assignmentId(), limit).stream()
-                .map(this::reminderCandidate).toList();
+                        after == null ? new UUID(0, 0) : after.assignmentId(), limit);
+        var submitted = assignments.submittersByAssignment(rows.stream().map(Assignment::id).toList());
+        return rows.stream().map(row -> reminderCandidate(row, submitted.getOrDefault(row.id(), Set.of()))).toList();
     }
 
     /**
@@ -177,13 +178,13 @@ public class AssignmentService {
             throw new IllegalStateException("Notification admission requires a read-write transaction");
         }
         return assignments.lockNotificationState(assignmentId)
-                .filter(row -> PUBLISHED.equals(row.publication_status())).map(this::reminderCandidate);
+                .filter(row -> PUBLISHED.equals(row.publication_status()))
+                .map(row -> reminderCandidate(row, assignments.submittedLearnerIds(row.id())));
     }
 
-    private ReminderCandidate reminderCandidate(Assignment row) {
+    private ReminderCandidate reminderCandidate(Assignment row, Set<UUID> submitted) {
         requireStoredAssignment(row.course_id(), row);
-        return new ReminderCandidate(row.id(), row.course_id(), row.lesson_id(), row.title(), row.deadline_at(),
-                assignments.submittedLearnerIds(row.id()));
+        return new ReminderCandidate(row.id(), row.course_id(), row.lesson_id(), row.title(), row.deadline_at(), submitted);
     }
 
     /** Stage-3 admission check for course-level assignment authoring before reading the request body. */
@@ -326,28 +327,18 @@ public class AssignmentService {
         // Filter before pagination/counts, without querying Course-owned tables from Assessment.
         // The Course-level list admits even an empty result. Each bound Lesson uses its strongest
         // CT03 gate once in this same snapshot; hidden/foreign/missing Lessons are omitted.
-        long candidates = assignments.countPublishedInCourse(courseId);
-        long offset = (long) page * size;
-        long total = 0;
-        List<Assignment> rows = new java.util.ArrayList<>();
-        Map<UUID, Boolean> lessonVisibility = new java.util.HashMap<>();
-        for (int candidatePage = 0; (long) candidatePage * PageResponse.MAX_SIZE < candidates; candidatePage++) {
-            for (Assignment candidate : assignments.findPublishedPageInCourse(courseId, candidatePage, PageResponse.MAX_SIZE)) {
-                requireStoredAssignment(courseId, candidate);
-                boolean visible = candidate.lesson_id() == null || lessonVisibility.computeIfAbsent(candidate.lesson_id(), lesson -> {
-                    try {
-                        courseAccess.requireLearnerLessonAccess(courseId, lesson);
-                        return true;
-                    } catch (ResourceNotFoundException concealed) {
-                        return false;
-                    }
-                });
-                if (visible) {
-                    if (total >= offset && rows.size() < size) rows.add(candidate);
-                    total++;
-                }
+        Set<UUID> admitted = new java.util.HashSet<>();
+        for (UUID lessonId : assignments.publishedLessonIds(courseId)) {
+            try {
+                courseAccess.requireLearnerLessonAccess(courseId, lessonId);
+                admitted.add(lessonId);
+            } catch (ResourceNotFoundException concealed) {
+                // Only the CT03 concealed result omits a binding. Other failures propagate.
             }
         }
+        long total = assignments.countVisible(courseId, admitted);
+        long offset = (long) page * size;
+        List<Assignment> rows = offset >= total ? List.of() : assignments.findVisiblePage(courseId, admitted, offset, size);
         Map<UUID, Submission> ownSubmissions = assignments.findSubmissionsByAssignmentsAndLearner(
                 rows.stream().map(Assignment::id).toList(), learnerId);
 
@@ -355,8 +346,9 @@ public class AssignmentService {
         List<LearnerAssignmentSummaryView> content = rows.stream()
                 .map(row -> {
                     requireStoredAssignment(courseId, row);
-                    if (!PUBLISHED.equals(row.publication_status())) {
-                        throw new IllegalStateException("Non-published assignment reached learner list");
+                    if (!PUBLISHED.equals(row.publication_status())
+                            || row.lesson_id() != null && !admitted.contains(row.lesson_id())) {
+                        throw new IllegalStateException("Inaccessible assignment reached learner list");
                     }
                     Submission sub = ownSubmissions.get(row.id());
                     String status = (sub == null)

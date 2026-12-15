@@ -91,13 +91,8 @@ public class CourseCatalogueService {
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public java.util.Optional<LessonContext> readLessonContext(UUID lessonId) {
         Objects.requireNonNull(lessonId, "lessonId");
-        return courseContentRepository.findLessonCourseId(lessonId).flatMap(courseId ->
-                readCourseContext(courseId, Set.of(lessonId)).flatMap(course -> {
-                    LessonName lesson = course.lessons().get(lessonId);
-                    return lesson == null ? java.util.Optional.empty() : java.util.Optional.of(new LessonContext(
-                            courseId, course.courseTitle(), course.coursePublicationStatus(), lessonId,
-                            lesson.title(), lesson.publicationStatus()));
-                }));
+        return courseContentRepository.findLessonTitles(lessonId).map(row -> new LessonContext(
+                row.courseId(), row.courseTitle(), row.courseStatus(), lessonId, row.lessonTitle(), row.lessonStatus()));
     }
 
     /** Actorless owner read for Interaction's submission task notices only. */

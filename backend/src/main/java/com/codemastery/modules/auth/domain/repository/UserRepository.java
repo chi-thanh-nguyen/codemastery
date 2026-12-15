@@ -22,6 +22,10 @@ public interface UserRepository {
     void updateAccountStatus(UUID id, String status);
 
 
+    record PublicIdentity(UUID id, String displayName, String role) {}
+
+    java.util.List<PublicIdentity> publicIdentities(java.util.Set<UUID> ids);
+
     Optional<User> findById(UUID id);
 
     Optional<User> findByEmail(String email);

@@ -23,6 +23,9 @@ public interface DiscussionPostRepository {
     Page<ReplyActivity> learnerReplies(UUID learnerId, UUID courseId, Pageable page);
 
     Optional<DiscussionPost> findById(UUID id);
+
+    /** Moderator page only. Include hidden posts. */
+    java.util.List<DiscussionPost> findByIds(java.util.Set<UUID> ids);
     /** Caller holds a write transaction; shared parent lock serializes with moderation hiding. */
     Optional<DiscussionPost> lockById(UUID id, boolean exclusive);
     Page<DiscussionPost> findVisibleQuestions(UUID lessonId, Pageable pageable);

@@ -74,13 +74,18 @@ public interface AssignmentJpaRepository extends JpaRepository<AssignmentEntity,
                                         @Param("courseId") UUID courseId,
                                         @Param("publicationStatus") String publicationStatus);
 
-    @Query(value = "SELECT COUNT(*) FROM public.assignments WHERE course_id = :courseId "
-            + "AND publication_status = 'published'", nativeQuery = true)
-    long countPublishedInCourse(@Param("courseId") UUID courseId);
+    @Query(value = "SELECT DISTINCT lesson_id FROM public.assignments WHERE course_id = :courseId "
+            + "AND publication_status = 'published' AND lesson_id IS NOT NULL ORDER BY lesson_id", nativeQuery = true)
+    List<UUID> publishedLessonIds(@Param("courseId") UUID courseId);
 
-    /** Assessment-owned candidates only. Course proves Lesson visibility through its public gates. */
-    @Query(value = "SELECT * FROM public.assignments WHERE course_id = :courseId "
-            + "AND publication_status = 'published' ORDER BY deadline_at, id LIMIT :limit OFFSET :offset", nativeQuery = true)
-    List<AssignmentEntity> findPublishedPageInCourse(@Param("courseId") UUID courseId,
+    // A single PostgreSQL array parameter also handles empty or very large Lesson sets.
+    String VISIBLE = " FROM public.assignments WHERE course_id = :courseId AND publication_status = 'published'"
+            + " AND (lesson_id IS NULL OR lesson_id = ANY(CAST(:lessons AS uuid[])))";
+
+    @Query(value = "SELECT COUNT(*)" + VISIBLE, nativeQuery = true)
+    long countVisible(@Param("courseId") UUID courseId, @Param("lessons") UUID[] lessons);
+
+    @Query(value = "SELECT *" + VISIBLE + " ORDER BY deadline_at, id LIMIT :limit OFFSET :offset", nativeQuery = true)
+    List<AssignmentEntity> findVisiblePage(@Param("courseId") UUID courseId, @Param("lessons") UUID[] lessons,
             @Param("limit") int limit, @Param("offset") long offset);
 }

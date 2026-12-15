@@ -71,6 +71,7 @@ import com.codemastery.modules.auth.domain.model.AccountStatus;
 import com.codemastery.modules.auth.domain.model.Role;
 import com.codemastery.modules.auth.domain.model.User;
 import com.codemastery.modules.auth.domain.repository.UserRepository;
+import com.codemastery.modules.auth.domain.repository.UserRepository.PublicIdentity;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
@@ -1745,11 +1746,10 @@ class AuthServiceTest {
             UUID locked = UUID.fromString("00000000-0000-4000-8000-000000000002");
             UUID learner = UUID.fromString("00000000-0000-4000-8000-000000000003");
             UUID missing = UUID.fromString("00000000-0000-4000-8000-000000000004");
-            when(users.findById(USER_ID)).thenReturn(Optional.of(account(Role.INSTRUCTOR, AccountStatus.ACTIVE)));
-            when(users.findById(locked)).thenReturn(Optional.of(new User(locked, "instructor@example.test",
-                    passwordHash, "Locked Instructor", Role.INSTRUCTOR, AccountStatus.LOCKED)));
-            when(users.findById(learner)).thenReturn(Optional.of(account(Role.LEARNER, AccountStatus.ACTIVE)));
-            when(users.findById(missing)).thenReturn(Optional.empty());
+            when(users.publicIdentities(Set.of(USER_ID, locked, learner, missing))).thenReturn(List.of(
+                    new PublicIdentity(USER_ID, "Unit Learner", "instructor"),
+                    new PublicIdentity(locked, "Locked Instructor", "instructor"),
+                    new PublicIdentity(learner, "Learner", "learner")));
             Map<UUID, String> result = new UserAccountService(users, () -> { throw new AssertionError("Public names must not read identity"); })
                     .instructorDisplayNames(Set.of(USER_ID, locked, learner, missing));
             assertEquals(Map.of(USER_ID, "Unit Learner", locked, "Locked Instructor"), result);
@@ -1759,7 +1759,7 @@ class AuthServiceTest {
         @Test
         void propagatesStorageFailuresWithoutInventingNames() {
             var failure = new DataAccessResourceFailureException("Synthetic unavailable storage");
-            when(users.findById(USER_ID)).thenThrow(failure);
+            when(users.publicIdentities(Set.of(USER_ID))).thenThrow(failure);
             assertSame(failure, assertThrows(DataAccessResourceFailureException.class,
                     () -> new UserAccountService(users, () -> { throw new AssertionError("Public names must not read identity"); }).instructorDisplayNames(Set.of(USER_ID))));
         }
@@ -1769,10 +1769,9 @@ class AuthServiceTest {
     class LearnerNames {
         @Test void historicalNamesIgnoreAccountStatusAndRoleAndRemainImmutable() {
             UUID locked = UUID.randomUUID(), missing = UUID.randomUUID();
-            when(users.findById(missing)).thenReturn(Optional.empty());
-            when(users.findById(USER_ID)).thenReturn(Optional.of(account(Role.ADMIN, AccountStatus.ACTIVE)));
-            when(users.findById(locked)).thenReturn(Optional.of(new User(locked, "locked@example.test",
-                    passwordHash, "Stored name", Role.INSTRUCTOR, AccountStatus.LOCKED)));
+            when(users.publicIdentities(Set.of(USER_ID, locked, missing))).thenReturn(List.of(
+                    new PublicIdentity(USER_ID, "Unit Learner", "admin"),
+                    new PublicIdentity(locked, "Stored name", "instructor")));
             var names = new UserAccountService(users, () -> { throw new AssertionError("No current actor read"); })
                     .learnerDisplayNames(Set.of(USER_ID, locked, missing));
             assertEquals(Map.of(USER_ID, "Unit Learner", locked, "Stored name"), names);
@@ -1784,7 +1783,7 @@ class AuthServiceTest {
             var ids = java.util.stream.IntStream.range(0, 101).mapToObj(i -> UUID.randomUUID()).collect(java.util.stream.Collectors.toSet());
             assertThrows(IllegalArgumentException.class, () -> service.learnerDisplayNames(ids));
             verifyNoInteractions(users);
-            when(users.findById(USER_ID)).thenThrow(new DataAccessResourceFailureException("Synthetic storage failure"));
+            when(users.publicIdentities(Set.of(USER_ID))).thenThrow(new DataAccessResourceFailureException("Synthetic storage failure"));
             assertThrows(DataAccessResourceFailureException.class, () -> service.learnerDisplayNames(Set.of(USER_ID)));
         }
     }
@@ -1802,12 +1801,10 @@ class AuthServiceTest {
             UUID admin = UUID.fromString("00000000-0000-4000-8000-0000000000a1");
             UUID lockedInstructor = UUID.fromString("00000000-0000-4000-8000-0000000000a2");
             UUID missing = UUID.fromString("00000000-0000-4000-8000-0000000000a3");
-            when(users.findById(USER_ID)).thenReturn(Optional.of(account(Role.LEARNER, AccountStatus.ACTIVE)));
-            when(users.findById(admin)).thenReturn(Optional.of(new User(admin, "admin@example.test",
-                    passwordHash, "Ada Admin", Role.ADMIN, AccountStatus.ACTIVE)));
-            when(users.findById(lockedInstructor)).thenReturn(Optional.of(new User(lockedInstructor,
-                    "instructor@example.test", passwordHash, "Locked Instructor", Role.INSTRUCTOR, AccountStatus.LOCKED)));
-            when(users.findById(missing)).thenReturn(Optional.empty());
+            when(users.publicIdentities(Set.of(USER_ID, admin, lockedInstructor, missing))).thenReturn(List.of(
+                    new PublicIdentity(USER_ID, "Unit Learner", "learner"),
+                    new PublicIdentity(admin, "Ada Admin", "admin"),
+                    new PublicIdentity(lockedInstructor, "Locked Instructor", "instructor")));
 
             Map<UUID, UserAccountService.UserSummary> result =
                     summaries().userSummaries(Set.of(USER_ID, admin, lockedInstructor, missing));
@@ -1836,9 +1833,10 @@ class AuthServiceTest {
             while (hundred.size() < 100) {
                 hundred.add(UUID.randomUUID());
             }
-            when(users.findById(any())).thenReturn(Optional.empty());
+            when(users.publicIdentities(hundred)).thenReturn(List.of());
             assertEquals(Map.of(), summaries().userSummaries(hundred));
-            verify(users, times(100)).findById(any());
+            verify(users).publicIdentities(hundred);
+            verify(users, never()).findById(any());
 
             Set<UUID> tooMany = new java.util.HashSet<>(hundred);
             tooMany.add(UUID.randomUUID());
@@ -1850,7 +1848,7 @@ class AuthServiceTest {
         @Test
         void propagatesStorageFailuresWithoutInventingNames() {
             var failure = new DataAccessResourceFailureException("Synthetic unavailable storage");
-            when(users.findById(USER_ID)).thenThrow(failure);
+            when(users.publicIdentities(Set.of(USER_ID))).thenThrow(failure);
             assertSame(failure, assertThrows(DataAccessResourceFailureException.class,
                     () -> summaries().userSummaries(Set.of(USER_ID))));
         }
