@@ -479,6 +479,18 @@ class SubmissionServiceTest {
                         .thenReturn(new CurrentIdentity(learnerId, IdentityRole.LEARNER));
         }
 
+        @Test
+        void activityAndTeachingGuardsDenyWrongRolesBeforeReadingRows() {
+                var denied = org.springframework.security.access.AccessDeniedException.class;
+                assertThrows(denied, () -> learnerAssignmentService.teachingAttention(0, 5));
+                var rows = mock(com.codemastery.modules.assessment.domain.repository.LearnerActivityRepository.class);
+                var activity = new com.codemastery.modules.assessment.application.service.LearnerActivityService(rows, identities);
+                when(identities.requireCurrentIdentity()).thenReturn(new CurrentIdentity(learnerId, IdentityRole.INSTRUCTOR));
+                assertThrows(denied, () -> activity.deadlines(null, 0, 3));
+                assertThrows(denied, () -> activity.results(null, 0, 3));
+                verifyNoInteractions(rows, repo);
+        }
+
         private Assignment publishedAssignment(UUID lesson, Instant deadline) {
                 return new Assignment(assignmentId, courseId, lesson, "Lab 1", "Upload PDF or ZIP", deadline, "published");
         }

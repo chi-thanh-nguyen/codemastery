@@ -34,8 +34,10 @@ class DiscussionServiceTest {
     Instant time = Instant.parse("2026-11-27T01:02:03.123456789Z");
     DiscussionService service;
 
+    @Mock org.springframework.transaction.PlatformTransactionManager transactions;
+
     @BeforeEach void setup() {
-        service = new DiscussionService(posts, access, identities, catalogue, notifications, Clock.fixed(time, ZoneOffset.UTC));
+        service = new DiscussionService(posts, access, identities, catalogue, notifications, Clock.fixed(time, ZoneOffset.UTC), transactions);
     }
 
     @Test void questionUsesTrustedActorVerbatimTextAndMicrosecondClock() {
@@ -50,11 +52,26 @@ class DiscussionServiceTest {
         verifyNoInteractions(catalogue, notifications);
     }
 
+    @Test void invalidPageThenUnsupportedRoleFailBeforeTransactionAcquisition() {
+        assertThrows(com.codemastery.common.exception.BusinessRuleException.class, () -> service.list(lesson, 0, 0));
+        verifyNoInteractions(identities);
+        when(identities.requireCurrentIdentity()).thenReturn(new CurrentIdentity(actor, IdentityRole.ADMINISTRATOR));
+        var denied = org.springframework.security.access.AccessDeniedException.class;
+        assertThrows(denied, () -> service.list(lesson, 0, 20));
+        assertThrows(denied, () -> service.create(lesson, () -> fail("body must not be read")));
+        assertThrows(denied, () -> service.teachingAttention(0, 5));
+        assertThrows(denied, () -> service.learnerReplies(null, 0, 3));
+        verifyNoInteractions(transactions, access, posts, notifications, catalogue);
+    }
+
     @Test void admissionRunsBeforeBodyOrRepository() {
+        when(identities.requireCurrentIdentity()).thenReturn(new CurrentIdentity(actor, IdentityRole.LEARNER));
         doThrow(new com.codemastery.common.exception.ResourceNotFoundException("concealed")).when(access).requireLessonReadAccess(lesson);
         assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,
                 () -> service.create(lesson, () -> { fail("body must not be read"); return null; }));
-        verifyNoInteractions(posts, identities, notifications, catalogue);
+        verify(identities).requireCurrentIdentity();
+        verifyNoMoreInteractions(identities);
+        verifyNoInteractions(posts, notifications, catalogue);
     }
 
     @Test void moreThanOneHundredReturnedAuthorsAreProjectedInBoundedChunks() {

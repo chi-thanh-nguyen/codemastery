@@ -60,18 +60,37 @@ public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery, Regist
 
     private final JavaMailSender mail;
     private final String sender;
-    private long nextSubmission;
+    private final java.util.concurrent.locks.ReentrantLock submissions =
+            new java.util.concurrent.locks.ReentrantLock(true);
+    private Long lastCompletion;
 
-    /** At most five submission starts/second per VM; waiting occurs outside database transactions. */
-    private synchronized void pace() {
-        long wait = nextSubmission - System.nanoTime();
-        if (wait > 0) {
-            try { java.util.concurrent.TimeUnit.NANOSECONDS.sleep(wait); }
-            catch (InterruptedException cancelled) {
-                Thread.currentThread().interrupt(); throw new IllegalStateException("Email submission cancelled.");
+    /**
+     * Both workers and recovery share this gate outside database transactions. A worker can be
+     * descheduled between permission and sender entry, so the next start waits conservatively
+     * from completion (including an uncertain send). No retry or reservation refund.
+     */
+    private void submit(MimeMessage message) {
+        try {
+            submissions.lockInterruptibly();
+            try {
+                if (lastCompletion != null) {
+                    long remaining;
+                    while ((remaining = 200_000_000L - (System.nanoTime() - lastCompletion)) > 0) {
+                        java.util.concurrent.TimeUnit.NANOSECONDS.sleep(remaining);
+                    }
+                }
+                try {
+                    mail.send(message);
+                } finally {
+                    lastCompletion = System.nanoTime();
+                }
+            } finally {
+                submissions.unlock();
             }
+        } catch (InterruptedException cancelled) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Email submission cancelled.");
         }
-        nextSubmission = System.nanoTime() + 200_000_000L;
     }
 
     @Autowired
@@ -175,8 +194,7 @@ public class SmtpPasswordResetEmailAdapter implements ResetEmailDelivery, Regist
         } catch (MessagingException | IOException failure) {
             throw new MailPreparationException("Unable to compose Auth email", failure);
         }
-        pace();
-        mail.send(message);
+        submit(message);
     }
 
     /**

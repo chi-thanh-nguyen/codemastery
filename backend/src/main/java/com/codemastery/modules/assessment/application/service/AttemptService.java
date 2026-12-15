@@ -1,6 +1,7 @@
 package com.codemastery.modules.assessment.application.service;
 
 import com.codemastery.common.api.PageResponse;
+import com.codemastery.common.logging.CorrelationIdFilter;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.common.exception.ResourceNotFoundException;
 import com.codemastery.modules.adaptive.application.skillgraph.SkillGraphService;
@@ -37,6 +38,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -56,6 +60,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 @Service
 public class AttemptService {
+    private static final Logger LOG = LoggerFactory.getLogger(AttemptService.class);
 
     static final String PUBLISHED = "published";
     static final String DIAGNOSTIC = "diagnostic";
@@ -727,6 +732,33 @@ public class AttemptService {
                                            Map<UUID, Member> questionsById,
                                            Map<UUID, List<Boolean>> masksByQuestionId,
                                            Instant submittedAt) {
+        GradedSubmission graded;
+        try {
+            graded = gradeAndStore(courseId, quiz, attempt, capturedAnswers, questionsById, masksByQuestionId, submittedAt);
+        } catch (RuntimeException failure) {
+            String correlation = MDC.get(CorrelationIdFilter.MDC_KEY);
+            LOG.error(
+                    "Assessment execution failed: correlationId={}, attemptId={}, courseId={}, trigger={}, "
+                            + "step=assessment-write, exceptionClass={}",
+                    correlation == null || correlation.isBlank() ? UUID.randomUUID() : correlation,
+                    attempt.id(), courseId, submittedAt.equals(attempt.expires_at()) ? "scheduler" : "manual",
+                    failure.getClass().getName());
+            throw failure;
+        }
+        // Synchronous listener failures carry their own CT08 step. Do not label them as writes.
+        eventPublisher.publishEvent(graded.event());
+        return graded.result();
+    }
+
+    private record GradedSubmission(QuizSubmittedEvent event, AttemptResult result) {}
+
+    private GradedSubmission gradeAndStore(UUID courseId,
+                                           Quiz quiz,
+                                           Attempt attempt,
+                                           List<AttemptAnswer> capturedAnswers,
+                                           Map<UUID, Member> questionsById,
+                                           Map<UUID, List<Boolean>> masksByQuestionId,
+                                           Instant submittedAt) {
         requireStoredQuizStructure(courseId, quiz);
         requireCapturedAnswers(attempt, capturedAnswers, questionsById);
         List<GradingItem> gradingItems = new ArrayList<>(capturedAnswers.size());
@@ -811,7 +843,7 @@ public class AttemptService {
                     question.skill_id(),
                     gradedAnswer.is_correct()));
         }
-        eventPublisher.publishEvent(new QuizSubmittedEvent(
+        QuizSubmittedEvent event = new QuizSubmittedEvent(
                 submittedAttempt.id(),
                 submittedAttempt.user_id(),
                 courseId,
@@ -821,8 +853,8 @@ public class AttemptService {
                 submittedAttempt.started_at(),
                 submittedAttempt.expires_at(),
                 submittedAttempt.submitted_at(),
-                answerEvidence));
-        return toAttemptResult(courseId, submittedAttempt, persistedAnswers, questionsById);
+                answerEvidence);
+        return new GradedSubmission(event, toAttemptResult(courseId, submittedAttempt, persistedAnswers, questionsById));
     }
 
     private Map<UUID, List<Boolean>> validateAndCanonicalizeAnswers(AnswersInput input,

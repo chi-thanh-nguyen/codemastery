@@ -1043,6 +1043,17 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
         mvc.perform(as(put(completion(COURSE, LESSON)), LEARNER).contentType("text/plain").content(DONE)).andExpect(status().isUnsupportedMediaType())
                 .andExpect(header().string("Cache-Control", "no-store")).andExpect(content().contentTypeCompatibleWith("application/problem+json"));
         mvc.perform(as(put(completion(COURSE, LESSON)), LEARNER).content(DONE)).andExpect(status().isUnsupportedMediaType());
+        for (String path : List.of(completion(COURSE, LESSON), resumePath(COURSE))) {
+            for (UUID actor : List.of(LEARNER, OTHER)) {
+                mvc.perform(as(put(path), actor).contentType("text/plain"))
+                        .andExpect(status().isUnsupportedMediaType())
+                        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                        .andExpect(header().string("Cache-Control", "no-store"));
+            }
+            mvc.perform(as(put(path), LEARNER).contentType("application/json")).andExpect(status().isBadRequest());
+            mvc.perform(as(put(path), OTHER).contentType("application/json")).andExpect(status().isForbidden());
+            mvc.perform(as(put(path), OWNER).contentType("text/plain")).andExpect(status().isForbidden());
+        }
         mvc.perform(as(put(completion(COURSE, LESSON)), LEARNER).param("learnerId", OTHER.toString()).contentType("application/json").content(DONE)).andExpect(status().isBadRequest());
         // Hidden Lesson, foreign Lesson, hidden Course and missing Course are concealed alike.
         complete(LEARNER, COURSE, HIDDEN_LESSON).andExpect(status().isNotFound()).andExpect(jsonPath("$.detail").value("The requested resource is unavailable."));

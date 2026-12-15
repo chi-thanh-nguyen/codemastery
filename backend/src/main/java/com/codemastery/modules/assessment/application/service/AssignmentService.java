@@ -137,7 +137,7 @@ public class AssignmentService {
         PageResponse.validateRequest(page, size);
         var actor = identities.requireCurrentIdentity();
         if (actor.role() != UserAccountService.IdentityRole.INSTRUCTOR) {
-            throw new BusinessRuleException(HttpStatus.FORBIDDEN, "Instructor role required");
+            throw new org.springframework.security.access.AccessDeniedException("Instructor role required");
         }
         return PageResponse.from(assignments.teachingAttention(actor.userId(), PageRequest.of(page, size)));
     }

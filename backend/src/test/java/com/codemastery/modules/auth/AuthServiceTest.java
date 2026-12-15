@@ -782,6 +782,43 @@ class AuthServiceTest {
         }
 
         @Test
+        void registrationAndRecoverySpaceRealSenderEntriesEvenAfterASlowFailedSend() throws Exception {
+            JavaMailSender mail = mock(JavaMailSender.class);
+            when(mail.createMimeMessage()).thenAnswer(inv -> new MimeMessage(Session.getInstance(new Properties())));
+            var adapter = new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test");
+            var entered = new java.util.concurrent.CountDownLatch(1);
+            var release = new java.util.concurrent.CountDownLatch(1);
+            var starts = new java.util.concurrent.CopyOnWriteArrayList<Long>();
+            var finished = new java.util.concurrent.atomic.AtomicLong();
+            doAnswer(inv -> {
+                starts.add(System.nanoTime());
+                if (starts.size() == 1) {
+                    entered.countDown();
+                    assertTrue(release.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                    finished.set(System.nanoTime());
+                    throw new org.springframework.mail.MailSendException("Synthetic refusal");
+                }
+                return null;
+            }).when(mail).send(any(MimeMessage.class));
+            try (var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                var first = workers.submit(() -> assertThrows(MailException.class, () -> adapter.send(
+                        new AuthEmailService.RegistrationEmail("learner@example.test", "001234"))));
+                try {
+                    assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                    var second = workers.submit(() -> adapter.send(new ResetEmailMessage(
+                            "learner@example.test", "https://codemastery.test/reset-password#token=abc", now)));
+                    release.countDown();
+                    first.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                    second.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                } finally {
+                    release.countDown();
+                }
+            }
+            assertEquals(2, starts.size());
+            assertTrue(starts.get(1) - finished.get() >= 200_000_000L);
+        }
+
+        @Test
         void smtpAdapterDoesNotReplayFailedOrUncertainMimeSubmission() {
             JavaMailSender mail = mock(JavaMailSender.class);
             when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));

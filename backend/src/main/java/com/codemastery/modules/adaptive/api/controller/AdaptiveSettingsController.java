@@ -130,7 +130,7 @@ public class AdaptiveSettingsController {
         try {
             return new Policy(weak, mastered, policy.minimumQuestionsPerSkill());
         } catch (IllegalArgumentException invalid) {
-            throw new BusinessRuleException(HttpStatus.BAD_REQUEST, invalid.getMessage());
+            throw BusinessRuleException.invalidField("policy");
         }
     }
 

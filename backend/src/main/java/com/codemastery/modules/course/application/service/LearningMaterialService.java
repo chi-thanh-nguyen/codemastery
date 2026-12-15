@@ -82,7 +82,7 @@ public class LearningMaterialService {
         return management.withCourseConfigurationWrite(courseId, () -> {
             LearningMaterial previous = owned(courseId, lessonId, materialId, false);
             LearningMaterial row = relational(materialId, lessonId, previous.publicationStatus(), command);
-            if (row.materialType() != previous.materialType()) throw invalid();
+            if (row.materialType() != previous.materialType()) throw BusinessRuleException.invalidField("materialType");
             content.replaceMaterialContent(row);
             return Material.of(row);
         });
@@ -252,18 +252,18 @@ public class LearningMaterialService {
             String url = canonicalVideo(command.externalVideoUrl());
             return new LearningMaterial(id, lesson, title, MaterialType.EXTERNAL_VIDEO, status, null, null, null, url);
         }
-        throw invalid();
+        throw BusinessRuleException.invalidField("materialType");
     }
 
     static String canonicalVideo(String input) {
-        if (input == null) throw invalid();
+        if (input == null) throw BusinessRuleException.invalidField("externalVideoUrl");
         // CT37 permits only outer ASCII spaces, not URI normalization or Unicode whitespace.
         String url = input.replaceAll("^ +| +$", "");
         try {
             URI parsed = URI.create(url);
             if (!url.matches("https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]+")
-                    || !parsed.toASCIIString().equals(url)) throw invalid();
-        } catch (IllegalArgumentException malformed) { throw invalid(); }
+                    || !parsed.toASCIIString().equals(url)) throw BusinessRuleException.invalidField("externalVideoUrl");
+        } catch (IllegalArgumentException malformed) { throw BusinessRuleException.invalidField("externalVideoUrl"); }
         return url;
     }
 

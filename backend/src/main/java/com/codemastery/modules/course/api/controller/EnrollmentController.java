@@ -5,7 +5,10 @@ import com.codemastery.modules.course.api.dto.CourseProgressResponse.CourseProgr
 import com.codemastery.modules.course.api.dto.CourseProgressResponse.CourseProgressPage;
 import com.codemastery.modules.course.api.dto.CourseProgressResponse.CourseResume;
 import com.codemastery.modules.course.api.dto.CourseProgressResponse.LearnerResume;
+import com.codemastery.modules.course.api.dto.CourseRequest;
 import com.codemastery.modules.course.api.dto.CourseSearchRequest;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import com.codemastery.modules.course.application.service.CourseAccessService;
 import com.codemastery.modules.course.application.service.EnrollmentService;
 import com.codemastery.modules.course.application.service.LessonProgressService;
@@ -61,7 +64,9 @@ public class EnrollmentController {
     }
     @PutMapping(path = "/api/courses/{courseId}/lessons/{lessonId}/completion", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<CourseProgress> complete(@PathVariable String courseId, @PathVariable String lessonId,
-            @RequestParam MultiValueMap<String, String> params, @RequestBody(required = false) String body) {
+            @RequestParam MultiValueMap<String, String> params, @RequestBody(required = false) String body,
+            HttpServletRequest request) throws HttpMediaTypeNotSupportedException {
+        CourseRequest.requireJson(request.getContentType());
         CourseSearchRequest.noQuery(params);
         var course = CourseSearchRequest.parseCourseId(courseId);
         var lesson = CourseSearchRequest.parseCourseId(lessonId);
@@ -90,7 +95,9 @@ public class EnrollmentController {
     }
     @PutMapping(path = "/api/courses/{courseId}/resume", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<CourseResume> visit(@PathVariable String courseId, @RequestParam MultiValueMap<String, String> params,
-            @RequestBody(required = false) String body) {
+            @RequestBody(required = false) String body,
+            HttpServletRequest request) throws HttpMediaTypeNotSupportedException {
+        CourseRequest.requireJson(request.getContentType());
         CourseSearchRequest.noQuery(params);
         var course = CourseSearchRequest.parseCourseId(courseId);
         var lesson = CourseProgressResponse.visitLessonId(body);

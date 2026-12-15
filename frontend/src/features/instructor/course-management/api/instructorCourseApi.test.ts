@@ -81,6 +81,23 @@ describe('FE19 consumed owner-read consistency', () => {
     ])('rejects missing or duplicated owned Course entries %#', async body => {
         fetcher.mockResolvedValue(json(body)); await expect(api.listOwnedCourses(body.page, 100)).rejects.toMatchObject({ kind: 'protocol' });
     });
+    it('preserves positive sparse positions and restarts lesson ordering per chapter', async () => {
+        const first = { ...lessonBody, position: 4, materials: [] };
+        const sparse = { ...tree, chapters: [
+            { ...tree.chapters[0], position: 3, lessons: [first, { ...first, id: material, position: 9 }] },
+            { ...tree.chapters[0], id: material, position: 8, lessons: [{ ...first, id: course, chapterId: material }] },
+        ] };
+        fetcher.mockResolvedValue(json(sparse));
+        expect(await api.getOwnedCourse(course)).toEqual(sparse);
+    });
+    it.each([0, -1, 1.5, 3, 4])('rejects invalid or non-increasing sibling position %s', async position => {
+        const first = { ...tree.chapters[0], position: 4 };
+        fetcher.mockResolvedValueOnce(json({ ...tree, chapters: [first, { ...first, id: course, position, lessons: [] }] }));
+        await expect(api.getOwnedCourse(course)).rejects.toMatchObject({ kind: 'protocol' });
+        const item = { ...lessonBody, position: 4, materials: [] };
+        fetcher.mockResolvedValueOnce(json({ ...tree, chapters: [{ ...first, lessons: [item, { ...item, id: material, position }] }] }));
+        await expect(api.getOwnedCourse(course)).rejects.toMatchObject({ kind: 'protocol' });
+    });
     it.each(['chapter', 'lesson'])('rejects duplicate %s identities in the shared Course tree', async duplicate => {
         const second = { ...tree.chapters[0], id: duplicate === 'chapter' ? chapter : course, position: 2,
             lessons: duplicate === 'lesson' ? [{ ...lessonBody, chapterId: course, materials: [] }] : [] };

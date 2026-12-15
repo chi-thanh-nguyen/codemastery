@@ -288,6 +288,7 @@ public class SubmissionService {
                         throw new IllegalStateException("Server clock did not advance past previous submission");
                     }
                     validateStoredKey(existing.object_key());
+                    outcome.submissionId = existing.id();
                     previousKey[0] = existing.object_key();
                     createdFlag[0] = false;
                     assignments.replaceSubmissionFile(
@@ -298,8 +299,9 @@ public class SubmissionService {
                 }
 
                 createdFlag[0] = true;
+                outcome.submissionId = UUID.randomUUID();
                 assignments.insertSubmission(new Submission(
-                        UUID.randomUUID(),
+                        outcome.submissionId,
                         assignmentId,
                         learnerId,
                         freshKey,
@@ -328,9 +330,10 @@ public class SubmissionService {
                 throw failure();
             }
             if (outcome.commitPhase) {
-                LOG.error("Submission operation outcome unknown operation={} assignmentId={} correlationId={}",
+                String correlation = MDC.get("correlationId");
+                LOG.error("Submission operation outcome unknown operation={} submissionId={} correlationId={}",
                         previousKey[0] != null ? "replace-submission" : "create-submission",
-                        assignmentId, MDC.get("correlationId"));
+                        outcome.submissionId, correlation == null || correlation.isBlank() ? UUID.randomUUID() : correlation);
                 throw failure();
             }
             if (storageAttempted) {
@@ -731,6 +734,7 @@ public class SubmissionService {
     }
 
     private static final class Outcome implements TransactionSynchronization {
+        UUID submissionId;
         boolean commitPhase;
         boolean committed;
 

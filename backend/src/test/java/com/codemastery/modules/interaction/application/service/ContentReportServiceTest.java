@@ -67,9 +67,11 @@ class ContentReportServiceTest {
 
     private ContentReportService service;
 
+    @Mock org.springframework.transaction.PlatformTransactionManager transactions;
+
     @BeforeEach
     void setUp() {
-        service = new ContentReportService(reports, posts, courseAccess, identities, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new ContentReportService(reports, posts, courseAccess, identities, Clock.fixed(NOW, ZoneOffset.UTC), transactions);
     }
 
     private void reporterIs(IdentityRole role) {
@@ -154,6 +156,7 @@ class ContentReportServiceTest {
 
     @Test
     void reportPostConcealsEveryTargetThatIsNotAVisiblePostOfTheLesson() {
+        reporterIs(IdentityRole.LEARNER);
         UUID missing = UUID.randomUUID();
         UUID otherLessonPost = UUID.randomUUID();
         UUID hidden = UUID.randomUUID();
@@ -184,13 +187,15 @@ class ContentReportServiceTest {
 
         assertEquals(0, reasonReads.get());
         verify(reports, never()).save(any());
-        verifyNoInteractions(identities);
+        verify(identities, org.mockito.Mockito.times(6)).requireCurrentIdentity();
+        org.mockito.Mockito.verifyNoMoreInteractions(identities);
     }
 
     // ---------------------------------------------------------------- order of decisions
 
     @Test
     void anAdmissionFailureStopsBeforeAnyLookupBodyReadOrWrite() {
+        reporterIs(IdentityRole.LEARNER);
         doThrow(new AccessDeniedException("Access denied")).when(courseAccess).requireLessonReadAccess(LESSON);
         AtomicInteger reasonReads = new AtomicInteger();
         Supplier<String> counting = () -> {
@@ -205,11 +210,14 @@ class ContentReportServiceTest {
         assertThrows(ResourceNotFoundException.class, () -> service.reportLesson(OTHER_LESSON, counting));
 
         assertEquals(0, reasonReads.get());
-        verifyNoInteractions(posts, reports, identities);
+        verify(identities, org.mockito.Mockito.times(3)).requireCurrentIdentity();
+        org.mockito.Mockito.verifyNoMoreInteractions(identities);
+        verifyNoInteractions(posts, reports);
     }
 
     @Test
     void theBodyIsReadOnlyAfterAdmissionAndRulesRejectBlankReasons() {
+        reporterIs(IdentityRole.LEARNER);
         List<String> order = new ArrayList<>();
         doAnswer(invocation -> {
             order.add("admission");
@@ -231,6 +239,7 @@ class ContentReportServiceTest {
 
     @Test
     void aShapeFailureFromTheBodySupplierPropagatesAndWritesNothing() {
+        reporterIs(IdentityRole.LEARNER);
         BusinessRuleException shape = new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid request");
 
         BusinessRuleException thrown = assertThrows(BusinessRuleException.class, () -> service.reportLesson(LESSON, () -> {
@@ -240,6 +249,15 @@ class ContentReportServiceTest {
         assertEquals(shape, thrown);
         verify(courseAccess).requireLessonReadAccess(LESSON);
         verify(reports, never()).save(any());
+    }
+
+    @Test
+    void administratorIsRejectedBeforeAnyIntakeTransactionOrBodyRead() {
+        reporterIs(IdentityRole.ADMINISTRATOR);
+        Supplier<String> unread = () -> { throw new AssertionError("unexpected body read"); };
+        assertThrows(AccessDeniedException.class, () -> service.reportLesson(LESSON, unread));
+        assertThrows(AccessDeniedException.class, () -> service.reportPost(LESSON, UUID.randomUUID(), unread));
+        verifyNoInteractions(transactions, posts, reports, courseAccess);
     }
 
     @Test

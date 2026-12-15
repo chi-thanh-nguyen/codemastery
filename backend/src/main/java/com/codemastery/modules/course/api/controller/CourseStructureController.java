@@ -192,7 +192,7 @@ public class CourseStructureController {
         UUID course = parseCourseId(courseId);
         UUID lesson = parseCourseId(lessonId);
         access.requireLessonOwnership(course, lesson);
-        var write = CourseStructureRequests.relationalMaterialWrite(materialJson(request)).orElseThrow(CourseRequest::invalidBody);
+        var write = CourseStructureRequests.requireRelationalMaterialWrite(materialJson(request));
         return created(materials.createRelationalMaterial(course, lesson, write));
     }
 
@@ -206,7 +206,7 @@ public class CourseStructureController {
         UUID lesson = parseCourseId(lessonId);
         UUID material = parseCourseId(materialId);
         materials.requireOwnedRelational(course, lesson, material);
-        var write = CourseStructureRequests.relationalMaterialWrite(materialJson(request)).orElseThrow(CourseRequest::invalidBody);
+        var write = CourseStructureRequests.requireRelationalMaterialWrite(materialJson(request));
         return ok(materials.updateRelationalMaterial(course, lesson, material, write));
     }
 

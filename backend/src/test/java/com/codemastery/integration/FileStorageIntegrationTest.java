@@ -1656,6 +1656,16 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             assertEquals(200,materialHttp("PUT",f.path()+"/"+id+"/file",owner,"multipart/form-data; boundary=x",replacementBody.toByteArray()).statusCode());
             assertArrayEquals(PDF_B,materialHttp("GET",f.download(id),learner,null,new byte[0]).body());
             String relational=f.path().replace("file-materials","materials");
+            byte[] invalidVideo = """
+                    {"title":"Video","materialType":"external_video","externalVideoUrl":"https://invalid.example.test/private"}
+                    """.getBytes(StandardCharsets.UTF_8);
+            var rejectedVideo = materialHttp("POST", relational, owner, "application/json", invalidVideo);
+            assertEquals(400, rejectedVideo.statusCode());
+            var errors = new tools.jackson.databind.json.JsonMapper().readTree(rejectedVideo.body()).get("errors");
+            assertEquals(1, errors.size());
+            assertEquals("externalVideoUrl", errors.get(0).get("field").asString());
+            assertEquals("Invalid", errors.get(0).get("code").asString());
+            assertFalse(new String(rejectedVideo.body(), StandardCharsets.UTF_8).contains("invalid.example.test"));
             var textCreated=materialHttp("POST",relational,owner,"application/json","{\"title\":\"Text\",\"materialType\":\"text\",\"textContent\":\"  code\"}".getBytes(StandardCharsets.UTF_8));
             assertEquals(201,textCreated.statusCode());
             UUID textId=UUID.fromString(new tools.jackson.databind.json.JsonMapper().readTree(textCreated.body()).get("id").asString());
@@ -2064,6 +2074,44 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             assertEquals(mastery, materialJdbc.queryForObject("SELECT count(*) FROM learner_skill_masteries", Long.class));
             assertEquals(progress, materialJdbc.queryForObject("SELECT count(*) FROM lesson_progress", Long.class));
             assertTrue(recordedMaterialEvents.stream().noneMatch(e -> e.getClass().getSimpleName().equals("QuizSubmittedEvent")));
+        }
+    }
+
+    @Test void unknownSubmissionOutcomeIdentifiesTheExactRowAndOmitsFileData() throws Exception {
+        var logger = (Logger) LoggerFactory.getLogger(com.codemastery.modules.assessment.application.service.SubmissionService.class);
+        var logs = new ListAppender<ILoggingEvent>();
+        String previous = org.slf4j.MDC.get("correlationId");
+        try (var f = new AssignmentFixture()) {
+            f.learner();
+            var observed = new ObservedStorage();
+            var service = assignmentConsumer(observed, tickingClock(f.now));
+            org.slf4j.MDC.put("correlationId", "test-correlation");
+            logs.start();
+            logger.addAppender(logs);
+            try {
+                for (String operation : List.of("create-submission", "replace-submission")) {
+                    logs.list.clear();
+                    observed.commitFault = "after";
+                    assertThrows(IllegalStateException.class, () -> service.submitOrReplace(f.base.course, f.assignment,
+                            () -> assignmentPdf("private.pdf", PDF_A)));
+                    assertEquals(1, logs.list.size());
+                    assertEquals("Submission operation outcome unknown operation=" + operation
+                            + " submissionId=" + f.submission() + " correlationId=test-correlation",
+                            logs.list.getFirst().getFormattedMessage());
+                    assertNull(logs.list.getFirst().getThrowableProxy());
+                    assertTrue(observed.deleted.isEmpty());
+                }
+            } finally {
+                // The application retains both keys on unknown commit. The fixture owns the orphan.
+                var current = materialJdbc.queryForList("SELECT object_key FROM submissions WHERE assignment_id=?",
+                        String.class, f.assignment);
+                for (String key : observed.stored) if (!current.contains(key)) storage.delete(key);
+            }
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+            if (previous == null) org.slf4j.MDC.remove("correlationId");
+            else org.slf4j.MDC.put("correlationId", previous);
         }
     }
 

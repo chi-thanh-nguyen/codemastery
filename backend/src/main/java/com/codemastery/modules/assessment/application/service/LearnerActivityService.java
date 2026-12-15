@@ -1,7 +1,6 @@
 package com.codemastery.modules.assessment.application.service;
 
 import com.codemastery.common.api.PageResponse;
-import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.modules.assessment.domain.repository.LearnerActivityRepository;
 import com.codemastery.modules.assessment.domain.repository.LearnerActivityRepository.Row;
 import com.codemastery.modules.auth.application.service.UserAccountService;
@@ -9,7 +8,6 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,7 +37,7 @@ public class LearnerActivityService {
         PageResponse.validateRequest(page, size);
         var actor = accounts.requireCurrentIdentity();
         if (actor.role() != UserAccountService.IdentityRole.LEARNER) {
-            throw new BusinessRuleException(HttpStatus.FORBIDDEN, "Learner role required");
+            throw new org.springframework.security.access.AccessDeniedException("Learner role required");
         }
         return PageResponse.from(source.read(actor.userId(), PageRequest.of(page, size)));
     }
