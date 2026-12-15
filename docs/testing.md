@@ -1155,6 +1155,14 @@ Reply creation and its notification share a transaction. Moderation locks conten
 before UUID-ordered open reports, refreshes after waits and preserves terminal
 resolved/dismissed state in the Admin caller's required transaction.
 
+For the [CT40 r2 moderation batch](decisions/interaction-and-administration.md#ct40-moderation-batch),
+`CourseServiceTest` checks the caller allowlist and the 0–100 ID bound.
+`CourseCatalogueIntegrationTest` compares one batch with 100 individual JDBC
+reads against PostgreSQL, including missing IDs and mixed publication states
+across Courses. `ContentModerationServiceTest` checks admission, one batch per
+nonempty page, missing or inconsistent contexts and row order. Keep the real
+paging, concurrent snapshot and decision checks in `InteractionAdminIntegrationTest`.
+
 Malformed deep/cyclic discussion ancestry stays concealed; valid replies do not
 create a second reply level. Reject unpaired surrogate/NUL at the correct field
 stage while retaining valid supplementary/combining text. Strict streaming UTF-8

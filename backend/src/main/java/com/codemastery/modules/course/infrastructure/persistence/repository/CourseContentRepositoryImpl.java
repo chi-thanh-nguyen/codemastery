@@ -11,16 +11,22 @@ import com.codemastery.modules.course.infrastructure.persistence.entity.LessonEn
 import com.codemastery.modules.course.infrastructure.persistence.mapper.CourseContentMapper;
 import jakarta.persistence.EntityManager;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -31,6 +37,13 @@ public class CourseContentRepositoryImpl implements CourseContentRepository {
             "l.id, l.chapter_id, l.title, l.content_markdown, l.position, l.publication_status";
     private static final String MATERIAL_COLUMNS = "m.id, m.lesson_id, m.title, m.material_type, m.publication_status, "
             + "m.text_content, m.object_key, m.original_filename, m.external_video_url";
+    private static final String LESSON_TITLES = """
+            SELECT l.id AS lesson_id, l.title AS lesson_title, l.publication_status AS lesson_status,
+                   c.id AS course_id, c.title AS course_title, c.publication_status AS course_status
+            FROM public.lessons l
+            JOIN public.chapters ch ON ch.id = l.chapter_id
+            JOIN public.courses c ON c.id = ch.course_id
+            """;
 
     private final ChapterJpaRepository chapterJpaRepository;
     private final LessonJpaRepository lessonJpaRepository;
@@ -138,12 +151,25 @@ public class CourseContentRepositoryImpl implements CourseContentRepository {
 
     @Override
     public Optional<LessonTitles> findLessonTitles(UUID lessonId) {
-        return jdbc.query("SELECT c.id, c.title, c.publication_status, l.title, l.publication_status "
-                        + "FROM public.lessons l JOIN public.chapters ch ON ch.id = l.chapter_id "
-                        + "JOIN public.courses c ON c.id = ch.course_id WHERE l.id = ?",
-                (row, index) -> new LessonTitles(row.getObject(1, UUID.class), row.getString(2),
-                        row.getString(3), row.getString(4), row.getString(5)), Objects.requireNonNull(lessonId))
-                .stream().findFirst();
+        return jdbc.query(LESSON_TITLES + "WHERE l.id = ?", (row, index) -> lessonTitles(row),
+                Objects.requireNonNull(lessonId)).stream().findFirst();
+    }
+
+    @Override
+    public Map<UUID, LessonTitles> findLessonTitlesByIds(Set<UUID> lessonIds) {
+        if (lessonIds.isEmpty()) return Map.of();
+        Map<UUID, LessonTitles> result = new HashMap<>();
+        jdbc.query(LESSON_TITLES + "WHERE l.id = ANY (?)", row -> {
+            UUID id = row.getObject("lesson_id", UUID.class);
+            if (result.put(id, lessonTitles(row)) != null)
+                throw new IllegalStateException("Duplicate Lesson context");
+        }, new SqlArrayValue("uuid", lessonIds.toArray()));
+        return Map.copyOf(result);
+    }
+
+    private static LessonTitles lessonTitles(ResultSet row) throws SQLException {
+        return new LessonTitles(row.getObject("course_id", UUID.class), row.getString("course_title"),
+                row.getString("course_status"), row.getString("lesson_title"), row.getString("lesson_status"));
     }
 
     @Override

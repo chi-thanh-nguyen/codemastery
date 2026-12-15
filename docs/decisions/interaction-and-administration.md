@@ -12,6 +12,7 @@ Notification, Q&A, moderation, audited administration and descriptive reporting.
 | [001-modular-monolith-module-boundaries.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
 | [012-batch-07-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 24 topic slices; unrelated decisions stay with their owning domain |
 | [testing.md original (testing contracts)](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [CT40 moderation batch](#ct40-moderation-batch) | `CT40-NOTIFICATION-CONTEXT-2026-12-15-r2` — LEADER_APPROVED | Adds one Course read for the admitted CT32 queue only. |
 
 Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
 
@@ -156,6 +157,48 @@ the V002 literals. No membership, owner, body, material or progress data. Caller
 Interaction `NotificationEventListener`, `DeadlineReminderScheduler`,
 `DiscussionService` and `ContentReportService`, and Admin `ContentModerationService`.
 Each caller has either admitted its actor first or is an approved system path.
+
+<a id="ct40-moderation-batch"></a>
+
+### CT40 moderation batch — 15 December 2026
+
+**`CT40-NOTIFICATION-CONTEXT-2026-12-15-r2` — LEADER_APPROVED.** The Project
+Leader's explicit instruction “CodeMastery — Complete BE-F008 Remediation and
+Bounded CT40 Amendment” (15 December 2026) approved this addition and authorized
+implementation on [PR #372](https://github.com/chi-thanh-nguyen/codemastery/pull/372),
+leaving the exact binding to the implementer. ADR012 §3.1 r1 and its caller
+restrictions remain effective for both existing reads.
+
+[CT32.queue](#adr012-111-ct32queue) returns Lesson IDs without Course IDs.
+Using r1 required a separate lookup per distinct Lesson. Course adds one
+actorless method to `CourseCatalogueService` using the existing r1 record.
+
+```java
+public Map<UUID, LessonContext> readLessonContexts(Set<UUID> lessonIds);
+```
+
+- Only Admin `ContentModerationService.list`, through its private `enrich` step
+  after active Administrator admission, may call it. Supply only distinct Lesson
+  IDs from that page's Lesson and post targets. No new system path, Interaction
+  caller, moderation decision or REST operation is authorized.
+- Accept 0–100 distinct UUIDs, the r1 limit and maximum CT32 page size. Reject
+  larger sets with `IllegalArgumentException` and null sets or members with
+  `NullPointerException` before lookup. Empty input returns an empty map without
+  a query. A nonempty page uses one call and one parameterized Course query.
+- Course resolves Lesson → Chapter → Course across Courses. Return an immutable
+  map keyed by requested Lesson ID with only the two IDs, titles and independent
+  V002 `hidden`/`published` values. No owner, membership, body, material or
+  progress data. Missing contexts are omitted. Admin retains the report and
+  Lesson ID with null context fields. Map order has no meaning.
+- Apply the [shared transaction rule](#batch7-prerequisite-transaction-rule).
+  Join the queue's read-only REPEATABLE READ snapshot (otherwise read-only
+  READ COMMITTED). Provider failures, extra IDs and inconsistent contexts fail
+  the read under §12. Preserve report order, status, pagination and totals.
+
+Verify the caller restriction and admission order, input limits, missing and
+inconsistent results, mixed publication states across Courses, one query for
+multiple IDs, and CT32 page and snapshot fidelity. Independent review, protected
+integration and release acceptance remain separate.
 
 <a id="adr012-ct22active-learners"></a>
 

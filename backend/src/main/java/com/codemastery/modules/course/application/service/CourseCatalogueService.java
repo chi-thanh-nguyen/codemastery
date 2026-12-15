@@ -30,6 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class CourseCatalogueService {
 
+    private static final int MAX_CONTEXT_LESSONS = 100;
+
     private static final Comparator<Chapter> CHAPTER_ORDER =
             Comparator.comparingInt(Chapter::position)
                     .thenComparing(Chapter::id, Comparator.nullsLast(Comparator.naturalOrder()));
@@ -79,7 +81,7 @@ public class CourseCatalogueService {
     public java.util.Optional<CourseContext> readCourseContext(UUID courseId, Set<UUID> lessonIds) {
         Objects.requireNonNull(courseId, "courseId");
         Set<UUID> ids = Set.copyOf(lessonIds);
-        if (ids.size() > 100) throw new IllegalArgumentException("At most 100 Lesson IDs per call");
+        if (ids.size() > MAX_CONTEXT_LESSONS) throw new IllegalArgumentException("At most 100 Lesson IDs per call");
         return courseRepository.findById(courseId).map(course -> {
             Map<UUID, LessonName> names = new LinkedHashMap<>();
             for (UUID id : ids) courseContentRepository.findLesson(courseId, id).ifPresent(lesson ->
@@ -91,8 +93,27 @@ public class CourseCatalogueService {
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public java.util.Optional<LessonContext> readLessonContext(UUID lessonId) {
         Objects.requireNonNull(lessonId, "lessonId");
-        return courseContentRepository.findLessonTitles(lessonId).map(row -> new LessonContext(
-                row.courseId(), row.courseTitle(), row.courseStatus(), lessonId, row.lessonTitle(), row.lessonStatus()));
+        return courseContentRepository.findLessonTitles(lessonId).map(row -> lessonContext(lessonId, row));
+    }
+
+    /** CT40.notification-context r2. Only the admitted Admin moderation queue may supply page-local IDs. */
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+    public Map<UUID, LessonContext> readLessonContexts(Set<UUID> lessonIds) {
+        if (lessonIds.size() > MAX_CONTEXT_LESSONS) throw new IllegalArgumentException("At most 100 Lesson IDs per call");
+        Set<UUID> ids = Set.copyOf(lessonIds);
+        if (ids.isEmpty()) return Map.of();
+        Map<UUID, LessonContext> contexts = new LinkedHashMap<>();
+        courseContentRepository.findLessonTitlesByIds(ids).forEach((id, row) -> {
+            if (id == null || !ids.contains(id) || row == null)
+                throw new IllegalStateException("Inconsistent Lesson context");
+            contexts.put(id, lessonContext(id, row));
+        });
+        return Map.copyOf(contexts);
+    }
+
+    private static LessonContext lessonContext(UUID id, CourseContentRepository.LessonTitles row) {
+        return new LessonContext(row.courseId(), row.courseTitle(), row.courseStatus(),
+                id, row.lessonTitle(), row.lessonStatus());
     }
 
     /** Actorless owner read for Interaction's submission task notices only. */
