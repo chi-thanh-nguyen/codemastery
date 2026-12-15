@@ -220,7 +220,11 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
     @org.junit.jupiter.params.provider.ValueSource(strings = {"preexisting", "release-failure", "interrupt"})
     void realJunitLifecycleReleasesResourcesButFencesMutationsAndLaterTests(String scenario,
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path output) throws Exception {
-        var state = new LifecycleState(scenario);
+        runLifecycle(new LifecycleState(scenario), output);
+    }
+
+    private void runLifecycle(LifecycleState state, java.nio.file.Path output) throws Exception {
+        String scenario = state.scenario;
         try (state) {
             state.start();
             LifecycleFixture.state = state;
@@ -298,14 +302,10 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
-    @Test void partialLifecycleSetupStillReleasesBothResources() throws Exception {
+    @Test void partialLifecycleSetupStillReleasesBothResources(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path output) throws Exception {
         var state = new LifecycleState("setup");
-        assertSame(state.primary, assertThrows(IllegalStateException.class, () -> {
-            try (state) {
-                state.start();
-                throw state.primary;
-            }
-        }));
+        assertSame(state.setupFailure, assertThrows(IllegalStateException.class, () -> runLifecycle(state, output)));
         assertTrue(state.connection.isClosed());
         assertTrue(state.workers.isTerminated());
     }
@@ -315,6 +315,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         java.sql.Connection connection;
         final java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newSingleThreadExecutor();
         int pid;
+        final IllegalStateException setupFailure = new IllegalStateException("simulated setup failure");
         final IllegalStateException primary = new IllegalStateException("simulated test body failure");
         final IllegalStateException loss = new IllegalStateException("simulated prior isolation loss");
         final IllegalStateException releaseFailure = new IllegalStateException("simulated rollback failure");
@@ -328,6 +329,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT pg_backend_pid()")) {
                 assertTrue(row.next()); pid = row.getInt(1);
             }
+            if (scenario.equals("setup")) throw setupFailure;
             workers.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
         }
         @Override public void close() {

@@ -1712,14 +1712,19 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             String nextAccess = JSON.readTree(rotated.getResponse().getContentAsString()).get("accessToken").asString();
             byte[] digest = sha256(java.util.Base64.getUrlDecoder().decode(first.refreshToken()));
             assertEquals(1, jdbc.update("""
-                    UPDATE public.refresh_tokens SET consumed_at = consumed_at - interval '31 seconds',
-                        issued_at = issued_at - CASE WHEN ? THEN interval '24 hours 5 seconds' ELSE interval '31 seconds' END,
-                        expires_at = expires_at - CASE WHEN ? THEN interval '24 hours 5 seconds' ELSE interval '0' END
+                    WITH fixture AS (
+                        SELECT now() AS anchor, CASE WHEN ? THEN interval '24 hours 5 seconds'
+                            ELSE interval '1 minute' END AS token_age
+                    )
+                    UPDATE public.refresh_tokens SET issued_at = anchor - token_age,
+                        consumed_at = anchor - interval '31 seconds', expires_at = anchor - token_age + interval '24 hours'
+                    FROM fixture
                     WHERE token_digest = ? AND consumed_at IS NOT NULL
-                    """, expired, expired, digest));
+                    """, expired, digest));
             assertEquals(expired, jdbc.queryForObject("""
                     SELECT expires_at <= now() FROM public.refresh_tokens
-                    WHERE token_digest = ? AND consumed_at < expires_at AND consumed_at <= now() - interval '30 seconds'
+                    WHERE token_digest = ? AND issued_at <= consumed_at AND consumed_at < expires_at
+                        AND consumed_at <= now() - interval '30 seconds'
                     """, Boolean.class, digest));
             assertFalse(revoked(sessionOf(next)));
             refresh(first.refreshToken()).andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("Set-Cookie"));

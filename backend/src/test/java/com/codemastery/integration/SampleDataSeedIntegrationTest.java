@@ -2694,30 +2694,36 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     @Test void sd04ExpiryDuringTheLastInsertRollsBackEveryAssessmentRow() throws Exception {
         String db = attested(freshDatabase());
         loadFinal(db, USERS, COURSES, GRAPH);
-        // Sequence calls survive a rollback. Mark only a completed assignment statement
-        // in this disposable database, after both inserted rows have actually expired.
+        String before = assessmentSnapshot(db);
+        // Arm each deadline only when its INSERT reaches PostgreSQL. Keep the inserted row
+        // and the loader's final check in sync. The sequence marker survives rollback.
         execute(db, """
                 CREATE SEQUENCE public.late_insert_seen;
+                CREATE FUNCTION arm_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    NEW.deadline_at := clock_timestamp() + interval '100 milliseconds';
+                    UPDATE pg_temp.sd04_assignment_seed SET deadline_at = NEW.deadline_at WHERE id = NEW.id;
+                    IF NOT FOUND THEN RAISE EXCEPTION 'missing assignment fixture'; END IF;
+                    RETURN NEW;
+                END $$;
+                CREATE TRIGGER arm_deadline BEFORE INSERT ON assignments
+                    FOR EACH ROW EXECUTE FUNCTION arm_deadline();
                 CREATE FUNCTION expire_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
                 DECLARE deadline timestamptz;
                 BEGIN
                     SELECT max(deadline_at) INTO deadline FROM inserted;
-                    IF (SELECT count(*) FROM inserted) <> 2 OR deadline > clock_timestamp() + interval '10 seconds' THEN
+                    IF (SELECT count(*) FROM inserted) <> 2 OR deadline > clock_timestamp() + interval '1 second' THEN
                         RAISE EXCEPTION 'unexpected deadline fixture';
                     END IF;
-                    PERFORM pg_sleep(greatest(0, EXTRACT(EPOCH FROM deadline-clock_timestamp())) + 0.02);
+                    PERFORM pg_sleep_until(deadline);
                     IF deadline <= clock_timestamp() THEN PERFORM nextval('public.late_insert_seen'); END IF;
                     RETURN NULL;
                 END $$;
                 CREATE TRIGGER expire_deadline AFTER INSERT ON assignments REFERENCING NEW TABLE AS inserted
                     FOR EACH STATEMENT EXECUTE FUNCTION expire_deadline()
                 """);
-        Map<String, String> env = assessmentEnvironment();
-        String near = java.time.Instant.now().plusSeconds(4).truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString();
-        env.put("CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE", near);
-        env.put("CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE", near);
-        String before = assessmentSnapshot(db);
-        assertRejected(psql(db, ASSESSMENTS, env), "SD04 requires both assignment deadlines to be in the future at load time");
+        assertRejected(psql(db, ASSESSMENTS, assessmentEnvironment()),
+                "SD04 requires both assignment deadlines to be in the future at load time");
         assertEquals(List.of("1"), rows(db, "SELECT last_value FROM public.late_insert_seen WHERE is_called"),
                 "a pre-insert rejection must not satisfy the late-expiry test");
         assertSafeEquals(before, assessmentSnapshot(db), "late expiry rolls back Questions, Quizzes, memberships and Assignments");
