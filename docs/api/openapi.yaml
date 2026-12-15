@@ -82,6 +82,11 @@
                   "$ref": "#/components/schemas/ProblemDetail"
                 }
               }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
             }
           },
           "500": {
@@ -212,6 +217,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetail"
                 }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
               }
             }
           },

@@ -2137,6 +2137,17 @@ class AuthServiceTest {
         }
 
         @ParameterizedTest
+        @ValueSource(strings = {"/api/auth/register", "/api/auth/login"})
+        void unsupportedAccountMediaReturnsANonCacheableProblemWithoutCookies(String path) throws Exception {
+            mvc.perform(post(path).contentType(MediaType.TEXT_PLAIN).content("{}"))
+                    .andExpect(status().isUnsupportedMediaType())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(header().doesNotExist("Set-Cookie"));
+            verifyNoInteractions(application);
+        }
+
+        @ParameterizedTest
         @ValueSource(strings = {"/api/auth/password-reset-requests", "/api/auth/password-resets"})
         void resetOperationsAreJsonOnly(String path) throws Exception {
             String body = path.endsWith("requests") ? "{\"email\":\"learner@example.test\"}"
