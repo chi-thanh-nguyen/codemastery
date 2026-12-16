@@ -7,11 +7,14 @@ import com.codemastery.modules.adaptive.domain.model.SkillPrerequisite;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface SkillRepository {
 
     List<Skill> findSkills(UUID courseId);
+
+    boolean containsAllInCourse(UUID courseId, Set<UUID> skillIds);
 
     /** CT33 Home: one set-based read for the admitted page, without per-Course fan-out. */
     List<Skill> findSkillsForCourses(Collection<UUID> courseIds);

@@ -6,6 +6,7 @@ import com.codemastery.modules.auth.infrastructure.security.JwtAuthenticationFil
 import com.codemastery.modules.auth.infrastructure.security.JwtTokenProvider;
 import com.codemastery.modules.course.application.service.CourseAccessService;
 import com.codemastery.modules.course.application.service.CourseCatalogueService;
+import com.codemastery.modules.course.application.service.CourseCatalogueService.LessonContext;
 import com.codemastery.modules.course.domain.model.EnrollmentStatus;
 import com.codemastery.modules.course.domain.model.PublishStatus;
 import com.codemastery.modules.course.domain.repository.CourseRepository;
@@ -16,8 +17,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementSetter;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -27,20 +32,30 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.FilterChainProxy;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.security.SecureRandom;
 import java.util.HexFormat;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * Real PostgreSQL snapshots and Auth-filter/facade binding; no protected REST consumer is introduced.
@@ -85,7 +100,7 @@ class CourseCatalogueIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Autowired CourseRepository repository;
-    @Autowired JdbcTemplate jdbc;
+    @MockitoSpyBean JdbcTemplate jdbc;
     @Autowired DataSource dataSource;
     @Autowired UserAccountService identities;
     @Autowired CourseAccessService access;
@@ -226,6 +241,66 @@ class CourseCatalogueIntegrationTest extends AbstractIntegrationTest {
     private AccessSnapshot selected(UUID actor, UUID selectedLesson, UUID selectedMaterial) {
         return oneStatement(() -> repository.findCourseAccessSnapshot(actor, course, selectedLesson, selectedMaterial))
                 .orElseThrow();
+    }
+
+    @Test void identityProjectionsReadOnlyPublicColumnsOncePerSet() {
+        jdbc.update("UPDATE public.users SET account_status='locked',display_name='Owner' WHERE id=?", owner);
+        jdbc.update("UPDATE public.users SET display_name='Student' WHERE id=?", learner);
+        Set<UUID> ids = new HashSet<>(Set.of(owner, otherOwner, learner, outsider));
+        for (int i = 0; i < 96; i++) ids.add(new UUID(1, i));
+        var hibernate = new ArrayList<String>();
+        STATEMENTS.set(hibernate);
+        assertPublicIdentityRead("id, display_name, role", () -> assertEquals(Map.of(owner, "Owner", otherOwner, "Fixture"),
+                identities.instructorDisplayNames(ids)));
+        assertPublicIdentityRead("id, display_name", () -> assertEquals(Map.of(owner, "Owner", otherOwner, "Fixture",
+                learner, "Student", outsider, "Fixture"), identities.learnerDisplayNames(ids)));
+        assertPublicIdentityRead("id, display_name, role", () -> {
+            var summaries = identities.userSummaries(ids);
+            assertEquals(Set.of(owner, otherOwner, learner, outsider), summaries.keySet());
+            assertEquals("instructor", summaries.get(owner).role());
+            assertEquals("learner", summaries.get(learner).role());
+        });
+        assertTrue(hibernate.isEmpty(), hibernate::toString);
+    }
+
+    private void assertPublicIdentityRead(String columns, Runnable assertion) {
+        clearInvocations(jdbc);
+        assertion.run();
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(PreparedStatementSetter.class),
+                ArgumentMatchers.<ResultSetExtractor<?>>any());
+        assertEquals("SELECT " + columns + " FROM public.users WHERE id = ANY (?)", sql.getValue());
+    }
+
+    @Test void moderationContextsUseOnePreparedReadAcrossCoursesAndOmitMissingAndUnrequestedLessons() {
+        var ids = new HashSet<>(Set.of(hiddenLesson, foreignLesson));
+        for (int i = 0; i < 98; i++) ids.add(new UUID(1, i));
+        clearInvocations(jdbc);
+        assertEquals(Map.of(), catalogue.readLessonContexts(Set.of()));
+        verifyNoInteractions(jdbc);
+
+        // The Hibernate inspector alone cannot see Course's direct JDBC projection.
+        var hibernate = new ArrayList<String>();
+        STATEMENTS.set(hibernate);
+        var contexts = catalogue.readLessonContexts(ids);
+        assertEquals(Map.of(
+                hiddenLesson, new LessonContext(course, "Course", "published", hiddenLesson, "Hidden", "hidden"),
+                foreignLesson, new LessonContext(otherCourse, "Other", "hidden", foreignLesson, "Foreign", "published")),
+                contexts);
+        assertTrue(hibernate.isEmpty(), hibernate::toString);
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(PreparedStatementSetter.class),
+                ArgumentMatchers.<ResultSetExtractor<?>>any());
+        assertFalse(sql.getValue().matches(
+                "(?is).*(\\*|content_markdown|instructor_id|learning_materials|enrollments|lesson_progress).*"));
+
+        // Compare the same inputs with r1, including the cost of individual misses.
+        clearInvocations(jdbc);
+        for (UUID id : ids) {
+            assertEquals(Optional.ofNullable(contexts.get(id)), catalogue.readLessonContext(id));
+        }
+        verify(jdbc, times(100)).query(anyString(), any(PreparedStatementSetter.class),
+                ArgumentMatchers.<ResultSetExtractor<?>>any());
     }
 
     @Test void anonymousCatalogueRetainsPublishedFilteringFixedOrderingAndPagination() {

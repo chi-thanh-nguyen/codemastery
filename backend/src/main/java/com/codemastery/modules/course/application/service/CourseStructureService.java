@@ -8,6 +8,7 @@ import com.codemastery.modules.course.api.dto.CourseStructureResponses.Material;
 import com.codemastery.modules.course.api.dto.CourseStructureResponses.OwnedChapter;
 import com.codemastery.modules.course.api.dto.CourseStructureResponses.OwnedLesson;
 import com.codemastery.modules.course.domain.model.Chapter;
+import com.codemastery.modules.course.domain.model.LearningMaterial;
 import com.codemastery.modules.course.domain.model.Lesson;
 import com.codemastery.modules.course.domain.model.PublishStatus;
 import com.codemastery.modules.course.domain.repository.CourseContentRepository;
@@ -223,8 +224,7 @@ public class CourseStructureService {
     public List<UUID> orderChapterLessons(UUID courseId, UUID chapterId, List<UUID> orderedIds) {
         return management.withCourseConfigurationWrite(courseId, () -> {
             chapter(courseId, chapterId);
-            requirePermutation(orderedIds, content.findLessonsByCourseId(courseId).stream()
-                    .filter(lesson -> lesson.chapterId().equals(chapterId)).map(Lesson::id).toList());
+            requirePermutation(orderedIds, content.findLessonIdsByChapterId(chapterId));
             content.reorderLessons(chapterId, orderedIds);
             return orderedIds;
         });
@@ -264,13 +264,17 @@ public class CourseStructureService {
     }
 
     private OwnedChapter ownedChapter(UUID courseId, UUID chapterId) {
-        return management.ownedCourse(courseId).chapters().stream().filter(chapter -> chapter.id().equals(chapterId))
-                .findFirst().orElseThrow(CourseStructureService::unavailable);
+        Chapter chapter = chapter(courseId, chapterId);
+        var materials = content.findMaterialsByChapterId(chapterId).stream()
+                .collect(java.util.stream.Collectors.groupingBy(LearningMaterial::lessonId));
+        List<OwnedLesson> lessons = content.findLessonsByChapterId(chapterId).stream()
+                .map(lesson -> OwnedLesson.of(lesson, materials.getOrDefault(lesson.id(), List.of())))
+                .toList();
+        return new OwnedChapter(chapter.id(), chapter.title(), chapter.position(), lessons);
     }
 
     private OwnedLesson ownedLesson(UUID courseId, UUID lessonId) {
-        return management.ownedCourse(courseId).chapters().stream().flatMap(chapter -> chapter.lessons().stream())
-                .filter(lesson -> lesson.id().equals(lessonId)).findFirst().orElseThrow(CourseStructureService::unavailable);
+        return OwnedLesson.of(lesson(courseId, lessonId), content.findMaterialsByLessonId(lessonId));
     }
 
     private Chapter chapter(UUID courseId, UUID chapterId) {

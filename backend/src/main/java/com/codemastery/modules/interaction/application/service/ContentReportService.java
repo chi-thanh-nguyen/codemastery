@@ -103,9 +103,14 @@ public class ContentReportService {
         requireAdmin();
         requireReadSnapshot();
         var rows = reports.findByStatus(filter, org.springframework.data.domain.PageRequest.of(page, size));
+        var postIds = rows.stream().map(ContentReport::getDiscussionPostId).filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        var targets = posts.findByIds(postIds).stream().collect(java.util.stream.Collectors.toMap(
+                DiscussionPost::getId, java.util.function.Function.identity()));
         return com.codemastery.common.api.PageResponse.from(rows.map(report -> {
-            DiscussionPost post = report.getDiscussionPostId() == null ? null : posts.findById(report.getDiscussionPostId())
-                    .orElseThrow(() -> new IllegalStateException("Report target disappeared"));
+            UUID postId = report.getDiscussionPostId();
+            DiscussionPost post = postId == null ? null : targets.get(postId);
+            if (postId != null && post == null) throw new IllegalStateException("Report target disappeared");
             return new ModerationReport(report.getId(), report.getStatus().getCode(), report.getReason(), report.getCreatedAt(),
                     report.getResolvedAt(), report.getReporterId(), post == null ? "lesson" : "discussion_post",
                     post == null ? null : post.getId(), post == null ? null : post.getContent(),

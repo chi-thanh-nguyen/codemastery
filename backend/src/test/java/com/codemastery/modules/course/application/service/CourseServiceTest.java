@@ -6,6 +6,7 @@ import com.codemastery.modules.auth.application.service.UserAccountService.Ident
 import com.codemastery.modules.auth.application.service.UserAccountService.CurrentIdentity;
 import com.codemastery.modules.course.domain.model.EnrollmentStatus;
 import com.codemastery.modules.course.domain.model.PublishStatus;
+import com.codemastery.modules.course.domain.repository.CourseContentRepository;
 import com.codemastery.modules.course.domain.repository.CourseRepository;
 import com.codemastery.modules.course.domain.repository.CourseRepository.AccessSnapshot;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +24,7 @@ import org.springframework.security.authentication.AuthenticationCredentialsNotF
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -981,6 +983,40 @@ class CourseServiceTest {
     }
 
     @Test
+    void moderationContextsRejectInvalidInputsBeforePersistenceAndBoundTheRead() {
+        var content = mock(CourseContentRepository.class);
+        var catalogue = new CourseCatalogueService(repository, content, identity);
+        var ids = java.util.stream.IntStream.range(0, 100).mapToObj(i -> new UUID(1, i)).collect(Collectors.toSet());
+        var oversized = new java.util.HashSet<>(ids);
+        oversized.add(LESSON);
+        assertThrows(IllegalArgumentException.class, () -> catalogue.readLessonContexts(oversized));
+        assertThrows(NullPointerException.class, () -> catalogue.readLessonContexts(null));
+        assertThrows(NullPointerException.class, () -> catalogue.readLessonContexts(java.util.Collections.singleton(null)));
+        assertEquals(Map.of(), catalogue.readLessonContexts(Set.of()));
+        verifyNoInteractions(content);
+
+        UUID selected = new UUID(1, 41);
+        var titles = new CourseContentRepository.LessonTitles(COURSE, "Course", "hidden", "Lesson", "published");
+        when(content.findLessonTitlesByIds(ids)).thenReturn(Map.of(selected, titles));
+        var contexts = catalogue.readLessonContexts(ids);
+        assertEquals(Map.of(selected, new CourseCatalogueService.LessonContext(
+                COURSE, "Course", "hidden", selected, "Lesson", "published")), contexts);
+        assertThrows(UnsupportedOperationException.class, contexts::clear);
+        verify(content).findLessonTitlesByIds(ids);
+        verifyNoMoreInteractions(content);
+        verifyNoInteractions(identity, repository);
+    }
+
+    @Test
+    void moderationContextsRejectUnrequestedPersistenceRows() {
+        var content = mock(CourseContentRepository.class);
+        var catalogue = new CourseCatalogueService(repository, content, identity);
+        when(content.findLessonTitlesByIds(Set.of(LESSON))).thenReturn(Map.of(OTHER,
+                new CourseContentRepository.LessonTitles(COURSE, "Course", "published", "Foreign", "hidden")));
+        assertThrows(IllegalStateException.class, () -> catalogue.readLessonContexts(Set.of(LESSON)));
+    }
+
+    @Test
     void notificationContextHasOnlyTheApprovedProductionCallers() throws Exception {
         var allowed = Set.of(
                 "com/codemastery/modules/course/application/service/CourseCatalogueService.java",
@@ -991,6 +1027,8 @@ class CourseServiceTest {
                 "com/codemastery/modules/admin/application/service/ContentModerationService.java");
         assertApprovedSourceCalls(java.nio.file.Path.of("src/main/java"),
                 Set.of("readCourseContext", "readLessonContext"), allowed, false);
+        assertApprovedSourceCalls(java.nio.file.Path.of("src/main/java"), Set.of("readLessonContexts"),
+                Set.of("com/codemastery/modules/admin/application/service/ContentModerationService.java#enrich"), true);
     }
 
     @Test
@@ -1000,7 +1038,7 @@ class CourseServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"readCourseContext", "readLessonContext", "requireCourseForAdministration"})
+    @ValueSource(strings = {"readCourseContext", "readLessonContext", "readLessonContexts", "requireCourseForAdministration"})
     void callerAllowlistRejectsOtherFilesAndMethodsWithNativePathsAndCrlf(
             String method, @org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
         var admitted = root.resolve(java.nio.file.Path.of("approved", "Caller.java"));

@@ -35,6 +35,7 @@ import com.codemastery.modules.assessment.application.service.AssignmentService.
 import com.codemastery.modules.assessment.application.service.AssignmentService.OwnedAssignmentView;
 import com.codemastery.modules.assessment.domain.model.Assignment;
 import com.codemastery.modules.assessment.domain.repository.AssignmentRepository;
+import com.codemastery.modules.assessment.domain.repository.AssignmentRepository.PublishedBinding;
 import com.codemastery.modules.assessment.domain.repository.AssignmentRepository.SubmissionCounts;
 import com.codemastery.modules.assessment.infrastructure.persistence.entity.AssignmentEntity;
 import com.codemastery.modules.assessment.infrastructure.persistence.mapper.AssignmentMapper;
@@ -762,18 +763,37 @@ class SubmissionServiceTest {
 
         @Test
         void learnerPageFiltersHiddenLessonsBeforeCountingAndPaging() {
-                UUID hiddenLesson = UUID.randomUUID(), firstId = UUID.randomUUID(), hiddenId = UUID.randomUUID(), lastId = UUID.randomUUID();
-                when(repo.countPublishedInCourse(courseId)).thenReturn(3L);
-                when(repo.findPublishedPageInCourse(courseId, 0, 100)).thenReturn(List.of(
-                        new Assignment(firstId, courseId, lessonId, "First", "I", clock.instant().plusSeconds(1), "published"),
-                        new Assignment(hiddenId, courseId, hiddenLesson, "Hidden", "I", clock.instant().plusSeconds(2), "published"),
+                UUID hiddenLesson = UUID.randomUUID(), lastId = UUID.randomUUID();
+                var visible = java.util.Set.of(lessonId);
+                when(repo.publishedBindings(courseId)).thenReturn(List.of(
+                        new PublishedBinding(lessonId, true), new PublishedBinding(hiddenLesson, true),
+                        new PublishedBinding(null, true)));
+                when(repo.countVisible(courseId, visible)).thenReturn(2L);
+                when(repo.findVisiblePage(courseId, visible, 1, 1)).thenReturn(List.of(
                         new Assignment(lastId, courseId, null, "Last", "I", clock.instant().plusSeconds(3), "published")));
                 doThrow(new ResourceNotFoundException("Unavailable")).when(access).requireLearnerLessonAccess(courseId, hiddenLesson);
                 var page = learnerAssignmentService.listForLearner(courseId, 1, 1);
                 assertEquals(2, page.totalElements()); assertEquals(2, page.totalPages());
                 assertEquals(lastId, page.content().getFirst().id());
+                verify(repo).findVisiblePage(courseId, visible, 1, 1);
                 verify(repo).findSubmissionsByAssignmentsAndLearner(List.of(lastId), learnerId);
+                verify(access).requireLearnerLessonAccess(courseId, hiddenLesson);
                 verify(access).requireLearnerLessonAccess(courseId, lessonId);
+        }
+
+        @Test
+        void discoveryGroupsSubmittersWithoutUsingTheLockedRead() {
+                Instant now = clock.instant(), end = now.plusSeconds(60);
+                UUID other = UUID.randomUUID();
+                when(repo.findReminderCandidates(now, end, now, new UUID(0, 0), 20)).thenReturn(List.of(
+                        new Assignment(assignmentId, courseId, null, "A", "I", end.minusSeconds(1), "published"),
+                        new Assignment(other, courseId, lessonId, "B", "I", end, "published")));
+                when(repo.submittersByAssignment(List.of(assignmentId, other)))
+                        .thenReturn(Map.of(other, java.util.Set.of(learnerId)));
+                var candidates = learnerAssignmentService.findReminderCandidates(now, end, null, 20);
+                assertEquals(List.of(java.util.Set.of(), java.util.Set.of(learnerId)),
+                        candidates.stream().map(AssignmentService.ReminderCandidate::submittedLearnerIds).toList());
+                verify(repo, never()).submittedLearnerIds(org.mockito.ArgumentMatchers.any());
         }
 
         private static final class MutableClock extends Clock {

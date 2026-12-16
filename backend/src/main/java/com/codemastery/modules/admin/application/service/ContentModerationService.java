@@ -41,7 +41,7 @@ import java.util.function.Supplier;
  * <p>Admin owns only orchestration. Report state and post hiding stay behind Interaction's public
  * {@link ContentReportService} moderation methods, Lesson hiding behind Course's public
  * {@link CourseManagementService#hideLessonAsAdministrator}, names behind Auth's {@code userSummaries} and titles
- * behind Course's {@code readLessonContext}. Admin never writes Interaction or Course persistence directly, and every
+ * behind Course's CT40 context reads. Admin never writes Interaction or Course persistence directly, and every
  * resolved report is audited through {@link AuditLogService} in the same transaction (CT31.consistency).
  */
 @Service
@@ -192,11 +192,17 @@ public class ContentModerationService {
     }
 
     private static void validateContext(UUID lessonId, LessonContext context) {
-        if (!lessonId.equals(context.lessonId()) || context.courseId() == null
-                || context.courseTitle() == null || context.lessonTitle() == null
+        if (context == null || !lessonId.equals(context.lessonId()) || context.courseId() == null
+                || blankTitle(context.courseTitle()) || blankTitle(context.lessonTitle())
                 || !("hidden".equals(context.lessonPublicationStatus()) || "published".equals(context.lessonPublicationStatus()))
                 || !("hidden".equals(context.coursePublicationStatus()) || "published".equals(context.coursePublicationStatus())))
             throw new IllegalStateException("Inconsistent Lesson context");
+    }
+
+    // CT21 titles must contain text. PostgreSQL's whitespace class can be narrower.
+    private static boolean blankTitle(String title) {
+        return title == null || title.codePoints().allMatch(c ->
+                Character.isWhitespace(c) || Character.isSpaceChar(c) || c == 0x0085 || c == 0xFEFF);
     }
 
     private static void validateDecision(UUID reportId, String decision, ModerationDecision result) {
@@ -226,13 +232,19 @@ public class ContentModerationService {
             lessonIds.add(row.lessonId());
         }
         Map<UUID, UserSummary> names = userNames(userIds);
-        Map<UUID, LessonContext> contexts = new HashMap<>();
-        for (UUID lessonId : lessonIds) {
-            catalogue.readLessonContext(lessonId).ifPresent(context -> {
-                validateContext(lessonId, context);
-                contexts.put(lessonId, context);
-            });
-        }
+        // Each report contributes one Lesson, so a CT32 page fits a single CT40 batch.
+        Map<UUID, LessonContext> contexts = lessonIds.isEmpty() ? Map.of() : catalogue.readLessonContexts(lessonIds);
+        if (contexts == null || !lessonIds.containsAll(contexts.keySet()))
+            throw new IllegalStateException("Inconsistent Lesson contexts");
+        Map<UUID, LessonContext> byCourse = new HashMap<>();
+        contexts.forEach((id, context) -> {
+            validateContext(id, context);
+            LessonContext first = byCourse.putIfAbsent(context.courseId(), context);
+            if (first != null && (!first.courseTitle().equals(context.courseTitle())
+                    || !first.coursePublicationStatus().equals(context.coursePublicationStatus()))) {
+                throw new IllegalStateException("Conflicting Course contexts in one snapshot");
+            }
+        });
         return rows.stream().map(row -> item(row, names, contexts.get(row.lessonId()))).toList();
     }
 

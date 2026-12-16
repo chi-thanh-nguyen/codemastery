@@ -249,6 +249,29 @@ class ContentReportServiceTest {
         assertThrows(NullPointerException.class, () -> service.reportPost(LESSON, null, reason("x")));
         verifyNoInteractions(courseAccess, posts, reports, identities);
     }
+    @Test void moderationPageLoadsDistinctPostTargetsTogetherAndPreservesReportOrder() {
+        reporterIs(IdentityRole.ADMINISTRATOR);
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        var page = org.springframework.data.domain.PageRequest.of(0, 20);
+        var rows = List.of(first, second, first).stream()
+                .map(id -> new ContentReport(UUID.randomUUID(), REPORTER, id, null, "reason",
+                        ContentReport.Status.OPEN, NOW, null)).toList();
+        when(reports.findByStatus(ContentReport.Status.OPEN, page))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(rows, page, rows.size()));
+        when(posts.findByIds(java.util.Set.of(first, second)))
+                .thenReturn(List.of(post(second, OTHER_LESSON, null, true), post(first, LESSON, null, false)));
+
+        var result = service.listReportsForModeration("open", 0, 20);
+        assertEquals(rows.stream().map(ContentReport::getId).toList(),
+                result.content().stream().map(ContentReportService.ModerationReport::reportId).toList());
+        assertEquals(List.of(LESSON, OTHER_LESSON, LESSON),
+                result.content().stream().map(ContentReportService.ModerationReport::lessonId).toList());
+        assertEquals(List.of(false, true, false),
+                result.content().stream().map(ContentReportService.ModerationReport::postHidden).toList());
+        verify(posts).findByIds(java.util.Set.of(first, second));
+        verify(posts, never()).findById(any());
+    }
+
     @Test void exactModerationLookupAdmitsAdministratorAndReadsOnlyTheSelectedIdentity() {
         reporterIs(IdentityRole.ADMINISTRATOR);
         UUID id = UUID.randomUUID(), postId = UUID.randomUUID();

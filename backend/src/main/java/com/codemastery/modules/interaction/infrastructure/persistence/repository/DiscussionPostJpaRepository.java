@@ -15,6 +15,8 @@ public interface DiscussionPostJpaRepository extends Repository<DiscussionPostEn
 
     Optional<DiscussionPostEntity> findById(UUID id);
 
+    java.util.List<DiscussionPostEntity> findByIdIn(java.util.Set<UUID> ids);
+
     /** Inserts a new row. Must not be used for an existing row (ADR012 §19.2). */
     DiscussionPostEntity save(DiscussionPostEntity entity);
 

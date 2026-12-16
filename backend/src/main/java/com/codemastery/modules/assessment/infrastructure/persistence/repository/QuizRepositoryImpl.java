@@ -130,7 +130,7 @@ public class QuizRepositoryImpl implements QuizRepository {
         Map<UUID, List<Member>> members = new LinkedHashMap<>();
         for (Object[] row : jpaRepository.findMembers(Set.copyOf(quizIds))) {
             members.computeIfAbsent((UUID) row[0], ignored -> new ArrayList<>())
-                    .add(new Member((Integer) row[1], toDomain((QuestionEntity) row[2])));
+                    .add(new Member((Integer) row[1], (Question) row[2]));
         }
         Map<UUID, List<Member>> result = new LinkedHashMap<>();
         members.forEach((quizId, rows) -> result.put(quizId, List.copyOf(rows)));

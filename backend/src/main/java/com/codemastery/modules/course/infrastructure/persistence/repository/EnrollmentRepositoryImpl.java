@@ -75,6 +75,18 @@ public class EnrollmentRepositoryImpl implements EnrollmentRepository {
         return !jdbc.queryForList("SELECT id FROM public.courses WHERE id = ? AND publication_status = 'published' FOR UPDATE",
                 UUID.class, courseId).isEmpty();
     }
+    @Override
+    public java.util.Set<UUID> memberIds(UUID courseId, java.util.Set<UUID> learnerIds) {
+        if (learnerIds.isEmpty()) return java.util.Set.of();
+        var args = new java.util.ArrayList<UUID>();
+        args.add(courseId);
+        args.addAll(learnerIds);
+        return java.util.Set.copyOf(jdbc.queryForList(
+                "SELECT user_id FROM public.enrollments WHERE course_id = ? AND user_id IN ("
+                        + String.join(",", java.util.Collections.nCopies(learnerIds.size(), "?")) + ")",
+                UUID.class, args.toArray()));
+    }
+
     @Override public Optional<Enrollment> find(UUID userId, UUID courseId) {
         return jdbc.query("SELECT * FROM public.enrollments WHERE user_id = ? AND course_id = ?", (rs, row) ->
                 new Enrollment(rs.getObject("id", UUID.class), userId, courseId, status(rs.getString("status")),

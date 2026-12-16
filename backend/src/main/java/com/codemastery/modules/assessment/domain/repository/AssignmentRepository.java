@@ -36,6 +36,8 @@ public interface AssignmentRepository {
 
     Set<UUID> submittedLearnerIds(UUID assignmentId);
 
+    Map<UUID, Set<UUID>> submittersByAssignment(List<UUID> assignmentIds);
+
     Assignment insert(Assignment assignment);
 
     void updateDefinition(UUID assignmentId, UUID courseId, UUID lessonId, String title,
@@ -53,11 +55,14 @@ public interface AssignmentRepository {
 
     List<Assignment> findPageInCourse(UUID courseId, int page, int size);
 
-    /** Published candidates in a Course; application filters visibility through CT03 before paging. */
-    long countPublishedInCourse(UUID courseId);
+    /** One row per distinct binding, including the unbound group. */
+    record PublishedBinding(UUID lessonId, boolean validText) {}
 
-    /** Learner page ordered by {@code deadline_at ASC, id ASC} (ADR010 §12). */
-    List<Assignment> findPublishedPageInCourse(UUID courseId, int page, int size);
+    List<PublishedBinding> publishedBindings(UUID courseId);
+
+    long countVisible(UUID courseId, Set<UUID> admittedLessons);
+
+    List<Assignment> findVisiblePage(UUID courseId, Set<UUID> admittedLessons, long offset, int size);
 
     Map<UUID, SubmissionCounts> countSubmissions(Collection<UUID> assignmentIds);
 

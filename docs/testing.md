@@ -913,6 +913,13 @@ Count/page share one snapshot; column-targeted updates must work under the actua
 runtime privilege matrix. Full membership replacement and failure rollback require
 real PostgreSQL, not only mocks.
 
+For BE-F006, run `AssessmentPersistenceIntegrationTest` with the real PostgreSQL
+fixture. Its learner snapshot checks the selected Attempt and score per Skill,
+including a shared capture and a second batch at 101 Attempts. Check Hibernate
+statement counts and managed entities independently. For BE-F007,
+`FileStorageIntegrationTest` checks visibility before pagination and rejects
+invalid published text outside the requested page. Neither check measures latency.
+
 Grading uses exact complete selection-mask equality, equal weights and HALF_UP to
 two decimals: `1/3 → 33.33`, `2/3 → 66.67`, `1/32 → 3.13`; an unanswered all-false
 mask earns zero. Practice selection preserves the approved state/difficulty mapping,
@@ -1154,6 +1161,16 @@ owner-only mark/read/count, immutable identity and exact mutable-column rights.
 Reply creation and its notification share a transaction. Moderation locks content
 before UUID-ordered open reports, refreshes after waits and preserves terminal
 resolved/dismissed state in the Admin caller's required transaction.
+
+For the [CT40 r2 moderation batch](decisions/interaction-and-administration.md#ct40-moderation-batch),
+`CourseServiceTest` checks the caller allowlist and the 0–100 ID bound.
+`CourseCatalogueIntegrationTest` also checks Auth's JDBC column lists and
+one prepared read per identity set, including role-free historical names.
+For Course contexts it compares one batch with 100 individual JDBC
+reads against PostgreSQL, including missing IDs and mixed publication states
+across Courses. `ContentModerationServiceTest` checks admission, one batch per
+nonempty page, missing or inconsistent contexts and row order. Keep the real
+paging, concurrent snapshot and decision checks in `InteractionAdminIntegrationTest`.
 
 Malformed deep/cyclic discussion ancestry stays concealed; valid replies do not
 create a second reply level. Reject unpaired surrogate/NUL at the correct field

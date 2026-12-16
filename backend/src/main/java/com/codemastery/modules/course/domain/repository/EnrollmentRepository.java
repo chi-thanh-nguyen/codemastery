@@ -19,6 +19,9 @@ public interface EnrollmentRepository {
     /** The same figures for one Course of any publication status; empty when it does not exist. */
     Optional<EnrollmentMetricsRow> enrollmentMetrics(UUID courseId);
 
+    /** Only requested learners with an Enrollment of any status, including left. */
+    java.util.Set<UUID> memberIds(UUID courseId, java.util.Set<UUID> learnerIds);
+
     /** Learners whose Enrollment is active or completed, per requested Course, in one query. */
     java.util.Map<UUID, java.util.Set<UUID>> joinedLearnerIds(java.util.Collection<UUID> courseIds);
 

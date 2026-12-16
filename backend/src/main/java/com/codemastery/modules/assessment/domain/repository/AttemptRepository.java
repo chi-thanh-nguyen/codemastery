@@ -2,10 +2,12 @@ package com.codemastery.modules.assessment.domain.repository;
 
 import com.codemastery.modules.assessment.domain.model.Attempt;
 import com.codemastery.modules.assessment.domain.model.AttemptAnswer;
+import com.codemastery.modules.assessment.domain.model.Quiz;
 import java.time.Instant;
 import java.math.BigDecimal;
 import java.util.Set;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,6 +18,9 @@ import java.util.UUID;
 public interface AttemptRepository {
 
     record EvidenceCandidate(UUID skillId, UUID attemptId, UUID quizId) {}
+    record EvidenceCapture(Attempt attempt, Quiz quiz, List<AttemptAnswer> answers) {
+        public EvidenceCapture { answers = List.copyOf(answers); }
+    }
     record Outcome(long scoredLearnerQuizPairs, BigDecimal averageQuizScore) {}
     record OwnedLearnerAttemptRow(UUID attemptId, UUID quizId, String quizTitle, String quizKind,
                                   int attemptNumber, Instant submittedAt, BigDecimal scorePercentage) {}
@@ -24,6 +29,8 @@ public interface AttemptRepository {
     boolean hasBlockingDiagnosticAttempt(UUID courseId, UUID learnerId, UUID quizId);
     UUID findPlacementQuizId(UUID courseId, UUID learnerId, Instant now);
     List<EvidenceCandidate> findLatestEvidenceCandidates(UUID courseId, UUID learnerId, Set<UUID> skillIds);
+    /** Submitted attempts in the admitted Course and learner scope, with all answers in position order. */
+    Map<UUID, EvidenceCapture> findEvidenceCaptures(UUID courseId, UUID learnerId, Set<UUID> attemptIds);
     Outcome readQuizOutcome(UUID courseId, Set<UUID> learnerIds);
     long countSubmittedForLearnerInCourse(UUID courseId, UUID learnerId);
     List<OwnedLearnerAttemptRow> findSubmittedForLearnerInCourse(UUID courseId, UUID learnerId, int page, int size);

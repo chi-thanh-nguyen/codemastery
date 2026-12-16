@@ -60,16 +60,17 @@ class EnrollmentServiceTest {
         learner(); when(repository.lockPublishedCourse(course)).thenReturn(true); when(repository.find(actor, course)).thenReturn(Optional.empty());
         assertEquals("none", service.leave(course).status()); verify(repository, never()).insert(any()); verify(repository, never()).updateStatus(any(),any());
     }
-    @ParameterizedTest @EnumSource(EnrollmentStatus.class)
-    void ownerNamesIncludeHistoricalMembershipAndFilterNonmembers(EnrollmentStatus status) {
+    @Test void ownerNamesFilterNonmembersInOneRead() {
         UUID stranger = UUID.randomUUID();
-        when(repository.find(stranger, course)).thenReturn(Optional.empty());
-        when(repository.find(actor, course)).thenReturn(Optional.of(new Enrollment(row, actor, course, status, resume)));
+        var requested = java.util.Set.of(actor, stranger);
+        when(repository.memberIds(course, requested)).thenReturn(java.util.Set.of(actor));
         when(identities.learnerDisplayNames(java.util.Set.of(actor))).thenReturn(java.util.Map.of(actor, "Stored name"));
         assertEquals(java.util.Map.of(actor, "Stored name"), service.learnerDisplayNames(course, java.util.Set.of(actor, stranger)));
         var ordered = inOrder(access, repository, identities);
         ordered.verify(access).requireCourseOwnership(course);
-        verify(identities).learnerDisplayNames(java.util.Set.of(actor));
+        ordered.verify(repository).memberIds(course, requested);
+        ordered.verify(identities).learnerDisplayNames(java.util.Set.of(actor));
+        verifyNoMoreInteractions(repository);
         verify(identities, never()).learnerDisplayNames(java.util.Set.of(stranger));
     }
     @Test void namesEnforceOwnershipBeforeLookupAndBoundThePage() {

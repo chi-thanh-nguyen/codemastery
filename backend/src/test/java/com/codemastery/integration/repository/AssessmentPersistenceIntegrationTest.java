@@ -1042,6 +1042,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
         @Autowired com.codemastery.modules.auth.infrastructure.security.JwtTokenProvider tokens;
         @Autowired javax.sql.DataSource dataSource;
         UUID owner, learner, foreignLearner, admin, courseId, skillId, quizId, q1, q2;
+        final List<UUID> batchSkillIds = new ArrayList<>();
         final Instant now = Instant.parse("2030-01-01T00:00:00.123456Z");
 
         @org.junit.jupiter.api.BeforeEach
@@ -1121,6 +1122,11 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                     }
                     jdbc.update("DELETE FROM quiz_questions WHERE quiz_id IN (SELECT id FROM quizzes WHERE course_id=?)", courseId);
                     jdbc.update("DELETE FROM quizzes WHERE course_id=?", courseId);
+                    if (!batchSkillIds.isEmpty()) {
+                        var owned = batchSkillIds.stream().map(id -> new Object[]{id}).toList();
+                        jdbc.batchUpdate("DELETE FROM questions WHERE skill_id=?", owned);
+                        jdbc.batchUpdate("DELETE FROM skills WHERE id=?", owned);
+                    }
                     jdbc.update("DELETE FROM questions WHERE skill_id=?", skillId);
                     jdbc.update("DELETE FROM skills WHERE id=?", skillId);
                     jdbc.update("DELETE FROM enrollments WHERE course_id=?", courseId);
@@ -2408,6 +2414,96 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                         .bySkill().size());
             } finally {
                 jdbc.update("DELETE FROM courses WHERE id=?", otherCourse);
+            }
+        }
+
+        @Test void latestEvidenceBoundsCaptureReadsAcrossBatchBoundary() {
+            var attempts = new ArrayList<UUID>();
+            fixtureTransaction(() -> {
+                var start = now.atOffset(java.time.ZoneOffset.UTC);
+                for (int i = 0; i < 101; i++) {
+                    UUID skill = UUID.randomUUID(), quiz = UUID.randomUUID();
+                    UUID question = UUID.randomUUID(), attempt = UUID.randomUUID();
+                    batchSkillIds.add(skill);
+                    attempts.add(attempt);
+                    jdbc.update("INSERT INTO skills (id,course_id,name) VALUES (?,?,'Batch skill')", skill, courseId);
+                    jdbc.update("INSERT INTO questions VALUES (?,?,'Q','single_choice','easy',ARRAY['A','B'],ARRAY[true,false])",
+                            question, skill);
+                    jdbc.update("INSERT INTO quizzes VALUES (?,?,'Quiz','test',60,'hidden')", quiz, courseId);
+                    jdbc.update("INSERT INTO quiz_questions VALUES (?,?,?,3)", UUID.randomUUID(), quiz, question);
+                    jdbc.update("INSERT INTO attempts VALUES (?,?,?,1,?,?,?,100)", attempt, learner, quiz,
+                            start, start.plusSeconds(60), start.plusSeconds(1));
+                    jdbc.update("INSERT INTO attempt_answers VALUES (?,?,?,3,ARRAY[true,false],true)",
+                            UUID.randomUUID(), attempt, question);
+                }
+            });
+            asLearner();
+            // Empty input needs just admission. Each nonempty batch adds four reads after selection.
+            var expectedStatements = java.util.Map.of(0, 1, 1, 6, 2, 6, 100, 6, 101, 10);
+            for (int n : expectedStatements.keySet()) {
+                var requested = Set.copyOf(batchSkillIds.subList(0, n));
+                var sql = new ArrayList<String>();
+                STATEMENTS.set(sql);
+                snapshot(() -> {
+                    var evidence = live.readMyLatestSkillEvidence(courseId, requested).bySkill();
+                    assertEquals(requested, evidence.keySet());
+                    for (int i = 0; i < n; i++) {
+                        var row = evidence.get(batchSkillIds.get(i));
+                        assertEquals(attempts.get(i), row.attemptId());
+                        assertEquals(new BigDecimal("100.00"), row.scorePercentage());
+                    }
+                    var stats = entityManager.unwrap(org.hibernate.Session.class).getStatistics();
+                    assertEquals(0, stats.getEntityCount(), () -> "Retained entities: " + stats.getEntityKeys());
+                    return null;
+                });
+                STATEMENTS.remove();
+                assertEquals(expectedStatements.get(n), sql.size(), sql::toString);
+            }
+        }
+
+        @Test void latestEvidenceReadsDistinctCapturesTogetherAndOnlyCountsEachSkillsSelectedAttempt() {
+            UUID otherSkill = UUID.randomUUID(), extra = UUID.randomUUID(), newer = UUID.randomUUID();
+            fixtureTransaction(() -> {
+                jdbc.update("INSERT INTO skills (id,course_id,name) VALUES (?,?,'Additional skill')", otherSkill, courseId);
+                jdbc.update("INSERT INTO questions VALUES (?,?,'Extra','single_choice','hard',ARRAY['A','B'],ARRAY[true,false])",
+                        extra, otherSkill);
+                jdbc.update("INSERT INTO quiz_questions VALUES (?,?,?,5)", UUID.randomUUID(), quizId, extra);
+                terminal(quizId, 1, now, now.plusSeconds(1), true, true);
+                jdbc.update("INSERT INTO attempt_answers SELECT ?,id,?,5,ARRAY[true,false],true FROM attempts WHERE quiz_id=?",
+                        UUID.randomUUID(), extra, quizId);
+                addQuiz(newer, "test");
+                terminal(newer, 1, now.plusSeconds(2), now.plusSeconds(3), false, false);
+            });
+            try {
+                asLearner();
+                var sql = new ArrayList<String>();
+                STATEMENTS.set(sql);
+                var single = snapshot(() -> live.readMyLatestSkillEvidence(courseId, Set.of(otherSkill))).bySkill();
+                assertEquals(Set.of(otherSkill), single.keySet());
+                // CT03, candidates, Attempts with Quizzes, answers, memberships and skill ancestry.
+                assertEquals(6, sql.size(), sql::toString);
+                sql.clear();
+                var both = snapshot(() -> live.readMyLatestSkillEvidence(courseId, Set.of(skillId, otherSkill))).bySkill();
+                assertEquals(6, sql.size(), sql::toString);
+                assertEquals(Set.of(skillId, otherSkill), both.keySet());
+                assertEquals(single.get(otherSkill), both.get(otherSkill));
+                assertEquals(quizId, both.get(otherSkill).quizId());
+                assertEquals(new BigDecimal("100.00"), both.get(otherSkill).scorePercentage());
+                assertEquals(newer, both.get(skillId).quizId());
+                assertEquals(new BigDecimal("0.00"), both.get(skillId).scorePercentage());
+                // The older capture still has to be valid in full, even for a skill won by the newer Quiz.
+                assertEquals(1, jdbc.update("UPDATE attempt_answers SET is_correct=NULL WHERE attempt_id=? AND question_id=?",
+                        both.get(otherSkill).attemptId(), q1));
+                assertThrows(IllegalStateException.class,
+                        () -> snapshot(() -> live.readMyLatestSkillEvidence(courseId, Set.of(skillId, otherSkill))));
+            } finally {
+                STATEMENTS.remove();
+                fixtureTransaction(() -> {
+                    jdbc.update("DELETE FROM attempt_answers WHERE question_id=?", extra);
+                    jdbc.update("DELETE FROM quiz_questions WHERE question_id=?", extra);
+                    jdbc.update("DELETE FROM questions WHERE id=?", extra);
+                    jdbc.update("DELETE FROM skills WHERE id=?", otherSkill);
+                });
             }
         }
 

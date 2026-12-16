@@ -76,6 +76,12 @@ public final class AdaptiveDecisionEngine {
         return nextLessonResolver.prerequisiteWarnings(context, lessonId);
     }
 
+    /** All Lesson warnings share the same validated snapshot and prerequisite index. */
+    public Map<UUID, List<UUID>> warningsByLesson(DecisionContext context) {
+        if (context == null) throw new IllegalArgumentException("Decision context is required");
+        return nextLessonResolver.warningsByLesson(context);
+    }
+
     public record DecisionContext(
             UUID courseId,
             UUID learnerId,

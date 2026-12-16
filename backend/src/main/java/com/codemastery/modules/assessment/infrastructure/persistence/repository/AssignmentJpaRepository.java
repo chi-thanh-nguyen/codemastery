@@ -74,13 +74,22 @@ public interface AssignmentJpaRepository extends JpaRepository<AssignmentEntity,
                                         @Param("courseId") UUID courseId,
                                         @Param("publicationStatus") String publicationStatus);
 
-    @Query(value = "SELECT COUNT(*) FROM public.assignments WHERE course_id = :courseId "
-            + "AND publication_status = 'published'", nativeQuery = true)
-    long countPublishedInCourse(@Param("courseId") UUID courseId);
+    // Check every published candidate, including unbound and off-page rows, without returning instructions.
+    @Query(value = """
+            SELECT lesson_id, bool_and(title COLLATE "C" ~ :nonBlank AND instructions COLLATE "C" ~ :nonBlank)
+            FROM public.assignments WHERE course_id = :courseId AND publication_status = 'published'
+            GROUP BY lesson_id ORDER BY lesson_id
+            """, nativeQuery = true)
+    List<Object[]> publishedBindings(@Param("courseId") UUID courseId, @Param("nonBlank") String nonBlank);
 
-    /** Assessment-owned candidates only. Course proves Lesson visibility through its public gates. */
-    @Query(value = "SELECT * FROM public.assignments WHERE course_id = :courseId "
-            + "AND publication_status = 'published' ORDER BY deadline_at, id LIMIT :limit OFFSET :offset", nativeQuery = true)
-    List<AssignmentEntity> findPublishedPageInCourse(@Param("courseId") UUID courseId,
+    // A single PostgreSQL array parameter also handles empty or very large Lesson sets.
+    String VISIBLE = " FROM public.assignments WHERE course_id = :courseId AND publication_status = 'published'"
+            + " AND (lesson_id IS NULL OR lesson_id = ANY(CAST(:lessons AS uuid[])))";
+
+    @Query(value = "SELECT COUNT(*)" + VISIBLE, nativeQuery = true)
+    long countVisible(@Param("courseId") UUID courseId, @Param("lessons") UUID[] lessons);
+
+    @Query(value = "SELECT *" + VISIBLE + " ORDER BY deadline_at, id LIMIT :limit OFFSET :offset", nativeQuery = true)
+    List<AssignmentEntity> findVisiblePage(@Param("courseId") UUID courseId, @Param("lessons") UUID[] lessons,
             @Param("limit") int limit, @Param("offset") long offset);
 }

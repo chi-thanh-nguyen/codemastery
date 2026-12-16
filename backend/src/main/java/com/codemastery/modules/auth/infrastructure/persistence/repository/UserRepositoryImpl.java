@@ -6,12 +6,16 @@ import com.codemastery.modules.auth.infrastructure.persistence.entity.UserEntity
 import com.codemastery.modules.auth.infrastructure.persistence.mapper.UserMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -100,6 +104,24 @@ public class UserRepositoryImpl implements UserRepository {
     private static DirectoryUser directory(java.sql.ResultSet r) throws java.sql.SQLException {
         return new DirectoryUser(r.getObject("id", UUID.class), r.getString("email"),
                 r.getString("display_name"), r.getString("role"), r.getString("account_status"));
+    }
+
+    @Override
+    public List<PublicIdentity> publicIdentities(Set<UUID> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.query("SELECT id, display_name, role FROM public.users WHERE id = ANY (?)",
+                (rs, row) -> new PublicIdentity(rs.getObject("id", UUID.class),
+                        rs.getString("display_name"), rs.getString("role")), new SqlArrayValue("uuid", ids.toArray()));
+    }
+
+    @Override
+    public Map<UUID, String> displayNames(Set<UUID> ids) {
+        if (ids.isEmpty()) return Map.of();
+        Map<UUID, String> names = new HashMap<>();
+        jdbc.query("SELECT id, display_name FROM public.users WHERE id = ANY (?)", rs -> {
+            names.put(rs.getObject("id", UUID.class), rs.getString("display_name"));
+        }, new SqlArrayValue("uuid", ids.toArray()));
+        return names;
     }
 
     @Override

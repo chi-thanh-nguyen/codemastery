@@ -286,6 +286,10 @@ class AdaptiveDecisionEngineTest {
             java.util.Locale.setDefault(original);
         }
         assertEquals(List.of(), engine.prerequisiteWarnings(context, other));
+        var warnings = engine.warningsByLesson(context);
+        assertEquals(Map.of(lesson, List.of(upper, zeta, alphaLow, alphaHigh), other, List.of()), warnings);
+        assertThrows(UnsupportedOperationException.class, warnings::clear);
+        assertThrows(UnsupportedOperationException.class, () -> warnings.get(lesson).clear());
         assertThrows(IllegalArgumentException.class, () -> engine.prerequisiteWarnings(context, new UUID(0, 0x3FF)));
         assertThrows(UnsupportedOperationException.class, () -> engine.prerequisiteWarnings(context, lesson).clear());
         // Guidance only: the warned Lesson stays the continue target although its prerequisites are unmastered.

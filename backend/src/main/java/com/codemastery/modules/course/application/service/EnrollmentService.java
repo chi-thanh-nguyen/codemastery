@@ -40,9 +40,8 @@ public class EnrollmentService {
         if (ids.size() > 100) {
             throw new IllegalArgumentException("At most 100 learner IDs per call");
         }
-        Set<UUID> members = ids.stream()
-                .filter(id -> enrollments.find(id, courseId).isPresent())
-                .collect(Collectors.toUnmodifiableSet());
+        if (ids.isEmpty()) return Map.of();
+        Set<UUID> members = enrollments.memberIds(courseId, ids);
         return members.isEmpty() ? Map.of() : identities.learnerDisplayNames(members);
     }
 

@@ -274,7 +274,7 @@ class ContentModerationServiceTest {
 
         assertEquals(0, service.list(null, null, null).content().size());
         verify(identities, never()).userSummaries(any());
-        verify(catalogue, never()).readLessonContext(any());
+        verifyNoInteractions(catalogue);
     }
 
     @Test
@@ -285,7 +285,7 @@ class ContentModerationServiceTest {
         when(identities.userSummaries(Set.of(REPORTER, AUTHOR))).thenReturn(Map.of(
                 REPORTER, new UserSummary(REPORTER, "Grace Hopper", "learner"),
                 AUTHOR, new UserSummary(AUTHOR, "Ada Lovelace", "learner")));
-        when(catalogue.readLessonContext(LESSON)).thenReturn(Optional.of(
+        when(catalogue.readLessonContexts(Set.of(LESSON))).thenReturn(Map.of(LESSON,
                 new LessonContext(COURSE, "Python", "published", LESSON, "Loops", "published")));
 
         PageResponse<ModerationReportItem> result = service.list("open", 0, 20);
@@ -305,7 +305,9 @@ class ContentModerationServiceTest {
         assertNull(lesson.postId());
         assertNull(lesson.postHidden(), "post properties are null for a Lesson target");
         assertNull(lesson.postAuthorDisplayName());
-        verify(catalogue).readLessonContext(LESSON);
+        assertEquals(post.lessonTitle(), lesson.lessonTitle());
+        verify(catalogue).readLessonContexts(Set.of(LESSON));
+        verifyNoMoreInteractions(catalogue);
     }
 
     @Test
@@ -314,16 +316,102 @@ class ContentModerationServiceTest {
         when(reports.listReportsForModeration("dismissed", 0, 20)).thenReturn(new PageResponse<>(
                 List.of(lessonReport(REPORT, "dismissed")), 0, 20, 1));
         when(identities.userSummaries(Set.of(REPORTER))).thenReturn(Map.of());
-        when(catalogue.readLessonContext(LESSON)).thenReturn(Optional.empty());
+        when(catalogue.readLessonContexts(Set.of(LESSON))).thenReturn(Map.of());
 
         ModerationReportItem row = service.list("dismissed", 0, 20).content().get(0);
 
         assertNull(row.reporterDisplayName());
         assertNull(row.lessonTitle());
+        assertNull(row.lessonPublicationStatus());
         assertNull(row.courseId());
         assertNull(row.courseTitle());
         assertEquals(LESSON, row.lessonId());
     }
+
+    @Test
+    void oneBatchPreservesTheFullPageOrderAndTotalsEvenWithMissingContexts() {
+        signedInAs(IdentityRole.ADMINISTRATOR);
+        var rows = new java.util.ArrayList<ModerationReport>();
+        var contexts = new java.util.LinkedHashMap<UUID, LessonContext>();
+        for (int i = 0; i < 100; i++) {
+            UUID lessonId = new UUID(1, i);
+            rows.add(new ModerationReport(new UUID(2, i), "resolved", "reason " + i, CREATED, DECIDED, REPORTER,
+                    "lesson", null, null, null, false, lessonId));
+            if (i != 50) contexts.put(lessonId, new LessonContext(new UUID(3, i), "Course " + i,
+                    "published", lessonId, "Lesson " + i, "hidden"));
+        }
+        var ids = rows.stream().map(ModerationReport::lessonId).collect(java.util.stream.Collectors.toSet());
+        when(reports.listReportsForModeration("resolved", 1, 100)).thenReturn(new PageResponse<>(rows, 1, 100, 201));
+        when(catalogue.readLessonContexts(ids)).thenReturn(contexts.reversed());
+
+        var result = service.list("resolved", 1, 100);
+
+        assertEquals(1, result.page());
+        assertEquals(100, result.size());
+        assertEquals(201, result.totalElements());
+        assertEquals(3, result.totalPages());
+        assertEquals(rows.stream().map(ModerationReport::reportId).toList(),
+                result.content().stream().map(ModerationReportItem::reportId).toList());
+        for (int i = 0; i < rows.size(); i++) {
+            var row = result.content().get(i);
+            assertEquals(rows.get(i).lessonId(), row.lessonId());
+            assertEquals("resolved", row.status());
+            assertEquals(DECIDED, row.resolvedAt());
+            assertEquals("reason " + i, row.reason());
+            assertEquals(i == 50 ? null : "Lesson " + i, row.lessonTitle());
+            assertEquals(i == 50 ? null : "hidden", row.lessonPublicationStatus());
+            assertEquals(i == 50 ? null : new UUID(3, i), row.courseId());
+            assertEquals(i == 50 ? null : "Course " + i, row.courseTitle());
+        }
+        verify(catalogue).readLessonContexts(ids);
+        verifyNoMoreInteractions(catalogue);
+        verifyNoInteractions(courses, audit);
+    }
+
+    @Test
+    void lessonsInTheSameCourseMustAgreeOnItsSnapshot() {
+        signedInAs(IdentityRole.ADMINISTRATOR);
+        UUID other = UUID.randomUUID();
+        var second = new ModerationReport(OTHER_REPORT, "open", "reason", CREATED, null, REPORTER,
+                "lesson", null, null, null, false, other);
+        when(reports.listReportsForModeration("open", 0, 20)).thenReturn(new PageResponse<>(
+                List.of(postReport(REPORT, "open"), second), 0, 20, 2));
+        var first = new LessonContext(COURSE, "Python", "published", LESSON, "Loops", "published");
+        for (var conflict : List.of(
+                new LessonContext(COURSE, "Changed", "published", other, "Lists", "hidden"),
+                new LessonContext(COURSE, "Python", "hidden", other, "Lists", "hidden"))) {
+            when(catalogue.readLessonContexts(Set.of(LESSON, other))).thenReturn(Map.of(LESSON, first, other, conflict));
+            assertThrows(IllegalStateException.class, () -> service.list(null, 0, 20));
+        }
+        when(catalogue.readLessonContexts(Set.of(LESSON, other))).thenReturn(Map.of(LESSON, first,
+                other, new LessonContext(COURSE, "Python", "published", other, "Lists", "hidden")));
+        assertEquals(List.of("published", "hidden"), service.list(null, 0, 20).content().stream()
+                .map(ModerationReportItem::lessonPublicationStatus).toList());
+    }
+
+    @Test
+    void queueRejectsUnexpectedMismatchedOrMalformedContextsAndPropagatesFailure() {
+        signedInAs(IdentityRole.ADMINISTRATOR);
+        when(reports.listReportsForModeration("open", 0, 20)).thenReturn(new PageResponse<>(
+                List.of(postReport(REPORT, "open")), 0, 20, 1));
+        UUID other = UUID.randomUUID();
+        var foreign = new LessonContext(COURSE, "Course", "hidden", other, "Foreign", "published");
+        var invalid = new LessonContext(COURSE, "Course", "invalid", LESSON, "Lesson", "published");
+        for (var result : java.util.Arrays.<Map<UUID, LessonContext>>asList(
+                Map.of(other, foreign), Map.of(LESSON, foreign), Map.of(LESSON, invalid),
+                Map.of(LESSON, new LessonContext(COURSE, "\uFEFF", "published", LESSON, "Lesson", "hidden")),
+                Map.of(LESSON, new LessonContext(COURSE, "Course", "hidden", LESSON, " \u00A0", "published")),
+                java.util.Collections.singletonMap(LESSON, null), null)) {
+            when(catalogue.readLessonContexts(Set.of(LESSON))).thenReturn(result);
+            assertThrows(IllegalStateException.class, () -> service.list(null, 0, 20));
+        }
+        when(catalogue.readLessonContexts(Set.of(LESSON)))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("unavailable"));
+        assertThrows(org.springframework.dao.DataAccessResourceFailureException.class, () -> service.list(null, 0, 20));
+        verify(catalogue, never()).readLessonContext(any());
+        verifyNoInteractions(courses, audit);
+    }
+
     @Test void queueChunksPageLocalUsersAtOneHundredAndKeepsVerbatimContent() {
         signedInAs(IdentityRole.ADMINISTRATOR);
         var rows = new java.util.ArrayList<ModerationReport>();

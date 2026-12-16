@@ -29,6 +29,10 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class AssignmentRepositoryImpl implements AssignmentRepository {
+    // Match AssignmentService.isSpace, including separators outside PostgreSQL's locale-dependent [:space:].
+    private static final String NON_BLANK_TEXT = "[^\\u0009-\\u000D\\u001C-\\u0020\\u0085\\u00A0\\u1680"
+            + "\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
+
     private final AssignmentJpaRepository assignments;
     private final SubmissionJpaRepository submissions;
     private final EntityManager entityManager;
@@ -73,6 +77,21 @@ public class AssignmentRepositoryImpl implements AssignmentRepository {
             entityManager.refresh(entity);
             return AssignmentMapper.toDomain(entity);
         });
+    }
+
+    @Override
+    public Map<UUID, Set<UUID>> submittersByAssignment(List<UUID> assignmentIds) {
+        Map<UUID, Set<UUID>> result = new HashMap<>();
+        // The keyset limit is caller-supplied. Bound each IN list independently.
+        int start = 0;
+        while (start < assignmentIds.size()) {
+            int end = start + Math.min(assignmentIds.size() - start, com.codemastery.common.api.PageResponse.MAX_SIZE);
+            for (Object[] pair : submissions.submitters(assignmentIds.subList(start, end))) {
+                result.computeIfAbsent((UUID) pair[0], ignored -> new java.util.HashSet<>()).add((UUID) pair[1]);
+            }
+            start = end;
+        }
+        return result;
     }
 
     @Override
@@ -143,16 +162,21 @@ public class AssignmentRepositoryImpl implements AssignmentRepository {
     }
 
     @Override
-    public long countPublishedInCourse(UUID courseId) {
-        return assignments.countPublishedInCourse(courseId);
+    public List<PublishedBinding> publishedBindings(UUID courseId) {
+        return assignments.publishedBindings(courseId, NON_BLANK_TEXT).stream()
+                .map(row -> new PublishedBinding((UUID) row[0], Boolean.TRUE.equals(row[1])))
+                .toList();
     }
 
     @Override
-    public List<Assignment> findPublishedPageInCourse(UUID courseId, int page, int size) {
-        long offset = (long) page * size;
-        return assignments.findPublishedPageInCourse(courseId, size, offset).stream()
-                .map(AssignmentMapper::toDomain)
-                .toList();
+    public long countVisible(UUID courseId, Set<UUID> admittedLessons) {
+        return assignments.countVisible(courseId, admittedLessons.toArray(UUID[]::new));
+    }
+
+    @Override
+    public List<Assignment> findVisiblePage(UUID courseId, Set<UUID> admittedLessons, long offset, int size) {
+        return assignments.findVisiblePage(courseId, admittedLessons.toArray(UUID[]::new), size, offset)
+                .stream().map(AssignmentMapper::toDomain).toList();
     }
 
     @Override

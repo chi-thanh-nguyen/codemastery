@@ -14,6 +14,10 @@ import java.util.UUID;
 public interface SkillJpaRepository extends Repository<SkillEntity, UUID> {
     List<SkillEntity> findByCourseId(UUID courseId);
 
+    @Query(value = "SELECT count(*) FROM public.skills WHERE course_id = :courseId AND id = ANY(CAST(:ids AS uuid[]))",
+            nativeQuery = true)
+    long countInCourse(@Param("courseId") UUID courseId, @Param("ids") UUID[] ids);
+
     List<SkillEntity> findByCourseIdIn(java.util.Collection<UUID> courseIds);
 
     Optional<SkillEntity> findByCourseIdAndId(UUID courseId, UUID id);

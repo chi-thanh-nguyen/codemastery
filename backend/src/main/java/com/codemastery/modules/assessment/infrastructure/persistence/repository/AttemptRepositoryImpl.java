@@ -2,6 +2,7 @@ package com.codemastery.modules.assessment.infrastructure.persistence.repository
 
 import com.codemastery.modules.assessment.domain.model.Attempt;
 import com.codemastery.modules.assessment.domain.model.AttemptAnswer;
+import com.codemastery.modules.assessment.domain.model.Quiz;
 import com.codemastery.modules.assessment.domain.repository.AttemptRepository;
 import com.codemastery.modules.assessment.infrastructure.persistence.entity.AttemptAnswerEntity;
 import com.codemastery.modules.assessment.infrastructure.persistence.entity.AttemptEntity;
@@ -11,10 +12,12 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -79,12 +82,43 @@ public class AttemptRepositoryImpl implements AttemptRepository {
                   SELECT q.skill_id FROM public.attempt_answers aa JOIN public.questions q ON q.id=aa.question_id
                   WHERE aa.attempt_id=a.id) e
                 WHERE z.course_id=:course AND a.user_id=:learner AND a.submitted_at IS NOT NULL
-                  AND e.skill_id IN (:skills)
+                  AND e.skill_id = ANY(CAST(:skills AS uuid[]))
                 ORDER BY e.skill_id, a.submitted_at DESC, a.started_at DESC,
                   CAST(a.quiz_id AS text) COLLATE "C" DESC, a.attempt_number DESC
                 """, Object[].class).setParameter("course", courseId).setParameter("learner", learnerId)
-                .setParameter("skills", skillIds).getResultList();
+                .setParameter("skills", skillIds.toArray(UUID[]::new)).getResultList();
         return rows.stream().map(row -> new EvidenceCandidate((UUID) row[0], (UUID) row[1], (UUID) row[2])).toList();
+    }
+
+    @Override
+    public Map<UUID, EvidenceCapture> findEvidenceCaptures(UUID courseId, UUID learnerId, Set<UUID> attemptIds) {
+        if (attemptIds.isEmpty()) return Map.of();
+        // Project values directly. Managed entities would retain every earlier batch until transaction end.
+        var rows = entityManager.createQuery("""
+                SELECT NEW com.codemastery.modules.assessment.domain.model.Attempt(
+                           a.id, a.user_id, a.quiz_id, a.attempt_number, a.started_at, a.expires_at,
+                           a.submitted_at, a.score_percentage),
+                       NEW com.codemastery.modules.assessment.domain.model.Quiz(
+                           q.id, q.course_id, q.title, q.kind, q.time_limit_seconds, q.publication_status)
+                FROM AttemptEntity a, QuizEntity q
+                WHERE q.id = a.quiz_id AND q.course_id = :course AND a.user_id = :learner
+                  AND a.submitted_at IS NOT NULL AND a.id IN :ids
+                """, Object[].class).setParameter("course", courseId).setParameter("learner", learnerId)
+                .setParameter("ids", attemptIds).getResultList();
+        if (rows.isEmpty()) return Map.of();
+        // Restrict the second statement to admitted attempts and avoid repeating the Quiz per answer.
+        var ids = rows.stream().map(row -> ((Attempt) row[0]).id()).toList();
+        var answers = entityManager.createQuery("""
+                SELECT NEW com.codemastery.modules.assessment.domain.model.AttemptAnswer(
+                           aa.id, aa.attempt_id, aa.question_id, aa.position, aa.selected_options, aa.is_correct)
+                FROM AttemptAnswerEntity aa WHERE aa.attempt_id IN :ids
+                ORDER BY aa.attempt_id, aa.position
+                """, AttemptAnswer.class).setParameter("ids", ids).getResultList().stream()
+                .collect(Collectors.groupingBy(AttemptAnswer::attempt_id));
+        return rows.stream().collect(Collectors.toUnmodifiableMap(row -> ((Attempt) row[0]).id(), row -> {
+            Attempt attempt = (Attempt) row[0];
+            return new EvidenceCapture(attempt, (Quiz) row[1], answers.getOrDefault(attempt.id(), List.of()));
+        }));
     }
 
     @Override
