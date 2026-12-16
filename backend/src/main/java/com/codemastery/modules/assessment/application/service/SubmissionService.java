@@ -275,6 +275,8 @@ public class SubmissionService {
                 Submission existing = assignments
                         .findSubmissionByAssignmentAndLearnerForUpdate(assignmentId, learnerId)
                         .orElse(null);
+                // A locked row is already identifiable if the clock or lifecycle check aborts replacement.
+                if (existing != null) outcome.submissionId = existing.id();
 
                 Instant now = currentMicros();
                 if (!now.isBefore(lockedAssignment.deadline_at())) {
@@ -289,7 +291,6 @@ public class SubmissionService {
                         throw new IllegalStateException("Server clock did not advance past previous submission");
                     }
                     validateStoredKey(existing.object_key());
-                    outcome.submissionId = existing.id();
                     previousKey[0] = existing.object_key();
                     createdFlag[0] = false;
                     assignments.replaceSubmissionFile(

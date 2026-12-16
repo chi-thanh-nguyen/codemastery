@@ -1621,6 +1621,45 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         if(token!=null)request.header("Authorization","Bearer "+token);if(type!=null)request.header("Content-Type",type);
         return java.net.http.HttpClient.newHttpClient().send(request.method(method,java.net.http.HttpRequest.BodyPublishers.ofByteArray(body)).build(),java.net.http.HttpResponse.BodyHandlers.ofByteArray());
     }
+    @Test void relationalMaterialErrorsDistinguishInvalidFieldsFromMalformedJson() throws Exception {
+        try (var f = new MaterialFixture()) {
+            String owner = f.token(f.owner);
+            String path = f.path().replace("file-materials", "materials");
+            var json = new tools.jackson.databind.json.JsonMapper();
+            String valid = """
+                    {"title":"Original","materialType":"text","textContent":"  code"}
+                    """;
+            var created = materialHttp("POST", path, owner, "application/json", valid.getBytes(StandardCharsets.UTF_8));
+            assertEquals(201, created.statusCode());
+            String item = path + "/" + json.readTree(created.body()).get("id").asString();
+            record Rejection(String body, String field) {}
+            var invalid = List.of(
+                    new Rejection("null", "request"),
+                    new Rejection("[]", "request"),
+                    new Rejection("""
+                            {"title":"  ","materialType":"external_video","externalVideoUrl":"https://www.youtube-nocookie.com/embed/abc"}
+                            """, "title"),
+                    new Rejection(valid.replace("  code", "   "), "textContent"));
+            assertAll(invalid.stream().map(example -> () -> {
+                for (String method : List.of("POST", "PUT")) {
+                    var response = materialHttp(method, method.equals("POST") ? path : item, owner, "application/json",
+                            example.body().getBytes(StandardCharsets.UTF_8));
+                    assertEquals(400, response.statusCode());
+                    assertEquals(json.readTree("""
+                            [{"field":"%s","code":"Invalid","message":"This field is invalid."}]
+                            """.formatted(example.field())), json.readTree(response.body()).get("errors"));
+                }
+            }));
+            for (String malformed : List.of("{", valid + "{}")) {
+                var response = materialHttp("POST", path, owner, "application/json", malformed.getBytes(StandardCharsets.UTF_8));
+                assertEquals(400, response.statusCode());
+                assertFalse(json.readTree(response.body()).has("errors"));
+            }
+            assertEquals(List.of("  code"), materialJdbc.queryForList(
+                    "SELECT text_content FROM learning_materials WHERE lesson_id=?", String.class, f.lesson));
+        }
+    }
+
     @Test void co09RealTomcatMultipartPrecedenceAndBinaryHeaders() throws Exception {
         try(var f=new MaterialFixture()) {
             String owner=f.token(f.owner),learner=f.token(f.learner);byte[] malformed="unparseable".getBytes(StandardCharsets.US_ASCII);
@@ -2122,6 +2161,18 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                 assertEquals(submissionId, f.submission());
                 assertEquals(1, logs.list.size());
                 assertEquals("Submission storage cleanup failed operation=superseded submissionId="
+                        + submissionId + " correlationId=test-correlation", logs.list.getFirst().getFormattedMessage());
+                assertNull(logs.list.getFirst().getThrowableProxy());
+
+                logs.list.clear();
+                var fixed = assignmentConsumer(observed, java.time.Clock.fixed(f.submittedAt(), java.time.ZoneOffset.UTC));
+                String committedKey = f.key();
+                assertThrows(IllegalStateException.class, () -> fixed.submitOrReplace(f.base.course, f.assignment,
+                        () -> assignmentPdf("same-time.pdf", PDF_A)));
+                assertEquals(committedKey, f.key());
+                assertEquals(observed.stored.getLast(), observed.deleted.getLast());
+                assertEquals(1, logs.list.size());
+                assertEquals("Submission storage cleanup failed operation=unreferenced submissionId="
                         + submissionId + " correlationId=test-correlation", logs.list.getFirst().getFormattedMessage());
                 assertNull(logs.list.getFirst().getThrowableProxy());
 

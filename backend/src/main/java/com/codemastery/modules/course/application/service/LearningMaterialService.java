@@ -243,9 +243,19 @@ public class LearningMaterialService {
 
     private static LearningMaterial relational(UUID id, UUID lesson, PublishStatus status, MaterialWrite command) {
         if (command == null) throw invalid();
-        String title = requiredText(command.title());
+        String title;
+        try {
+            title = requiredText(command.title());
+        } catch (BusinessRuleException invalidTitle) {
+            throw BusinessRuleException.invalidField("title");
+        }
         if (command.materialType() == MaterialType.TEXT && command.externalVideoUrl() == null && command.textContent() != null) {
-            String text = CourseManagementService.markdown(command.textContent());
+            String text;
+            try {
+                text = CourseManagementService.markdown(command.textContent());
+            } catch (BusinessRuleException invalidText) {
+                throw BusinessRuleException.invalidField("textContent");
+            }
             return new LearningMaterial(id, lesson, title, MaterialType.TEXT, status, text, null, null, null);
         }
         if (command.materialType() == MaterialType.EXTERNAL_VIDEO && command.textContent() == null) {
@@ -257,8 +267,12 @@ public class LearningMaterialService {
 
     static String canonicalVideo(String input) {
         if (input == null) throw BusinessRuleException.invalidField("externalVideoUrl");
-        // CT37 permits only outer ASCII spaces, not URI normalization or Unicode whitespace.
-        String url = input.replaceAll("^ +| +$", "");
+        // CT37 trims only outer ASCII spaces. Scan the edges once while holding the Course lock.
+        int start = 0;
+        int end = input.length();
+        while (start < end && input.charAt(start) == ' ') start++;
+        while (end > start && input.charAt(end - 1) == ' ') end--;
+        String url = input.substring(start, end);
         try {
             URI parsed = URI.create(url);
             if (!url.matches("https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]+")

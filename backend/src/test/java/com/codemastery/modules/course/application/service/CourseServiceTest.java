@@ -839,8 +839,9 @@ class CourseServiceTest {
                     com.codemastery.modules.course.api.dto.CourseStructureRequests.requireRelationalMaterialWrite(json));
         }
         String canonical = "https://www.youtube-nocookie.com/embed/a_Z-09";
-        assertEquals(canonical, LearningMaterialService.canonicalVideo(" " + canonical + " "));
-        for (String invalid : List.of(canonical+"?x=1",canonical+"#x",canonical+"/more",canonical.replace("https:","http:"),
+        assertEquals(canonical, LearningMaterialService.canonicalVideo("   " + canonical + "  "));
+        for (String invalid : List.of("   ", canonical + " ".repeat(8000) + "id", "\u00a0" + canonical,
+                canonical+"?x=1",canonical+"#x",canonical+"/more",canonical.replace("https:","http:"),
                 canonical.replace(".com", ".com.evil.test"), canonical.replace(".com", ".com:443"), canonical.replace("www.", "user@www."),
                 canonical.replace("a_Z", "%61_Z"), "<iframe>"+canonical, "\t"+canonical, canonical+"\n")) {
             assertEquals("externalVideoUrl", assertThrows(com.codemastery.common.exception.BusinessRuleException.class,

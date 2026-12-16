@@ -83,14 +83,15 @@ public final class CourseRequest {
     }
 
     static Optional<JsonNode> object(String json, Set<String> fields) {
-        return object(json).filter(input -> input.size() == fields.size() && fields.stream().allMatch(input::has));
+        return jsonValue(json).filter(JsonNode::isObject)
+                .filter(input -> input.size() == fields.size() && fields.stream().allMatch(input::has));
     }
 
-    static Optional<JsonNode> object(String json) {
+    /** Preserve valid non-object values so callers can distinguish shape errors from malformed JSON. */
+    static Optional<JsonNode> jsonValue(String json) {
         if (json == null || json.isBlank()) return Optional.empty();
         try {
-            JsonNode input = STRICT_JSON.readTree(json);
-            return input != null && input.isObject() ? Optional.of(input) : Optional.empty();
+            return Optional.ofNullable(STRICT_JSON.readTree(json));
         } catch (RuntimeException malformed) {
             return Optional.empty();
         }

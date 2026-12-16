@@ -21,7 +21,8 @@ public final class CourseStructureRequests {
 
     /** CO09: exactly one of the two closed shapes; text rules and the CT37.embed URL check are the service's. */
     public static MaterialWrite requireRelationalMaterialWrite(String json) {
-        var input = CourseRequest.object(json).orElseThrow(CourseRequest::invalidBody);
+        var input = CourseRequest.jsonValue(json).orElseThrow(CourseRequest::invalidBody);
+        if (!input.isObject()) throw BusinessRuleException.invalidField("request");
         if (!input.has("materialType") || !input.get("materialType").isString()) {
             throw BusinessRuleException.invalidField("materialType");
         }
