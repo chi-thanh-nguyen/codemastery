@@ -469,6 +469,12 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
             entityManager.persist(zeroPositionChapter);
             entityManager.flush();
         });
+        assertConstraintViolation("23514", "ck_lessons_position", () -> {
+            LessonEntity zeroPositionLesson = courseContentMapper.toEntity(
+                    CourseFixtures.publishedLesson(UUID.randomUUID(), chapterId, "Zero Position Lesson", 0));
+            entityManager.persist(zeroPositionLesson);
+            entityManager.flush();
+        });
 
         // 9. Referential integrity ON DELETE NO ACTION: Deleting a Course that still has Chapters must fail
         assertConstraintViolation("23503", "fk_chapters_course_id", () ->

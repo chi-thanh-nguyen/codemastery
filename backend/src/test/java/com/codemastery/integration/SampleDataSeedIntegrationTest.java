@@ -2675,27 +2675,42 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         String db = attested(freshDatabase());
         loadFinal(db, USERS, COURSES, GRAPH);
         String before = assessmentSnapshot(db);
+        // The loader and lock holder use the same PostgreSQL timestamp. Start the window after
+        // psql has connected and record its PID to prove this exact session reached the lock.
+        String setup = "/seed/arm-guard-expiry.sql";
+        POSTGRES.copyFileToContainer(org.testcontainers.images.builder.Transferable.of("""
+                \\set ON_ERROR_STOP on
+                CREATE TABLE public.guard_expiry AS
+                    SELECT pg_backend_pid() AS pid, clock_timestamp() + interval '3 seconds' AS deadline;
+                SELECT to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                    AS assignment_loops_deadline FROM public.guard_expiry \\gset
+                """), setup);
         var pool = workers(1, Set.of(db));
-        try (Connection holder = connect(db)) {
+        try (Connection holder = connect(db); var statement = holder.createStatement()) {
             holder.setAutoCommit(false);
-            holder.createStatement().execute("SELECT id FROM courses WHERE id='" + PYTHON + "' FOR UPDATE");
-            Map<String, String> env = assessmentEnvironment();
-            var expires = java.time.Instant.now().plusSeconds(3).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-            env.put("CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE", expires.toString());
-            Future<Run> run = pool.submit(() -> psql(db, ASSESSMENTS, env));
+            statement.execute("SELECT id FROM courses WHERE id='" + PYTHON + "' FOR UPDATE");
+            Future<Run> run = pool.submit(() -> psqlCommands(db, assessmentEnvironment(),
+                    "-f", setup, "-f", "/seed/" + ASSESSMENTS));
             awaitWaiters(holder, "courses", 1);
-            while (java.time.Instant.now().isBefore(expires.plusMillis(20))) Thread.sleep(20);
+            try (var result = statement.executeQuery("""
+                    SELECT pg_sleep_until(deadline) FROM public.guard_expiry
+                    WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+                    """)) {
+                assertTrue(result.next(), "the Course guard must block the SD04 loader until expiry");
+            }
             holder.rollback();
             assertRejected(run.get(30, TimeUnit.SECONDS), "SD04 requires both assignment deadlines to be in the future at load time");
         } finally { shutdownPool(pool); }
         assertSafeEquals(before, assessmentSnapshot(db), "deadline expiration under a production Course row guard");
     }
 
-    @Test void sd04ExpiryDuringTheLastInsertRollsBackEveryAssessmentRow() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"loops", "files"})
+    void sd04ExpiryDuringTheLastInsertRollsBackEveryAssessmentRow(String expiring) throws Exception {
         String db = attested(freshDatabase());
         loadFinal(db, USERS, COURSES, GRAPH);
         String before = assessmentSnapshot(db);
-        // Arm each deadline only when its INSERT reaches PostgreSQL. Keep the inserted row
+        // Expire one deadline at a time so checking just one field fails. Keep the inserted row
         // and the loader's final check in sync. The sequence marker survives rollback.
         execute(db, """
                 CREATE SEQUENCE public.late_insert_seen;
@@ -2707,21 +2722,23 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                     RETURN NEW;
                 END $$;
                 CREATE TRIGGER arm_deadline BEFORE INSERT ON assignments
-                    FOR EACH ROW EXECUTE FUNCTION arm_deadline();
+                    FOR EACH ROW WHEN (NEW.id = '%s') EXECUTE FUNCTION arm_deadline();
                 CREATE FUNCTION expire_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
                 DECLARE deadline timestamptz;
                 BEGIN
-                    SELECT max(deadline_at) INTO deadline FROM inserted;
+                    SELECT min(deadline_at) INTO deadline FROM inserted;
                     IF (SELECT count(*) FROM inserted) <> 2 OR deadline > clock_timestamp() + interval '1 second' THEN
                         RAISE EXCEPTION 'unexpected deadline fixture';
                     END IF;
                     PERFORM pg_sleep_until(deadline);
-                    IF deadline <= clock_timestamp() THEN PERFORM nextval('public.late_insert_seen'); END IF;
+                    IF (SELECT count(*) FROM inserted WHERE deadline_at <= clock_timestamp()) = 1 THEN
+                        PERFORM nextval('public.late_insert_seen');
+                    END IF;
                     RETURN NULL;
                 END $$;
                 CREATE TRIGGER expire_deadline AFTER INSERT ON assignments REFERENCING NEW TABLE AS inserted
                     FOR EACH STATEMENT EXECUTE FUNCTION expire_deadline()
-                """);
+                """.formatted(final5("course/python/assignment/" + expiring)));
         assertRejected(psql(db, ASSESSMENTS, assessmentEnvironment()),
                 "SD04 requires both assignment deadlines to be in the future at load time");
         assertEquals(List.of("1"), rows(db, "SELECT last_value FROM public.late_insert_seen WHERE is_called"),
@@ -3541,25 +3558,25 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             assertNotEquals(0, run.exitCode(), "HTTP/parsing/digest fault must fail the literal procedure");
             assertTrue(server.passwordsPreserved, "JSON preserves exact whitespace, quotes, backslashes and Unicode");
             assertEquals(0, server.redirects.get(), "no credential-bearing redirect");
-            assertTrue(server.uploads.get() <= 1, "no automatic mutation retry");
+            boolean beforeUpload = fault.startsWith("login") || fault.equals("p1-login-401")
+                    || fault.startsWith("owned") || fault.equals("existing") || fault.equals("ambiguous");
+            assertEquals(beforeUpload ? 0 : 1, server.uploads.get(), "upload attempts before manual resume");
             assertEquals("owned sentinel", Files.readString(target));
             assertTrue(Files.isSymbolicLink(link), "pre-existing symlink untouched");
             try (var names = Files.list(directory)) { assertEquals(2, names.count(), "procedure created no secret/download/temp files"); }
-            if (fault.startsWith("login") || fault.equals("p1-login-401") || fault.startsWith("owned") || fault.equals("existing") || fault.equals("ambiguous"))
-                assertEquals(0, server.uploads.get());
             int initialPuts = server.publications.get();
-            if (fault.startsWith("publication-")) assertEquals(1, initialPuts, "one publication attempt before manual resume");
-            if (fault.startsWith("upload")) assertEquals(0, initialPuts);
-            if (server.uploaded && !fault.equals("existing") && !fault.equals("ambiguous")) {
+            boolean reachesPublication = fault.startsWith("publication-") || fault.equals("learner-download-403");
+            assertEquals(reachesPublication ? 1 : 0, initialPuts, "publication attempts before manual resume");
+            if (!beforeUpload && !fault.equals("upload-400")) {
+                assertTrue(server.uploaded);
                 // A stopped/unknown operation is recovered through an explicit existing identity, never another POST.
                 server.fault = "none";
                 Run resumed = runReadme(server.api(), "resume", server.id, instructor, p1, directory);
                 assertSucceeded(resumed);
                 assertEquals(1, server.uploads.get());
-                if (fault.startsWith("publication-")) {
-                    assertEquals(fault.equals("publication-500") ? 1 : 0, server.publications.get() - initialPuts,
-                            "manual resume publishes only a still-hidden material");
-                }
+                boolean alreadyPublished = fault.equals("publication-malformed") || fault.equals("learner-download-403");
+                assertEquals(alreadyPublished ? 0 : 1, server.publications.get() - initialPuts,
+                        "manual resume publishes only a still-hidden material");
                 assertTrue(resumed.stdout().contains(SLIDES_SHA256));
             }
         } finally { Files.deleteIfExists(link); Files.deleteIfExists(target); Files.deleteIfExists(directory); }
