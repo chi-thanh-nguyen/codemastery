@@ -143,16 +143,20 @@ function decodeLesson(value: unknown, expectedChapterId?: string): OwnedLesson {
     };
 }
 
+// CT21 appends after the stored maximum. Only a full reorder renumbers siblings.
+function orderedSiblings<T extends { position: number }>(rows: T[]): T[] {
+    for (let index = 1; index < rows.length; index++) {
+        if (rows[index].position <= rows[index - 1].position) throw protocolError();
+    }
+    return rows;
+}
+
 function decodeChapter(value: unknown): OwnedChapter {
     const row = exact(value, ['id', 'title', 'position', 'lessons']);
     if (!id(row.id) || !text(row.title) || !integer(row.position, 1) || !Array.isArray(row.lessons)) {
         throw protocolError();
     }
-    const lessons = row.lessons.map((lesson, index) => {
-        const decoded = decodeLesson(lesson, row.id as string);
-        if (decoded.position !== index + 1) throw protocolError();
-        return decoded;
-    });
+    const lessons = orderedSiblings(row.lessons.map(lesson => decodeLesson(lesson, row.id as string)));
     return { id: row.id, title: row.title, position: row.position, lessons };
 }
 
@@ -164,11 +168,7 @@ function decodeOwnedCourse(value: unknown, expectedCourseId?: string): OwnedCour
         !nullableText(row.prerequisiteDescription) || !Array.isArray(row.chapters)) {
         throw protocolError();
     }
-    const chapters = row.chapters.map((chapter, index) => {
-        const decoded = decodeChapter(chapter);
-        if (decoded.position !== index + 1) throw protocolError();
-        return decoded;
-    });
+    const chapters = orderedSiblings(row.chapters.map(decodeChapter));
     const lessonIds = chapters.flatMap(chapter => chapter.lessons.map(lesson => lesson.id.toLowerCase()));
     if (new Set(chapters.map(chapter => chapter.id.toLowerCase())).size !== chapters.length || new Set(lessonIds).size !== lessonIds.length) throw protocolError();
     return {

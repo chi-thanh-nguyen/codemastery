@@ -782,6 +782,56 @@ class AuthServiceTest {
         }
 
         @Test
+        void registrationAndRecoverySpaceRealSenderEntriesEvenAfterASlowFailedSend() throws Exception {
+            JavaMailSender mail = mock(JavaMailSender.class);
+            var composing = new java.util.concurrent.CountDownLatch(2);
+            when(mail.createMimeMessage()).thenAnswer(inv -> {
+                composing.countDown();
+                return new MimeMessage(Session.getInstance(new Properties()));
+            });
+            var adapter = new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test");
+            var entered = new java.util.concurrent.CountDownLatch(1);
+            var release = new java.util.concurrent.CountDownLatch(1);
+            var starts = new CopyOnWriteArrayList<Long>();
+            var finishes = new CopyOnWriteArrayList<Long>();
+            doAnswer(inv -> {
+                starts.add(System.nanoTime());
+                try {
+                    if (starts.size() == 1) {
+                        entered.countDown();
+                        assertTrue(release.await(5, TimeUnit.SECONDS));
+                        throw new org.springframework.mail.MailSendException("Synthetic refusal");
+                    }
+                    return null;
+                } finally {
+                    finishes.add(System.nanoTime());
+                }
+            }).when(mail).send(any(MimeMessage.class));
+            var registration = new AuthEmailService.RegistrationEmail("learner@example.test", "001234");
+            try (var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                var first = workers.submit(() -> assertThrows(MailException.class, () -> adapter.send(registration)));
+                try {
+                    assertTrue(entered.await(5, TimeUnit.SECONDS));
+                    var second = workers.submit(() -> adapter.send(new ResetEmailMessage(
+                            "learner@example.test", "https://codemastery.test/reset-password#token=abc", now)));
+                    assertTrue(composing.await(5, TimeUnit.SECONDS), "recovery must overlap the first send");
+                    release.countDown();
+                    first.get(5, TimeUnit.SECONDS);
+                    second.get(5, TimeUnit.SECONDS);
+                    workers.submit(() -> adapter.send(registration)).get(5, TimeUnit.SECONDS);
+                } finally {
+                    release.countDown();
+                }
+            }
+            assertEquals(3, starts.size());
+            assertEquals(3, finishes.size());
+            for (int i = 1; i < starts.size(); i++) {
+                assertTrue(starts.get(i) - starts.get(i - 1) >= 200_000_000L);
+                assertTrue(starts.get(i) - finishes.get(i - 1) >= 200_000_000L);
+            }
+        }
+
+        @Test
         void smtpAdapterDoesNotReplayFailedOrUncertainMimeSubmission() {
             JavaMailSender mail = mock(JavaMailSender.class);
             when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
@@ -2097,6 +2147,17 @@ class AuthServiceTest {
                     .andExpect(jsonPath("$.detail").value("Reset link is invalid or expired."))
                     .andExpect(jsonPath("$.errors").doesNotExist())
                     .andExpect(content().string(not(containsString("synthetic diagnostic"))));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"/api/auth/register", "/api/auth/login"})
+        void unsupportedAccountMediaReturnsANonCacheableProblemWithoutCookies(String path) throws Exception {
+            mvc.perform(post(path).contentType(MediaType.TEXT_PLAIN).content("{}"))
+                    .andExpect(status().isUnsupportedMediaType())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(header().doesNotExist("Set-Cookie"));
+            verifyNoInteractions(application);
         }
 
         @ParameterizedTest

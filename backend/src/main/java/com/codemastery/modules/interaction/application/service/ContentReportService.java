@@ -11,6 +11,8 @@ import com.codemastery.modules.interaction.domain.repository.DiscussionPostRepos
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,49 +35,56 @@ public class ContentReportService {
     private final CourseAccessService courseAccess;
     private final UserAccountService identities;
     private final Clock clock;
+    private final TransactionTemplate writes;
 
     /** Production seam: UTC. There is no shared Clock bean (ADR008 section 6). */
     @Autowired
     public ContentReportService(ContentReportRepository reports, DiscussionPostRepository posts,
-                                CourseAccessService courseAccess, UserAccountService identities) {
-        this(reports, posts, courseAccess, identities, Clock.systemUTC());
+                                CourseAccessService courseAccess, UserAccountService identities,
+            PlatformTransactionManager transactions) {
+        this(reports, posts, courseAccess, identities, Clock.systemUTC(), transactions);
     }
 
     /** Test seam: a fixed or mutable Clock. */
     ContentReportService(ContentReportRepository reports, DiscussionPostRepository posts,
-                         CourseAccessService courseAccess, UserAccountService identities, Clock clock) {
+                         CourseAccessService courseAccess, UserAccountService identities, Clock clock,
+            PlatformTransactionManager transactions) {
         this.reports = Objects.requireNonNull(reports);
         this.posts = Objects.requireNonNull(posts);
         this.courseAccess = Objects.requireNonNull(courseAccess);
         this.identities = Objects.requireNonNull(identities);
         this.clock = Objects.requireNonNull(clock);
+        writes = new TransactionTemplate(transactions);
+        writes.setIsolationLevel(Isolation.READ_COMMITTED.value());
     }
 
     /**
      * Reports the Lesson itself. {@code reason} is read only after admission so that a body error
      * can never precede an access decision (stage 4 after stage 3).
      */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ContentReport reportLesson(UUID lessonId, Supplier<String> reason) {
         Objects.requireNonNull(lessonId, "lessonId");
         Objects.requireNonNull(reason, "reason");
-        courseAccess.requireLessonReadAccess(lessonId);
-        String text = requireReason(reason.get());
-        return create(null, lessonId, text);
+        UUID reporter = DiscussionService.requireParticipant(identities);
+        return writes.execute(status -> {
+            courseAccess.requireLessonReadAccess(lessonId);
+            return create(reporter, null, lessonId, requireReason(reason.get()));
+        });
     }
 
     /** Reports one visible post of the addressed Lesson; anything else is a concealed 404. */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ContentReport reportPost(UUID lessonId, UUID postId, Supplier<String> reason) {
         Objects.requireNonNull(lessonId, "lessonId");
         Objects.requireNonNull(postId, "postId");
         Objects.requireNonNull(reason, "reason");
-        courseAccess.requireLessonReadAccess(lessonId);
-        DiscussionPost post = posts.findById(postId)
-                .filter(candidate -> isVisibleIn(candidate, lessonId))
-                .orElseThrow(ContentReportService::unavailable);
-        String text = requireReason(reason.get());
-        return create(post.getId(), null, text);
+        UUID reporter = DiscussionService.requireParticipant(identities);
+        return writes.execute(status -> {
+            courseAccess.requireLessonReadAccess(lessonId);
+            DiscussionPost post = posts.findById(postId)
+                    .filter(candidate -> isVisibleIn(candidate, lessonId))
+                    .orElseThrow(ContentReportService::unavailable);
+            return create(reporter, post.getId(), null, requireReason(reason.get()));
+        });
     }
 
     /** A post is visible when it is not hidden and, for a reply, its question is visible too. */
@@ -213,8 +222,7 @@ public class ContentReportService {
         return new ModerationDecision(decision, locked.stream().map(ContentReport::getId).toList(), status.getCode(), now);
     }
 
-    private ContentReport create(UUID postId, UUID lessonId, String reason) {
-        UUID reporter = identities.requireCurrentIdentity().userId();
+    private ContentReport create(UUID reporter, UUID postId, UUID lessonId, String reason) {
         ContentReport report = new ContentReport(
                 UUID.randomUUID(), reporter, postId, lessonId, reason, ContentReport.Status.OPEN,
                 clock.instant().truncatedTo(ChronoUnit.MICROS), null);

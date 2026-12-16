@@ -830,19 +830,22 @@ class CourseServiceTest {
     }
 
     @Test void co09ClosedShapesCanonicalVideoAndUtf8Filenames() {
-        assertTrue(com.codemastery.modules.course.api.dto.CourseStructureRequests.relationalMaterialWrite("{\"title\":\"T\",\"materialType\":\"text\",\"textContent\":\"  code\"}").isPresent());
+        assertEquals("  code", com.codemastery.modules.course.api.dto.CourseStructureRequests.requireRelationalMaterialWrite("{\"title\":\"T\",\"materialType\":\"text\",\"textContent\":\"  code\"}").textContent());
         for (String json : List.of("{}", "{\"title\":\"T\",\"materialType\":\"text\",\"textContent\":null}",
                 "{\"title\":\"T\",\"title\":\"Duplicate\",\"materialType\":\"text\",\"textContent\":\"x\"}",
                 "{\"title\":\"T\",\"materialType\":\"file\",\"textContent\":\"x\"}",
                 "{\"title\":\"T\",\"materialType\":\"text\",\"textContent\":\"x\",\"externalVideoUrl\":null}")) {
-            assertTrue(com.codemastery.modules.course.api.dto.CourseStructureRequests.relationalMaterialWrite(json).isEmpty());
+            assertThrows(com.codemastery.common.exception.BusinessRuleException.class, () ->
+                    com.codemastery.modules.course.api.dto.CourseStructureRequests.requireRelationalMaterialWrite(json));
         }
         String canonical = "https://www.youtube-nocookie.com/embed/a_Z-09";
-        assertEquals(canonical, LearningMaterialService.canonicalVideo(" " + canonical + " "));
-        for (String invalid : List.of(canonical+"?x=1",canonical+"#x",canonical+"/more",canonical.replace("https:","http:"),
+        assertEquals(canonical, LearningMaterialService.canonicalVideo("   " + canonical + "  "));
+        for (String invalid : List.of("   ", canonical + " ".repeat(8000) + "id", "\u00a0" + canonical,
+                canonical+"?x=1",canonical+"#x",canonical+"/more",canonical.replace("https:","http:"),
                 canonical.replace(".com", ".com.evil.test"), canonical.replace(".com", ".com:443"), canonical.replace("www.", "user@www."),
                 canonical.replace("a_Z", "%61_Z"), "<iframe>"+canonical, "\t"+canonical, canonical+"\n")) {
-            assertThrows(com.codemastery.common.exception.BusinessRuleException.class,()->LearningMaterialService.canonicalVideo(invalid));
+            assertEquals("externalVideoUrl", assertThrows(com.codemastery.common.exception.BusinessRuleException.class,
+                    () -> LearningMaterialService.canonicalVideo(invalid)).getValidationField());
         }
         LearningMaterialService.validateFilename("Bài học.PDF");
         LearningMaterialService.validateFilename("x".repeat(251)+".pdf");

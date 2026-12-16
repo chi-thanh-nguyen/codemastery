@@ -13,8 +13,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 
 import java.time.*;
 import java.util.*;
@@ -34,8 +38,10 @@ class DiscussionServiceTest {
     Instant time = Instant.parse("2026-11-27T01:02:03.123456789Z");
     DiscussionService service;
 
+    @Mock org.springframework.transaction.PlatformTransactionManager transactions;
+
     @BeforeEach void setup() {
-        service = new DiscussionService(posts, access, identities, catalogue, notifications, Clock.fixed(time, ZoneOffset.UTC));
+        service = new DiscussionService(posts, access, identities, catalogue, notifications, Clock.fixed(time, ZoneOffset.UTC), transactions);
     }
 
     @Test void questionUsesTrustedActorVerbatimTextAndMicrosecondClock() {
@@ -50,11 +56,47 @@ class DiscussionServiceTest {
         verifyNoInteractions(catalogue, notifications);
     }
 
+    @Test void invalidPageThenUnsupportedRoleFailBeforeTransactionAcquisition() {
+        // Exercise annotation-driven transactions as well as the explicit templates.
+        var advice = new TransactionInterceptor();
+        advice.setTransactionManager(transactions);
+        advice.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        var proxy = new ProxyFactory(service);
+        proxy.addAdvice(advice);
+        var bean = (DiscussionService) proxy.getProxy();
+        var unavailable = new CannotCreateTransactionException("fixture");
+        when(transactions.getTransaction(any())).thenThrow(unavailable);
+        assertThrows(com.codemastery.common.exception.BusinessRuleException.class, () -> bean.list(lesson, 0, 0));
+        verifyNoInteractions(identities);
+        when(identities.requireCurrentIdentity()).thenReturn(new CurrentIdentity(actor, IdentityRole.ADMINISTRATOR));
+        var denied = org.springframework.security.access.AccessDeniedException.class;
+        assertThrows(denied, () -> bean.list(lesson, 0, 20));
+        assertThrows(denied, () -> bean.create(lesson, () -> fail("body must not be read")));
+        verifyNoInteractions(transactions, access, posts, notifications, catalogue);
+
+        when(identities.requireCurrentIdentity()).thenReturn(new CurrentIdentity(actor, IdentityRole.LEARNER));
+        assertSame(unavailable, assertThrows(CannotCreateTransactionException.class, () -> bean.list(lesson, 0, 20)));
+        assertSame(unavailable, assertThrows(CannotCreateTransactionException.class,
+                () -> bean.create(lesson, () -> fail("body must not be read"))));
+        verifyNoInteractions(access, posts, notifications, catalogue);
+    }
+
+    @Test void activityReadsDenyUnsupportedRolesBeforeRepositoryAccess() {
+        when(identities.requireCurrentIdentity()).thenReturn(new CurrentIdentity(actor, IdentityRole.ADMINISTRATOR));
+        var denied = org.springframework.security.access.AccessDeniedException.class;
+        assertThrows(denied, () -> service.teachingAttention(0, 5));
+        assertThrows(denied, () -> service.learnerReplies(null, 0, 3));
+        verifyNoInteractions(access, posts, notifications, catalogue);
+    }
+
     @Test void admissionRunsBeforeBodyOrRepository() {
+        when(identities.requireCurrentIdentity()).thenReturn(new CurrentIdentity(actor, IdentityRole.LEARNER));
         doThrow(new com.codemastery.common.exception.ResourceNotFoundException("concealed")).when(access).requireLessonReadAccess(lesson);
         assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,
                 () -> service.create(lesson, () -> { fail("body must not be read"); return null; }));
-        verifyNoInteractions(posts, identities, notifications, catalogue);
+        verify(identities).requireCurrentIdentity();
+        verifyNoMoreInteractions(identities);
+        verifyNoInteractions(posts, notifications, catalogue);
     }
 
     @Test void moreThanOneHundredReturnedAuthorsAreProjectedInBoundedChunks() {

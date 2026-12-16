@@ -3,6 +3,7 @@ package com.codemastery.modules.assessment.application.service;
 import com.codemastery.common.api.PageResponse;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.common.exception.ResourceNotFoundException;
+import com.codemastery.common.logging.CorrelationIdFilter;
 import com.codemastery.infrastructure.storage.FileStorage;
 import com.codemastery.infrastructure.storage.FileStorage.ObjectNotFoundException;
 import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent;
@@ -274,6 +275,8 @@ public class SubmissionService {
                 Submission existing = assignments
                         .findSubmissionByAssignmentAndLearnerForUpdate(assignmentId, learnerId)
                         .orElse(null);
+                // A locked row is already identifiable if the clock or lifecycle check aborts replacement.
+                if (existing != null) outcome.submissionId = existing.id();
 
                 Instant now = currentMicros();
                 if (!now.isBefore(lockedAssignment.deadline_at())) {
@@ -298,8 +301,9 @@ public class SubmissionService {
                 }
 
                 createdFlag[0] = true;
+                outcome.submissionId = UUID.randomUUID();
                 assignments.insertSubmission(new Submission(
-                        UUID.randomUUID(),
+                        outcome.submissionId,
                         assignmentId,
                         learnerId,
                         freshKey,
@@ -317,24 +321,24 @@ public class SubmissionService {
                 throw failure();
             }
             if (previousKey[0] != null) {
-                cleanup(previousKey[0], "superseded", assignmentId);
+                cleanup(previousKey[0], "superseded", assignmentId, outcome.submissionId);
             }
             return new SubmissionOutcome(view, createdFlag[0]);
         } catch (RuntimeException | IOException problem) {
             if (outcome.committed) {
                 if (previousKey[0] != null) {
-                    cleanup(previousKey[0], "superseded", assignmentId);
+                    cleanup(previousKey[0], "superseded", assignmentId, outcome.submissionId);
                 }
                 throw failure();
             }
             if (outcome.commitPhase) {
-                LOG.error("Submission operation outcome unknown operation={} assignmentId={} correlationId={}",
+                LOG.error("Submission operation outcome unknown operation={} submissionId={} correlationId={}",
                         previousKey[0] != null ? "replace-submission" : "create-submission",
-                        assignmentId, MDC.get("correlationId"));
+                        outcome.submissionId, correlationId());
                 throw failure();
             }
             if (storageAttempted) {
-                cleanup(freshKey, "unreferenced", assignmentId);
+                cleanup(freshKey, "unreferenced", assignmentId, outcome.submissionId);
             }
             if (problem instanceof RuntimeException runtime) {
                 throw runtime;
@@ -692,12 +696,19 @@ public class SubmissionService {
         }
     }
 
-    private void cleanup(String key, String operation, UUID rowId) {
+    private static String correlationId() {
+        String correlation = MDC.get(CorrelationIdFilter.MDC_KEY);
+        return correlation == null || correlation.isBlank() ? UUID.randomUUID().toString() : correlation;
+    }
+
+    private void cleanup(String key, String operation, UUID assignmentId, UUID submissionId) {
         try {
             storage.delete(key);
         } catch (RuntimeException ignored) {
-            LOG.warn("Submission storage cleanup failed operation={} rowId={} correlationId={}",
-                    operation, rowId, MDC.get("correlationId"));
+            // Storage can fail before any submission row has been selected or allocated.
+            LOG.warn("Submission storage cleanup failed operation={} {}={} correlationId={}",
+                    operation, submissionId == null ? "assignmentId" : "submissionId",
+                    submissionId == null ? assignmentId : submissionId, correlationId());
         }
     }
 
@@ -731,6 +742,7 @@ public class SubmissionService {
     }
 
     private static final class Outcome implements TransactionSynchronization {
+        UUID submissionId;
         boolean commitPhase;
         boolean committed;
 

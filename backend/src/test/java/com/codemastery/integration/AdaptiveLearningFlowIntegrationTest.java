@@ -25,6 +25,8 @@ import com.codemastery.modules.adaptive.application.skillgraph.SkillGraphService
 import com.codemastery.modules.adaptive.application.skillgraph.SkillGraphService.MappingReference;
 import com.codemastery.modules.adaptive.application.skillgraph.SkillGraphService.PrerequisiteReference;
 import com.codemastery.modules.adaptive.application.skillgraph.SkillGraphService.SkillReference;
+import com.codemastery.modules.assessment.application.port.PracticeDifficultyProvider;
+import com.codemastery.modules.assessment.domain.model.DifficultyLevel;
 import com.codemastery.modules.assessment.application.service.QuizService;
 import com.codemastery.modules.assessment.application.service.QuizService.QuizInput;
 import com.codemastery.modules.assessment.domain.model.Quiz;
@@ -219,6 +221,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     @Autowired CourseContentRepository courseContentRepository;
     @Autowired JdbcTemplate jdbc;
     @Autowired DataSource dataSource;
+    @Autowired PracticeDifficultyProvider difficulty;
     @Autowired PlatformTransactionManager transactions;
     @PersistenceContext EntityManager entityManager;
     @Autowired RecommendationService recommendationService;
@@ -349,6 +352,56 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             BEFORE_QUESTION_PAGE.remove();
             BEFORE_QUIZ_PAGE.remove();
             BEFORE_MASTERY_READ.remove();
+            RECORDED_SQL.remove();
+        }
+    }
+
+    @Test void b6V09PracticePortDeniesBeforeReadingMasteryAndUsesOnlyTheCurrentLearner() {
+        var f = practiceFixture();
+        UUID foreign = skillRow(SECOND, "Foreign");
+        mastery(f.loops(), "mastered");
+        mastery(f.strings(), "learning");
+        var tx = outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false);
+        Supplier<DifficultyLevel> read = () -> difficulty.targetDifficulty(COURSE, f.loops());
+        List<String> statements = new ArrayList<>();
+        RECORDED_SQL.set(statements);
+        try {
+            assertThrows(IllegalStateException.class, read::get);
+            for (var invalid : List.of(outer(TransactionDefinition.ISOLATION_READ_COMMITTED, true),
+                    outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, false),
+                    outer(TransactionDefinition.ISOLATION_SERIALIZABLE, false))) {
+                assertThrows(IllegalStateException.class, () -> invalid.execute(status -> read.get()));
+            }
+            assertThrows(AuthenticationCredentialsNotFoundException.class, () -> tx.execute(status -> read.get()));
+            assertThrows(AccessDeniedException.class, () -> as(ADMIN, Role.ADMIN, () -> tx.execute(status -> read.get())));
+            assertThrows(AccessDeniedException.class, () -> as(OWNER, Role.INSTRUCTOR, () -> tx.execute(status -> read.get())));
+            assertTrue(statements.isEmpty());
+            as(LEARNER, Role.LEARNER, () -> {
+                assertThrows(AccessDeniedException.class, () -> tx.execute(status -> difficulty.targetDifficulty(SECOND, foreign)));
+                assertThrows(ResourceNotFoundException.class, () -> tx.execute(status -> difficulty.targetDifficulty(HIDDEN, foreign)));
+                assertThrows(IllegalArgumentException.class, () -> tx.execute(status -> difficulty.targetDifficulty(COURSE, foreign)));
+                jdbc.update("UPDATE public.enrollments SET status='left' WHERE user_id=? AND course_id=?", LEARNER, COURSE);
+                assertThrows(AccessDeniedException.class, () -> tx.execute(status -> read.get()));
+                assertTrue(statements.stream().noneMatch(sql -> sql.contains("learner_skill_masteries")));
+                jdbc.update("UPDATE public.enrollments SET status='completed' WHERE user_id=? AND course_id=?", LEARNER, COURSE);
+                assertEquals(DifficultyLevel.HARD, tx.execute(status -> read.get()));
+                assertEquals(DifficultyLevel.MEDIUM, tx.execute(status -> difficulty.targetDifficulty(COURSE, f.strings())));
+                assertEquals(DifficultyLevel.EASY, tx.execute(status -> difficulty.targetDifficulty(COURSE, f.arrays())));
+                assertEquals(3, statements.stream().filter(sql -> sql.contains("learner_skill_masteries")).count());
+                return null;
+            });
+            UUID other = UUID.randomUUID();
+            try {
+                jdbc.update("INSERT INTO users (id,email,password_hash,display_name,role,account_status) "
+                        + "VALUES (?,?,'not-a-login-fixture','Other Learner','learner','active')", other, other + "@example.test");
+                jdbc.update("INSERT INTO enrollments (id,user_id,course_id,status) VALUES (?,?,?,'active')",
+                        UUID.randomUUID(), other, COURSE);
+                assertEquals(DifficultyLevel.EASY, as(other, Role.LEARNER, () -> tx.execute(status -> read.get())),
+                        "another learner's Mastered row cannot supply the absent state");
+            } finally {
+                deleteExtraLearner(other);
+            }
+        } finally {
             RECORDED_SQL.remove();
         }
     }
@@ -3405,6 +3458,36 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 settingsBody(false, 1, 2, 3, 4, 0))) {
             assertProblem(putSettings(getPath, owner, badBody, "\"sha256-a\"", null), 400, null);
         }
+
+        for (var invalid : Map.of(
+                "adaptiveEnabled", "{\"adaptiveEnabled\":1,\"policy\":{}}",
+                "minimumQuestionsPerSkill", settingsBody(false, 1, 2, 3, 4, 0),
+                "weak", settingsBody(false, 0, 2, 3, 4, 1),
+                "mastered", settingsBody(false, 1, 2, 3, 0, 1),
+                "policy", settingsBody(false, 3, 4, 1, 2, 1)).entrySet()) {
+            var rejected = putSettings(getPath, owner, invalid.getValue(), "\"sha256-a\"", null);
+            assertProblem(rejected, 400, null);
+            var errors = JSON.readTree(rejected.getResponse().getContentAsString()).get("errors");
+            assertEquals(1, errors.size());
+            assertEquals(invalid.getKey(), errors.get(0).get("field").asString());
+            assertEquals("Invalid", errors.get(0).get("code").asString());
+            assertEquals(3, errors.get(0).size());
+        }
+
+        for (String body : List.of("null", "[]", validBody.substring(0, validBody.length() - 1)
+                + ",\"untrustedField\":\"rejectedValue\"}")) {
+            var rejected = putSettings(getPath, owner, body, "\"sha256-a\"", null);
+            assertProblem(rejected, 400, null);
+            String response = rejected.getResponse().getContentAsString();
+            assertFalse(response.contains("untrustedField"));
+            assertFalse(response.contains("rejectedValue"));
+            assertEquals(JSON.readTree("""
+                    [{"field":"request","code":"Invalid","message":"This field is invalid."}]
+                    """), JSON.readTree(response).get("errors"));
+        }
+        var malformed = putSettings(getPath, owner, "{", "\"sha256-a\"", null);
+        assertProblem(malformed, 400, null);
+        assertFalse(JSON.readTree(malformed.getResponse().getContentAsString()).has("errors"));
 
         // Weak-only If-Match -> 412 with no-store and exact ADR005 §16.1 detail
         MvcResult weakOnly = putSettings(getPath, owner, validBody, "W/\"sha256-00\"", null);

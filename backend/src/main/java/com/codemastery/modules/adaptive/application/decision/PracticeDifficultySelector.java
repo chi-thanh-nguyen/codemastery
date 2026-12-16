@@ -2,7 +2,16 @@ package com.codemastery.modules.adaptive.application.decision;
 
 import com.codemastery.modules.adaptive.application.recommendation.RecommendationReasonBuilder;
 import com.codemastery.modules.adaptive.domain.model.MasteryState;
+import com.codemastery.modules.adaptive.domain.repository.LearnerSkillMasteryRepository;
+import com.codemastery.modules.adaptive.domain.repository.SkillRepository;
+import com.codemastery.modules.assessment.application.port.PracticeDifficultyProvider;
 import com.codemastery.modules.assessment.domain.model.DifficultyLevel;
+import com.codemastery.modules.auth.application.service.UserAccountService;
+import com.codemastery.modules.course.application.service.CourseAccessService;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Comparator;
 import java.util.HashMap;
@@ -14,17 +23,48 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Pure practice-difficulty rules: the {@code CT07-DIFFICULTY-2026-11-12-r1} mapping and fallback
+ * Practice-difficulty rules: the {@code CT07-DIFFICULTY-2026-11-12-r1} mapping and fallback
  * orders (ADR011 §8) and the {@code CT07-PRACTICE-RECOMMENDATION-2026-11-15-r1} rule over fixed,
  * per-difficulty practice Quizzes (ADR013 §19.4, Leader decision E02).
  *
- * <p>Nothing here performs I/O, reads a clock, writes or starts an attempt; no numeric threshold
- * is used. The Learner admission, the Course snapshot and the Assessment profile read that feed
- * {@link #recommendPractice} belong to the REST binding.
+ * <p>The static rules remain pure. The separate CT07 port has no production caller under
+ * E02 and joins only an already admitted transaction. The REST recommendation never uses it.
  */
-public final class PracticeDifficultySelector {
+@Service
+public final class PracticeDifficultySelector implements PracticeDifficultyProvider {
 
-    private PracticeDifficultySelector() {
+    private final UserAccountService identities;
+    private final CourseAccessService access;
+    private final SkillRepository skills;
+    private final LearnerSkillMasteryRepository masteries;
+
+    public PracticeDifficultySelector(UserAccountService identities, CourseAccessService access,
+                                      SkillRepository skills, LearnerSkillMasteryRepository masteries) {
+        this.identities = identities;
+        this.access = access;
+        this.skills = skills;
+        this.masteries = masteries;
+    }
+
+    @Override
+    public DifficultyLevel targetDifficulty(UUID courseId, UUID skillId) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !Integer.valueOf(TransactionDefinition.ISOLATION_READ_COMMITTED)
+                        .equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())) {
+            throw new IllegalStateException("Practice difficulty requires a read-write READ COMMITTED transaction");
+        }
+        var identity = identities.requireCurrentIdentity();
+        if (identity.role() != UserAccountService.IdentityRole.LEARNER) {
+            throw new AccessDeniedException("Access denied");
+        }
+        access.requireLearnerCourseAccess(courseId);
+        requireArgument(skillId, "Skill ID");
+        if (skills.findSkill(courseId, skillId).isEmpty()) {
+            throw new IllegalArgumentException("Skill does not belong to the course");
+        }
+        return targetDifficulty(masteries.findStates(identity.userId(), Set.of(skillId))
+                .getOrDefault(skillId, MasteryState.UNKNOWN));
     }
 
     /**

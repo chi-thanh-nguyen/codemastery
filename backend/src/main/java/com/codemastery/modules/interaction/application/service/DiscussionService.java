@@ -17,8 +17,10 @@ import com.codemastery.modules.interaction.domain.repository.DiscussionPostRepos
 import com.codemastery.modules.interaction.domain.repository.DiscussionPostRepository.ReplyActivity;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,21 +39,30 @@ public class DiscussionService {
     private final CourseCatalogueService catalogue;
     private final NotificationService notifications;
     private final Clock clock;
+    private final TransactionTemplate writes;
+    private final TransactionTemplate reads;
 
     @Autowired
     public DiscussionService(DiscussionPostRepository posts, CourseAccessService access,
-            UserAccountService identities, CourseCatalogueService catalogue, NotificationService notifications) {
-        this(posts, access, identities, catalogue, notifications, Clock.systemUTC());
+            UserAccountService identities, CourseCatalogueService catalogue, NotificationService notifications,
+            PlatformTransactionManager transactions) {
+        this(posts, access, identities, catalogue, notifications, Clock.systemUTC(), transactions);
     }
 
     DiscussionService(DiscussionPostRepository posts, CourseAccessService access,
-            UserAccountService identities, CourseCatalogueService catalogue, NotificationService notifications, Clock clock) {
+            UserAccountService identities, CourseCatalogueService catalogue, NotificationService notifications, Clock clock,
+            PlatformTransactionManager transactions) {
         this.posts = Objects.requireNonNull(posts);
         this.access = Objects.requireNonNull(access);
         this.identities = Objects.requireNonNull(identities);
         this.catalogue = Objects.requireNonNull(catalogue);
         this.notifications = Objects.requireNonNull(notifications);
         this.clock = Objects.requireNonNull(clock);
+        writes = new TransactionTemplate(transactions);
+        writes.setIsolationLevel(Isolation.READ_COMMITTED.value());
+        reads = new TransactionTemplate(transactions);
+        reads.setReadOnly(true);
+        reads.setIsolationLevel(Isolation.REPEATABLE_READ.value());
     }
 
     /** CT16-TEACHING-ATTENTION: unanswered visible questions per owned Course. */
@@ -72,18 +83,31 @@ public class DiscussionService {
         PageResponse.validateRequest(page, size);
         var actor = identities.requireCurrentIdentity();
         if (actor.role() != role) {
-            throw new BusinessRuleException(HttpStatus.FORBIDDEN, role == UserAccountService.IdentityRole.LEARNER
+            throw new AccessDeniedException(role == UserAccountService.IdentityRole.LEARNER
                     ? "Learner role required" : "Instructor role required");
         }
         return actor.userId();
     }
 
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    // CT30 syntax and role checks must survive transaction acquisition failure.
+    static UUID requireParticipant(UserAccountService identities) {
+        var actor = identities.requireCurrentIdentity();
+        if (actor.role() != UserAccountService.IdentityRole.LEARNER
+                && actor.role() != UserAccountService.IdentityRole.INSTRUCTOR) {
+            throw new AccessDeniedException("Access denied");
+        }
+        return actor.userId();
+    }
+
     public PageResponse<DiscussionThread> list(UUID lessonId, int page, int size) {
         PageResponse.validateRequest(page, size);
-        access.requireLessonReadAccess(lessonId);
-        UUID actor = identities.requireCurrentIdentity().userId();
+        UUID actor = requireParticipant(identities);
+        return reads.execute(status -> listInSnapshot(lessonId, page, size, actor));
+    }
+
+    private PageResponse<DiscussionThread> listInSnapshot(UUID lessonId, int page, int size, UUID actor) {
         requireReadSnapshot();
+        access.requireLessonReadAccess(lessonId);
         var questions = posts.findVisibleQuestions(lessonId, PageRequest.of(page, size));
         var replies = posts.findVisibleReplies(questions.stream().map(DiscussionPost::getId).collect(Collectors.toSet()));
         List<DiscussionPost> all = new ArrayList<>(questions.getContent());
@@ -105,10 +129,13 @@ public class DiscussionService {
         return new PageResponse<>(content, page, size, questions.getTotalElements());
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public DiscussionPostResponse create(UUID lessonId, Supplier<DiscussionPostWrite> body) {
+        UUID actor = requireParticipant(identities);
+        return writes.execute(status -> createInTransaction(lessonId, body, actor));
+    }
+
+    private DiscussionPostResponse createInTransaction(UUID lessonId, Supplier<DiscussionPostWrite> body, UUID actor) {
         access.requireLessonReadAccess(lessonId);
-        UUID actor = identities.requireCurrentIdentity().userId();
         var write = Objects.requireNonNull(body.get());
         DiscussionPost parent = null;
         if (write.parentPostId() != null) {

@@ -13,9 +13,15 @@
         "operationId": "registerLearner",
         "security": [],
         "requestBody": {
+          "description": "Use application/json. The same schema also applies to application subtypes with the +json suffix, including application/vnd.codemastery+json. Unsupported request media return 415.",
           "required": true,
           "content": {
             "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            },
+            "application/vnd.codemastery+json": {
               "schema": {
                 "$ref": "#/components/schemas/RegisterRequest"
               }
@@ -68,6 +74,21 @@
               }
             }
           },
+          "415": {
+            "description": "Unsupported request media type.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            }
+          },
           "500": {
             "description": "Safe internal failure",
             "content": {
@@ -107,9 +128,15 @@
         "operationId": "login",
         "security": [],
         "requestBody": {
+          "description": "Use application/json. The same schema also applies to application subtypes with the +json suffix, including application/vnd.codemastery+json. Unsupported request media return 415.",
           "required": true,
           "content": {
             "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            },
+            "application/vnd.codemastery+json": {
               "schema": {
                 "$ref": "#/components/schemas/LoginRequest"
               }
@@ -170,6 +197,21 @@
           },
           "403": {
             "description": "Untrusted cookie-operation origin: Origin not exactly one of CORS_ALLOWED_ORIGINS (required for refresh/logout, checked for login when present), cross-site Sec-Fetch-Site, or a navigation Sec-Fetch-Mode. CT18 'Access is denied.'",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported request media type.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5978,7 +6020,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Owning Instructor; full replacement of title, instructions, deadlineAt and lessonId. deadlineAt follows the create rule (at most microsecond precision; UTC instant in years 0000-9999, else 400). Locks the Assignment row; affects only later admissions. Implemented under the AS09 (#160) owner slice in the Assessment module: ADR010 §14 Stage 2 415/path 400 precede Stage 3 CT03 ownership 403/404 and the same-Course Assignment row lock (FOR UPDATE) in a READ COMMITTED transaction without the Course-root guard (ADR010 §10) before strict JSON body 400 and targeted column updates within ADR012 §19.2. Runtime database grants are CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); provisioning on any real host, independent review, CI and protected integration remain gated. ADR010 is normative.",
+        "description": "Owning Instructor; full replacement of title, instructions, deadlineAt and lessonId. deadlineAt follows the create rule (at most microsecond precision; UTC instant in years 0000-9999, else 400). Locks the Assignment row; affects only later admissions. Implemented under the AS09 (#160) owner slice in the Assessment module: ADR010 §14 Stage 2 415/path 400 precede Stage 3 CT03 ownership 403/404 and a read-only same-Course Assignment existence check. Stage 4 strict JSON parsing (400) precedes the READ COMMITTED mutation, which rechecks ownership and locks the scoped Assignment FOR UPDATE without the Course-root guard (ADR010 §10) before targeted column updates within ADR012 §19.2. Runtime database grants are CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); provisioning on any real host, independent review, CI and protected integration remain gated. ADR010 is normative.",
         "security": [
           {
             "bearerAuth": []
@@ -6058,7 +6100,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Owning Instructor; explicit hidden or published. Implemented under the AS09 (#160) owner slice in the Assessment module: ADR010 §14 Stage 2 415/path 400 precede Stage 3 CT03 ownership 403/404 and the same-Course Assignment row lock (FOR UPDATE) in a READ COMMITTED transaction without the Course-root guard (ADR010 §10) before strict JSON body 400 and targeted publicationStatus update within ADR012 §19.2. Runtime database grants are CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); provisioning on any real host, independent review, CI and protected integration remain gated. ADR010 is normative.",
+        "description": "Owning Instructor; explicit hidden or published. Implemented under the AS09 (#160) owner slice in the Assessment module: ADR010 §14 Stage 2 415/path 400 precede Stage 3 CT03 ownership 403/404 and a read-only same-Course Assignment existence check. Stage 4 strict JSON parsing (400) precedes the READ COMMITTED mutation, which rechecks ownership and locks the scoped Assignment FOR UPDATE without the Course-root guard (ADR010 §10) before targeted publicationStatus update within ADR012 §19.2. Runtime database grants are CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); provisioning on any real host, independent review, CI and protected integration remain gated. ADR010 is normative.",
         "security": [
           {
             "bearerAuth": []
@@ -10085,7 +10127,7 @@
             "type": "string",
             "format": "uri",
             "pattern": "^https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]+$",
-            "description": "Only the exact canonical URL; no query, fragment, port, credentials, escapes or additional segments. ADR006 §6."
+            "description": "Send the exact canonical URL. The server trims outer ASCII spaces before validation and storage. Queries, fragments, ports, credentials, escapes and additional segments are forbidden by ADR006 §6."
           }
         },
         "required": [

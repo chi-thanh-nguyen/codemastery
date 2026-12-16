@@ -1137,11 +1137,25 @@ class TimedAttempts {
         Attempt second=new Attempt(UUID.fromString("00000000-0000-0000-0000-000000000002"),learnerId,QUIZ,2,
                 due.minusSeconds(60),due,null,null);
         AttemptService finalizer=mock(AttemptService.class);
-        doThrow(new IllegalStateException("fixture diagnostic must not be logged")).when(finalizer).finalizeExpired(first.id());
+        var correlations = new java.util.ArrayList<UUID>();
+        org.mockito.Mockito.doAnswer(call -> {
+            correlations.add(UUID.fromString(org.slf4j.MDC.get("correlationId")));
+            if (first.id().equals(call.getArgument(0))) throw new IllegalStateException("fixture diagnostic must not be logged");
+            return null;
+        }).when(finalizer).finalizeExpired(any());
         when(attemptRepo.findDueUnsubmitted(due,null,null,1)).thenReturn(List.of(first));
         when(attemptRepo.findDueUnsubmitted(due,due,first.id(),1)).thenReturn(List.of(second));
         when(attemptRepo.findDueUnsubmitted(due,due,second.id(),1)).thenReturn(List.of());
-        assertEquals(1,new AttemptAutoSubmitScheduler(attemptRepo,finalizer,1,1,clock).runPass());
+        String previous = org.slf4j.MDC.get("correlationId");
+        try {
+            org.slf4j.MDC.put("correlationId", "outer");
+            assertEquals(1,new AttemptAutoSubmitScheduler(attemptRepo,finalizer,1,1,clock).runPass());
+            assertEquals(2, new java.util.HashSet<>(correlations).size());
+            assertEquals("outer", org.slf4j.MDC.get("correlationId"));
+        } finally {
+            if (previous == null) org.slf4j.MDC.remove("correlationId");
+            else org.slf4j.MDC.put("correlationId", previous);
+        }
         verify(finalizer).finalizeExpired(second.id());
     }
 
@@ -1434,9 +1448,27 @@ class TimedAttempts {
                     .thenReturn(List.of(first, second))
                     .thenReturn(readback);
             when(attemptRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
-            assertThrows(IllegalStateException.class, () -> service.submit(COURSE, QUIZ, attemptId,
-                    new AnswersInput(List.of(new AnswerInput(Q1, List.of(false, true)),
-                            new AnswerInput(Q2, List.of(true, true, false))))));
+            var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(AttemptService.class);
+            var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+            logs.start();
+            logger.addAppender(logs);
+            String previous = org.slf4j.MDC.get("correlationId");
+            try {
+                org.slf4j.MDC.put("correlationId", "manual-correlation");
+                assertThrows(IllegalStateException.class, () -> service.submit(COURSE, QUIZ, attemptId,
+                        new AnswersInput(List.of(new AnswerInput(Q1, List.of(false, true)),
+                                new AnswerInput(Q2, List.of(true, true, false))))));
+                assertEquals(1, logs.list.size());
+                assertEquals("Assessment execution failed: correlationId=manual-correlation, attemptId=" + attemptId
+                        + ", courseId=" + COURSE + ", trigger=manual, step=assessment-write, "
+                        + "exceptionClass=java.lang.IllegalStateException", logs.list.getFirst().getFormattedMessage());
+                assertNull(logs.list.getFirst().getThrowableProxy());
+            } finally {
+                logger.detachAppender(logs);
+                logs.stop();
+                if (previous == null) org.slf4j.MDC.remove("correlationId");
+                else org.slf4j.MDC.put("correlationId", previous);
+            }
             verify(publisher, never()).publishEvent(any(Object.class));
         }
 

@@ -9,6 +9,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import com.codemastery.common.logging.CorrelationIdFilter;
+import org.slf4j.MDC;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,12 +83,17 @@ public class AttemptAutoSubmitScheduler {
             for (Attempt candidate : batch) {
                 cursorExpiresAt = candidate.expires_at();
                 cursorAttemptId = candidate.id();
+                String previous = MDC.get(CorrelationIdFilter.MDC_KEY);
+                MDC.put(CorrelationIdFilter.MDC_KEY, UUID.randomUUID().toString());
                 try {
                     attemptService.finalizeExpired(candidate.id());
                     processed++;
                 } catch (RuntimeException ex) {
-                    log.error("Failed to finalize overdue attemptId={}; failureType={}",
-                            candidate.id(), ex.getClass().getSimpleName());
+                    log.error("Failed to finalize overdue attemptId={} correlationId={} failureType={}",
+                            candidate.id(), MDC.get(CorrelationIdFilter.MDC_KEY), ex.getClass().getSimpleName());
+                } finally {
+                    if (previous == null) MDC.remove(CorrelationIdFilter.MDC_KEY);
+                    else MDC.put(CorrelationIdFilter.MDC_KEY, previous);
                 }
             }
             if (batch.size() < batchSize) {

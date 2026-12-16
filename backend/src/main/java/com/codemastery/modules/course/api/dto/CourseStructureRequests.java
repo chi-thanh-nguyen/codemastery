@@ -20,18 +20,25 @@ public final class CourseStructureRequests {
     public record MaterialWrite(String title, MaterialType materialType, String textContent, String externalVideoUrl) {}
 
     /** CO09: exactly one of the two closed shapes; text rules and the CT37.embed URL check are the service's. */
-    public static Optional<MaterialWrite> relationalMaterialWrite(String json) {
-        var text = CourseRequest.object(json, Set.of("title", "materialType", "textContent"))
-                .filter(input -> input.get("title").isString() && input.get("materialType").isString()
-                        && "text".equals(input.get("materialType").asString()) && input.get("textContent").isString())
-                .map(input -> new MaterialWrite(input.get("title").asString(), MaterialType.TEXT,
-                        input.get("textContent").asString(), null));
-        if (text.isPresent()) return text;
-        return CourseRequest.object(json, Set.of("title", "materialType", "externalVideoUrl"))
-                .filter(input -> input.get("title").isString() && input.get("materialType").isString()
-                        && "external_video".equals(input.get("materialType").asString()) && input.get("externalVideoUrl").isString())
-                .map(input -> new MaterialWrite(input.get("title").asString(), MaterialType.EXTERNAL_VIDEO,
-                        null, input.get("externalVideoUrl").asString()));
+    public static MaterialWrite requireRelationalMaterialWrite(String json) {
+        var input = CourseRequest.jsonValue(json).orElseThrow(CourseRequest::invalidBody);
+        if (!input.isObject()) throw BusinessRuleException.invalidField("request");
+        if (!input.has("materialType") || !input.get("materialType").isString()) {
+            throw BusinessRuleException.invalidField("materialType");
+        }
+        String type = input.get("materialType").asString();
+        boolean video = "external_video".equals(type);
+        if ((!video && !"text".equals(type)) || input.has(video ? "textContent" : "externalVideoUrl")) {
+            throw BusinessRuleException.invalidField("materialType");
+        }
+        String payload = video ? "externalVideoUrl" : "textContent";
+        if (!input.has(payload) || !input.get(payload).isString()) throw BusinessRuleException.invalidField(payload);
+        if (!input.has("title") || !input.get("title").isString()) throw BusinessRuleException.invalidField("title");
+        if (input.size() != 3) throw BusinessRuleException.invalidField("request");
+        String title = input.get("title").asString();
+        String value = input.get(payload).asString();
+        return video ? new MaterialWrite(title, MaterialType.EXTERNAL_VIDEO, null, value)
+                : new MaterialWrite(title, MaterialType.TEXT, value, null);
     }
 
     /** B5FileMaterialTitleWrite has the same closed {@code {title}} shape as ChapterWrite. */
