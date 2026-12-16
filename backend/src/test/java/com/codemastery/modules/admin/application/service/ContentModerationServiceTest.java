@@ -399,6 +399,8 @@ class ContentModerationServiceTest {
         var invalid = new LessonContext(COURSE, "Course", "invalid", LESSON, "Lesson", "published");
         for (var result : java.util.Arrays.<Map<UUID, LessonContext>>asList(
                 Map.of(other, foreign), Map.of(LESSON, foreign), Map.of(LESSON, invalid),
+                Map.of(LESSON, new LessonContext(COURSE, "\uFEFF", "published", LESSON, "Lesson", "hidden")),
+                Map.of(LESSON, new LessonContext(COURSE, "Course", "hidden", LESSON, " \u00A0", "published")),
                 java.util.Collections.singletonMap(LESSON, null), null)) {
             when(catalogue.readLessonContexts(Set.of(LESSON))).thenReturn(result);
             assertThrows(IllegalStateException.class, () -> service.list(null, 0, 20));

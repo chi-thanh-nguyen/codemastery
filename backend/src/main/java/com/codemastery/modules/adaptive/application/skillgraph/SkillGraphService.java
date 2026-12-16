@@ -113,9 +113,9 @@ public class SkillGraphService {
                     || !readOnly && Integer.valueOf(TransactionDefinition.ISOLATION_READ_COMMITTED).equals(isolation))) {
             throw new IllegalStateException("Assessment ancestry requires its admitted snapshot or held-root unit");
         }
-        java.util.Set<UUID> courseSkills = skills.findSkills(courseId).stream()
-                .map(Skill::id).collect(java.util.stream.Collectors.toUnmodifiableSet());
-        if (!courseSkills.containsAll(ids)) throw new IllegalStateException("Quiz evidence has a foreign Course skill");
+        if (!skills.containsAllInCourse(courseId, ids)) {
+            throw new IllegalStateException("Quiz evidence has a foreign Course skill");
+        }
     }
 
     public SkillReference createSkill(UUID courseId, String name, String description) {

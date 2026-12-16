@@ -2,10 +2,10 @@ package com.codemastery.modules.assessment.infrastructure.persistence.repository
 
 import com.codemastery.modules.assessment.domain.model.Attempt;
 import com.codemastery.modules.assessment.domain.model.AttemptAnswer;
+import com.codemastery.modules.assessment.domain.model.Quiz;
 import com.codemastery.modules.assessment.domain.repository.AttemptRepository;
 import com.codemastery.modules.assessment.infrastructure.persistence.entity.AttemptAnswerEntity;
 import com.codemastery.modules.assessment.infrastructure.persistence.entity.AttemptEntity;
-import com.codemastery.modules.assessment.infrastructure.persistence.entity.QuizEntity;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -93,24 +93,31 @@ public class AttemptRepositoryImpl implements AttemptRepository {
     @Override
     public Map<UUID, EvidenceCapture> findEvidenceCaptures(UUID courseId, UUID learnerId, Set<UUID> attemptIds) {
         if (attemptIds.isEmpty()) return Map.of();
+        // Project values directly. Managed entities would retain every earlier batch until transaction end.
         var rows = entityManager.createQuery("""
-                SELECT a, q FROM AttemptEntity a, QuizEntity q
+                SELECT NEW com.codemastery.modules.assessment.domain.model.Attempt(
+                           a.id, a.user_id, a.quiz_id, a.attempt_number, a.started_at, a.expires_at,
+                           a.submitted_at, a.score_percentage),
+                       NEW com.codemastery.modules.assessment.domain.model.Quiz(
+                           q.id, q.course_id, q.title, q.kind, q.time_limit_seconds, q.publication_status)
+                FROM AttemptEntity a, QuizEntity q
                 WHERE q.id = a.quiz_id AND q.course_id = :course AND a.user_id = :learner
                   AND a.submitted_at IS NOT NULL AND a.id IN :ids
                 """, Object[].class).setParameter("course", courseId).setParameter("learner", learnerId)
                 .setParameter("ids", attemptIds).getResultList();
         if (rows.isEmpty()) return Map.of();
         // Restrict the second statement to admitted attempts and avoid repeating the Quiz per answer.
-        var ids = rows.stream().map(row -> ((AttemptEntity) row[0]).getId()).toList();
+        var ids = rows.stream().map(row -> ((Attempt) row[0]).id()).toList();
         var answers = entityManager.createQuery("""
-                SELECT aa FROM AttemptAnswerEntity aa WHERE aa.attempt_id IN :ids
+                SELECT NEW com.codemastery.modules.assessment.domain.model.AttemptAnswer(
+                           aa.id, aa.attempt_id, aa.question_id, aa.position, aa.selected_options, aa.is_correct)
+                FROM AttemptAnswerEntity aa WHERE aa.attempt_id IN :ids
                 ORDER BY aa.attempt_id, aa.position
-                """, AttemptAnswerEntity.class).setParameter("ids", ids).getResultList().stream()
-                .map(AttemptRepositoryImpl::toDomain).collect(Collectors.groupingBy(AttemptAnswer::attempt_id));
-        return rows.stream().collect(Collectors.toUnmodifiableMap(row -> ((AttemptEntity) row[0]).getId(), row -> {
-            Attempt attempt = toDomain((AttemptEntity) row[0]);
-            return new EvidenceCapture(attempt, QuizRepositoryImpl.toDomain((QuizEntity) row[1]),
-                    answers.getOrDefault(attempt.id(), List.of()));
+                """, AttemptAnswer.class).setParameter("ids", ids).getResultList().stream()
+                .collect(Collectors.groupingBy(AttemptAnswer::attempt_id));
+        return rows.stream().collect(Collectors.toUnmodifiableMap(row -> ((Attempt) row[0]).id(), row -> {
+            Attempt attempt = (Attempt) row[0];
+            return new EvidenceCapture(attempt, (Quiz) row[1], answers.getOrDefault(attempt.id(), List.of()));
         }));
     }
 

@@ -55,8 +55,10 @@ public interface AssignmentRepository {
 
     List<Assignment> findPageInCourse(UUID courseId, int page, int size);
 
-    /** Resolve only distinct non-null bindings through CT03 before counting or paging. */
-    List<UUID> publishedLessonIds(UUID courseId);
+    /** One row per distinct binding, including the unbound group. */
+    record PublishedBinding(UUID lessonId, boolean validText) {}
+
+    List<PublishedBinding> publishedBindings(UUID courseId);
 
     long countVisible(UUID courseId, Set<UUID> admittedLessons);
 

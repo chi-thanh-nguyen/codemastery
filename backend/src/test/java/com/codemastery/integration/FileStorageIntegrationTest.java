@@ -2232,6 +2232,25 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    @Test void learnerAssignmentPageRejectsMalformedTextOutsideTheRequestedPage() {
+        try (var f = new AssignmentFixture()) {
+            UUID other = assignmentService.create(f.base.course,
+                    new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput(
+                            "Unbound", "Instructions", f.now.plusSeconds(7200), null)).id();
+            assignmentService.setPublication(f.base.course, other, "published");
+            f.learner();
+            assertEquals(f.assignment, assignmentService.listForLearner(f.base.course, 0, 1).content().getFirst().id());
+            // V004 permits U+FEFF under the test locale. CT10 considers it whitespace.
+            materialJdbc.update("UPDATE assignments SET instructions=? WHERE id=?", "\uFEFF", other);
+            assertThrows(IllegalStateException.class, () -> assignmentService.listForLearner(f.base.course, 0, 1));
+            materialJdbc.update("UPDATE assignments SET instructions=? WHERE id=?", "\uFEFFValid", other);
+            materialJdbc.update("UPDATE assignments SET title=? WHERE id=?", "\uFEFF", f.assignment);
+            assertThrows(IllegalStateException.class, () -> assignmentService.listForLearner(f.base.course, 1, 1));
+            materialJdbc.update("UPDATE assignments SET publication_status='hidden' WHERE id=?", f.assignment);
+            assertEquals(other, assignmentService.listForLearner(f.base.course, 0, 1).content().getFirst().id());
+        }
+    }
+
     @Test void learnerAssignmentPageCountsOnlyAdmittedBindingsBeforeApplyingOffset() {
         try (var f = new AssignmentFixture()) {
             UUID other = assignmentService.create(f.base.course,

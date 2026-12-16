@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -44,6 +45,12 @@ public class SkillRepositoryImpl implements SkillRepository {
             return List.of();
         }
         return skills.findByCourseId(courseId).stream().map(SkillRepositoryImpl::toDomain).toList();
+    }
+
+    @Override
+    public boolean containsAllInCourse(UUID courseId, Set<UUID> skillIds) {
+        // Skill IDs are unique. Only count requested IDs within the admitted Course.
+        return skillIds.isEmpty() || skills.countInCourse(courseId, skillIds.toArray(UUID[]::new)) == skillIds.size();
     }
 
     @Override

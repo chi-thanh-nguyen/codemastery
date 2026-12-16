@@ -88,10 +88,8 @@ public class UserAccountService {
         if (ids.size() > 100) {
             throw new IllegalArgumentException("At most 100 learner IDs per call");
         }
-        Map<UUID, String> names = new HashMap<>();
         if (ids.isEmpty()) return Map.of();
-        for (var user : users.publicIdentities(ids)) names.put(user.id(), user.displayName());
-        return Map.copyOf(names);
+        return Map.copyOf(users.displayNames(ids));
     }
 
     /**

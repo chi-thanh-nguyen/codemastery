@@ -26,6 +26,9 @@ public interface UserRepository {
 
     java.util.List<PublicIdentity> publicIdentities(java.util.Set<UUID> ids);
 
+    /** Historical names do not depend on the user's current role. */
+    java.util.Map<UUID, String> displayNames(java.util.Set<UUID> ids);
+
     Optional<User> findById(UUID id);
 
     Optional<User> findByEmail(String email);

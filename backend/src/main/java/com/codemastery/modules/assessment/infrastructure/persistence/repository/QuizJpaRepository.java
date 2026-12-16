@@ -49,8 +49,12 @@ public interface QuizJpaRepository extends JpaRepository<QuizEntity, UUID> {
     List<Object[]> countMembers(@Param("quizIds") Collection<UUID> quizIds);
 
     /** Membership rows with their question, ordered by quiz then stored position. */
-    @Query("SELECT qq.quiz_id, qq.position, q FROM QuizQuestionEntity qq, QuestionEntity q "
-            + "WHERE q.id = qq.question_id AND qq.quiz_id IN :quizIds ORDER BY qq.quiz_id, qq.position")
+    @Query("""
+            SELECT qq.quiz_id, qq.position, NEW com.codemastery.modules.assessment.domain.model.Question(
+                       q.id, q.skill_id, q.prompt, q.kind, q.difficulty, q.options, q.correct_options)
+            FROM QuizQuestionEntity qq, QuestionEntity q
+            WHERE q.id = qq.question_id AND qq.quiz_id IN :quizIds ORDER BY qq.quiz_id, qq.position
+            """)
     List<Object[]> findMembers(@Param("quizIds") Collection<UUID> quizIds);
 
     @Query("SELECT q FROM QuestionEntity q WHERE q.id IN :questionIds AND q.skill_id IN :skillIds")

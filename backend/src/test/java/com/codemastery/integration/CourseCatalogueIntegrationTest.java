@@ -250,11 +250,11 @@ class CourseCatalogueIntegrationTest extends AbstractIntegrationTest {
         for (int i = 0; i < 96; i++) ids.add(new UUID(1, i));
         var hibernate = new ArrayList<String>();
         STATEMENTS.set(hibernate);
-        assertPublicIdentityRead(() -> assertEquals(Map.of(owner, "Owner", otherOwner, "Fixture"),
+        assertPublicIdentityRead("id, display_name, role", () -> assertEquals(Map.of(owner, "Owner", otherOwner, "Fixture"),
                 identities.instructorDisplayNames(ids)));
-        assertPublicIdentityRead(() -> assertEquals(Map.of(owner, "Owner", otherOwner, "Fixture",
+        assertPublicIdentityRead("id, display_name", () -> assertEquals(Map.of(owner, "Owner", otherOwner, "Fixture",
                 learner, "Student", outsider, "Fixture"), identities.learnerDisplayNames(ids)));
-        assertPublicIdentityRead(() -> {
+        assertPublicIdentityRead("id, display_name, role", () -> {
             var summaries = identities.userSummaries(ids);
             assertEquals(Set.of(owner, otherOwner, learner, outsider), summaries.keySet());
             assertEquals("instructor", summaries.get(owner).role());
@@ -263,13 +263,13 @@ class CourseCatalogueIntegrationTest extends AbstractIntegrationTest {
         assertTrue(hibernate.isEmpty(), hibernate::toString);
     }
 
-    private void assertPublicIdentityRead(Runnable assertion) {
+    private void assertPublicIdentityRead(String columns, Runnable assertion) {
         clearInvocations(jdbc);
         assertion.run();
         var sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), any(PreparedStatementSetter.class),
                 ArgumentMatchers.<ResultSetExtractor<?>>any());
-        assertFalse(sql.getValue().matches("(?is).*(\\*|email|password_hash|account_status).*"));
+        assertEquals("SELECT " + columns + " FROM public.users WHERE id = ANY (?)", sql.getValue());
     }
 
     @Test void moderationContextsUseOnePreparedReadAcrossCoursesAndOmitMissingAndUnrequestedLessons() {

@@ -328,7 +328,10 @@ public class AssignmentService {
         // The Course-level list admits even an empty result. Each bound Lesson uses its strongest
         // CT03 gate once in this same snapshot; hidden/foreign/missing Lessons are omitted.
         Set<UUID> admitted = new java.util.HashSet<>();
-        for (UUID lessonId : assignments.publishedLessonIds(courseId)) {
+        for (var binding : assignments.publishedBindings(courseId)) {
+            if (!binding.validText()) throw new IllegalStateException("Stored assignment violated V004/CT10 invariants");
+            UUID lessonId = binding.lessonId();
+            if (lessonId == null) continue;
             try {
                 courseAccess.requireLearnerLessonAccess(courseId, lessonId);
                 admitted.add(lessonId);

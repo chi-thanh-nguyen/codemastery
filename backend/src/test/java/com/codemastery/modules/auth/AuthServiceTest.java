@@ -1769,9 +1769,8 @@ class AuthServiceTest {
     class LearnerNames {
         @Test void historicalNamesIgnoreAccountStatusAndRoleAndRemainImmutable() {
             UUID locked = UUID.randomUUID(), missing = UUID.randomUUID();
-            when(users.publicIdentities(Set.of(USER_ID, locked, missing))).thenReturn(List.of(
-                    new PublicIdentity(USER_ID, "Unit Learner", "admin"),
-                    new PublicIdentity(locked, "Stored name", "instructor")));
+            when(users.displayNames(Set.of(USER_ID, locked, missing)))
+                    .thenReturn(Map.of(USER_ID, "Unit Learner", locked, "Stored name"));
             var names = new UserAccountService(users, () -> { throw new AssertionError("No current actor read"); })
                     .learnerDisplayNames(Set.of(USER_ID, locked, missing));
             assertEquals(Map.of(USER_ID, "Unit Learner", locked, "Stored name"), names);
@@ -1783,7 +1782,7 @@ class AuthServiceTest {
             var ids = java.util.stream.IntStream.range(0, 101).mapToObj(i -> UUID.randomUUID()).collect(java.util.stream.Collectors.toSet());
             assertThrows(IllegalArgumentException.class, () -> service.learnerDisplayNames(ids));
             verifyNoInteractions(users);
-            when(users.publicIdentities(Set.of(USER_ID))).thenThrow(new DataAccessResourceFailureException("Synthetic storage failure"));
+            when(users.displayNames(Set.of(USER_ID))).thenThrow(new DataAccessResourceFailureException("Synthetic storage failure"));
             assertThrows(DataAccessResourceFailureException.class, () -> service.learnerDisplayNames(Set.of(USER_ID)));
         }
     }

@@ -35,6 +35,7 @@ import com.codemastery.modules.assessment.application.service.AssignmentService.
 import com.codemastery.modules.assessment.application.service.AssignmentService.OwnedAssignmentView;
 import com.codemastery.modules.assessment.domain.model.Assignment;
 import com.codemastery.modules.assessment.domain.repository.AssignmentRepository;
+import com.codemastery.modules.assessment.domain.repository.AssignmentRepository.PublishedBinding;
 import com.codemastery.modules.assessment.domain.repository.AssignmentRepository.SubmissionCounts;
 import com.codemastery.modules.assessment.infrastructure.persistence.entity.AssignmentEntity;
 import com.codemastery.modules.assessment.infrastructure.persistence.mapper.AssignmentMapper;
@@ -764,7 +765,9 @@ class SubmissionServiceTest {
         void learnerPageFiltersHiddenLessonsBeforeCountingAndPaging() {
                 UUID hiddenLesson = UUID.randomUUID(), lastId = UUID.randomUUID();
                 var visible = java.util.Set.of(lessonId);
-                when(repo.publishedLessonIds(courseId)).thenReturn(List.of(lessonId, hiddenLesson));
+                when(repo.publishedBindings(courseId)).thenReturn(List.of(
+                        new PublishedBinding(lessonId, true), new PublishedBinding(hiddenLesson, true),
+                        new PublishedBinding(null, true)));
                 when(repo.countVisible(courseId, visible)).thenReturn(2L);
                 when(repo.findVisiblePage(courseId, visible, 1, 1)).thenReturn(List.of(
                         new Assignment(lastId, courseId, null, "Last", "I", clock.instant().plusSeconds(3), "published")));

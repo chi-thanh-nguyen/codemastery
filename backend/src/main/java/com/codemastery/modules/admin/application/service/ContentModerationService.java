@@ -193,10 +193,16 @@ public class ContentModerationService {
 
     private static void validateContext(UUID lessonId, LessonContext context) {
         if (context == null || !lessonId.equals(context.lessonId()) || context.courseId() == null
-                || context.courseTitle() == null || context.lessonTitle() == null
+                || blankTitle(context.courseTitle()) || blankTitle(context.lessonTitle())
                 || !("hidden".equals(context.lessonPublicationStatus()) || "published".equals(context.lessonPublicationStatus()))
                 || !("hidden".equals(context.coursePublicationStatus()) || "published".equals(context.coursePublicationStatus())))
             throw new IllegalStateException("Inconsistent Lesson context");
+    }
+
+    // CT21 titles must contain text. PostgreSQL's whitespace class can be narrower.
+    private static boolean blankTitle(String title) {
+        return title == null || title.codePoints().allMatch(c ->
+                Character.isWhitespace(c) || Character.isSpaceChar(c) || c == 0x0085 || c == 0xFEFF);
     }
 
     private static void validateDecision(UUID reportId, String decision, ModerationDecision result) {

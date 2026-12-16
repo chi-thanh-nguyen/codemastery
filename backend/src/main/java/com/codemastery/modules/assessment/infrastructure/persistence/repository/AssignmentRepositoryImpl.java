@@ -29,6 +29,10 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class AssignmentRepositoryImpl implements AssignmentRepository {
+    // Match AssignmentService.isSpace, including separators outside PostgreSQL's locale-dependent [:space:].
+    private static final String NON_BLANK_TEXT = "[^\\u0009-\\u000D\\u001C-\\u0020\\u0085\\u00A0\\u1680"
+            + "\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
+
     private final AssignmentJpaRepository assignments;
     private final SubmissionJpaRepository submissions;
     private final EntityManager entityManager;
@@ -158,8 +162,10 @@ public class AssignmentRepositoryImpl implements AssignmentRepository {
     }
 
     @Override
-    public List<UUID> publishedLessonIds(UUID courseId) {
-        return assignments.publishedLessonIds(courseId);
+    public List<PublishedBinding> publishedBindings(UUID courseId) {
+        return assignments.publishedBindings(courseId, NON_BLANK_TEXT).stream()
+                .map(row -> new PublishedBinding((UUID) row[0], Boolean.TRUE.equals(row[1])))
+                .toList();
     }
 
     @Override
