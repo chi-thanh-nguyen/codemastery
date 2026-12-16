@@ -2054,10 +2054,20 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             assertEquals(f.base.lesson, events.getFirst().lessonId()); assertTrue(events.getFirst().assignmentPublished());
             assertEquals(f.base.learner, events.getFirst().learnerId());
             int committed = COMMITTED_GRADES.size();
-            assertThrows(IllegalStateException.class, () -> new org.springframework.transaction.support.TransactionTemplate(materialTransactions).executeWithoutResult(tx -> {
-                service.gradeSubmission(f.base.course, f.assignment, id, grade(second.submission().submittedAt()));
-                throw new IllegalStateException("Synthetic rollback");
-            }));
+            String storedGrade = "SELECT grade_percentage, feedback, graded_at FROM submissions WHERE id=?";
+            var before = materialJdbc.queryForMap(storedGrade, id);
+            var replacement = new com.codemastery.modules.assessment.application.service.SubmissionService.GradeInput(
+                    new java.math.BigDecimal("52.25"), "Uncommitted regrade", second.submission().submittedAt());
+            var injected = new IllegalStateException("Synthetic rollback");
+            org.junit.jupiter.api.Assertions.assertSame(injected, assertThrows(IllegalStateException.class, () -> new org.springframework.transaction.support.TransactionTemplate(materialTransactions).executeWithoutResult(tx -> {
+                service.gradeSubmission(f.base.course, f.assignment, id, replacement);
+                var pending = materialJdbc.queryForMap(storedGrade, id);
+                assertEquals(replacement.gradePercentage(), pending.get("grade_percentage"));
+                assertEquals(replacement.feedback(), pending.get("feedback"));
+                assertNotEquals(before.get("graded_at"), pending.get("graded_at"));
+                throw injected;
+            })));
+            assertEquals(before, materialJdbc.queryForMap(storedGrade, id));
             assertEquals(committed, COMMITTED_GRADES.size());
             f.learner(); assertTrue(assignmentService.readForLearner(f.base.course, f.assignment).submission().graded());
             assertThrows(com.codemastery.common.exception.BusinessRuleException.class, () -> service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("new.pdf", PDF_A)));

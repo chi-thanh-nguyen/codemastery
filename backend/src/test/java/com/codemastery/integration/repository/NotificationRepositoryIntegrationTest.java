@@ -835,12 +835,33 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
             jdbc.update("UPDATE assignments SET publication_status='published' WHERE id=?", assignment);
             jdbc.update("UPDATE submissions SET graded_at=?::timestamptz,grade_percentage=87.5,feedback='Existing feedback' WHERE id=?", T0.plusSeconds(10).toString(), submission);
             jdbc.update("INSERT INTO quizzes(id,course_id,title,kind,time_limit_seconds,publication_status) VALUES (?,?,'Quiz','practice',60,'published')", quiz, f.course());
-            for (int n = 1; n <= 3; n++) jdbc.update("INSERT INTO attempts(id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage) VALUES (?,?,?,?,?::timestamptz,?::timestamptz,?::timestamptz,?)", UUID.randomUUID(), f.learner(), quiz, n, T0.toString(), T0.plusSeconds(60).toString(), n == 3 ? null : T0.plusSeconds(n).toString(), n == 3 ? null : 50 * n);
+            UUID latestSubmitted = UUID.randomUUID();
+            // CT16 orders submitted attempts by number even if the clock moved back between retakes.
+            // #1 has the best score and latest timestamp. #3 is still pending.
+            record Retake(UUID id, int number, Instant submitted, Integer score) {}
+            for (var retake : List.of(
+                    new Retake(UUID.randomUUID(), 1, T0.plusSeconds(3), 100),
+                    new Retake(latestSubmitted, 2, T0.plusSeconds(2), 50),
+                    new Retake(UUID.randomUUID(), 3, null, null))) {
+                jdbc.update("""
+                        INSERT INTO attempts(id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage)
+                        VALUES (?,?,?,?,?::timestamptz,?::timestamptz,?::timestamptz,?)
+                        """, retake.id(), f.learner(), quiz, retake.number(),
+                        T0.toString(), T0.plusSeconds(60).toString(),
+                        retake.submitted() == null ? null : retake.submitted().toString(), retake.score());
+            }
             var rows = resourceActivities.results(f.learner(), f.course(), PageRequest.of(0, 1));
             assertEquals(2, rows.getTotalElements());
             assertEquals(2, rows.getTotalPages());
             var all = resourceActivities.results(f.learner(), null, PageRequest.of(0, 3));
-            assertEquals(1, all.stream().filter(r -> r.kind().equals("QUIZ_RESULT")).count());
+            var results = all.stream().filter(r -> r.kind().equals("QUIZ_RESULT")).toList();
+            assertEquals(1, results.size());
+            var latest = results.getFirst();
+            assertEquals(quiz, latest.quizId());
+            assertEquals(latestSubmitted, latest.id());
+            assertEquals(latestSubmitted, latest.resourceId());
+            assertEquals(T0.plusSeconds(2), latest.occurredAt());
+            assertEquals(0, java.math.BigDecimal.valueOf(50).compareTo(latest.scorePercentage()));
             assertEquals(0, all.stream().filter(r -> r.scorePercentage() == null).count());
             jdbc.update("UPDATE enrollments SET status='left' WHERE course_id=? AND user_id=?", f.course(), f.learner());
             assertEquals(0, resourceActivities.results(f.learner(), null, PageRequest.of(0, 3)).getTotalElements());

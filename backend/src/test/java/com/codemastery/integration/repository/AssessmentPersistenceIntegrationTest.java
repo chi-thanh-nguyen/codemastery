@@ -62,6 +62,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -2014,21 +2015,31 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
             assertArrayEquals(new Boolean[]{true,false},attemptRepository.findAnswersInPositionOrder(attempt.attemptId()).getFirst().selected_options());
         }
 
+        private void assertFlushedGrading(UUID attemptId, boolean firstCorrect) {
+            assertEquals(List.of(true, true), jdbc.queryForList("""
+                    SELECT (question_id=? AND position=1 AND selected_options=ARRAY[?,false] AND is_correct=?)
+                        OR (question_id=? AND position=3 AND selected_options=ARRAY[false,false] AND is_correct=false)
+                    FROM attempt_answers WHERE attempt_id=? ORDER BY position
+                    """, Boolean.class, q1, firstCorrect, firstCorrect, q2, attemptId));
+        }
+
         @Test void failureAfterFlushedAnswerWritesRollsBackMasksScoreAndTerminalTime() {
             asLearner();var attempt=at(now).start(courseId,quizId).attempt();
             com.codemastery.modules.assessment.infrastructure.persistence.repository.AttemptRepositoryImpl target =
                     org.springframework.test.util.AopTestUtils.getUltimateTargetObject(attemptRepository);
             var spy=org.mockito.Mockito.spy(target);
-            org.mockito.Mockito.doAnswer(call->{ call.callRealMethod();throw new IllegalStateException("Injected after flush");})
+            var injected = new IllegalStateException("Injected after flush");
+            org.mockito.Mockito.doAnswer(call -> {
+                call.callRealMethod();
+                assertFlushedGrading(attempt.attemptId(), true);
+                throw injected;
+            })
                     .when(spy).updateAnswers(org.mockito.ArgumentMatchers.anyList());
             var failing=new com.codemastery.modules.assessment.application.service.AttemptService(spy,quizRepository,grading,access,identities,
                     guard,skillGraph,java.time.Clock.fixed(now.plusSeconds(1),java.time.ZoneOffset.UTC), eventBusContext);
-            assertThrows(IllegalStateException.class,()->failing.submit(courseId,quizId,attempt.attemptId(),answers(true)));
-            Attempt persisted=attemptRepository.findById(attempt.attemptId()).orElseThrow();
-            assertNull(persisted.submitted_at());assertNull(persisted.score_percentage());
-            for (var answer:attemptRepository.findAnswersInPositionOrder(attempt.attemptId())) {
-                assertArrayEquals(new Boolean[]{false,false},answer.selected_options());assertNull(answer.is_correct());
-            }
+            assertSame(injected, assertThrows(IllegalStateException.class,
+                    () -> failing.submit(courseId,quizId,attempt.attemptId(),answers(true))));
+            assertCommittedMasks(attempt.attemptId(), false, false);
             assertEquals(new BigDecimal("50.00"),at(now.plusSeconds(2)).submit(courseId,quizId,attempt.attemptId(),answers(true)).scorePercentage());
         }
 
@@ -2662,6 +2673,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
             assertEquals(submitted, stored.submitted_at() != null);
             assertEquals(submitted ? new BigDecimal(firstCorrect ? "50.00" : "0.00") : null, stored.score_percentage());
             var answers = attemptRepository.findAnswersInPositionOrder(attemptId);
+            assertEquals(List.of(q1, q2), answers.stream().map(answer -> answer.question_id()).toList());
             assertArrayEquals(new Boolean[] {firstCorrect, false}, answers.getFirst().selected_options());
             assertArrayEquals(new Boolean[] {false, false}, answers.getLast().selected_options());
             assertEquals(submitted ? firstCorrect : null, answers.getFirst().is_correct());
@@ -2773,23 +2785,41 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                 com.codemastery.modules.assessment.infrastructure.persistence.repository.AttemptRepositoryImpl target =
                         org.springframework.test.util.AopTestUtils.getUltimateTargetObject(attemptRepository);
                 var spy = org.mockito.Mockito.spy(target);
+                var injected = new IllegalStateException("test failure after " + fault + " flush");
+                var corrupted = new java.util.concurrent.atomic.AtomicBoolean();
                 if (fault.equals("terminal")) {
                     org.mockito.Mockito.doAnswer(call -> {
-                        call.callRealMethod(); throw new IllegalStateException("test failure after terminal flush");
+                        call.callRealMethod();
+                        assertFlushedGrading(attempt.attemptId(), false);
+                        assertEquals(1, jdbc.queryForObject("""
+                                SELECT count(*) FROM attempts WHERE id=? AND submitted_at=?::timestamptz
+                                AND score_percentage=0
+                                """, Integer.class, attempt.attemptId(), now.plusSeconds(2).toString()));
+                        throw injected;
                     }).when(spy).save(org.mockito.ArgumentMatchers.any());
                 } else {
                     org.mockito.Mockito.doAnswer(call -> {
                         call.callRealMethod();
-                        if (fault.equals("answers")) throw new IllegalStateException("test failure after answer flush");
+                        assertFlushedGrading(attempt.attemptId(), false);
+                        if (fault.equals("answers")) throw injected;
                         // Simulate an inconsistent persisted row with a stale managed entity present.
-                        jdbc.update("UPDATE attempt_answers SET is_correct=NULL WHERE attempt_id=? AND question_id=?", attempt.attemptId(), q1);
+                        assertEquals(1, jdbc.update("UPDATE attempt_answers SET is_correct=NULL WHERE attempt_id=? AND question_id=?",
+                                attempt.attemptId(), q1));
+                        corrupted.set(true);
                         return null;
                     }).when(spy).updateAnswers(org.mockito.ArgumentMatchers.anyList());
                 }
                 var service = new com.codemastery.modules.assessment.application.service.AttemptService(spy, quizRepository,
                         grading, access, identities, guard, skillGraph,
                         java.time.Clock.fixed(now.plusSeconds(2), java.time.ZoneOffset.UTC), eventBusContext);
-                assertThrows(IllegalStateException.class, () -> service.submit(courseId, quizId, attempt.attemptId(), answers(false)));
+                var failure = assertThrows(IllegalStateException.class,
+                        () -> service.submit(courseId, quizId, attempt.attemptId(), answers(false)));
+                if (fault.equals("readback")) {
+                    assertTrue(corrupted.get());
+                    assertEquals("Invalid persisted Attempt capture", failure.getMessage());
+                } else {
+                    assertSame(injected, failure);
+                }
                 assertTrue(probe.events.isEmpty());
                 assertCommittedMasks(attempt.attemptId(), true, false);
                 at(now.plusSeconds(3)).submit(courseId, quizId, attempt.attemptId(), answers(true));

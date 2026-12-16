@@ -1948,9 +1948,9 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 + "ON s.id = m.skill_id WHERE s.course_id IN (?, '" + SECOND + "', '" + HIDDEN + "') ORDER BY 1", COURSE);
     }
 
-    private List<String> queryElsewhere(String sql, UUID parameter) {
+    private List<String> queryElsewhere(String sql, UUID... parameters) {
         try (Connection connection = dataSource.getConnection(); PreparedStatement read = connection.prepareStatement(sql)) {
-            read.setObject(1, parameter);
+            for (int i = 0; i < parameters.length; i++) read.setObject(i + 1, parameters[i]);
             List<String> rows = new ArrayList<>();
             try (ResultSet result = read.executeQuery()) {
                 while (result.next()) rows.add(result.getString(1));
@@ -2911,18 +2911,62 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     @Test void ad16HomeAndGuidanceShareValidityAcrossCompletionRenameAndDisabledMode() throws Exception {
         var f=guidanceFixture(); UUID e=ad16Enrollment();
         guidanceHistory(e,f.l1(),"continue","Continue with the next lesson in the course order.",0);
-        assertEquals(ad16GuidanceRecommendation(),ad16HomeRecommendation());
+        var original = committedHistory(e);
+        assertEquals(1, original.size());
+        var initial = ad16GuidanceRecommendation();
+        assertStoredRecommendation(initial, original.getFirst(), false);
+        assertEquals(initial, ad16HomeRecommendation());
+        jdbc.update("UPDATE public.lessons SET publication_status='hidden' WHERE id=?", f.l1());
+        assertAd16RecommendationAbsent();
+        jdbc.update("UPDATE public.lessons SET publication_status='published' WHERE id=?", f.l1());
+        assertEquals(initial, ad16HomeRecommendation());
+        assertEquals(initial, ad16GuidanceRecommendation());
         jdbc.update("INSERT INTO public.lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES (?,?,?,true,false)",UUID.randomUUID(),e,f.l1());
-        assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
+        assertAd16RecommendationAbsent();
         jdbc.update("INSERT INTO public.skill_prerequisites(id,course_id,skill_id,prerequisite_skill_id) VALUES (?,?,?,?)",UUID.randomUUID(),COURSE,f.strings(),f.loops());
         mastery(f.strings(),"weak"); mastery(f.loops(),"learning");
-        guidanceHistory(e,f.l1(),"remedial",com.codemastery.modules.adaptive.application.recommendation.RecommendationReasonBuilder.remedial("Strings","Loops"),1);
-        assertEquals(ad16GuidanceRecommendation(),ad16HomeRecommendation());
-        assertTrue(ad16HomeRecommendation().get("targetCompleted").asBoolean());
+        guidanceHistory(e, f.l1(), "remedial",
+                "Review this lesson first: your skill \"Strings\" is Weak and its prerequisite \"Loops\" is not yet Mastered.", 1);
+        var history = committedHistory(e);
+        assertEquals(2, history.size());
+        assertEquals(original.getFirst(), history.getLast());
+        var visible = ad16HomeRecommendation();
+        assertStoredRecommendation(visible, history.getFirst(), true);
+        assertEquals(visible, ad16GuidanceRecommendation());
+        String title = jdbc.queryForObject("SELECT title FROM lessons WHERE id=?", String.class, f.l1());
+        assertEquals(title, ad16HomeRow().get("targetLessonTitle").asString());
+        jdbc.update("UPDATE public.courses SET adaptive_enabled=false WHERE id=?", COURSE);
+        assertAd16RecommendationAbsent();
+        jdbc.update("UPDATE public.courses SET adaptive_enabled=true WHERE id=?", COURSE);
+        assertEquals(visible, ad16HomeRecommendation());
+        jdbc.update("UPDATE public.skills SET name='Independent skill' WHERE id=?", f.arrays());
+        assertEquals(visible, ad16HomeRecommendation());
+        assertEquals(visible, ad16GuidanceRecommendation());
+
+        for (UUID lesson : List.of(f.l2(), f.unmapped())) {
+            jdbc.update("INSERT INTO lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES (?,?,?,true,false)",
+                    UUID.randomUUID(), e, lesson);
+        }
+        jdbc.update("UPDATE enrollments SET status='completed' WHERE id=?", e);
+        String token = bearer(LEARNER);
+        assertEquals(0, json(call(new Operation(HttpMethod.GET, "/api/me/recommendations", null), token), 200)
+                .get("totalElements").asInt());
+        assertEquals(visible, ad16GuidanceRecommendation());
+        String membership = "/api/courses/" + COURSE + "/membership";
+        assertEquals("left", json(call(new Operation(HttpMethod.DELETE, membership, null), token), 200).get("status").asString());
+        assertEquals(0, json(call(new Operation(HttpMethod.GET, "/api/me/recommendations", null), token), 200)
+                .get("totalElements").asInt());
+        assertEquals(history, committedHistory(e));
+        assertEquals("active", json(call(new Operation(HttpMethod.PUT, membership, null), token), 200).get("status").asString());
+        assertEquals(e, ad16Enrollment());
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM lesson_progress WHERE enrollment_id=? AND completed", Integer.class, e));
+        assertEquals(visible, ad16GuidanceRecommendation());
+        var rejoined = ad16HomeRow();
+        assertEquals(visible, rejoined.get("recommendation"));
+        assertEquals(title, rejoined.get("targetLessonTitle").asString());
         jdbc.update("UPDATE public.skills SET name='Renamed' WHERE id=?",f.loops());
-        assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
-        jdbc.update("UPDATE public.courses SET adaptive_enabled=false WHERE id=?",COURSE);
-        assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
+        assertAd16RecommendationAbsent();
+        assertEquals(history, committedHistory(e));
     }
 
     @ParameterizedTest @ValueSource(strings={"completed","left","hidden"})
@@ -3076,8 +3120,28 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     private UUID ad16Enrollment() { return jdbc.queryForObject("SELECT id FROM public.enrollments WHERE course_id=? AND user_id=?",UUID.class,COURSE,LEARNER); }
-    private JsonNode ad16HomeRecommendation() throws Exception { return json(call(new Operation(HttpMethod.GET,"/api/me/recommendations",null),bearer(LEARNER)),200).get("content").get(0).get("recommendation"); }
+    private static void assertStoredRecommendation(JsonNode actual, PathRecommendation stored, boolean completed) {
+        assertEquals(stored.recommendationType().name().toLowerCase(java.util.Locale.ROOT), actual.get("type").asString());
+        assertEquals(stored.lessonId().toString(), actual.get("targetLessonId").asString());
+        assertEquals(stored.reason(), actual.get("reason").asString());
+        assertEquals(stored.recommendedAt(), Instant.parse(actual.get("recommendedAt").asString()));
+        assertEquals(completed, actual.get("targetCompleted").asBoolean());
+    }
+
+    private JsonNode ad16HomeRow() throws Exception {
+        var row = json(call(new Operation(HttpMethod.GET, "/api/me/recommendations", null), bearer(LEARNER)), 200)
+                .get("content").get(0);
+        assertEquals(COURSE.toString(), row.get("courseId").asString());
+        return row;
+    }
+    private JsonNode ad16HomeRecommendation() throws Exception { return ad16HomeRow().get("recommendation"); }
     private JsonNode ad16GuidanceRecommendation() throws Exception { return guidanceJson(COURSE,bearer(LEARNER)).get("currentRecommendation"); }
+    private void assertAd16RecommendationAbsent() throws Exception {
+        assertTrue(ad16GuidanceRecommendation().isNull());
+        var row = ad16HomeRow();
+        assertTrue(row.get("recommendation").isNull());
+        assertTrue(row.get("targetLessonTitle").isNull());
+    }
 
     private PracticeFixture guidanceFixture() {
         var f = practiceFixture();
@@ -4109,9 +4173,35 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         assertEquals(skip.recommendedAt(), continued.recommendedAt());
         assertQa03Progress(f, learner, 1, f.l2());
 
+        // B8-P08: choose the recommended Quiz explicitly, then use the ordinary CT04 start and submission.
+        String beforeSuggestion = mutableState();
+        String originalMembers = membersElsewhere(f.arraysQuiz());
+        var response = practiceJson(practice(f.course(), f.l2(), learner));
+        assertEquals(beforeSuggestion, mutableState());
+        assertEquals(originalMembers, membersElsewhere(f.arraysQuiz()));
+        assertEquals(diagnosticHistory, committedHistory(enrollmentId));
+        assertEquals(f.course().toString(), response.get("courseId").asString());
+        assertEquals(f.l2().toString(), response.get("lessonId").asString());
+        assertTrue(response.get("adaptiveEnabled").asBoolean());
+        var suggestion = response.get("recommendation");
+        assertRecommended(suggestion, f.arraysQuiz(), "Arrays Check", "easy", "easy", false, f.arrays(), "Arrays",
+                "unknown", "Recommended practice: Easy, because your skill \"Arrays\" is not yet assessed.");
+        UUID recommended = UUID.fromString(suggestion.get("quizId").asString());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM attempts WHERE user_id=? AND quiz_id=?",
+                Integer.class, LEARNER, recommended));
         // US-06: submit skill-tagged practice quiz on Arrays (2/2) -> Arrays Mastered & L2 tested out
-        JsonNode practice = submitQuizOverHttp(f.course(), f.arraysQuiz(), learner,
+        JsonNode practice = submitQuizOverHttp(f.course(), recommended, learner,
                 Map.of(f.arraysQ1(), List.of(false, true), f.arraysQ2(), List.of(false, true)), 100);
+        UUID practiceId = UUID.fromString(practice.get("attemptId").asString());
+        assertEquals(List.of(f.arraysQ1().toString(), f.arraysQ2().toString()), queryElsewhere("""
+                SELECT aa.question_id::text FROM attempt_answers aa
+                JOIN attempts a ON a.id=aa.attempt_id JOIN questions q ON q.id=aa.question_id
+                WHERE a.id=? AND a.user_id=? AND a.quiz_id=? AND q.skill_id=?
+                    AND aa.selected_options=ARRAY[false,true] AND aa.is_correct
+                ORDER BY aa.position
+                """, practiceId, LEARNER, recommended, f.arrays()));
+        assertEquals(List.of(LEARNER + ":mastered"), queryElsewhere(
+                "SELECT user_id || ':' || state FROM public.learner_skill_masteries WHERE skill_id=?", f.arrays()));
 
         JsonNode mapAfterQuiz = json(call(new Operation(HttpMethod.GET, base + "/mastery-map", null), learner), 200);
         assertQa03Evidence(skillInMap(mapAfterQuiz, f.arrays()), "mastered", 100, practice);
@@ -4372,8 +4462,26 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             Map<UUID, List<Boolean>> answers, int expectedScore)
             throws Exception {
         String attemptsPath = "/api/courses/" + courseId + "/quizzes/" + quizId + "/attempts";
+        record Member(int position, UUID id) {}
+        var members = jdbc.query("SELECT position, question_id FROM quiz_questions WHERE quiz_id=? ORDER BY position",
+                (row, n) -> new Member(row.getInt(1), row.getObject(2, UUID.class)), quizId);
+        assertEquals(answers.size(), members.size());
+        assertEquals(answers.keySet(), members.stream().map(Member::id).collect(Collectors.toSet()));
         JsonNode started = json(call(new Operation(HttpMethod.POST, attemptsPath, null), learnerToken), 201);
+        assertEquals(courseId.toString(), started.get("courseId").asString());
+        assertEquals(quizId.toString(), started.get("quizId").asString());
+        assertEquals(members, started.get("questions").valueStream().map(question -> new Member(
+                question.get("position").asInt(), UUID.fromString(question.get("questionId").asString()))).toList());
         UUID attemptId = UUID.fromString(started.get("attemptId").asString());
+        assertEquals(members, jdbc.query("""
+                SELECT aa.position, aa.question_id, aa.is_correct, aa.selected_options=ARRAY[false,false] AS blank
+                FROM attempt_answers aa JOIN attempts a ON a.id=aa.attempt_id
+                WHERE a.id=? AND a.quiz_id=? AND a.submitted_at IS NULL ORDER BY aa.position
+                """, (row, n) -> {
+            assertNull(row.getObject("is_correct"));
+            assertTrue(row.getBoolean("blank"));
+            return new Member(row.getInt("position"), row.getObject("question_id", UUID.class));
+        }, attemptId, quizId), "start captures all ordered members before the learner saves any answers");
         String items = answers.entrySet().stream()
                 .map(e -> "{\"questionId\":\"" + e.getKey() + "\",\"selectedOptions\":["
                         + e.getValue().stream().map(String::valueOf).collect(Collectors.joining(",")) + "]}")
@@ -4724,33 +4832,56 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         }
 
         @ParameterizedTest @ValueSource(strings = {"restoration", "final-reset"})
-        void realRestorationFailuresRemainFencedInAnIsolatedJvm(String stage) throws Exception {
-            // A genuine loss must never be cleared for suite continuity. Its JVM owns a separate container.
-            var output = java.nio.file.Files.createTempFile("qa05-isolation-", ".log");
-            Process child = null;
-            try {
-                child = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                        "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
-                        Qa05IsolationProbe.class.getName(), stage).redirectErrorStream(true).redirectOutput(output.toFile()).start();
-                assertTrue(child.waitFor(60, TimeUnit.SECONDS), "Isolated restoration probe did not settle");
-                String transcript = java.nio.file.Files.readString(output);
-                String checkpoints = transcript.lines().filter(line -> line.startsWith("QA05 PROBE "))
-                        .collect(Collectors.joining("; "));
-                assertEquals(0, child.exitValue(), "Isolated restoration probe failed; diagnostics withheld; " + checkpoints);
-                assertTrue(transcript.contains("QA05 RESTORATION FENCE PASS " + stage));
-            } finally {
-                if (child != null && child.isAlive()) {
+        void realRestorationFailuresRemainFencedInAnIsolatedJvm(String stage,
+                @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+            // JUnit owns output cleanup even if child startup or termination fails.
+            var output = directory.resolve("qa05-isolation.log");
+            Process child = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                    Qa05IsolationProbe.class.getName(), stage).redirectErrorStream(true).redirectOutput(output.toFile()).start();
+            try (AutoCloseable cleanup = () -> {
+                if (child.isAlive()) {
                     child.destroyForcibly();
                     assertTrue(child.waitFor(20, TimeUnit.SECONDS), "Isolated probe process did not terminate");
                 }
-                java.nio.file.Files.deleteIfExists(output);
+            }) {
+                assertTrue(child.waitFor(60, TimeUnit.SECONDS), "Isolated restoration probe did not settle");
+                String transcript = java.nio.file.Files.readString(output);
+                // Never echo arbitrary child output, including JDBC and container diagnostics.
+                var checkpoints = transcript.lines().filter(Qa05IsolationProbe.CHECKPOINTS::contains).toList();
+                assertEquals(0, child.exitValue(), "Isolated restoration probe failed at " + stage + ": " + checkpoints);
+                assertEquals(Qa05IsolationProbe.CHECKPOINTS, checkpoints);
+                assertTrue(transcript.lines().anyMatch(("QA05 RESTORATION FENCE PASS " + stage)::equals));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw interrupted;
             }
         }
     }
 
     /** Deliberately retains a real loss until this isolated JVM and its disposable PostgreSQL exit. */
     public static final class Qa05IsolationProbe extends IntegrationTestLifecycle {
+        private enum Checkpoint {
+            STARTED, POSTGRES_READY, CONNECTED, SQLSTATE_22012, FENCE_RETAINED, POSTGRES_STOPPED;
+
+            String marker() { return "QA05 PROBE " + name(); }
+            void report() { System.out.println(marker()); }
+        }
+        private static final List<String> CHECKPOINTS = java.util.Arrays.stream(Checkpoint.values())
+                .map(Checkpoint::marker).toList();
+
         public static void main(String[] args) {
+            Checkpoint.STARTED.report();
+            // This JVM owns its disposable container. Preserve the original failure if close also fails.
+            try (var database = POSTGRES) {
+                Checkpoint.POSTGRES_READY.report();
+                verifyFence(args[0], database);
+            }
+            Checkpoint.POSTGRES_STOPPED.report();
+            System.out.println("QA05 RESTORATION FENCE PASS " + args[0]);
+        }
+
+        private static void verifyFence(String stage, org.testcontainers.postgresql.PostgreSQLContainer database) {
             var qualification = new Qa05FailureQualification();
             var ownership = new IllegalStateException("intentional ownership injection");
             var restoration = new IllegalStateException("intentional restoration injection");
@@ -4763,49 +4894,46 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             };
             Runnable actualSqlFailure = () -> {
                 try (var connection = java.sql.DriverManager.getConnection(
-                        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                        database.getJdbcUrl(), database.getUsername(), database.getPassword());
                      var statement = connection.createStatement()) {
+                    Checkpoint.CONNECTED.report();
                     statement.execute("SELECT 1/0");
                     fail("Expected real PostgreSQL failure");
                 } catch (SQLException failure) {
                     assertEquals("22012", failure.getSQLState());
+                    Checkpoint.SQLSTATE_22012.report();
                     var actual = new IllegalStateException("real restoration statement failed", failure);
                     infrastructure.set(actual);
                     throw actual;
                 }
             };
-            try {
-                var failure = assertThrows(IllegalStateException.class, () -> qa05SeedSetup(() -> { throw primary; },
-                        () -> { qualification.reached(ownership); throw ownership; }, () -> {
-                            if (args[0].equals("restoration")) actualSqlFailure.run();
-                            qualification.reached(restoration); throw restoration;
-                        }, observer));
-                assertSame(primary, failure);
-                assertEquals(2, failure.getSuppressed().length);
-                assertSame(qualification.tokens.get(ownership), failure.getSuppressed()[0]);
-                if (args[0].equals("restoration")) {
-                    assertNotNull(infrastructure.get());
-                    assertFalse(qualification.reached.contains(restoration));
-                    assertFalse(qualification.tokens.containsKey(restoration));
-                    assertSame(observed.get(infrastructure.get()), failure.getSuppressed()[1]);
-                    assertNotSame(qualification.tokens.get(ownership), failure.getSuppressed()[1]);
-                    assertNull(failure.getSuppressed()[1].getCause(), "Sanitize the actual SQL error");
-                } else {
-                    assertSame(qualification.tokens.get(restoration), failure.getSuppressed()[1]);
-                    assertThrows(IllegalStateException.class, () -> qa05FinalAttestationReset(actualSqlFailure));
-                    assertNotNull(infrastructure.get());
-                }
-                boolean retired = qualification.retire();
-                System.out.println("QA05 PROBE " + args[0] + " actual SQL failure reached; retired=" + retired);
-                assertFalse(retired, "A real loss cannot be retired with the reached injection tokens");
-                var deleted = new java.util.concurrent.atomic.AtomicBoolean();
-                assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> deleted.set(true)));
-                assertFalse(deleted.get());
-                assertThrows(IllegalStateException.class, () -> new Qa05IsolationProbe().requireSharedPostgresqlIsolation());
-                System.out.println("QA05 RESTORATION FENCE PASS " + args[0]);
-            } finally {
-                POSTGRES.stop(); // This JVM's entire owned fixture; never the parent test JVM's container.
+            var failure = assertThrows(IllegalStateException.class, () -> qa05SeedSetup(() -> { throw primary; },
+                    () -> { qualification.reached(ownership); throw ownership; }, () -> {
+                        if (stage.equals("restoration")) actualSqlFailure.run();
+                        qualification.reached(restoration); throw restoration;
+                    }, observer));
+            assertSame(primary, failure);
+            assertEquals(2, failure.getSuppressed().length);
+            assertSame(qualification.tokens.get(ownership), failure.getSuppressed()[0]);
+            if (stage.equals("restoration")) {
+                assertNotNull(infrastructure.get());
+                assertFalse(qualification.reached.contains(restoration));
+                assertFalse(qualification.tokens.containsKey(restoration));
+                assertSame(observed.get(infrastructure.get()), failure.getSuppressed()[1]);
+                assertNotSame(qualification.tokens.get(ownership), failure.getSuppressed()[1]);
+                assertNull(failure.getSuppressed()[1].getCause(), "Sanitize the actual SQL error");
+            } else {
+                assertSame(qualification.tokens.get(restoration), failure.getSuppressed()[1]);
+                assertThrows(IllegalStateException.class, () -> qa05FinalAttestationReset(actualSqlFailure));
+                assertNotNull(infrastructure.get());
             }
+            boolean retired = qualification.retire();
+            assertFalse(retired, "A real loss cannot be retired with the reached injection tokens");
+            var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+            assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> deleted.set(true)));
+            assertFalse(deleted.get());
+            assertThrows(IllegalStateException.class, () -> new Qa05IsolationProbe().requireSharedPostgresqlIsolation());
+            Checkpoint.FENCE_RETAINED.report();
         }
     }
 

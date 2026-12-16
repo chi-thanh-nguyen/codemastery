@@ -213,10 +213,13 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
 
     @Test void callerFailureRollsBackTheMasterySkipWithTheWholeUnit() {
         row("active");
-        assertThrows(IllegalStateException.class, () -> underHeldRoot(() -> {
+        var injected = new IllegalStateException("caller failure after the participant");
+        org.junit.jupiter.api.Assertions.assertSame(injected, assertThrows(IllegalStateException.class, () -> underHeldRoot(() -> {
             progress.applyMasterySkips(COURSE, LEARNER, java.util.Set.of(LESSON));
-            throw new IllegalStateException("caller failure after the participant");
-        }));
+            assertEquals(List.of(true, true), progressFlags());
+            assertEquals("completed", enrollmentStatus());
+            throw injected;
+        })));
         assertEquals(List.of(), progressFlags()); assertEquals("active", enrollmentStatus());
     }
 
