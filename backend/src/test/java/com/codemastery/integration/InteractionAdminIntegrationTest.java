@@ -1414,11 +1414,15 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
 
     private UUID user(String role, String displayName) {
         UUID id = UUID.randomUUID();
+        insertUser(id, role, displayName);
+        return id;
+    }
+
+    private void insertUser(UUID id, String role, String displayName) {
         users.add(id);
         jdbc.update("INSERT INTO public.users (id, email, password_hash, display_name, role, account_status) "
                 + "VALUES (?, ?, 'not-a-login-fixture', ?, ?, 'active')", id, "in10-" + id + "@example.test",
                 displayName, role);
-        return id;
     }
 
     /** The test-only stand-in for an audited caller's own change, in the caller's transaction. */
@@ -1502,10 +1506,13 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
     @Autowired com.codemastery.modules.course.application.service.CourseStructureService contentStructure;
     @Autowired com.codemastery.modules.course.application.service.CourseManagementService contentManagement;
     final class ContentFixture implements AutoCloseable {
-        final UUID owner=user("instructor","CO12 owner"),learner=user("learner","CO12 learner"),course=UUID.randomUUID(),chapter=UUID.randomUUID(),lesson=UUID.randomUUID(),enrollment=UUID.randomUUID();
+        final UUID owner = UUID.randomUUID(), learner = UUID.randomUUID(), course = UUID.randomUUID();
+        final UUID chapter = UUID.randomUUID(), lesson = UUID.randomUUID(), enrollment = UUID.randomUUID();
         ContentFixture() { this(ignored -> {}); }
         ContentFixture(java.util.function.Consumer<UUID> afterInsert) {
             writable().executeWithoutResult(status -> {
+                insertUser(owner, "instructor", "CO12 owner");
+                insertUser(learner, "learner", "CO12 learner");
                 jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled)VALUES(?,?,'CO12','Test','published',false)",course,owner);
                 jdbc.update("INSERT INTO chapters(id,course_id,title,position)VALUES(?,?,'C',1)",chapter,course);
                 jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status)VALUES(?,?,'L',1,'hidden')",lesson,chapter);
@@ -1533,6 +1540,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
 
     @Test void failedContentFixtureConstructionRollsBackEveryDependency() {
         var inserted = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        int priorUsers = users.size();
         var injected = new IllegalStateException("content setup interrupted");
         assertSame(injected, assertThrows(IllegalStateException.class, () -> new ContentFixture(id -> {
             inserted.set(id);
@@ -1540,7 +1548,11 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             throw injected;
         })));
         assertNotNull(inserted.get());
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM courses WHERE id=?", Integer.class, inserted.get()));
+        assertEquals(priorUsers + 2, users.size());
+        for (UUID id : users.subList(priorUsers, users.size())) {
+            assertEquals(List.of("0"), independentRead("SELECT count(*) FROM users WHERE id=?", id));
+        }
+        assertEquals(List.of("0"), independentRead("SELECT count(*) FROM courses WHERE id=?", inserted.get()));
     }
 
     @Test void co12PublicationReconcilesThenDeliversOnlyAfterCommitAndConsumerFailureIsIsolated(){
@@ -1560,11 +1572,17 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
     }
     @Test void co12ProducerRollbackAndEmptyRecipientsNeverDeliver(){
         try(var f=new ContentFixture()){
-            assertThrows(IllegalStateException.class,()->writable().executeWithoutResult(tx->{
+            var injected = new IllegalStateException("Synthetic producer rollback");
+            assertSame(injected, assertThrows(IllegalStateException.class, () -> writable().executeWithoutResult(tx -> {
                 contentStructure.setCourseLessonPublication(f.course,f.lesson,com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
-                assertTrue(contentProbe.events.isEmpty());throw new IllegalStateException("Synthetic producer rollback");
-            }));
-            assertEquals("hidden",f.lessonStatus());assertTrue(contentProbe.events.isEmpty());
+                assertEquals("published", f.lessonStatus());
+                assertEquals("active", jdbc.queryForObject("SELECT status FROM enrollments WHERE id=?", String.class, f.enrollment));
+                assertTrue(contentProbe.events.isEmpty());
+                throw injected;
+            })));
+            assertEquals("hidden", f.lessonStatus());
+            assertEquals("completed", jdbc.queryForObject("SELECT status FROM enrollments WHERE id=?", String.class, f.enrollment));
+            assertTrue(contentProbe.events.isEmpty());
             jdbc.update("UPDATE enrollments SET status='left' WHERE id=?",f.enrollment);
             contentStructure.setCourseLessonPublication(f.course,f.lesson,com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
             assertTrue(contentProbe.events.isEmpty());

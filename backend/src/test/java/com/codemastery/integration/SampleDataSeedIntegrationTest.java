@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.opentest4j.AssertionFailedError;
 import org.springframework.http.HttpHeaders;
@@ -2693,8 +2694,11 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                     "-f", setup, "-f", "/seed/" + ASSESSMENTS));
             awaitWaiters(holder, "courses", 1);
             try (var result = statement.executeQuery("""
-                    SELECT pg_sleep_until(deadline) FROM public.guard_expiry
-                    WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+                    SELECT pg_sleep_until(g.deadline)
+                    FROM public.guard_expiry g JOIN pg_locks l ON l.pid=g.pid
+                    WHERE l.relation='public.courses'::regclass AND l.mode='ExclusiveLock'
+                        AND NOT l.granted AND l.waitstart < g.deadline
+                        AND pg_backend_pid() = ANY(pg_blocking_pids(g.pid))
                     """)) {
                 assertTrue(result.next(), "the Course guard must block the SD04 loader until expiry");
             }
@@ -2722,7 +2726,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                     RETURN NEW;
                 END $$;
                 CREATE TRIGGER arm_deadline BEFORE INSERT ON assignments
-                    FOR EACH ROW WHEN (NEW.id = '%s') EXECUTE FUNCTION arm_deadline();
+                    FOR EACH ROW WHEN (NEW.id = '%1$s') EXECUTE FUNCTION arm_deadline();
                 CREATE FUNCTION expire_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
                 DECLARE deadline timestamptz;
                 BEGIN
@@ -2731,7 +2735,8 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                         RAISE EXCEPTION 'unexpected deadline fixture';
                     END IF;
                     PERFORM pg_sleep_until(deadline);
-                    IF (SELECT count(*) FROM inserted WHERE deadline_at <= clock_timestamp()) = 1 THEN
+                    IF (SELECT count(*) FROM inserted WHERE deadline_at <= clock_timestamp()) = 1
+                       AND EXISTS (SELECT 1 FROM inserted WHERE id='%1$s' AND deadline_at <= clock_timestamp()) THEN
                         PERFORM nextval('public.late_insert_seen');
                     END IF;
                     RETURN NULL;
@@ -3482,8 +3487,12 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                         "id", instructor ? INSTRUCTOR.toString() : final5("user/p1").toString(), "role", instructor ? "Instructor" : "Learner")));
                 return;
             }
+            String materialsPath = "/api/instructor/courses/" + PYTHON + "/lessons/"
+                    + final5("course/python/chapter/1/lesson/1") + "/file-materials";
             if (path.endsWith("/file-materials") && method.equals("POST")) {
-                exchange.getRequestBody().readAllBytes(); uploads.incrementAndGet();
+                exchange.getRequestBody().readAllBytes();
+                uploads.incrementAndGet();
+                if (!path.equals(materialsPath)) { json(exchange, 404, Map.of()); return; }
                 if (fault.equals("upload-400")) { json(exchange, 400, Map.of()); return; }
                 uploaded = true;
                 if (fault.equals("upload-wait")) {
@@ -3504,7 +3513,12 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                 return;
             }
             if (path.endsWith("/publication") && method.equals("PUT")) {
-                exchange.getRequestBody().readAllBytes(); publications.incrementAndGet();
+                exchange.getRequestBody().readAllBytes();
+                publications.incrementAndGet();
+                if (!uploaded || !path.equals(materialsPath + "/" + id + "/publication")) {
+                    json(exchange, 404, Map.of());
+                    return;
+                }
                 if (fault.equals("publication-500")) { json(exchange, 500, Map.of()); return; }
                 published = true;
                 if (fault.equals("publication-malformed")) respond(exchange, 200, new byte[0], "application/json");
@@ -3544,37 +3558,61 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"login-401", "p1-login-401", "login-empty", "login-malformed", "login-duplicate", "login-redirect", "owned-malformed",
-            "existing", "ambiguous", "upload-400", "upload-500", "upload-empty", "upload-malformed", "upload-missing-id", "upload-bad-id",
-            "upload-wrong-kind", "upload-redirect", "upload-lost-response", "publication-500", "publication-malformed",
-            "owner-download-500", "learner-download-403", "digest-mismatch", "headers-invalid"})
-    void readmeProcedureFailsClosedWithoutMutationReplayOrLocalFileWrites(String fault) throws Exception {
+    @CsvSource(delimiter = '|', textBlock = """
+            # fault                POST PUT published  expected diagnostic prefix
+            login-401             | 0 | 0 | false | Sign-in rejected (HTTP 401)
+            p1-login-401          | 0 | 0 | false | Sign-in rejected (HTTP 401)
+            login-redirect        | 0 | 0 | false | Sign-in rejected (HTTP 302)
+            login-empty           | 0 | 0 | false | Sign-in returned invalid JSON
+            login-malformed       | 0 | 0 | false | Sign-in returned invalid JSON
+            login-duplicate       | 0 | 0 | false | Sign-in returned invalid JSON
+            owned-malformed       | 0 | 0 | false | Unexpected owned Lesson
+            existing              | 0 | 0 | false | A file already exists
+            ambiguous             | 0 | 0 | false | Multiple file materials exist
+            upload-400            | 1 | 0 | false | Upload rejected (HTTP 400)
+            upload-500            | 1 | 0 | false | Upload outcome UNKNOWN
+            upload-empty          | 1 | 0 | false | Upload outcome UNKNOWN
+            upload-malformed      | 1 | 0 | false | Upload outcome UNKNOWN
+            upload-missing-id     | 1 | 0 | false | Upload outcome UNKNOWN
+            upload-bad-id         | 1 | 0 | false | Upload outcome UNKNOWN
+            upload-wrong-kind     | 1 | 0 | false | Upload outcome UNKNOWN
+            upload-redirect       | 1 | 0 | false | Upload outcome UNKNOWN
+            upload-lost-response  | 1 | 0 | false | Upload outcome UNKNOWN
+            publication-500       | 1 | 1 | false | Publication rejected (HTTP 500)
+            publication-malformed | 1 | 1 | true  | Publication returned invalid JSON
+            owner-download-500    | 1 | 0 | false | Protected download rejected (HTTP 500)
+            learner-download-403  | 1 | 1 | true  | Protected download rejected (HTTP 403)
+            digest-mismatch       | 1 | 0 | false | Protected PDF headers/bytes failed verification
+            headers-invalid       | 1 | 0 | false | Protected PDF headers/bytes failed verification
+            """)
+    void readmeProcedureFailsClosedWithoutMutationReplayOrLocalFileWrites(String fault, int expectedPosts,
+            int expectedPuts, boolean alreadyPublished, String expectedFailure) throws Exception {
         String instructor = secret("  Instructor-\"quoted\\-é  "), p1 = secret("\tP1-\\quoted\"-日本語  ");
         Path directory = Files.createTempDirectory(Path.of("target"), "sd-procedure-");
         Path target = directory.resolve("preserve"), link = directory.resolve("l01-slides.pdf");
         Files.writeString(target, "owned sentinel"); Files.createSymbolicLink(link, target.getFileName());
         try (ProcedureServer server = new ProcedureServer(fault, instructor, p1)) {
             Run run = runReadme(server.api(), "upload", null, instructor, p1, directory);
-            assertNotEquals(0, run.exitCode(), "HTTP/parsing/digest fault must fail the literal procedure");
+            assertEquals(1, run.exitCode(), "HTTP/parsing/digest fault must stop the literal procedure");
+            assertTrue(run.stderr().startsWith(expectedFailure), "expected failure path: " + fault);
             assertTrue(server.passwordsPreserved, "JSON preserves exact whitespace, quotes, backslashes and Unicode");
             assertEquals(0, server.redirects.get(), "no credential-bearing redirect");
-            boolean beforeUpload = fault.startsWith("login") || fault.equals("p1-login-401")
-                    || fault.startsWith("owned") || fault.equals("existing") || fault.equals("ambiguous");
-            assertEquals(beforeUpload ? 0 : 1, server.uploads.get(), "upload attempts before manual resume");
+            assertEquals(expectedPosts, server.uploads.get(), "upload attempts before manual resume");
             assertEquals("owned sentinel", Files.readString(target));
             assertTrue(Files.isSymbolicLink(link), "pre-existing symlink untouched");
             try (var names = Files.list(directory)) { assertEquals(2, names.count(), "procedure created no secret/download/temp files"); }
             int initialPuts = server.publications.get();
-            boolean reachesPublication = fault.startsWith("publication-") || fault.equals("learner-download-403");
-            assertEquals(reachesPublication ? 1 : 0, initialPuts, "publication attempts before manual resume");
-            if (!beforeUpload && !fault.equals("upload-400")) {
+            assertEquals(expectedPuts, initialPuts, "publication attempts before manual resume");
+            assertEquals(alreadyPublished, server.published, "server state before explicit recovery");
+            if (fault.equals("upload-400")) assertFalse(server.uploaded);
+            if (expectedPosts == 1 && !fault.equals("upload-400")) {
                 assertTrue(server.uploaded);
                 // A stopped/unknown operation is recovered through an explicit existing identity, never another POST.
                 server.fault = "none";
                 Run resumed = runReadme(server.api(), "resume", server.id, instructor, p1, directory);
                 assertSucceeded(resumed);
                 assertEquals(1, server.uploads.get());
-                boolean alreadyPublished = fault.equals("publication-malformed") || fault.equals("learner-download-403");
+                assertTrue(server.published);
                 assertEquals(alreadyPublished ? 0 : 1, server.publications.get() - initialPuts,
                         "manual resume publishes only a still-hidden material");
                 assertTrue(resumed.stdout().contains(SLIDES_SHA256));
@@ -3588,7 +3626,11 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         try (ProcedureServer server = new ProcedureServer("none", password, password)) {
             assertSucceeded(runReadme(server.api(), "inspect", null, password, password, directory));
             assertEquals(0, server.uploads.get());
+            assertEquals(0, server.publications.get());
             assertSucceeded(runReadme(server.api(), "upload", null, password, password, directory));
+            assertEquals(1, server.uploads.get());
+            assertEquals(1, server.publications.get());
+            assertTrue(server.published);
             var pool = workers(2, Set.of());
             try {
                 var one = pool.submit(() -> runReadme(server.api(), "resume", server.id, password, password, directory));
@@ -3719,6 +3761,8 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             server.fault = "none";
             assertSucceeded(runReadme(server.api(), "resume", server.id, password, password, directory));
             assertEquals(1, server.uploads.get());
+            assertEquals(1, server.publications.get(), "interrupted upload resumes with exactly one publication");
+            assertTrue(server.published);
             try (var names = Files.list(directory)) { assertEquals(0, names.count()); }
         } finally { Files.deleteIfExists(directory); }
     }

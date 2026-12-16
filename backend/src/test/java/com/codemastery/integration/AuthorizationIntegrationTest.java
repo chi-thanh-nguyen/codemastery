@@ -96,7 +96,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final BCryptPasswordEncoder PASSWORDS =
             new BCryptPasswordEncoder(BCryptPasswordEncoder.BCryptVersion.$2B, 14);
-    private static final String JWT_SECRET = ephemeralJwtSecret();
+    private static final String JWT_SECRET = ephemeralSecret();
+    private static final String OTP_SECRET = ephemeralSecret();
     /** Test-only contributor proving a DOWN dependency is aggregated, not concealed, by the probe. */
     private static final AtomicReference<Health> REQUIRED_DEPENDENCY = new AtomicReference<>(Health.up().build());
 
@@ -151,7 +152,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 .build();
     }
 
-    private static String ephemeralJwtSecret() {
+    private static String ephemeralSecret() {
         byte[] bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);
         return HexFormat.of().formatHex(bytes);
@@ -161,7 +162,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     static void provideEphemeralJwtSecret(DynamicPropertyRegistry registry) {
         registry.add("JWT_SECRET", () -> JWT_SECRET);
         registry.add("REGISTRATION_EMAIL_ENABLED", () -> "true");
-        registry.add("REGISTRATION_OTP_SECRET", () -> "12".repeat(32));
+        registry.add("REGISTRATION_OTP_SECRET", () -> OTP_SECRET);
         registry.add("AUTH_EMAIL_DAILY_LIMIT", () -> "100000");
         registry.add("AUTH_EMAIL_MONTHLY_LIMIT", () -> "10000000");
         registry.add("AUTH_EMAIL_RECOVERY_DAILY_RESERVE", () -> "1000");
@@ -498,13 +499,20 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         testEmails.add(email);
         String password = syntheticPassword();
         String fields = "{\"email\":\"" + email + "\",\"password\":\"" + password + "\\ud800\"";
+        // A lossy UTF-8 conversion would turn the unpaired surrogate into the real password's '?'.
+        String valid = proofJson(email, password + "?", "Learner");
         var registration = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(proofJson(email, password, "Learner").replace(password, password + "\\ud800")))
+                        .content(valid.replace(password + "?", password + "\\ud800")))
                 .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        assertEquals(0L, userCount(email));
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(valid))
+                .andExpect(status().isCreated());
         var login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(fields + "}"))
                 .andExpect(status().isUnauthorized()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(header().doesNotExist("Set-Cookie")).andReturn();
-        assertEquals(0L, userCount(email));
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsBytes(Map.of("email", email, "password", password + "?"))))
+                .andExpect(status().isOk());
         assertFalse(registration.getResponse().getContentAsString().contains(password));
         assertFalse(login.getResponse().getContentAsString().contains(password));
     }
@@ -528,6 +536,10 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         };
         MvcResult result = mvc.perform(post("/api/auth/register").header("Content-Type", media)
                         .content(json.getBytes(StandardCharsets.UTF_8))).andReturn();
+        if (media.equals("application/json")) {
+            org.junit.jupiter.api.Assertions.assertInstanceOf(
+                    org.springframework.http.converter.HttpMessageNotReadableException.class, result.getResolvedException());
+        }
         org.junit.jupiter.api.Assertions.assertAll(
                 () -> assertEquals(media.equals("application/json") ? 400 : 415, result.getResponse().getStatus()),
                 () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
@@ -1706,32 +1718,56 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         @ParameterizedTest
         @ValueSource(booleans = {false, true})
         void replayAfterTheGraceWindowRevokesTheFamilyAndItsAccessTokens(boolean expired) throws Exception {
-            Signed first = newSession();
+            String email = newEmail(), password = syntheticPassword();
+            insertActiveAccountWithPassword(email, password);
+            Signed first = signIn(email, password);
+            Signed other = signIn(email, password);
+            UUID family = sessionOf(first.refreshToken());
+            assertNotEquals(family, sessionOf(other.refreshToken()));
             MvcResult rotated = refresh(first.refreshToken()).andExpect(status().isOk()).andReturn();
             String next = cookieValue(rotated);
             String nextAccess = JSON.readTree(rotated.getResponse().getContentAsString()).get("accessToken").asString();
-            byte[] digest = sha256(java.util.Base64.getUrlDecoder().decode(first.refreshToken()));
-            assertEquals(1, jdbc.update("""
+            assertEquals(family, sessionOf(next));
+
+            // Age the whole rotation together. Both tokens must fit the same seven-day session.
+            assertEquals(2, jdbc.update("""
                     WITH fixture AS (
-                        SELECT now() AS anchor, CASE WHEN ? THEN interval '24 hours 5 seconds'
-                            ELSE interval '1 minute' END AS token_age
+                        SELECT now() - CASE WHEN ? THEN interval '24 hours 5 seconds' ELSE interval '1 minute' END AS issued,
+                               now() - interval '31 seconds' AS rotated
+                    ), aged AS (
+                        UPDATE refresh_sessions SET created_at=issued, expires_at=issued + interval '168 hours'
+                        FROM fixture WHERE id=? RETURNING id, issued, rotated
                     )
-                    UPDATE public.refresh_tokens SET issued_at = anchor - token_age,
-                        consumed_at = anchor - interval '31 seconds', expires_at = anchor - token_age + interval '24 hours'
-                    FROM fixture
-                    WHERE token_digest = ? AND consumed_at IS NOT NULL
-                    """, expired, digest));
+                    UPDATE refresh_tokens t SET
+                        issued_at = CASE WHEN consumed_at IS NULL THEN rotated ELSE issued END,
+                        consumed_at = CASE WHEN consumed_at IS NOT NULL THEN rotated END,
+                        expires_at = CASE WHEN consumed_at IS NULL THEN rotated ELSE issued END + interval '24 hours'
+                    FROM aged WHERE t.session_id = aged.id
+                    """, expired, family));
             assertEquals(expired, jdbc.queryForObject("""
-                    SELECT expires_at <= now() FROM public.refresh_tokens
-                    WHERE token_digest = ? AND issued_at <= consumed_at AND consumed_at < expires_at
-                        AND consumed_at <= now() - interval '30 seconds'
-                    """, Boolean.class, digest));
-            assertFalse(revoked(sessionOf(next)));
-            refresh(first.refreshToken()).andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("Set-Cookie"));
-            assertTrue(revoked(sessionOf(next)));
-            refresh(next).andExpect(status().isUnauthorized());
+                    SELECT p.expires_at <= now() FROM refresh_sessions s
+                    JOIN refresh_tokens p ON p.session_id=s.id
+                    JOIN refresh_tokens n ON n.session_id=s.id
+                    WHERE s.id=? AND p.token_digest=? AND n.token_digest=?
+                        AND s.created_at=p.issued_at AND p.issued_at <= p.consumed_at AND p.consumed_at < p.expires_at
+                        AND p.consumed_at <= now() - interval '30 seconds' AND n.issued_at=p.consumed_at
+                        AND n.consumed_at IS NULL AND now() < n.expires_at AND n.expires_at <= s.expires_at
+                    """, Boolean.class, family, sha256(java.util.Base64.getUrlDecoder().decode(first.refreshToken())),
+                    sha256(java.util.Base64.getUrlDecoder().decode(next))));
+            assertFalse(revoked(family));
+            assertEquals(family, tokens.parse(first.accessToken()).sessionId());
+            assertEquals(family, tokens.parse(nextAccess).sessionId());
+            assertEquals(200, protectedStatus(first.accessToken()));
+            assertEquals(200, protectedStatus(nextAccess));
+            refresh(first.refreshToken()).andExpect(status().isUnauthorized())
+                    .andExpect(header().string("Cache-Control", "no-store")).andExpect(header().doesNotExist("Set-Cookie"));
+            assertTrue(revoked(family));
+            refresh(next).andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("Set-Cookie"));
             assertEquals(401, protectedStatus(first.accessToken()));
             assertEquals(401, protectedStatus(nextAccess));
+            assertFalse(revoked(sessionOf(other.refreshToken())));
+            assertEquals(200, protectedStatus(other.accessToken()));
+            refresh(other.refreshToken()).andExpect(status().isOk());
         }
 
         @Test
@@ -3507,8 +3543,11 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     }
 
     private String proofJson(String email, String password, String name) throws Exception {
-        return JSON.writeValueAsString(withRegistrationProof(Map.of(
-                "email", email, "password", password, "displayName", name)));
+        var request = withRegistrationProof(Map.of("email", email, "password", password, "displayName", name));
+        String json = JSON.writeValueAsString(request);
+        assertTrue(context.getBean(jakarta.validation.Validator.class)
+                .validate(JSON.readValue(json, RegisterRequest.class)).isEmpty(), "valid registration before corruption");
+        return json;
     }
 
     private Map<String,String> withRegistrationProof(Map<String,String> request) throws Exception {

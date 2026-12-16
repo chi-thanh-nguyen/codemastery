@@ -470,14 +470,16 @@ class AuthServiceTest {
         }
 
         @Test
-        void unknownCapabilityIsGenericWithoutTransactionLockOrPasswordHash() {
+        void unknownCapabilityIsGenericWithoutTransactionLockOrPasswordHash() throws Exception {
+            byte[] raw = randomCapability();
             when(users.findResetTokenByDigest(any())).thenReturn(Optional.empty());
             PasswordResetService recovery = service(mock(ResetEmailDelivery.class));
 
             try (var bcrypt = mockStatic(BCrypt.class, CALLS_REAL_METHODS)) {
-                assertInvalidLink(() -> recovery.resetPassword(encode(randomCapability()), NEW_PASSWORD));
+                assertInvalidLink(() -> recovery.resetPassword(encode(raw), NEW_PASSWORD));
                 bcrypt.verifyNoInteractions();
             }
+            verify(users).findResetTokenByDigest(sha256(raw));
             verifyNoInteractions(transactionManager);
             verify(users, never()).findByIdForUpdate(any());
             verify(users, never()).updatePasswordHash(any(), any());
