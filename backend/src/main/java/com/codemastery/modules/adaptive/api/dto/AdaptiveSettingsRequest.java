@@ -32,18 +32,24 @@ public record AdaptiveSettingsRequest(Boolean adaptiveEnabled, PolicyRequest pol
         private static final Set<String> RATIONAL_FIELDS = Set.of("numerator", "denominator");
 
         @Override
+        public AdaptiveSettingsRequest getNullValue(DeserializationContext context) {
+            // Jackson handles a literal JSON null separately from a missing or malformed body.
+            throw BusinessRuleException.invalidField("request");
+        }
+
+        @Override
         public AdaptiveSettingsRequest deserialize(JsonParser parser, DeserializationContext context) {
             if (!parser.isExpectedStartObjectToken()) {
-                return invalid(context);
+                throw BusinessRuleException.invalidField("request");
             }
             Set<String> seen = new HashSet<>();
             Boolean adaptiveEnabled = null;
             PolicyRequest policy = null;
 
             for (String field = parser.nextName(); field != null; field = parser.nextName()) {
-                if (!ROOT_FIELDS.contains(field) || !seen.add(field)) {
-                    return invalid(context);
-                }
+                // Only allowlisted names may be echoed in CT18 validation errors.
+                if (!ROOT_FIELDS.contains(field)) throw BusinessRuleException.invalidField("request");
+                if (!seen.add(field)) throw BusinessRuleException.invalidField(field);
                 JsonToken token = parser.nextToken();
                 if ("adaptiveEnabled".equals(field)) {
                     if (token == JsonToken.VALUE_TRUE) {

@@ -784,38 +784,51 @@ class AuthServiceTest {
         @Test
         void registrationAndRecoverySpaceRealSenderEntriesEvenAfterASlowFailedSend() throws Exception {
             JavaMailSender mail = mock(JavaMailSender.class);
-            when(mail.createMimeMessage()).thenAnswer(inv -> new MimeMessage(Session.getInstance(new Properties())));
+            var composing = new java.util.concurrent.CountDownLatch(2);
+            when(mail.createMimeMessage()).thenAnswer(inv -> {
+                composing.countDown();
+                return new MimeMessage(Session.getInstance(new Properties()));
+            });
             var adapter = new SmtpPasswordResetEmailAdapter(mail, "auth@codemastery.test");
             var entered = new java.util.concurrent.CountDownLatch(1);
             var release = new java.util.concurrent.CountDownLatch(1);
-            var starts = new java.util.concurrent.CopyOnWriteArrayList<Long>();
-            var finished = new java.util.concurrent.atomic.AtomicLong();
+            var starts = new CopyOnWriteArrayList<Long>();
+            var finishes = new CopyOnWriteArrayList<Long>();
             doAnswer(inv -> {
                 starts.add(System.nanoTime());
-                if (starts.size() == 1) {
-                    entered.countDown();
-                    assertTrue(release.await(5, java.util.concurrent.TimeUnit.SECONDS));
-                    finished.set(System.nanoTime());
-                    throw new org.springframework.mail.MailSendException("Synthetic refusal");
-                }
-                return null;
-            }).when(mail).send(any(MimeMessage.class));
-            try (var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
-                var first = workers.submit(() -> assertThrows(MailException.class, () -> adapter.send(
-                        new AuthEmailService.RegistrationEmail("learner@example.test", "001234"))));
                 try {
-                    assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                    if (starts.size() == 1) {
+                        entered.countDown();
+                        assertTrue(release.await(5, TimeUnit.SECONDS));
+                        throw new org.springframework.mail.MailSendException("Synthetic refusal");
+                    }
+                    return null;
+                } finally {
+                    finishes.add(System.nanoTime());
+                }
+            }).when(mail).send(any(MimeMessage.class));
+            var registration = new AuthEmailService.RegistrationEmail("learner@example.test", "001234");
+            try (var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                var first = workers.submit(() -> assertThrows(MailException.class, () -> adapter.send(registration)));
+                try {
+                    assertTrue(entered.await(5, TimeUnit.SECONDS));
                     var second = workers.submit(() -> adapter.send(new ResetEmailMessage(
                             "learner@example.test", "https://codemastery.test/reset-password#token=abc", now)));
+                    assertTrue(composing.await(5, TimeUnit.SECONDS), "recovery must overlap the first send");
                     release.countDown();
-                    first.get(5, java.util.concurrent.TimeUnit.SECONDS);
-                    second.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                    first.get(5, TimeUnit.SECONDS);
+                    second.get(5, TimeUnit.SECONDS);
+                    workers.submit(() -> adapter.send(registration)).get(5, TimeUnit.SECONDS);
                 } finally {
                     release.countDown();
                 }
             }
-            assertEquals(2, starts.size());
-            assertTrue(starts.get(1) - finished.get() >= 200_000_000L);
+            assertEquals(3, starts.size());
+            assertEquals(3, finishes.size());
+            for (int i = 1; i < starts.size(); i++) {
+                assertTrue(starts.get(i) - starts.get(i - 1) >= 200_000_000L);
+                assertTrue(starts.get(i) - finishes.get(i - 1) >= 200_000_000L);
+            }
         }
 
         @Test

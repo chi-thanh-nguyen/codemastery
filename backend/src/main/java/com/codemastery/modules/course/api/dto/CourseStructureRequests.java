@@ -33,7 +33,7 @@ public final class CourseStructureRequests {
         String payload = video ? "externalVideoUrl" : "textContent";
         if (!input.has(payload) || !input.get(payload).isString()) throw BusinessRuleException.invalidField(payload);
         if (!input.has("title") || !input.get("title").isString()) throw BusinessRuleException.invalidField("title");
-        if (input.size() != 3) throw CourseRequest.invalidBody();
+        if (input.size() != 3) throw BusinessRuleException.invalidField("request");
         String title = input.get("title").asString();
         String value = input.get(payload).asString();
         return video ? new MaterialWrite(title, MaterialType.EXTERNAL_VIDEO, null, value)

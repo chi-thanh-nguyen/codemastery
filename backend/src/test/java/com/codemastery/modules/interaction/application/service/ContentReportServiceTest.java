@@ -17,8 +17,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -34,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -253,11 +258,25 @@ class ContentReportServiceTest {
 
     @Test
     void administratorIsRejectedBeforeAnyIntakeTransactionOrBodyRead() {
+        var advice = new TransactionInterceptor();
+        advice.setTransactionManager(transactions);
+        advice.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        var proxy = new ProxyFactory(service);
+        proxy.addAdvice(advice);
+        var bean = (ContentReportService) proxy.getProxy();
+        var unavailable = new CannotCreateTransactionException("fixture");
+        when(transactions.getTransaction(any())).thenThrow(unavailable);
         reporterIs(IdentityRole.ADMINISTRATOR);
         Supplier<String> unread = () -> { throw new AssertionError("unexpected body read"); };
-        assertThrows(AccessDeniedException.class, () -> service.reportLesson(LESSON, unread));
-        assertThrows(AccessDeniedException.class, () -> service.reportPost(LESSON, UUID.randomUUID(), unread));
+        assertThrows(AccessDeniedException.class, () -> bean.reportLesson(LESSON, unread));
+        assertThrows(AccessDeniedException.class, () -> bean.reportPost(LESSON, UUID.randomUUID(), unread));
         verifyNoInteractions(transactions, posts, reports, courseAccess);
+
+        reporterIs(IdentityRole.LEARNER);
+        assertSame(unavailable, assertThrows(CannotCreateTransactionException.class, () -> bean.reportLesson(LESSON, unread)));
+        assertSame(unavailable, assertThrows(CannotCreateTransactionException.class,
+                () -> bean.reportPost(LESSON, UUID.randomUUID(), unread)));
+        verifyNoInteractions(posts, reports, courseAccess);
     }
 
     @Test

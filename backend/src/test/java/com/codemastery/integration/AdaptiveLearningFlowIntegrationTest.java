@@ -3474,6 +3474,21 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             assertEquals(3, errors.get(0).size());
         }
 
+        for (String body : List.of("null", "[]", validBody.substring(0, validBody.length() - 1)
+                + ",\"untrustedField\":\"rejectedValue\"}")) {
+            var rejected = putSettings(getPath, owner, body, "\"sha256-a\"", null);
+            assertProblem(rejected, 400, null);
+            String response = rejected.getResponse().getContentAsString();
+            assertFalse(response.contains("untrustedField"));
+            assertFalse(response.contains("rejectedValue"));
+            assertEquals(JSON.readTree("""
+                    [{"field":"request","code":"Invalid","message":"This field is invalid."}]
+                    """), JSON.readTree(response).get("errors"));
+        }
+        var malformed = putSettings(getPath, owner, "{", "\"sha256-a\"", null);
+        assertProblem(malformed, 400, null);
+        assertFalse(JSON.readTree(malformed.getResponse().getContentAsString()).has("errors"));
+
         // Weak-only If-Match -> 412 with no-store and exact ADR005 §16.1 detail
         MvcResult weakOnly = putSettings(getPath, owner, validBody, "W/\"sha256-00\"", null);
         assertProblem(weakOnly, 412,

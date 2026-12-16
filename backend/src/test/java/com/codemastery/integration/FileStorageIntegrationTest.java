@@ -1666,6 +1666,18 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             assertEquals("externalVideoUrl", errors.get(0).get("field").asString());
             assertEquals("Invalid", errors.get(0).get("code").asString());
             assertFalse(new String(rejectedVideo.body(), StandardCharsets.UTF_8).contains("invalid.example.test"));
+            byte[] extraField = """
+                    {"title":"Video","materialType":"external_video","externalVideoUrl":"https://www.youtube-nocookie.com/embed/abc","untrustedField":"rejectedValue"}
+                    """.getBytes(StandardCharsets.UTF_8);
+            var rejectedShape = materialHttp("POST", relational, owner, "application/json", extraField);
+            assertEquals(400, rejectedShape.statusCode());
+            String problem = new String(rejectedShape.body(), StandardCharsets.UTF_8);
+            assertFalse(problem.contains("untrustedField"));
+            assertFalse(problem.contains("rejectedValue"));
+            var shapeErrors = new tools.jackson.databind.json.JsonMapper().readTree(problem).get("errors");
+            assertEquals(1, shapeErrors.size());
+            assertEquals("request", shapeErrors.get(0).get("field").asString());
+            assertEquals("Invalid", shapeErrors.get(0).get("code").asString());
             var textCreated=materialHttp("POST",relational,owner,"application/json","{\"title\":\"Text\",\"materialType\":\"text\",\"textContent\":\"  code\"}".getBytes(StandardCharsets.UTF_8));
             assertEquals(201,textCreated.statusCode());
             UUID textId=UUID.fromString(new tools.jackson.databind.json.JsonMapper().readTree(textCreated.body()).get("id").asString());
@@ -2077,7 +2089,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
-    @Test void unknownSubmissionOutcomeIdentifiesTheExactRowAndOmitsFileData() throws Exception {
+    @Test void unknownSubmissionAndCleanupFailuresIdentifyKnownRowsAndOmitFileData() throws Exception {
         var logger = (Logger) LoggerFactory.getLogger(com.codemastery.modules.assessment.application.service.SubmissionService.class);
         var logs = new ListAppender<ILoggingEvent>();
         String previous = org.slf4j.MDC.get("correlationId");
@@ -2101,8 +2113,28 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                     assertNull(logs.list.getFirst().getThrowableProxy());
                     assertTrue(observed.deleted.isEmpty());
                 }
+                observed.commitFault = null;
+                observed.failDelete = true;
+                UUID submissionId = f.submission();
+                logs.list.clear();
+                assertFalse(service.submitOrReplace(f.base.course, f.assignment,
+                        () -> assignmentPdf("replacement.pdf", PDF_B)).created());
+                assertEquals(submissionId, f.submission());
+                assertEquals(1, logs.list.size());
+                assertEquals("Submission storage cleanup failed operation=superseded submissionId="
+                        + submissionId + " correlationId=test-correlation", logs.list.getFirst().getFormattedMessage());
+                assertNull(logs.list.getFirst().getThrowableProxy());
+
+                logs.list.clear();
+                observed.failStore = true;
+                assertThrows(FileStorageException.class, () -> service.submitOrReplace(f.base.course, f.assignment,
+                        () -> assignmentPdf("unused.pdf", PDF_A)));
+                assertEquals(1, logs.list.size());
+                assertEquals("Submission storage cleanup failed operation=unreferenced assignmentId="
+                        + f.assignment + " correlationId=test-correlation", logs.list.getFirst().getFormattedMessage());
+                assertNull(logs.list.getFirst().getThrowableProxy());
             } finally {
-                // The application retains both keys on unknown commit. The fixture owns the orphan.
+                // The application retains both keys on unknown commit. The fixture owns the orphans.
                 var current = materialJdbc.queryForList("SELECT object_key FROM submissions WHERE assignment_id=?",
                         String.class, f.assignment);
                 for (String key : observed.stored) if (!current.contains(key)) storage.delete(key);

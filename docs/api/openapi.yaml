@@ -10127,7 +10127,7 @@
             "type": "string",
             "format": "uri",
             "pattern": "^https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]+$",
-            "description": "Only the exact canonical URL; no query, fragment, port, credentials, escapes or additional segments. ADR006 §6."
+            "description": "Send the exact canonical URL. The server trims outer ASCII spaces before validation and storage. Queries, fragments, ports, credentials, escapes and additional segments are forbidden by ADR006 §6."
           }
         },
         "required": [
