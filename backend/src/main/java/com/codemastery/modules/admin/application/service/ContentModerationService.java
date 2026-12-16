@@ -230,7 +230,15 @@ public class ContentModerationService {
         Map<UUID, LessonContext> contexts = lessonIds.isEmpty() ? Map.of() : catalogue.readLessonContexts(lessonIds);
         if (contexts == null || !lessonIds.containsAll(contexts.keySet()))
             throw new IllegalStateException("Inconsistent Lesson contexts");
-        contexts.forEach(ContentModerationService::validateContext);
+        Map<UUID, LessonContext> byCourse = new HashMap<>();
+        contexts.forEach((id, context) -> {
+            validateContext(id, context);
+            LessonContext first = byCourse.putIfAbsent(context.courseId(), context);
+            if (first != null && (!first.courseTitle().equals(context.courseTitle())
+                    || !first.coursePublicationStatus().equals(context.coursePublicationStatus()))) {
+                throw new IllegalStateException("Conflicting Course contexts in one snapshot");
+            }
+        });
         return rows.stream().map(row -> item(row, names, contexts.get(row.lessonId()))).toList();
     }
 

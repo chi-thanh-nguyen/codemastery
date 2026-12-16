@@ -369,6 +369,27 @@ class ContentModerationServiceTest {
     }
 
     @Test
+    void lessonsInTheSameCourseMustAgreeOnItsSnapshot() {
+        signedInAs(IdentityRole.ADMINISTRATOR);
+        UUID other = UUID.randomUUID();
+        var second = new ModerationReport(OTHER_REPORT, "open", "reason", CREATED, null, REPORTER,
+                "lesson", null, null, null, false, other);
+        when(reports.listReportsForModeration("open", 0, 20)).thenReturn(new PageResponse<>(
+                List.of(postReport(REPORT, "open"), second), 0, 20, 2));
+        var first = new LessonContext(COURSE, "Python", "published", LESSON, "Loops", "published");
+        for (var conflict : List.of(
+                new LessonContext(COURSE, "Changed", "published", other, "Lists", "hidden"),
+                new LessonContext(COURSE, "Python", "hidden", other, "Lists", "hidden"))) {
+            when(catalogue.readLessonContexts(Set.of(LESSON, other))).thenReturn(Map.of(LESSON, first, other, conflict));
+            assertThrows(IllegalStateException.class, () -> service.list(null, 0, 20));
+        }
+        when(catalogue.readLessonContexts(Set.of(LESSON, other))).thenReturn(Map.of(LESSON, first,
+                other, new LessonContext(COURSE, "Python", "published", other, "Lists", "hidden")));
+        assertEquals(List.of("published", "hidden"), service.list(null, 0, 20).content().stream()
+                .map(ModerationReportItem::lessonPublicationStatus).toList());
+    }
+
+    @Test
     void queueRejectsUnexpectedMismatchedOrMalformedContextsAndPropagatesFailure() {
         signedInAs(IdentityRole.ADMINISTRATOR);
         when(reports.listReportsForModeration("open", 0, 20)).thenReturn(new PageResponse<>(

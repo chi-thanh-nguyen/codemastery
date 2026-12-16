@@ -152,7 +152,7 @@ public class QuizRepositoryImpl implements QuizRepository {
                 quiz.publication_status());
     }
 
-    private static Quiz toDomain(QuizEntity entity) {
+    static Quiz toDomain(QuizEntity entity) {
         return new Quiz(entity.getId(), entity.getCourseId(), entity.getTitle(), entity.getKind(),
                 entity.getTimeLimitSeconds(), entity.getPublicationStatus());
     }

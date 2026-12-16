@@ -5,16 +5,19 @@ import com.codemastery.modules.assessment.domain.model.AttemptAnswer;
 import com.codemastery.modules.assessment.domain.repository.AttemptRepository;
 import com.codemastery.modules.assessment.infrastructure.persistence.entity.AttemptAnswerEntity;
 import com.codemastery.modules.assessment.infrastructure.persistence.entity.AttemptEntity;
+import com.codemastery.modules.assessment.infrastructure.persistence.entity.QuizEntity;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -79,12 +82,36 @@ public class AttemptRepositoryImpl implements AttemptRepository {
                   SELECT q.skill_id FROM public.attempt_answers aa JOIN public.questions q ON q.id=aa.question_id
                   WHERE aa.attempt_id=a.id) e
                 WHERE z.course_id=:course AND a.user_id=:learner AND a.submitted_at IS NOT NULL
-                  AND e.skill_id IN (:skills)
+                  AND e.skill_id = ANY(CAST(:skills AS uuid[]))
                 ORDER BY e.skill_id, a.submitted_at DESC, a.started_at DESC,
                   CAST(a.quiz_id AS text) COLLATE "C" DESC, a.attempt_number DESC
                 """, Object[].class).setParameter("course", courseId).setParameter("learner", learnerId)
-                .setParameter("skills", skillIds).getResultList();
+                .setParameter("skills", skillIds.toArray(UUID[]::new)).getResultList();
         return rows.stream().map(row -> new EvidenceCandidate((UUID) row[0], (UUID) row[1], (UUID) row[2])).toList();
+    }
+
+    @Override
+    public Map<UUID, EvidenceCapture> findEvidenceCaptures(UUID courseId, UUID learnerId, Set<UUID> attemptIds) {
+        if (attemptIds.isEmpty()) return Map.of();
+        var rows = entityManager.createQuery("""
+                SELECT a, q FROM AttemptEntity a, QuizEntity q
+                WHERE q.id = a.quiz_id AND q.course_id = :course AND a.user_id = :learner
+                  AND a.submitted_at IS NOT NULL AND a.id IN :ids
+                """, Object[].class).setParameter("course", courseId).setParameter("learner", learnerId)
+                .setParameter("ids", attemptIds).getResultList();
+        if (rows.isEmpty()) return Map.of();
+        // Restrict the second statement to admitted attempts and avoid repeating the Quiz per answer.
+        var ids = rows.stream().map(row -> ((AttemptEntity) row[0]).getId()).toList();
+        var answers = entityManager.createQuery("""
+                SELECT aa FROM AttemptAnswerEntity aa WHERE aa.attempt_id IN :ids
+                ORDER BY aa.attempt_id, aa.position
+                """, AttemptAnswerEntity.class).setParameter("ids", ids).getResultList().stream()
+                .map(AttemptRepositoryImpl::toDomain).collect(Collectors.groupingBy(AttemptAnswer::attempt_id));
+        return rows.stream().collect(Collectors.toUnmodifiableMap(row -> ((AttemptEntity) row[0]).getId(), row -> {
+            Attempt attempt = toDomain((AttemptEntity) row[0]);
+            return new EvidenceCapture(attempt, QuizRepositoryImpl.toDomain((QuizEntity) row[1]),
+                    answers.getOrDefault(attempt.id(), List.of()));
+        }));
     }
 
     @Override

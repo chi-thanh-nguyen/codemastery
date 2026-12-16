@@ -2411,6 +2411,47 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
             }
         }
 
+        @Test void latestEvidenceReadsDistinctCapturesTogetherAndOnlyCountsEachSkillsSelectedAttempt() {
+            UUID otherSkill = UUID.randomUUID(), extra = UUID.randomUUID(), newer = UUID.randomUUID();
+            fixtureTransaction(() -> {
+                jdbc.update("INSERT INTO skills (id,course_id,name) VALUES (?,?,'Additional skill')", otherSkill, courseId);
+                jdbc.update("INSERT INTO questions VALUES (?,?,'Extra','single_choice','hard',ARRAY['A','B'],ARRAY[true,false])",
+                        extra, otherSkill);
+                jdbc.update("INSERT INTO quiz_questions VALUES (?,?,?,5)", UUID.randomUUID(), quizId, extra);
+                terminal(quizId, 1, now, now.plusSeconds(1), true, true);
+                jdbc.update("INSERT INTO attempt_answers SELECT ?,id,?,5,ARRAY[true,false],true FROM attempts WHERE quiz_id=?",
+                        UUID.randomUUID(), extra, quizId);
+                addQuiz(newer, "test");
+                terminal(newer, 1, now.plusSeconds(2), now.plusSeconds(3), false, false);
+            });
+            try {
+                asLearner();
+                var sql = new ArrayList<String>();
+                STATEMENTS.set(sql);
+                var single = snapshot(() -> live.readMyLatestSkillEvidence(courseId, Set.of(otherSkill))).bySkill();
+                assertEquals(Set.of(otherSkill), single.keySet());
+                // CT03, candidates, Attempts with Quizzes, answers, memberships and skill ancestry.
+                assertEquals(6, sql.size(), sql::toString);
+                sql.clear();
+                var both = snapshot(() -> live.readMyLatestSkillEvidence(courseId, Set.of(skillId, otherSkill))).bySkill();
+                assertEquals(6, sql.size(), sql::toString);
+                assertEquals(Set.of(skillId, otherSkill), both.keySet());
+                assertEquals(single.get(otherSkill), both.get(otherSkill));
+                assertEquals(quizId, both.get(otherSkill).quizId());
+                assertEquals(new BigDecimal("100.00"), both.get(otherSkill).scorePercentage());
+                assertEquals(newer, both.get(skillId).quizId());
+                assertEquals(new BigDecimal("0.00"), both.get(skillId).scorePercentage());
+            } finally {
+                STATEMENTS.remove();
+                fixtureTransaction(() -> {
+                    jdbc.update("DELETE FROM attempt_answers WHERE question_id=?", extra);
+                    jdbc.update("DELETE FROM quiz_questions WHERE question_id=?", extra);
+                    jdbc.update("DELETE FROM questions WHERE id=?", extra);
+                    jdbc.update("DELETE FROM skills WHERE id=?", otherSkill);
+                });
+            }
+        }
+
         @Test void ownerEvidenceUsesPerSkillCountsHalfUpAndRejectsIncompleteAuthoritativeCapture() {
             UUID secondSkill = UUID.randomUUID(), absentSkill = UUID.randomUUID();
             UUID third = UUID.randomUUID(), fourth = UUID.randomUUID();

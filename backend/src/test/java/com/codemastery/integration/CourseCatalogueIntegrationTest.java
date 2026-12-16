@@ -243,6 +243,35 @@ class CourseCatalogueIntegrationTest extends AbstractIntegrationTest {
                 .orElseThrow();
     }
 
+    @Test void identityProjectionsReadOnlyPublicColumnsOncePerSet() {
+        jdbc.update("UPDATE public.users SET account_status='locked',display_name='Owner' WHERE id=?", owner);
+        jdbc.update("UPDATE public.users SET display_name='Student' WHERE id=?", learner);
+        Set<UUID> ids = new HashSet<>(Set.of(owner, otherOwner, learner, outsider));
+        for (int i = 0; i < 96; i++) ids.add(new UUID(1, i));
+        var hibernate = new ArrayList<String>();
+        STATEMENTS.set(hibernate);
+        assertPublicIdentityRead(() -> assertEquals(Map.of(owner, "Owner", otherOwner, "Fixture"),
+                identities.instructorDisplayNames(ids)));
+        assertPublicIdentityRead(() -> assertEquals(Map.of(owner, "Owner", otherOwner, "Fixture",
+                learner, "Student", outsider, "Fixture"), identities.learnerDisplayNames(ids)));
+        assertPublicIdentityRead(() -> {
+            var summaries = identities.userSummaries(ids);
+            assertEquals(Set.of(owner, otherOwner, learner, outsider), summaries.keySet());
+            assertEquals("instructor", summaries.get(owner).role());
+            assertEquals("learner", summaries.get(learner).role());
+        });
+        assertTrue(hibernate.isEmpty(), hibernate::toString);
+    }
+
+    private void assertPublicIdentityRead(Runnable assertion) {
+        clearInvocations(jdbc);
+        assertion.run();
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(PreparedStatementSetter.class),
+                ArgumentMatchers.<ResultSetExtractor<?>>any());
+        assertFalse(sql.getValue().matches("(?is).*(\\*|email|password_hash|account_status).*"));
+    }
+
     @Test void moderationContextsUseOnePreparedReadAcrossCoursesAndOmitMissingAndUnrequestedLessons() {
         var ids = new HashSet<>(Set.of(hiddenLesson, foreignLesson));
         for (int i = 0; i < 98; i++) ids.add(new UUID(1, i));

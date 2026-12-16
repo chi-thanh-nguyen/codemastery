@@ -13,6 +13,7 @@ import com.codemastery.modules.assessment.domain.model.AttemptAnswer;
 import com.codemastery.modules.assessment.domain.model.Question;
 import com.codemastery.modules.assessment.domain.model.Quiz;
 import com.codemastery.modules.assessment.domain.repository.AttemptRepository;
+import com.codemastery.modules.assessment.domain.repository.AttemptRepository.EvidenceCapture;
 import com.codemastery.modules.assessment.domain.repository.AttemptRepository.OwnedLearnerAttemptRow;
 import com.codemastery.modules.assessment.domain.repository.QuizRepository.Member;
 import com.codemastery.modules.assessment.domain.repository.QuizRepository;
@@ -284,51 +285,84 @@ public class AttemptService {
     private LatestSkillEvidence latestSkillEvidence(UUID courseId, UUID learnerId, Set<UUID> skillIds) {
         requireId(learnerId);
         Set<UUID> requested = Set.copyOf(skillIds);
-        Map<UUID, SkillEvidence> result = new LinkedHashMap<>();
-        Map<UUID, Map<UUID, SkillEvidence>> captures = new HashMap<>();
-        Map<UUID, Map<UUID, Member>> definitionCache = new HashMap<>();
+        Map<UUID, UUID> quizByAttempt = new LinkedHashMap<>();
+        Map<UUID, UUID> attemptBySkill = new HashMap<>();
         for (var candidate : attempts.findLatestEvidenceCandidates(courseId, learnerId, requested)) {
-            if (!requested.contains(candidate.skillId()) || result.containsKey(candidate.skillId())) {
+            if (candidate == null || candidate.skillId() == null || !requested.contains(candidate.skillId())
+                    || candidate.quizId() == null || candidate.attemptId() == null
+                    || attemptBySkill.put(candidate.skillId(), candidate.attemptId()) != null) {
                 throw new IllegalStateException("Invalid latest-evidence projection");
             }
-            var capture = captures.computeIfAbsent(candidate.attemptId(), id ->
-                    captureEvidence(courseId, learnerId, candidate.quizId(), id, definitionCache));
-            SkillEvidence evidence = capture.get(candidate.skillId());
-            if (evidence == null || !evidence.quizId().equals(candidate.quizId())) {
-                throw new IllegalStateException("Evidence omitted requested skill or referenced a different Quiz");
+            UUID previous = quizByAttempt.put(candidate.attemptId(), candidate.quizId());
+            if (previous != null && !previous.equals(candidate.quizId())) {
+                throw new IllegalStateException("Evidence referenced different Quizzes for one Attempt");
             }
-            result.put(candidate.skillId(), evidence);
         }
+        Map<UUID, SkillEvidence> result = new HashMap<>();
+        // Bound query parameters and temporary capture data, without limiting the number of skills.
+        var ids = List.copyOf(quizByAttempt.keySet());
+        for (int start = 0; start < ids.size();) {
+            int end = start + Math.min(ids.size() - start, PageResponse.MAX_SIZE);
+            var batch = Set.copyOf(ids.subList(start, end));
+            var captures = checkedCaptures(courseId, learnerId, batch, quizByAttempt);
+            var definitions = evidenceDefinitions(courseId, batch.stream().map(quizByAttempt::get).distinct().toList());
+            for (var capture : captures.values()) {
+                captureEvidence(capture.attempt(), capture.answers(), definitions.get(capture.quiz().id()),
+                        attemptBySkill, result);
+            }
+            start = end;
+        }
+        if (!result.keySet().equals(attemptBySkill.keySet())) throw new IllegalStateException("Evidence omitted a skill");
         return new LatestSkillEvidence(courseId, learnerId, result);
     }
 
-    /** Validate the full frozen capture once, then index its counts by skill within this read only. */
-    private Map<UUID, SkillEvidence> captureEvidence(UUID courseId, UUID learnerId, UUID quizId, UUID attemptId,
-                                                    Map<UUID, Map<UUID, Member>> definitionCache) {
-        Quiz quiz = quizzes.findInCourse(quizId, courseId).orElseThrow(AttemptService::unavailable);
-        requireStoredQuizStructure(courseId, quiz);
-        Attempt attempt = attempts.findInQuizForLearner(attemptId, quiz.id(), learnerId)
-                .orElseThrow(() -> new IllegalStateException("Missing authoritative evidence"));
-        requireStoredAttempt(quiz.id(), learnerId, attempt);
-        if (!attemptId.equals(attempt.id()) || attempt.submitted_at() == null) {
-            throw new IllegalStateException("Evidence must match the submitted Attempt");
+    private Map<UUID, EvidenceCapture> checkedCaptures(UUID courseId, UUID learnerId, Set<UUID> batch,
+                                                        Map<UUID, UUID> quizByAttempt) {
+        var captures = attempts.findEvidenceCaptures(courseId, learnerId, batch);
+        if (!captures.keySet().equals(batch)) throw new IllegalStateException("Missing authoritative evidence");
+        for (UUID id : batch) {
+            var capture = captures.get(id);
+            UUID quizId = quizByAttempt.get(id);
+            requireStoredQuizStructure(courseId, capture.quiz());
+            requireStoredAttempt(quizId, learnerId, capture.attempt());
+            if (!quizId.equals(capture.quiz().id()) || !id.equals(capture.attempt().id())
+                    || capture.attempt().submitted_at() == null) {
+                throw new IllegalStateException("Evidence must match the submitted Attempt");
+            }
         }
-        var definitions = definitionCache.computeIfAbsent(quiz.id(), id -> loadQuestionsForAttempt(courseId, id));
-        List<AttemptAnswer> answers = attempts.findAnswersInPositionOrder(attempt.id());
+        return captures;
+    }
+
+    private Map<UUID, Map<UUID, Member>> evidenceDefinitions(UUID courseId, List<UUID> quizIds) {
+        var memberships = quizzes.findMembers(quizIds);
+        Map<UUID, Map<UUID, Member>> definitions = new HashMap<>();
+        Set<UUID> skills = new HashSet<>();
+        for (UUID id : quizIds) {
+            List<Member> members = memberships.getOrDefault(id, List.of());
+            validateMembers(members);
+            definitions.put(id, mapQuestions(members));
+            for (Member member : members) skills.add(member.question().skill_id());
+        }
+        skillGraph.requireAssessmentSkillsInCourse(courseId, Set.copyOf(skills));
+        return definitions;
+    }
+
+    /** Validate the full frozen capture once, but count a skill only on its selected latest Attempt. */
+    private static void captureEvidence(Attempt attempt, List<AttemptAnswer> answers, Map<UUID, Member> definitions,
+                                        Map<UUID, UUID> attemptBySkill, Map<UUID, SkillEvidence> result) {
         requireCapturedAnswers(attempt, answers, definitions);
         record Counts(int correct, int total) {}
         Map<UUID, Counts> counts = new HashMap<>();
         for (AttemptAnswer answer : answers) {
             UUID skill = question(definitions, answer.question_id()).skill_id();
+            if (!attempt.id().equals(attemptBySkill.get(skill))) continue;
             counts.merge(skill, new Counts(answer.is_correct() ? 1 : 0, 1),
                     (a, b) -> new Counts(a.correct() + b.correct(), a.total() + b.total()));
         }
-        Map<UUID, SkillEvidence> evidence = new HashMap<>();
-        counts.forEach((skill, count) -> evidence.put(skill, new SkillEvidence(skill, attempt.id(), quiz.id(),
+        counts.forEach((skill, count) -> result.put(skill, new SkillEvidence(skill, attempt.id(), attempt.quiz_id(),
                 attempt.attempt_number(), attempt.started_at(), attempt.submitted_at(), count.correct(), count.total(),
                 BigDecimal.valueOf(count.correct()).multiply(HUNDRED_SCORE)
                         .divide(BigDecimal.valueOf(count.total()), 2, RoundingMode.HALF_UP))));
-        return evidence;
     }
 
     /** ADR012 §13.2: only PlatformMetricsService, after trusted joined IDs, in its RR snapshot. */
@@ -923,6 +957,13 @@ public class AttemptService {
 
     private List<Member> requireValidQuizMembers(UUID courseId, UUID quizId) {
         List<Member> members = quizzes.findMembers(List.of(quizId)).getOrDefault(quizId, List.of());
+        validateMembers(members);
+        skillGraph.requireAssessmentSkillsInCourse(courseId, members.stream().map(member -> member.question().skill_id())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet()));
+        return members;
+    }
+
+    private static void validateMembers(List<Member> members) {
         if (members.isEmpty()) throw new IllegalStateException("Published quiz has no membership questions");
         int previous = 0;
         Set<UUID> ids = new HashSet<>();
@@ -933,9 +974,6 @@ public class AttemptService {
             }
             previous = member.position();
         }
-        skillGraph.requireAssessmentSkillsInCourse(courseId, members.stream().map(member -> member.question().skill_id())
-                .collect(java.util.stream.Collectors.toUnmodifiableSet()));
-        return members;
     }
 
     private Map<UUID, Member> loadQuestionsForAttempt(UUID courseId, UUID quizId) {
